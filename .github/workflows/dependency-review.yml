@@ -26,7 +26,7 @@ jobs:
     steps:
       # v5 has no tag of its own (only a branch), so the full version is
       # named; Dependabot proposes newer ones like any other action.
-      - uses: actions/dependency-review-action@v5.0.0
+      - uses: actions/dependency-review-action@v5.0.1
         with:
           # The default blocks only "runtime" dependencies. Which scope
           # GitHub's dependency graph gives an action is not documented,
