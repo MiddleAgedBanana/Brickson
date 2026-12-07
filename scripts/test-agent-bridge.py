@@ -1281,6 +1281,33 @@ class BridgeTests(unittest.TestCase):
                     self.git_out(self.agy_folder, 'reset', '-q', '--hard')
                     self.git_out(self.agy_folder, 'clean', '-qfd')
 
+    def test_work_is_committed_from_a_job_that_only_fell_short_of_what_was_asked(self):
+        # A job that ran confined and to its end, and whose own record was
+        # read, is committed even when its outcome is not a pass: a refused
+        # command, a model or thinking that is not as asked, or a server it
+        # ran without. The outcome says so, and a thread reads the commit.
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        self.install_codex_hook()
+        cases = [('agy', 'work blocked', 'refused', None),
+                 ('agy', 'work othermodel', 'model-not-confirmed', None),
+                 ('agy', 'work nothink', 'no-thinking', None),
+                 ('codex', 'work blocked', 'refused', None),
+                 ('codex', 'work wrongmodel', 'model-not-confirmed', None),
+                 ('codex', 'work', 'server-missing', '---\nmcp: xcode\n---\nBuild it.\n')]
+        for number, (agent, mode, outcome, brief) in enumerate(cases):
+            with self.subTest(agent=agent, mode=mode):
+                self.brief.write_text(brief or 'Do the work.\n')
+                result = self.bridge(agent, '--brief', str(self.brief), '--write',
+                                     '--branch', f'short-{number}',
+                                     env={'STUB_MODE': mode, 'STUB_GROUPS': ''})
+                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], outcome, summary['status'])
+                self.assertTrue(summary['bridge_commit'].startswith('committed '),
+                                summary['bridge_commit'])
+                self.assertEqual(len(summary['commits']), 1)
+
     def test_an_agy_job_that_ran_a_command_outside_its_sandbox_is_not_committed(self):
         # Work made by a command nothing confined is left for a thread to
         # read, never committed as though the job had kept its rules.
