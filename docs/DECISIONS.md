@@ -5597,7 +5597,12 @@ through the bar:
   speaks from then on and plays a sample, or Hear or Use on a voice. On
   the iPhone 17 at the default text size, 70% and 80% of normal speed;
   on the 13-inch iPad at the default size, Hear and Use Automatic; at
-  AX5, 90% and Normal speed; in landscape, 110% and Normal speed. Mostly
+  AX5, 90% and Normal speed; in landscape, 110% and Normal speed. With a
+  check-in due, a chain that starts on the card's Stop Asking and goes
+  on through Set Up Step by Step and Next twice also meets 90% on the
+  iPhone and 110% on the iPad at AX5 (CI's run 47875642116, at
+  `0b25a31`); on the iPhone it starts at the centre of the partly shown
+  Stop Asking row, below the window, where a look may never rest. Mostly
   with the pointer back where the person looks, by nearest centre and
   by nearest edge. Not on the iPhone at AX5, where the speeds start
   below the window. On the iPhone, 80% lies under the bar; whether a

@@ -34,8 +34,10 @@ pinned). Every other hazard still fails. The owner decides, by merging
 or asking otherwise, whether they wait for the new design or are moved
 now; the release gate (ROADMAP, *Release gate*, and Q2) now counts ten
 open hazards, docs/ACCESSIBILITY.md's Eye Tracking and Dwell row says
-which screens are scored, and the website's accessibility page names
-the three in its known limits, in plain words.
+which screens are scored, the website's accessibility page names
+the three in its known limits, in plain words, and
+docs/DEVICE-CHECKS.md's F4 walks a held look through the later steps
+for the owner's device check (its step 4).
 
 The same run showed a false alarm in the model: once the check-in was
 answered, Back from Family Setup led to a first screen whose row showed
@@ -52,7 +54,8 @@ without the card, as the app does, and chains end there.
 - `2901c9e` Say what the Linux runs covered in the record
 - `32723a9` Read the named open hazards without nested closures
 - `514eb80` Say the three later-step hazards are open, not accepted (review round 1)
-- Name the three in the website's known limits (this commit: review round 2)
+- `0b25a31` Name the three later-step hazards in the website's known limits (review round 2)
+- Walk the later steps in the device check and list every speed CI met (this commit: the final push)
 
 ## Verified
 
@@ -81,6 +84,20 @@ without the card, as the app does, and chains end there.
   2 got no runner and was cancelled; it holds no Settings test.
 - The UI test's new helper was type-checked on Linux beside the chain
   code; the UI tests themselves build only on CI.
+- CI's run 47875642116 on `0b25a31`: every job green. GitHub gave the
+  iPad's UI part 3 no machine on the first attempt, and it passed when
+  re-run once with no change. The verifier read both part 3 result
+  bundles: every failing section of the chain reports is empty, the
+  three named hazards are reported where docs/DECISIONS.md says, and the
+  unit bundle shows the strict pin as an expected failure naming the
+  decision. It also found two speeds the entry did not list yet (90% on
+  the iPhone and 110% on the iPad at AX5, both with a check-in due),
+  now listed.
+- What the new chains add to CI's UI time, one sample each against
+  `main`'s run 46811057254: `SettingsOnHomeTests` went from 179.5 s to
+  218.2 s on the iPad and from 155.9 s to 256.6 s on the iPhone; the new
+  `testTheLaterStepsWithEyeOrHeadTrackingChosen` takes 31.5 s and
+  37.7 s of that.
 - The documentation, hook, privacy and forbidden-code checks pass.
 
 ## Not verified
@@ -89,7 +106,8 @@ without the card, as the app does, and chains end there.
   whether a pointer can rest on a control drawn under the bar (80% of
   normal speed on the iPhone lies there), and how Snap to Item picks
   (docs/HANDOFF.md, "Checks that need a real device").
-- The UI tests at this pull request's head until its CI run passes.
+- The UI tests at this pull request's last head until its CI run
+  passes; the last commit changes documents only.
 - Family Setup reopened once the check-in was answered (not read), the
   later steps scrolled, and the step that turns on what was chosen with
   other ways chosen or at larger text sizes with Eye or Head Tracking.
@@ -101,3 +119,8 @@ without the card, as the app does, and chains end there.
   of the three still there fails. With Head Tracking alone, the link to
   Dwell Control may be met once the voice step is placed, since a speed
   is met first today. *(the new design's build)*
+- Proposed fix to `.claude/agents/verifier.md`: on a branch already
+  pushed, `privacy-check.py --outgoing` has nothing new to check, so the
+  verifier should also run it with `--commits origin/main..HEAD`; and
+  CI's unit log leaves out the tests that record known issues, so a
+  strict pin is read from the result bundle. *(a later pull request)*

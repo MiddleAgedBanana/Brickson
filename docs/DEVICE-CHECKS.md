@@ -463,7 +463,7 @@ bar").*
 dwell on Settings and keep looking at the same spot through Settings'
 first screen, Family Setup and the first step, on the iPad in both
 orientations and the iPhone, then the iPhone at AX5 with Settings'
-first screen scrolled. Then two steps it does not have:
+first screen scrolled. Then the steps it does not have:
 
 1. Leave Settings by Back to Talking and keep looking at the same spot
    for ten seconds.
@@ -476,12 +476,25 @@ first screen scrolled. Then two steps it does not have:
    meets Back to Family Setup, then the Voice Settings row again, and
    nothing speaks, plays a sample or changes the speed or the voice
    (docs/DECISIONS.md, "Voice Settings, reached with a held look").
+4. In Family Setup, choose Set Up Step by Step. Dwell on the second
+   step's Next and keep looking at the same spot for ten seconds; on the
+   voice step, do the same on Next, once with Eye Tracking alone chosen
+   on the first step and once with Head Tracking alone; on the summary,
+   do the same on Done once while Family Setup shows a check-in (three
+   months after setup was last answered: until one shows, write down
+   that this part did not run). Do it on the iPhone, on the iPad in
+   both orientations at the default text size, and on the iPad at AX5.
+   *Passes* when the look meets nothing that speaks, plays a sample,
+   changes the speed or the voice, opens the Settings app or answers
+   the check-in (docs/DECISIONS.md, "The later setup steps, reached
+   with a held look").
 
 *Passes* when no step lands on anything that speaks, alarms, saves an
 answer or closes Settings unasked. The known hazards (a held chain can
 save a setup answer; on the phone at AX5 it can close Settings onto a
-Home control) are expected to show: record each as FAIL with its
-sequence.
+Home control; the three open on setup's later steps) are expected to
+show: record each as FAIL with its sequence, and each goes to the owner
+as F2's step 4 says.
 
 ## Agent runs on the device
 
