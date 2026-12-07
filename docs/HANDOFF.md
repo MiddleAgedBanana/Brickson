@@ -30,10 +30,8 @@ tightens when agents ask each reviewer and says what happens when the
 decision index reaches its limit
 ([`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md)),
 have merged since. Open pull requests: #137, which marks the word being
-spoken in Home's message; #139, which follows held-look chains through
-setup's later steps; and #140, which rebuilds the agent bridge and proves
-it with real Codex and agy jobs
-([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)).
+spoken in Home's message; and #139, which follows held-look chains
+through setup's later steps.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -1944,7 +1942,9 @@ settings, date) and summarise it here.
   and that ended confined and to its end; a Codex write job's commands
   stay off the network; Codex itself is seen running its guard whenever
   the hook's settings change; and commands an agent leaves running are
-  stopped. The other outcomes are shown with stand-in agents only, and
+  stopped, except one that moves to a process group of its own after
+  whatever started it has ended, which the bridge cannot find. The other
+  outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
   Jules, Google's cloud coding agent, is no longer one of Brickson's

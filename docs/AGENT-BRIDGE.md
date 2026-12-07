@@ -38,6 +38,11 @@ The checks before every job:
   job never spends credits (agy's run with AI credits off too).
 - **The model and effort**, the brief (at most 64 KiB) and its settings
   (*Writing a brief*).
+- **Codex's own folder.** The bridge reads Codex's settings and session
+  records in `~/.codex`, and Codex's hook must be
+  `~/.codex/hooks/brickson_guard_adapter.py`, named in
+  `~/.codex/hooks.json`; with `CODEX_HOME` naming another folder, where
+  Codex would read and record instead, no Codex job starts.
 - **The guard hook, asked directly**, must refuse `git add -A` naming the
   guard's rule ("Stage only your own changes") and let `git status`
   through: a hook that cannot run the guard refuses every call, so a
@@ -51,11 +56,14 @@ The checks before every job:
   hook's settings may have changed (any `hooks.json`, `config.toml` or
   `requirements.toml` Codex reads: the system's, yours, and the `.codex`
   folder of the checkout the job runs in and of the main checkout;
-  Codex's version, the adapter or `CODEX_HOME`), a Codex job first has
+  Codex's version or the adapter), a Codex job first has
   Codex run `git add -A --dry-run` in a read-only sandbox
   with everything off, at the job's model's lowest effort: one small
   model call. Codex's own record must show the guard's refusal. A pass is
-  kept until those change; `status` says which. If Codex ran the
+  kept until those change; `status` says which. A write job given a
+  worktree of yours is checked again once its branch starts from
+  `origin/main`, whose settings may differ; if a check refuses it there,
+  the worktree goes back to what it held. If Codex ran the
   command, the owner runs `codex` in Terminal on the Mac and trusts the
   hook under `/hooks`.
 
@@ -215,10 +223,11 @@ says what was less than asked. After any other outcome, the work is left
 uncommitted for a thread to read, and `bridge_commit` says why.
 
 Codex's work is in its worktree; agy's is in its folder, and
-`summary.json`'s `fetch` names the command that brings the branch into
-your worktree. Read every commit and run the checks yourself before you
-push from your own branch: a commit the bridge made says so in its last
-line. `summary.json` and the job's files name full paths with your home
+`summary.json`'s `fetch` names the `git fetch` that copies agy's branch
+into your checkout, where it is `FETCH_HEAD`: merge or cherry-pick its
+commits into your branch before you check the change there. Read every
+commit and run the checks yourself before you push from your own
+branch: a commit the bridge made says so in its last line. `summary.json` and the job's files name full paths with your home
 folder, so never paste them into a pull request or comment as they are;
 `scripts/privacy-check.py --text -` checks what you will post.
 

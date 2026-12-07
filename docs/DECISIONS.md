@@ -8301,13 +8301,14 @@ it.
   which would let a job change git's settings and hooks. Work is
   committed only when the agent's own record was read (for agy, a
   transcript naming the model of at least one step, because an empty or
-  unknown one shows nothing of how the job ran) and the job ended
-  with nothing but a refusal, an unconfirmed model, no thinking or a
-  missing server; anything else, including an outcome added later, leaves
-  the work uncommitted for a thread to read. Chose this default over a
-  list of outcomes that hold the work, because a job that stopped part
-  way at an approval, ended with no final message or ran with tools it
-  should not have had was otherwise committed like a clean one. Commit
+  unknown one shows nothing of how the job ran) and the job either
+  finished cleanly or ended with nothing but a refusal, an unconfirmed
+  model, no thinking or a missing server; anything else, including an
+  outcome added later, leaves the work uncommitted for a thread to read.
+  Chose this default over a list of outcomes that hold the work, because
+  a job that stopped part way at an approval, ended with no final
+  message or ran with tools it should not have had was otherwise
+  committed like a clean one. Commit
   messages write the home folder as `~`, because an agent's answer names
   files by full path.
 - **One outcome word.** `summary.json`'s `outcome`, the most serious
@@ -8339,4 +8340,46 @@ it.
   a second pull request for the late fixes would have left the first
   shipping a fault real runs had found (a command left running after a
   stopped job), with tests that pin the code they arrive with. It
-  changes about 4,700 lines, most of them the bridge and its tests.
+  changes about 5,000 lines, most of them the bridge and its tests.
+- **Codex only from `~/.codex`.** While `CODEX_HOME` names another
+  folder, no Codex job starts, over reading Codex's settings and records
+  from that folder, because the bridge read them in `~/.codex` while
+  Codex used the other (every job was refused for want of Codex's record,
+  saying only that), and one plain check does what following the folder
+  would do through the hook, its settings, the session records and the
+  quota. The hook must be the adapter installed in `~/.codex/hooks/`,
+  never a file of that name elsewhere (Greptile, Graphify and Copilot, on
+  #140).
+- **A worktree a write job is given is checked on the job's branch**, as
+  a new worktree is, because the branch starts from `origin/main` after
+  the first checks and Codex reads that branch's own `.codex` settings. A
+  refusal there puts the worktree back on what it held and takes the new
+  branch away, never the worktree, which the bridge did not make
+  (Greptile, on #140).
+- **Files an agent can replace are read as plain files only**, never
+  through a link and never from a named pipe, over reading whatever is
+  there, because a pipe left in a job's folder or a checkout's `.codex`
+  hung `result`, `jobs`, `wait` and the next job's checks (Greptile and
+  Codex, on #140).
+- **Declined in #140's first review round**, each after checking it:
+  - `GIT_CONFIG` kept in a job's environment (Copilot): git reads it for
+    `git config` alone. With git 2.56.1, `git remote get-url --push`
+    ignored a push URL set there, while one set through
+    `GIT_CONFIG_GLOBAL` is found by the bridge's own look at the
+    checkout; a test shows the second.
+  - A command started by an agent that ends within the first half second
+    (Copilot): one that stays in the agent's group is stopped with the
+    group, and one that left it before the first look shares nothing the
+    bridge recorded, the limit above; a real agent makes a model call
+    before it runs any command.
+  - A process number reused before the bridge stops it (Graphify): each
+    signal goes only to a process whose start time matches the one seen.
+  - Line breaks in a test's stand-in hook (Graphify): its text is an
+    ordinary string, so the hook it writes has real ones.
+  - SonarQube Cloud's alerts 40 to 43 on `scripts/agent-bridge.py`
+    (*SonarQube Cloud's alerts*): 41 is alert 5 again, the bridge starting
+    itself for `--background`, at a new line; 40, 42 and 43 are paths the
+    bridge reads from its own record of jobs or from the thread's own
+    arguments, and a job's files are shown only when they match the
+    bridge's record. 40's reader now reads plain files only. Dismissing
+    them is the owner's.

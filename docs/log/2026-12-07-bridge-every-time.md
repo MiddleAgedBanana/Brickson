@@ -160,6 +160,33 @@ places where these records said more than was shown:
   every failure ran for real; agy's agent mode was named loosely; and
   a declined finding was worded about money rather than usage limits.
 
+The first review round on the pull request found six faults in the
+code, each now fixed with a test that failed first:
+
+- A write job given a worktree was checked before its branch started
+  from `origin/main`, whose own `.codex` settings Codex then read
+  unchecked (Greptile). It is checked again there, and a refusal puts
+  the worktree back as it was.
+- With `CODEX_HOME` set, Codex read its settings and kept its records in
+  that folder while the bridge looked in `~/.codex`, so every job was
+  refused, saying only that Codex left no record (Greptile, Graphify).
+  It now says why before anything runs.
+- A `hooks.json` naming a file called `brickson_guard_adapter.py`
+  anywhere passed; only the installed one does now (Copilot).
+- A named pipe left where the bridge reads a file (a job's `summary.json`
+  or `result.md`, a checkout's `.codex` settings) hung `result`, `jobs`,
+  `wait` or the next job (Greptile, Codex). Only plain files are read
+  now, without waiting.
+- Two jobs passing the hook check at once kept their pass through one
+  shared file, and one of them could crash (Codex). Each writes its own
+  now, and a pass that cannot be kept is said, not raised.
+- A failed `codex mcp list` that still printed a list was taken as the
+  whole list (Copilot). It is refused now.
+
+Four findings were declined after checking them, and SonarQube Cloud's
+four alerts answered (docs/DECISIONS.md, "The agent bridge"); cubic's
+six on these records are fixed.
+
 ### What it does now
 
 - **The model is chosen per job**, by flag or in the brief's front matter,
@@ -234,8 +261,10 @@ places where these records said more than was shown:
   checked), `8d6421f` (the hook check in the job's own checkout, and a
   refused new worktree taken away).
 - The verifier's: `bb40a5c` (a checkout's own `requirements.toml`),
-  `68b8b1e` (a test for work that is still committed), and these
-  documents.
+  `68b8b1e` (a test for work that is still committed), and `a49826d`,
+  `6e22b59` and `e66c301` (these documents).
+- The first review round on the pull request: `423e524` (the six
+  fixes), and the commit that adds this line (these documents).
 
 ## Verified
 
@@ -291,7 +320,7 @@ git-ignored work folder.
   Mutations of the new checks (14 at first, then spot checks of each
   fix) each made a test fail.
 
-### Again, on the final code
+### Again, on the later commits
 
 The same Mac, later that day: the Codex read, refusal and write jobs on
 `ac8221c`, the rest on `02bbd0b`, two after `8d6421f`, and an agy write
@@ -329,15 +358,40 @@ job on `68b8b1e`.
   passes under the Mac's `/usr/bin/python3` (3.9) and the newest Python.
   Taking each new fix out made its test fail.
 
+### After the first review round
+
+- **CI on `e66c301`**: the bridge suite passed on CI in 400 seconds
+  (`main`'s takes 131). The unit job then stopped at the simulator's
+  start check ("after 5 passes new processes were still appearing")
+  before any Swift test, and GitHub cancelled the two "part 1 of 3" UI
+  jobs with no steps run.
+- **On `423e524`, the same Mac**: `status` read every line; a Codex read
+  job started with `--background` ran the hook check (its settings had
+  changed since the last pass), `finished` in 9 seconds with
+  `gpt-5.6-luna` at low confirmed, and `wait` by its full path and
+  `result` both showed it, exit 0; `status` then named that pass as
+  current, and no temporary file of the check was left. A Codex write
+  job made its worktree and the bridge committed its work; a second
+  write job given that worktree started its own branch from
+  `origin/main`, was checked there (the kept pass held, so no model
+  call), `finished` and was committed. The worktree and both branches
+  were removed after.
+- `scripts/test-agent-bridge.py` (109 tests) passes under
+  `/usr/bin/python3` in 252 seconds on the Mac. Taking each of the six
+  fixes out made its test fail.
+
 ## Not verified
 
 - A real 60-minute Remote Control idle stop. What was shown is the same
   mechanism: the job's starting shell was stopped and the job finished.
 - `quota-exhausted` with a real agent: a limit cannot be reached on
   demand, so only the stand-ins show it.
-- A write job refused by a check in its new worktree, with real Codex:
-  the stand-ins show it, with real git taking the worktree and branch
-  away.
+- A write job refused by a check in its new worktree, or on the branch
+  it starts in a worktree it was given, with real Codex: the stand-ins
+  show both, with real git taking the new worktree and branch away, or
+  putting the given worktree back.
+- `CODEX_HOME` with a real Codex: only the stand-in, which keeps its
+  records in that folder, shows the refusal.
 - Why the `xcode` MCP server gave Codex no tools while Xcode was open.
 - Whether Codex reads a checkout's own `.codex/requirements.toml`: the
   hook check counts a change to one anyway.
