@@ -1177,8 +1177,9 @@ def run(command, cwd, out, timeout_minutes):
 # a job with any other outcome needs the thread to read why.
 OUTCOMES = ('stopped', 'guard-changed', 'wrong-folder', 'changed-read-only', 'privacy-check',
             'unsafe-settings', 'not-signed-in', 'quota-exhausted', 'timed-out', 'failed',
-            'unreadable', 'connectors-on', 'ended-by-permission', 'not-committed', 'empty-answer',
-            'model-not-confirmed', 'no-thinking', 'refused', 'finished')
+            'unreadable', 'connectors-on', 'server-missing', 'ended-by-permission',
+            'not-committed', 'empty-answer', 'model-not-confirmed', 'no-thinking', 'refused',
+            'finished')
 
 
 def finish(out, checkout, before, run_result, extra, problems=()):
@@ -1552,6 +1553,15 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
         if extra_groups:
             problems.append(('connectors-on', 'Codex was offered tools the job turned off ('
                                               + ', '.join(extra_groups[:8]) + ')'))
+        # A server that does not start leaves no word in Codex's output: the
+        # job runs without it, and an answer can guess its tools' names.
+        missing = [name for name in args.mcp if f'mcp__{name}' not in record['tool_groups']]
+        if missing:
+            problems.append(('server-missing', 'the brief named the MCP server'
+                             + ('s ' if len(missing) > 1 else ' ') + ', '.join(missing)
+                             + ', but Codex was offered none of its tools, so the job ran '
+                             'without it (`codex mcp list` shows whether it is set up; one that '
+                             'talks to an app needs that app open)'))
     if not answer.strip() and code == 0:
         problems.append(('empty-answer', 'Codex ended without a final message'))
     if refusals:

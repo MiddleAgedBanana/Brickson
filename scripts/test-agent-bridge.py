@@ -2516,6 +2516,14 @@ class BridgeTests(unittest.TestCase):
         result = self.bridge('codex', '--brief', str(self.brief),
                              env={'STUB_GROUPS': 'mcp__xcode,mcp__playwright'})
         self.assertEqual(self.summary(result)['outcome'], 'connectors-on')
+        # So is a server it named whose tools never reached Codex: a real
+        # job asked for xcode, got none of its tools, and its answer guessed
+        # their names (2026-12-07).
+        result = self.bridge('codex', '--brief', str(self.brief), env={'STUB_GROUPS': ''})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'server-missing')
+        self.assertIn('xcode', summary['status'])
 
     def test_what_agy_reports_decides_the_outcome(self):
         self.point_agy_at(self.agy_folder)
