@@ -2941,6 +2941,35 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(len([call for call in self.calls(every=True) if self.hook_check(call)]),
                          checks)
 
+    def test_a_write_job_runs_its_checkouts_guard_only_at_origin_main(self):
+        # Asked directly, the guard runs the guard code of the checkout it is
+        # asked in, outside any sandbox, and so does Codex's hook check. A
+        # write job's agent works only at the latest origin/main, so a write
+        # job asks there alone: never in the checkout it starts from, nor in
+        # a worktree it is given while that holds other work (Codex's
+        # security review, on #140).
+        self.install_codex_hook(adapter=NOTING_ADAPTER)
+        asked = self.home / '.codex' / 'hooks' / 'asked.jsonl'
+        (self.worktree / 'thread-work.md').write_text('A thread\'s own commit.\n')
+        self.git(self.worktree, 'add', 'thread-work.md')
+        self.git(self.worktree, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Thread work')
+        main = self.git_out(self.owner, 'rev-parse', 'origin/main').decode().strip()
+        for number, (case, where) in enumerate((('a new worktree', []), (
+                'a worktree it is given', ['--worktree', str(self.worktree)]))):
+            with self.subTest(case):
+                for kept in (asked, self.log):
+                    if kept.exists():
+                        kept.unlink()
+                result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch',
+                                     f'trusted-{number}', *where, env={'STUB_MODE': 'work'})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(
+                    {json.loads(line)['head'] for line in asked.read_text().splitlines()}, {main})
+                checks = [call for call in self.calls(every=True) if self.hook_check(call)]
+                if not where:
+                    self.assertEqual([call for call in checks
+                                      if Path(call['cwd']).resolve() == self.worktree], [])
+
     def test_a_server_only_the_jobs_worktree_has_is_left_on(self):
         # Codex reads the job's own checkout's settings, which can add a
         # server the starting checkout lacks: a write job looks for the

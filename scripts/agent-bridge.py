@@ -1665,33 +1665,48 @@ def codex_preflight(args, checkout):
     if problem:
         raise Stop(problem)
     model, effort, levels = choose_codex_model(args)
-    # A write job's branch starts from origin/main, where its own settings
-    # are read: the servers its brief names are looked for there.
-    servers = codex_servers(args, checkout, named=not getattr(args, 'write', False))
+    if getattr(args, 'write', False):
+        # A write job's agent works only at the latest origin/main, whose
+        # settings name its servers and whose guard code its hook runs.
+        # Asking the guard, or Codex, here would run this checkout's guard
+        # code outside any sandbox, which the job never runs (Codex's
+        # security review, on #140): both are asked there alone
+        # (codex_checks_where_it_runs).
+        codex_hook_adapter()
+        return model, effort, codex_servers(args, checkout, named=False), levels[0]
+    servers = codex_servers(args, checkout)
     codex_guard_answers(checkout)
     codex_runs_its_hook(checkout, model, levels[0], servers)
     return model, effort, servers, levels[0]
 
 
-def codex_guard_answers(checkout):
-    """Stop unless Codex's guard hook is installed and the guard, asked
-    directly in checkout as the hook asks it, refuses CANARY by its rule."""
+def codex_hook_adapter():
+    """The installed adapter Codex's guard hook runs, or Stop."""
     adapter = codex_guard_adapter()
     if adapter is None:
         raise Stop(f'Codex\'s guard hook is not in ~/.codex/hooks.json (a PreToolUse hook for '
                    f'every tool running {CODEX_ADAPTER}); every job needs it '
                    '(docs/log/2026-11-08-codex-antigravity-setup.md)')
-    problem = guard_refuses(adapter, 'codex', checkout)
+    return adapter
+
+
+def codex_guard_answers(checkout):
+    """Stop unless Codex's guard hook is installed and the guard, asked
+    directly in checkout as the hook asks it, refuses CANARY by its rule.
+    It runs checkout's guard code outside any sandbox: asked only where
+    Codex's hook would run that code anyway."""
+    problem = guard_refuses(codex_hook_adapter(), 'codex', checkout)
     if problem:
         raise Stop(f'Codex\'s guard hook: {problem}')
 
 
 def codex_checks_where_it_runs(args, checkout, model, lowest):
-    """The checks made again in a write job's checkout once it is at the
-    latest origin/main: Codex reads that checkout's own settings, which can
-    add servers or change how it runs its hook, and its hook runs that
-    checkout's guard code, which a kept pass of the hook check does not
-    cover (Greptile and cubic, on #140). Returns the servers."""
+    """The checks a write job makes in its checkout once it is at the
+    latest origin/main, and nowhere before (codex_preflight): Codex reads
+    that checkout's own settings, which can add servers or change how it
+    runs its hook, and its hook runs that checkout's guard code, which a
+    kept pass of the hook check does not cover (Greptile and cubic, on
+    #140). Returns the servers."""
     servers = codex_servers(args, checkout)
     codex_guard_answers(checkout)
     codex_runs_its_hook(checkout, model, lowest, servers)
