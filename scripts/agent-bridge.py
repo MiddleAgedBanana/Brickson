@@ -2496,7 +2496,7 @@ def agy_transcript(conversation):
         elif asked:
             if asked.pop(0) and step.get('status') == 'DONE':
                 found['unsandboxed'] += 1
-    return found
+    return found if found['models'] else None
 
 
 def agy_failure(words):

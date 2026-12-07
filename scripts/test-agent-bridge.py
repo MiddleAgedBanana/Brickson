@@ -557,6 +557,10 @@ if 'notranscript' not in mode:  # agy's own record, with the model each step ran
                   {'step_index': len(steps) + 1, 'type': 'GENERIC', 'status': 'DONE'},
                   {'step_index': len(steps) + 2, 'type': 'GENERIC',
                    'status': 'DONE' if 'bypass' in mode else 'ERROR'}]
+    if 'blanktranscript' in mode:
+        steps = []
+    elif 'oddtranscript' in mode:  # a form the bridge does not know, and a broken line
+        steps = [{'kind': 'planner', 'llm': model}, 'not a step']
     with open(os.path.join(logs, 'transcript.jsonl'), 'w') as transcript:
         transcript.write(''.join(json.dumps(step) + '\n' for step in steps))
 sys.exit(1 if 'agyerror' in mode else 3 if 'fail' in mode else 0)
@@ -1252,6 +1256,10 @@ class BridgeTests(unittest.TestCase):
         cases = [('agy', 'work denied', 'ended-by-permission'),
                  ('agy', 'work empty', 'empty-answer'),
                  ('agy', 'work notranscript', 'could not be read'),
+                 # agy succeeded, but its transcript shows no step the
+                 # bridge can read: how the job ran is not known.
+                 ('agy', 'work blanktranscript', 'could not be read'),
+                 ('agy', 'work oddtranscript', 'could not be read'),
                  ('codex', 'work norecord', 'could not be read'),
                  ('codex', 'work empty', 'empty-answer'),
                  ('codex', 'work connectors', 'connectors-on')]
