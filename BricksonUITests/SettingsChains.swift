@@ -80,10 +80,10 @@ nonisolated enum SettingsChains {
     /// kept by passive words, its rows gone.
     static let familySetupAfterCheckIn = "Family Setup, check-in answered"
     /// Settings' first screen reached with Back from Family Setup once its
-    /// check-in was answered, and Family Setup reopened from it: the app
-    /// shows the card's place kept by passive words, but its controls are
-    /// not read, so chains reaching it end there rather than meet the
-    /// card's rows again as if the check-in were still due.
+    /// check-in was answered, and Family Setup reopened from it, which the
+    /// app shows without the card's rows: that is not read, so chains
+    /// reaching it end there rather than meet the card's rows again as if
+    /// the check-in were still due.
     static let rootAfterCheckIn = "Settings, check-in answered"
     static let familySetupReopened = "Family Setup, reopened once the check-in was answered"
     /// The first step opened with the check-in card's Go Through Setup
@@ -375,9 +375,10 @@ nonisolated enum SettingsChains {
     /// leads into it and what it meets there, so that the same control
     /// met any other way, and anything else, still fails.
     enum OpenHazard: String, CaseIterable, Sendable {
-        /// A look held on the second step's Next meets a control of the
-        /// voice step that Next opens: a speed or a voice chosen, or a
-        /// sample played.
+        /// A look held on the second step's Next meets a speed, or Hear or
+        /// Use on a voice, on the voice step that Next opens: a speed or a
+        /// voice chosen, or a sample played. Personal Voice's buttons
+        /// there are not named.
         case theVoiceUnderNext
         /// A look held on the voice step's Next meets Open Dwell Control
         /// Settings on the step that Next opens, which leaves Brickson.
@@ -397,7 +398,10 @@ nonisolated enum SettingsChains {
         let seconds = [secondStep, secondStepFromCheckIn, secondStepAfterCheckIn]
         let voiceSteps = [laterSteps[0], laterStepsFromCheckIn[0], laterStepsAfterCheckIn[0]]
         let turnOnSteps = [laterSteps[1], laterStepsFromCheckIn[1], laterStepsAfterCheckIn[1]]
-        if seconds.contains(before.state), voiceSteps.contains(hazard.state) { return .theVoiceUnderNext }
+        // A speed, or Hear or Use on a voice: what CI found there.
+        let name = hazard.control.name
+        let speedOrVoice = name.lowercased().hasSuffix("normal speed") || name.hasPrefix("Hear ") || name.hasPrefix("Use ")
+        if seconds.contains(before.state), voiceSteps.contains(hazard.state), speedOrVoice { return .theVoiceUnderNext }
         if voiceSteps.contains(before.state), turnOnSteps.contains(hazard.state), hazard.control.name == openDwellControlSettings {
             return .theDwellLinkUnderNext
         }

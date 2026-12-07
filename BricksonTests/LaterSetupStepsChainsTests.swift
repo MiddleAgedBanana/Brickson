@@ -292,8 +292,10 @@ struct LaterSetupStepsChainsTests {
     }
 
     /// Fails if a hazard other than the three recorded as open is named as
-    /// one, so it would no longer fail `SettingsOnHomeTests`: the same
-    /// controls met another way (a speed through the voice step's own
+    /// one, so it would no longer fail `SettingsOnHomeTests`: a control of
+    /// the voice step CI did not find under Next (Personal Voice asked
+    /// about, or opened in the Settings app), the same controls met
+    /// another way (a speed through the voice step's own
     /// choice, a speed through Back on the step after it, Open Dwell
     /// Control Settings through Back on the step after it, a check-in row
     /// through Back on the first step or through Done on a summary that
@@ -331,6 +333,11 @@ struct LaterSetupStepsChainsTests {
                 (SettingsChains.laterStepsFromCheckIn[3], next, .navigates), (SettingsChains.familySetup, SettingsChains.checkInNotNow, .changesData),
             ]),
             chain([(SettingsChains.firstStep, next, .navigates), (SettingsChains.secondStep, "restBoardCategory", .changesData)]),
+            chain([(SettingsChains.secondStep, next, .navigates), (SettingsChains.thirdStep, SettingsChains.askPersonalVoice, .changesData)]),
+            chain([
+                (SettingsChains.secondStep, next, .navigates),
+                (SettingsChains.thirdStep, SettingsChains.openPersonalVoiceSettings, .leavesBrickson),
+            ]),
             chain([(SettingsChains.laterSteps[1], next, .navigates), (SettingsChains.laterSteps[2], SettingsChains.openDwellControlSettings, .leavesBrickson)]),
         ]
         #expect(others.map { SettingsChains.openHazard(of: $0) } == Array(repeating: nil, count: others.count))
