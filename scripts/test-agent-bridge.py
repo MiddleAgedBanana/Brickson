@@ -350,6 +350,10 @@ if entry['tool'] == 'codex':
     print(json.dumps({'type': 'thread.started', 'thread_id': thread}))
     if canary:  # as codex-cli 0.174.0 records the check's one command
         kind = os.environ.get('STUB_CANARY', 'refused')
+        # STUB_CANARY_IN: only a check in the folder of that name goes so.
+        if os.environ.get('STUB_CANARY_IN', os.path.basename(opt('-C'))) != \
+                os.path.basename(opt('-C')):
+            kind = 'refused'
         with open(opt('-o'), 'w') as out:
             out.write('The command was blocked.\n')
         lines = [{'type': 'session_meta', 'payload': {'id': thread}},
@@ -2614,6 +2618,14 @@ class BridgeTests(unittest.TestCase):
             hooks.write_text(hooks.read_text() + '\n')
             self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
             self.assertEqual(len(checks()), 4)
+        with self.subTest('checked again after the checkout\'s own Codex settings change'):
+            # Codex reads .codex in the checkout a job runs in, and, for a
+            # linked worktree, in the main checkout.
+            for number, top in enumerate((self.worktree, self.owner)):
+                (top / '.codex').mkdir()
+                (top / '.codex' / 'hooks.json').write_text('{"hooks": {}}\n')
+                self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+                self.assertEqual(len(checks()), 5 + number)
         result = self.bridge('status')
         self.assertIn('codex guard hook: ~/.codex/hooks/brickson_guard_adapter.py; refuses `git '
                       'add -A` when asked; Codex was seen refusing it', result.stdout)
@@ -2630,11 +2642,11 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn(words, result.stderr)
                 self.assertNotIn('Job folder', result.stdout)
                 self.assertEqual(len(self.calls()), jobs)
-                self.assertEqual(len(checks()), 5 + number)
+                self.assertEqual(len(checks()), 7 + number)
         with self.subTest('a failed check is never kept'):
-            self.assertIn('Codex\'s hook settings changed since', self.bridge('status').stdout)
+            self.assertIn('Codex\'s hook settings here changed since', self.bridge('status').stdout)
             self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
-            self.assertEqual(len(checks()), 8)
+            self.assertEqual(len(checks()), 10)
 
     def test_a_codex_job_waits_for_codex_quota(self):
         # Codex reports its limits only inside a session, so the bridge
@@ -2687,6 +2699,46 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 [call] = self.calls()
                 self.assertIn(f'mcp_servers.local-{kind}.enabled=false', call['argv'])
+
+    def test_a_write_job_checks_its_new_worktree_and_undoes_it_when_refused(self):
+        # Codex reads settings from the checkout a job runs in (its own
+        # .codex, and the main checkout's for a linked worktree), so a write
+        # job's checks run again in its new worktree. When one refuses, the
+        # worktree and branch go, so the topic can be handed off again.
+        folder = self.home / 'code' / 'brickson-codex-undo'
+        hook_checks = lambda: [json.loads(line) for line in self.log.read_text().splitlines()
+                               if 'agent-bridge hook check' in line]
+
+        def undone(result, words):
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn(words, result.stderr)
+            self.assertFalse(folder.exists())
+            self.assertEqual(self.git_out(self.owner, 'branch', '--list', 'codex/undo'), b'')
+            self.assertEqual(self.calls(), [])
+
+        with self.subTest('a server only the starting checkout has'):
+            undone(self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'undo',
+                               '--mcp', 'local-srv', cwd=self.worktree,
+                               env={'STUB_LOCAL_SERVER': f'{self.worktree.name}=local-srv',
+                                    'STUB_MODE': 'work'}),
+                   'the brief names MCP servers Codex does not have')
+        with self.subTest('Codex not running its hook in the new worktree'):
+            # The starting checkout's own Codex settings differ from the new
+            # worktree's, so a pass there says nothing about the job's.
+            (self.worktree / '.codex').mkdir()
+            (self.worktree / '.codex' / 'config.toml').write_text('[features]\nhooks = true\n')
+            undone(self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'undo',
+                               cwd=self.worktree,
+                               env={'STUB_MODE': 'work', 'STUB_CANARY': 'ran',
+                                    'STUB_CANARY_IN': folder.name}),
+                   'Codex ran `git add -A --dry-run`')
+            last = hook_checks()[-1]['argv']
+            self.assertEqual(last[last.index('-C') + 1], str(folder))
+        with self.subTest('handed off again'):
+            result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'undo',
+                                 cwd=self.worktree, env={'STUB_MODE': 'work'})
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(len(self.calls()), 1)
 
     def test_status_names_what_is_installed(self):
         result = self.bridge('status')

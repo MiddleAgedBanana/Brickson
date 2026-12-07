@@ -115,6 +115,9 @@ OWNER_CHECKOUT = '~/code/brickson'
 CODEX_FOLDER = '~/code/brickson-codex-{topic}'
 CODEX_HOOKS = '~/.codex/hooks.json'
 CODEX_CONFIG = '~/.codex/config.toml'
+CODEX_REQUIREMENTS = '~/.codex/requirements.toml'
+# Codex's system settings, which can add hooks or allow only managed ones.
+CODEX_SYSTEM = ('/etc/codex/hooks.json', '/etc/codex/config.toml', '/etc/codex/requirements.toml')
 CODEX_SESSIONS = '~/.codex/sessions'
 # What a Codex job never has unless it asks: Codex features that reach the
 # owner's accounts, screen or browser, or carry memories between jobs.
@@ -1595,20 +1598,38 @@ def codex_preflight(args, checkout):
     if problem:
         raise Stop(f'Codex\'s guard hook: {problem}')
     codex_runs_its_hook(checkout, model, levels[0], servers)
-    return model, effort, servers
+    return model, effort, servers, levels[0]
 
 
-def codex_hook_settings():
-    """One hash of what decides whether Codex runs its guard hook:
-    hooks.json; all of Codex's config.toml, where Codex keeps which hooks
-    the owner has trusted and whether hooks are on at all (the whole file,
-    because which settings turn hooks off is Codex's to decide, and
-    because reading TOML needs Python 3.11); Codex's version; the
-    adapter; and CODEX_HOME, which moves Codex's settings elsewhere. When
-    any of them changes, Codex may run without the hook, so the bridge
-    checks again."""
+def codex_layers(checkout):
+    """The project folders whose .codex settings Codex reads for a job run
+    in checkout (its top, where the job starts): the checkout's own and,
+    for a linked worktree, the main checkout's, from which Codex can read
+    hooks too (Codex's hooks documentation, 2026-12-07)."""
+    top = Path(checkout).resolve()
+    common = Path(git(top, 'rev-parse', '--path-format=absolute', '--git-common-dir')).resolve()
+    return [top] + ([common.parent] if common.name == '.git' and common.parent != top else [])
+
+
+def codex_hook_settings(checkout):
+    """One hash of what decides whether Codex runs its guard hook in
+    checkout: every hooks.json, config.toml and requirements.toml Codex
+    reads (the system's in /etc/codex, the owner's, and the checkout's
+    project layers, codex_layers), whole, because which settings turn
+    hooks off is Codex's to decide (and reading TOML needs Python 3.11);
+    the owner's config.toml also holds which hooks the owner has trusted.
+    Then Codex's version; the adapter; and CODEX_HOME, which moves Codex's
+    settings elsewhere. When any of them changes, Codex may run without
+    the hook, so the bridge checks again. Files are named by their place,
+    not their path, so two checkouts with the same settings share a pass."""
     parts = [os.environ.get('CODEX_HOME', '')]
-    for path, name in ((CODEX_HOOKS, 'hooks.json'), (CODEX_CONFIG, 'config.toml')):
+    files = [(path, path) for path in CODEX_SYSTEM]
+    files += [(CODEX_HOOKS, 'hooks.json'), (CODEX_CONFIG, 'config.toml'),
+              (CODEX_REQUIREMENTS, 'requirements.toml')]
+    files += [(str(layer / '.codex' / name), f'project layer {number} {name}')
+              for number, layer in enumerate(codex_layers(checkout))
+              for name in ('hooks.json', 'config.toml')]
+    for path, name in files:
         try:
             parts.append(hashlib.sha256(Path(os.path.expanduser(path)).read_bytes()).hexdigest())
         except FileNotFoundError:
@@ -1644,7 +1665,7 @@ def codex_runs_its_hook(checkout, model, effort, servers):
     one command the guard refuses (with --dry-run, in a read-only sandbox,
     with everything off, at the job's model's lowest effort), and its own
     record must show the guard's refusal. Only a pass is kept."""
-    settings = codex_hook_settings()
+    settings = codex_hook_settings(checkout)
     seen = codex_hook_seen()
     if seen and seen.get('settings') == settings:
         return
@@ -2192,7 +2213,7 @@ def codex_results(args, out, model, effort, sandbox, final, code):
 def codex_review(args):
     args.mcp, args.write = [], False
     checkout = brickson_checkout(args.worktree or os.getcwd())
-    model, effort, servers = codex_preflight(args, checkout)
+    model, effort, servers, _lowest = codex_preflight(args, checkout)
     hold_checkout(checkout)
     out = job_folder(checkout, 'codex', 'review')
     answer = answer_folder(checkout)
@@ -2213,6 +2234,18 @@ def codex_review(args):
                        {'agent': 'codex', 'kind': 'review', 'read_only': True, **extra}, problems)
 
 
+def undo_worktree(here, folder, branch):
+    """Take away a write job's new worktree and branch when a check made in
+    it refuses the job, so the same topic can be handed off again. What
+    cannot be taken away is named, for a thread to remove."""
+    for command in (('worktree', 'remove', '--force', str(folder)), ('branch', '-D', branch)):
+        try:
+            git(here, *command)
+        except Stop as error:
+            print(f'agent-bridge: could not take away the job\'s new worktree or branch '
+                  f'({error}); remove it by hand', file=sys.stderr)
+
+
 def codex_job(args):
     brief_settings(args)
     branch = folder = None
@@ -2222,7 +2255,7 @@ def codex_job(args):
         here = brickson_checkout(folder if folder.exists() else os.getcwd())
     else:
         here = brickson_checkout(args.worktree or os.getcwd())
-    model, effort, servers = codex_preflight(args, here)
+    model, effort, servers, lowest = codex_preflight(args, here)
     if args.write and not folder.exists():
         git(here, 'fetch', '-q', 'origin', 'main')
         # Made empty, then filled by the bridge's own git from inside it:
@@ -2232,10 +2265,17 @@ def codex_job(args):
         # #108).
         git(here, 'worktree', 'add', '-q', '--no-checkout', '-b', branch, '--no-track',
             str(folder), 'origin/main')
-        git(folder, 'reset', '-q', '--hard')
-        checkout = brickson_checkout(folder)
-        hold_checkout(checkout)
-        servers = codex_servers(args, checkout)  # the new checkout's settings may add some
+        try:
+            git(folder, 'reset', '-q', '--hard')
+            checkout = brickson_checkout(folder)
+            hold_checkout(checkout)
+            # Codex reads the new checkout's own settings, which can add
+            # servers or change how it runs its hooks: checked there too.
+            servers = codex_servers(args, checkout)
+            codex_runs_its_hook(checkout, model, lowest, servers)
+        except Stop:
+            undo_worktree(here, folder, branch)
+            raise
     elif args.write:
         checkout = here
         hold_checkout(checkout)
@@ -2767,12 +2807,13 @@ def status(_args):
         if problem:
             raise Stop(problem)
         seen = codex_hook_seen()
-        if seen and seen.get('settings') == codex_hook_settings():
+        if seen and seen.get('settings') == codex_hook_settings(here):
             return (f'{home_path(adapter)}; refuses `{CANARY}` when asked; Codex was seen '
-                    f'refusing it {seen.get("checked")}, with its hook settings as they are now')
+                    f'refusing it {seen.get("checked")}, with its hook settings as they are now '
+                    'in this checkout')
         return (f'{home_path(adapter)}; refuses `{CANARY}` when asked; Codex\'s hook settings '
-                'changed since Codex was last seen refusing it, or it never was: the next Codex '
-                'job checks first, with one small model call')
+                'here changed since Codex was last seen refusing it, or it never was: the next '
+                'Codex job checks first, with one small model call')
 
     def agy_quota():
         lines = []
