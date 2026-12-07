@@ -46,7 +46,7 @@ each choice and its reason.
 - **A job could not be waited on or read back** except by watching its
   folder by hand.
 
-The real runs then found five faults in the new code, each fixed with a
+The real runs then found six faults in the new code, each fixed with a
 failing test first:
 
 - agy's write jobs still could not commit (above), so the bridge now
@@ -63,6 +63,12 @@ failing test first:
   (`left_running`).
 - A Codex job that named the `xcode` MCP server got none of its tools and
   guessed their names, yet ended `finished`. It now ends `server-missing`.
+- A first, small `codex-review` through the bridge ended
+  `unsafe-settings` with no model confirmed: Codex runs a review in a
+  subagent session of its own, so the session its events name holds no
+  turn. The bridge now reads every subagent session a job starts
+  (`subagent_records`) for the model, settings, tools and refusals, and a
+  field two sessions disagree on fails.
 
 ### What it does now
 

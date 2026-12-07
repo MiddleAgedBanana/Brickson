@@ -125,7 +125,8 @@ the checkout it ran in: `brief.md`, `command.json`, the agent's own output
 - **`outcome`**, one word for how the job ended, and **`ok`**, true only
   for `finished`. `status` says the same in words.
 - **What ran**: `model_ran` and `effort_ran` (Codex) or `models_ran`
-  (agy) come from the agent's own records, not from what was asked.
+  (agy) come from the agent's own records, not from what was asked;
+  for Codex, `record` and `subagent_records` name them.
   `thinking_tokens` and, for agy, `largest_context` (the most one model
   call held, in tokens).
 - **What it did**: `commits` and `changed_files` from git, `refusals`

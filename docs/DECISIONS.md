@@ -8221,12 +8221,13 @@ it.
   agy takes no effort: it is part of the model's name, and agy's
   Orchestrator picks its own models.
 - **What ran is read from the agent's own record.** Codex's session
-  record (model, effort, sandbox, approvals, tool groups, refusals) and
-  agy's transcript (each step's model, thinking, context), over the flags
-  the bridge passed or the agents' event streams: Codex's `--json`
-  events leave out commands run inside its code-mode `exec`, and agy's
-  first event cannot show its agent mode. A record that does not show
-  what was asked is a problem, never a pass.
+  record, with every subagent session it starts (Codex runs a review in
+  one), for the model, effort, sandbox, approvals, tool groups and
+  refusals, and agy's transcript (each step's model, thinking, context),
+  over the flags the bridge passed or the agents' event streams: Codex's
+  `--json` events leave out commands run inside its code-mode `exec`, and
+  agy's first event cannot show its agent mode. A record that does not
+  show what was asked is a problem, never a pass.
 - **Checks before anything starts.** Signed in, quota left, the model
   valid, the brief at most 64 KiB, the guard hook refusing `git add -A`
   when asked; a failure is exit 2 with the reason, before any folder or
