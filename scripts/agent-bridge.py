@@ -905,17 +905,19 @@ def agy_guard_unready(checkout):
     The guard, asked directly, runs the code in agy's folder outside any
     sandbox, so it is asked only when that code is main's: the folder
     clean, at origin/main, with no bytecode cache beside the guard's code,
-    and no job running in it."""
+    and no job running in it. The folder is held first, so no job can
+    change it between these looks and the guard's run (CodeRabbit, on
+    #140)."""
+    try:
+        hold_checkout(checkout)
+    except Stop:
+        return 'a job is running in the folder'
     if changed_files(checkout):
         return 'the folder has uncommitted changes'
     if git(checkout, 'rev-parse', 'HEAD') != git(checkout, 'rev-parse', 'origin/main'):
         return 'the folder is not at origin/main'
     if any(os.path.lexists(checkout / name) for name in GUARD_CACHES):
         return 'a bytecode cache is beside the guard\'s code'
-    try:
-        hold_checkout(checkout)
-    except Stop:
-        return 'a job is running in the folder'
     return None
 
 
@@ -984,6 +986,11 @@ def note_job(folder, agent, kind):
         print(f'agent-bridge: the list of jobs could not be written ({error})', file=sys.stderr)
 
 
+# The hash of each file the bridge wrote in a job folder, by (folder, name),
+# for the record of the job's end (note_end).
+WRITTEN = {}
+
+
 def write_in(out, name, text):
     """Write a whole file into a job folder without following a link the
     agent may have left in its place: the text goes into a new file with a
@@ -993,9 +1000,11 @@ def write_in(out, name, text):
     temp = f'.{name}.{secrets.token_hex(8)}'
     handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644,
                      dir_fd=folder)
-    with os.fdopen(handle, 'w', encoding='utf-8') as file:
-        file.write(text)
+    data = text.encode('utf-8')
+    with os.fdopen(handle, 'wb') as file:
+        file.write(data)
     os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    WRITTEN[str(out), name] = digest(data)
 
 
 def read_answer(path):
@@ -1136,12 +1145,23 @@ class AgentProcesses:
                 self.seen[pid] = table[pid][3]
         return table
 
+    def look_again(self, tries=3):
+        """look(), tried again when ps cannot be read: a reading that fails
+        once must not leave a command running unstopped (CodeRabbit, on
+        #140)."""
+        for left in range(tries - 1, -1, -1):
+            table = self.look()
+            if table is not None or not left:
+                return table
+            time.sleep(0.2)
+
     def stop(self, grace=5):
         """Stop every process seen that still runs, and anything now below
-        it, TERM then KILL. Returns summary.json's left_running."""
+        it, TERM then KILL. Returns summary.json's left_running, which calls
+        a command stopped only once a reading of ps shows it gone."""
         names = {}
         for sig in (signal.SIGTERM, signal.SIGKILL):
-            table = self.look()
+            table = self.look_again()
             if table is None:
                 break
             targets = self.live(table) - {self.root}  # the agent's group is stop_group's
@@ -1155,13 +1175,23 @@ class AgentProcesses:
                     pass
             deadline = time.monotonic() + grace
             while time.monotonic() < deadline:
-                table = process_table()
-                if table is None or not self.live(table) & targets:
+                reading = process_table()
+                if reading is not None and not self.live(reading) & targets:
                     break
                 time.sleep(0.2)
-        note = (f'{len(names)} process{"es" if len(names) > 1 else ""} it started still ran '
-                f'when it ended, and were stopped: {", ".join(sorted(set(names.values())))}'
-                if names else 'none')
+        table = self.look_again() if names else None
+        unseen = set(names) if table is None else self.live(table) & set(names)
+        ended = sorted({names[pid] for pid in names if pid not in unseen})
+        notes = []
+        if ended:
+            count = len(names) - len(unseen)
+            notes.append(f'{count} process{"es" if count > 1 else ""} it started still ran when '
+                         f'it ended, and were stopped: {", ".join(ended)}')
+        if unseen:
+            notes.append(f'{len(unseen)} process{"es" if len(unseen) > 1 else ""} it started '
+                         f'still ran when it ended and were sent a stop, but were not seen to '
+                         f'end: {", ".join(sorted({names[pid] for pid in unseen}))}')
+        note = '; '.join(notes) or 'none'
         if self.unread:
             note += ('; the bridge could not read the process list at some point (ps failed), '
                      'so a command the agent started may still run')
@@ -1356,15 +1386,18 @@ def digest(data):
 
 def note_end(out, text):
     """Record that the bridge itself wrote out's summary and final
-    message: its folder and both files' hashes. A record that cannot be
-    written leaves the job unconfirmed for `result` and `wait`, which say
-    so; it never makes it look done."""
+    message: its folder and both files' hashes, of what the bridge wrote
+    (WRITTEN), never of a later reading, which a command the bridge missed
+    could have replaced (CodeRabbit, on #140); none for a final message it
+    never wrote. A record that cannot be written leaves the job
+    unconfirmed for `result` and `wait`, which say so; it never makes it
+    look done."""
     try:
         path = end_record(out)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({'folder': str(Path(out).resolve()),
                                     'summary_sha256': digest(text.encode()),
-                                    'result_sha256': digest(read_unlinked(Path(out) / 'result.md'))}))
+                                    'result_sha256': WRITTEN.get((str(out), 'result.md'))}))
     except OSError as error:
         print(f'agent-bridge: the record that this job ended could not be written ({error})',
               file=sys.stderr)
@@ -1400,6 +1433,8 @@ def read_brief(path):
     except UnicodeDecodeError as error:
         raise Stop(f'the brief is not UTF-8 text ({error})')
     front = {}
+    if text.startswith('---\r\n'):  # saved with Windows line breaks (CodeRabbit, on #140)
+        text = text.replace('\r\n', '\n')
     if text.startswith('---\n'):
         end = text.find('\n---\n', 3)
         if end < 0:
@@ -1576,11 +1611,13 @@ def choose_codex_model(args):
     return args.model, effort, levels
 
 
-def codex_servers(args, checkout=None):
+def codex_servers(args, checkout=None, named=True):
     """The MCP servers Codex would start in checkout from its settings,
     which a job turns off unless its brief names them (CODEX_OFF already
     turns off the ones apps and plugins bring). Asked in the checkout the
-    job runs in, whose own settings can add servers."""
+    job runs in, whose own settings can add servers; with named False,
+    the servers the brief names are looked for later, in the checkout the
+    job runs in (CodeRabbit, on #140)."""
     off = [part for feature in ('apps', 'plugins') for part in ('--disable', feature)]
     said = run_quiet(['codex', *off, 'mcp', 'list', '--json'], cwd=checkout)
     try:
@@ -1594,7 +1631,7 @@ def codex_servers(args, checkout=None):
     if odd:
         raise Stop(f'Codex has an MCP server whose name the bridge cannot turn off safely '
                    f'({", ".join(odd)})')
-    unknown = [name for name in args.mcp if name not in names]
+    unknown = [name for name in args.mcp if name not in names] if named else []
     if unknown:
         raise Stop(f'the brief names MCP servers Codex does not have ({", ".join(unknown)}); it '
                    f'has {", ".join(names) or "none"}')
@@ -1628,7 +1665,17 @@ def codex_preflight(args, checkout):
     if problem:
         raise Stop(problem)
     model, effort, levels = choose_codex_model(args)
-    servers = codex_servers(args, checkout)
+    # A write job's branch starts from origin/main, where its own settings
+    # are read: the servers its brief names are looked for there.
+    servers = codex_servers(args, checkout, named=not getattr(args, 'write', False))
+    codex_guard_answers(checkout)
+    codex_runs_its_hook(checkout, model, levels[0], servers)
+    return model, effort, servers, levels[0]
+
+
+def codex_guard_answers(checkout):
+    """Stop unless Codex's guard hook is installed and the guard, asked
+    directly in checkout as the hook asks it, refuses CANARY by its rule."""
     adapter = codex_guard_adapter()
     if adapter is None:
         raise Stop(f'Codex\'s guard hook is not in ~/.codex/hooks.json (a PreToolUse hook for '
@@ -1637,8 +1684,18 @@ def codex_preflight(args, checkout):
     problem = guard_refuses(adapter, 'codex', checkout)
     if problem:
         raise Stop(f'Codex\'s guard hook: {problem}')
-    codex_runs_its_hook(checkout, model, levels[0], servers)
-    return model, effort, servers, levels[0]
+
+
+def codex_checks_where_it_runs(args, checkout, model, lowest):
+    """The checks made again in a write job's checkout once it is at the
+    latest origin/main: Codex reads that checkout's own settings, which can
+    add servers or change how it runs its hook, and its hook runs that
+    checkout's guard code, which a kept pass of the hook check does not
+    cover (Greptile and cubic, on #140). Returns the servers."""
+    servers = codex_servers(args, checkout)
+    codex_guard_answers(checkout)
+    codex_runs_its_hook(checkout, model, lowest, servers)
+    return servers
 
 
 def codex_layers(checkout):
@@ -1754,7 +1811,9 @@ def codex_runs_its_hook(checkout, model, effort, servers):
     finally:
         shutil.rmtree(answer, ignore_errors=True)
     where = home_path(out)
-    if interrupted:
+    # A stop during the clean-up after Codex ended is noted, not raised
+    # (run()): no job starts after either (CodeRabbit, on #140).
+    if interrupted or STOPS:
         raise Stop('the bridge was told to stop while Codex checked its guard hook')
     thread = read_codex_stream(out / 'output.txt')['thread']
     path = codex_record(thread)
@@ -2347,10 +2406,7 @@ def codex_job(args):
             git(folder, 'reset', '-q', '--hard')
             checkout = brickson_checkout(folder)
             hold_checkout(checkout)
-            # Codex reads the new checkout's own settings, which can add
-            # servers or change how it runs its hooks: checked there too.
-            servers = codex_servers(args, checkout)
-            codex_runs_its_hook(checkout, model, lowest, servers)
+            servers = codex_checks_where_it_runs(args, checkout, model, lowest)
         except Stop:
             undo_worktree(here, folder, branch)
             raise
@@ -2362,11 +2418,9 @@ def codex_job(args):
         held = [held] if held else ['--detach', git(checkout, 'rev-parse', 'HEAD')]
         start_branch(checkout, branch)
         try:
-            # The branch starts from the latest origin/main, whose own Codex
-            # settings can differ from those just checked: checked again,
-            # as in a new worktree (Greptile, on #140).
-            servers = codex_servers(args, checkout)
-            codex_runs_its_hook(checkout, model, lowest, servers)
+            # The branch starts from the latest origin/main, whose Codex
+            # settings and guard code can differ from those just checked.
+            servers = codex_checks_where_it_runs(args, checkout, model, lowest)
         except Stop:
             undo_branch(checkout, held, branch)
             raise
@@ -2762,8 +2816,10 @@ def agy_job(args):
                    '"Setting up the agy folder", shows')
     checkout = brickson_checkout(folder, agy=True)
     slug, level, display = agy_preflight(args, checkout)
-    project = agy_project(checkout)
     hold_checkout(checkout)
+    # Read while the folder is held, so a project an earlier job made is
+    # seen (CodeRabbit, on #140).
+    project = agy_project(checkout)
     guard = agy_guard_snapshot(checkout)
     require_clean(checkout)  # the folder is shared by every agy job
     branch = f'antigravity/{args.branch}' if args.write else None
@@ -3033,10 +3089,26 @@ def job_state(folder, pid=None):
     """How a job stands: its outcome once the bridge has recorded its end
     for the files that are there (ended_files), running while the bridge
     runs, or else not done, saying why."""
+    return job_standing(folder, pid)[0]
+
+
+def job_standing(folder, pid=None):
+    """(job_state, the end files it was decided from or None), so what is
+    said of a job and what is shown of it come from one reading
+    (CodeRabbit, on #140). The end files are read again once the bridge is
+    seen gone, since it records the end before it exits."""
     ended = ended_files(folder)
+    running = ended is None and pid is not None and alive(pid)
+    if ended is None and not running:
+        ended = ended_files(folder)
     if ended is not None:
-        return outcome_of(ended[0])
-    if pid is not None and alive(pid):
+        return outcome_of(ended[0]), ended
+    return job_unended(folder, running), None
+
+
+def job_unended(folder, running):
+    """How a job whose end the bridge has not recorded stands."""
+    if running:
         return 'running'
     if not folder.is_dir():  # a write job's worktree, removed once read
         return 'its folder is gone: removed after the job, so nothing of it can be read'
@@ -3061,10 +3133,18 @@ def find_job(name):
             if Path(entry['folder']).resolve() == path:
                 return path, entry.get('pid')
         return path, None
-    for entry in reversed(job_entries()):
+    found = {}  # the latest entry for each folder of that name
+    for entry in job_entries():
         folder = Path(entry['folder'])
         if folder.name == name or str(folder) == name:
-            return folder, entry.get('pid')
+            found[str(folder)] = (folder, entry.get('pid'))
+    # Jobs of one kind started in the same second in two checkouts share a
+    # name: the full path tells them apart (CodeRabbit, on #140).
+    if len(found) > 1:
+        raise Stop(f'{len(found)} jobs are named {name} (' + ', '.join(sorted(found)) + '); '
+                   'give the full path `--background` printed')
+    if found:
+        return next(iter(found.values()))
     raise Stop(f'no job named {name}; `python3 scripts/agent-bridge.py jobs` lists them')
 
 
@@ -3076,9 +3156,9 @@ def jobs(_args):
 def show_result(folder, pid):
     """Print a job's summary and final message; exit 0 when it finished,
     1 when it ended otherwise, 3 while it runs."""
-    ended = ended_files(folder)  # read once: what is shown is what was checked
+    state, ended = job_standing(folder, pid)  # what is shown is what was checked
     if ended is None:
-        print(f'{folder}: {job_state(folder, pid)}')
+        print(f'{folder}: {state}')
         return 3
     summary, result = (part.decode('utf-8', errors='replace') if part is not None else ''
                        for part in ended)
