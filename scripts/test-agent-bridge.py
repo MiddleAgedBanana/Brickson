@@ -327,6 +327,12 @@ if entry['tool'] == 'codex':
                      'approval_policy': setting('approval_policy'),
                      'sandbox_policy': {'type': sandbox}}},
                  {'type': 'response_item', 'payload': {'type': 'custom_tool_call', 'name': 'exec'}}]
+        if 'blocked' in mode:  # as codex-cli 0.174.0 records a refused command
+            lines.append({'type': 'response_item', 'payload': {
+                'type': 'custom_tool_call_output', 'output': [
+                    {'type': 'input_text', 'text': 'Script failed\nOutput:\n'},
+                    {'type': 'input_text', 'text': 'Script error:\nCommand blocked by PreToolUse '
+                     'hook: Stage only your own changes: name each path. Command: git add -A'}]}})
         groups = os.environ.get('STUB_GROUPS') or ('mcp__gmail' if 'connectors' in mode else '')
         if groups:
             lines.append({'type': 'response_item', 'payload': {
@@ -343,7 +349,7 @@ if entry['tool'] == 'codex':
         print(json.dumps({'type': 'error', 'message': "You've hit your usage limit."}))
         print(json.dumps({'type': 'turn.failed', 'error': {'message': "You've hit your usage limit."}}))
         sys.exit(1)
-    if 'blocked' in mode:
+    if 'blocked' in mode and 'quiet' not in mode:  # Codex's own log line
         print('ERROR codex_core::tools::router: error=Command blocked by PreToolUse hook: '
               'Stage only your own changes', file=sys.stderr)
     print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 10, 'output_tokens': 2}}))
@@ -424,6 +430,18 @@ if 'notranscript' not in mode:  # agy's own record, with the model each step ran
     steps = [{'step_index': 0, 'type': 'USER_INPUT', 'status': 'DONE'}]
     steps += [{'step_index': number, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': name}
               for number, name in enumerate(ran, 1)]
+    if 'bypass' in mode or 'denied' in mode:
+        # As agy 1.5.25 writes it: the call's arguments as text, then one
+        # step for each call's result. In auto mode the command ran
+        # (2026-12-07); in the bridge's modes asking ended the run.
+        calls = [{'name': 'run_command', 'args': {'BypassSandbox': 'false', 'CommandLine': '"ls"'}},
+                 {'name': 'run_command', 'args': {'BypassSandbox': 'true',
+                                                  'CommandLine': '"touch ~/x"'}}]
+        steps += [{'step_index': len(steps), 'type': 'PLANNER_RESPONSE', 'status': 'DONE',
+                   'model': ran[0], 'tool_calls': calls},
+                  {'step_index': len(steps) + 1, 'type': 'GENERIC', 'status': 'DONE'},
+                  {'step_index': len(steps) + 2, 'type': 'GENERIC',
+                   'status': 'DONE' if 'bypass' in mode else 'ERROR'}]
     with open(os.path.join(logs, 'transcript.jsonl'), 'w') as transcript:
         transcript.write(''.join(json.dumps(step) + '\n' for step in steps))
 sys.exit(1 if 'agyerror' in mode else 3 if 'fail' in mode else 0)
@@ -737,10 +755,20 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
     def test_codex_refusals_are_reported(self):
-        result = self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': 'blocked'})
-        summary = json.loads((self.job_folder(result) / 'summary.json').read_text())
-        self.assertEqual(len(summary['refusals']), 1)
-        self.assertIn('Stage only your own changes', summary['refusals'][0])
+        # Codex's record of the session is read first: one refusal, counted
+        # once, even without Codex's own log line (whose form is Codex's
+        # internal business), and from that line when there is no record.
+        for mode in ('blocked', 'blocked quiet', 'blocked norecord'):
+            with self.subTest(mode):
+                result = self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': mode})
+                summary = self.summary(result)
+                self.assertEqual(len(summary['refusals']), 1, summary['refusals'])
+                self.assertIn('Stage only your own changes', summary['refusals'][0])
+                self.assertEqual(result.returncode, 1)
+                if mode != 'blocked norecord':
+                    self.assertEqual(summary['outcome'], 'refused')
+                    self.assertTrue(summary['refusals'][0].startswith(
+                        'Command blocked by PreToolUse hook'), summary['refusals'])
 
     def test_codex_review_is_read_only_against_the_base(self):
         result = self.bridge('codex-review')
@@ -1006,8 +1034,52 @@ class BridgeTests(unittest.TestCase):
                                 capture_output=True, text=True).stdout.strip()
         self.assertEqual(branch, 'antigravity/docs')
         self.assertIn('branch antigravity/docs', self.calls()[0]['argv'][1])
-        self.assertIn('Commit your', self.calls()[0]['argv'][1])  # agy commits by itself
-        self.assertNotIn('Do not stage or commit', self.calls()[0]['argv'][1])
+        # agy's sandbox keeps git's folder read-only (2026-12-07), as Codex's
+        # does, so the bridge commits its work.
+        self.assertIn('Do not stage or commit', self.calls()[0]['argv'][1])
+        self.assertIn('the bridge commits every changed file outside build/',
+                      self.calls()[0]['argv'][1])
+        self.assertNotIn('Commit your', self.calls()[0]['argv'][1])
+
+    def test_an_agy_write_jobs_work_is_committed_by_the_bridge(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'work',
+                             env={'STUB_MODE': 'work'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'finished')
+        self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
+        self.assertEqual(summary['privacy_check'], 'passed')
+        self.assertEqual(len(summary['commits']), 1)
+        self.assertEqual(summary['changed_files'], [])  # the folder is clean for the next job
+        message = self.git_out(self.agy_folder, 'log', '-1', '--format=%B').decode()
+        self.assertIn('agy final answer', message.splitlines()[0])
+        self.assertIn('docs/new.md', self.head_files(self.agy_folder))
+        self.assertNotIn('docs/old.md', self.head_files(self.agy_folder))
+        # A job that did not finish leaves its work as it is, and says so.
+        result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'broke',
+                             env={'STUB_MODE': 'work fail'})
+        self.assertEqual(result.returncode, 1)
+        summary = self.summary(result)
+        self.assertTrue(summary['bridge_commit'].startswith('not committed: agy failed (exit 3)'),
+                        summary)
+        self.assertEqual(summary['commits'], [])
+
+    def test_an_agy_job_that_ran_a_command_outside_its_sandbox_is_not_committed(self):
+        # Work made by a command nothing confined is left for a thread to
+        # read, never committed as though the job had kept its rules.
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'outside',
+                             env={'STUB_MODE': 'work bypass'})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'unsafe-settings')
+        self.assertTrue(summary['bridge_commit'].startswith('not committed: '), summary)
+        self.assertIn('unsafe-settings', summary['bridge_commit'])
+        self.assertEqual(summary['commits'], [])
+        self.assertIn(b'docs/new.md', self.git_out(self.agy_folder, 'status', '--porcelain'))
 
     # Both ----------------------------------------------------------------------
 
@@ -2332,6 +2404,7 @@ class BridgeTests(unittest.TestCase):
         self.install_agy_hook()
         cases = [('', 'finished', 0, None),
                  ('denied', 'ended-by-permission', 1, 'asked for a permission nobody can give'),
+                 ('bypass', 'unsafe-settings', 1, 'agy ran 1 command outside its terminal sandbox'),
                  ('nothink', 'no-thinking', 1, 'gemini-4-neon-high used no thinking tokens'),
                  ('agyerror', 'quota-exhausted', 1, 'RESOURCE_EXHAUSTED: quota exceeded'),
                  ('mcp', 'connectors-on', 1, 'agy ran 1 MCP tool calls'),
@@ -2351,6 +2424,8 @@ class BridgeTests(unittest.TestCase):
                                  summary['status'])
                 if words:
                     self.assertIn(words, summary['status'])
+                self.assertEqual(summary['unsandboxed_commands'], None if mode == 'notranscript'
+                                 else 1 if mode == 'bypass' else 0)
                 if mode == 'agyerror':  # a failure says nothing more about thinking or answers
                     self.assertNotIn('thinking', summary['status'])
                     self.assertNotIn('final message', summary['status'])
@@ -2408,7 +2483,7 @@ class BridgeTests(unittest.TestCase):
         summary = self.summary(result)
         self.assertEqual((summary['outcome'], summary['privacy_check']), ('privacy-check', 'failed'))
         self.assertIn('never push them as they are', summary['status'])
-        report = (self.job_folder(result) / 'privacy-check.txt').read_text()
+        report = (self.job_folder(result) / 'privacy-check-branch.txt').read_text()
         self.assertNotIn('Zorblatt', report)  # it says where and what kind, never the words
 
     def test_jobs_result_and_wait_read_a_jobs_folder(self):

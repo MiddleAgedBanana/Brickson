@@ -204,8 +204,8 @@ The job:
 READ_ONLY = """- This job is read-only. Do not create, change or delete any file, and run
   no command that changes anything (no git add, commit, checkout or stash);
   the sandbox refuses every write in this folder. Answer in your final message."""
-WRITE_CODEX = """- You are on branch {branch}, made from the latest origin/main.
-  Do not stage or commit: Codex's sandbox keeps git's folder read-only.
+WRITE = """- You are on branch {branch}, made from the latest origin/main.
+  Do not stage or commit: your sandbox keeps git's folder read-only.
   Leave your work uncommitted; when the job ends,
   the bridge commits every changed file outside build/ in one commit.
   Begin your final message with one line of at most 72 characters that says
@@ -214,13 +214,6 @@ WRITE_CODEX = """- You are on branch {branch}, made from the latest origin/main.
   checks the commit, then pushes it. Write a failing test first where the
   change has behaviour, and add one docs/log/ record as docs/log/README.md
   describes. Keep any evidence under build/ (ignored by git), never in /tmp."""
-WRITE = """- You are on branch {branch}, made from the latest origin/main. Commit your
-  work there in plain, one-task commits, staging each file by name (never
-  `git add -A`, `-u` or `.`). Do not push or open a pull request: the Claude
-  thread checks your commits, then pushes them. Write a failing test first
-  where the change has behaviour, and add one docs/log/ record as
-  docs/log/README.md describes. Keep any evidence under build/ (ignored by
-  git), never in /tmp."""
 # What each agent can reach in a job, so it does not try what is refused.
 CODEX_PLACE = """- Your commands run in Codex's sandbox. You have no connectors, plugins,
   browser or computer use{servers}; look Apple's APIs up with web search on
@@ -1016,7 +1009,7 @@ STOPS = []  # stops the bridge was given once the agent had ended, or was being 
 def note_stop(signum, _frame):
     """While the bridge commits a Codex job's work, a stop is noted, not
     raised, so git is never cut off half way (a lock left behind) and the
-    job still ends with done; commit_codex_work reads it and commits nothing."""
+    job still ends with done; commit_work reads it and commits nothing."""
     STOPS.append(signum)
 
 
@@ -1358,10 +1351,10 @@ def read_codex_record(path):
     """What Codex's own record (path, from codex_record) says ran: the model, effort, sandbox and
     approval policy of its first turn; how many tools it called, counting
     those inside code mode's `exec`, which the --json events leave out;
-    the MCP and connector tool groups it was offered; and its last usage
-    limits."""
+    the MCP and connector tool groups it was offered; the calls the guard
+    refused, from their outputs; and its last usage limits."""
     found = {'model': None, 'effort': None, 'sandbox': None, 'approval': None,
-             'tool_calls': 0, 'tool_groups': [], 'limits': None}
+             'tool_calls': 0, 'tool_groups': [], 'refusals': [], 'limits': None}
     if path is None or not path.is_file():
         return None
     for line in read_answer(path).splitlines():
@@ -1380,6 +1373,14 @@ def read_codex_record(path):
         elif kind == 'response_item':
             if payload.get('type') in ('function_call', 'custom_tool_call', 'local_shell_call'):
                 found['tool_calls'] += 1
+            if payload.get('type') in ('function_call_output', 'custom_tool_call_output'):
+                output = payload.get('output')
+                text = output if isinstance(output, str) else ''.join(
+                    part.get('text', '') for part in output if isinstance(part, dict)
+                ) if isinstance(output, list) else json.dumps(output)
+                refused = re.search(r'Command blocked by PreToolUse hook[^\n]*', text)
+                if refused:
+                    found['refusals'].append(refused.group(0).strip()[:400])
             if payload.get('type') == 'message' and payload.get('role') == 'developer':
                 for part in payload.get('content') or []:
                     text = part.get('text', '') if isinstance(part, dict) else ''
@@ -1439,7 +1440,7 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
     return extra, problems
 
 
-def commit_message(answer, branch, job):
+def commit_message(answer, branch, job, agent='Codex'):
     """The bridge's commit message for a Codex write job: the first line of
     Codex's final message with Markdown's markers taken off, cut to 72
     characters, as the subject; the rest as the body; and a last line
@@ -1451,7 +1452,7 @@ def commit_message(answer, branch, job):
             subject = line.strip().lstrip('#*_>`- ').rstrip('*_` ').strip()[:72].rstrip()
             body = '\n'.join(lines[number + 1:]).strip()
             break
-    subject = subject or f'Work from Codex on {branch}'
+    subject = subject or f'Work from {agent} on {branch}'
     parts = [subject, body, f'Committed by scripts/agent-bridge.py for job {job}.']
     return '\n\n'.join(part for part in parts if part) + '\n'
 
@@ -1486,10 +1487,11 @@ def privacy_check(checkout, message, commits):
                         else 'the privacy check did not finish in 15 minutes\n'), None
 
 
-def commit_codex_work(checkout, out, branch, answer, run_result, privacy_kept):
-    """After a Codex write job, commit what Codex left uncommitted: its
-    sandbox keeps a worktree's git folder read-only, so it cannot. Only
-    when Codex exited 0; every changed, new or deleted file outside build/,
+def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='Codex'):
+    """After a write job, commit what the agent (Codex or agy) left
+    uncommitted: each one's sandbox keeps git's folder read-only, so it
+    cannot (agy's: proven 2026-12-07). Only when the agent exited 0; every
+    changed, new or deleted file outside build/,
     staged by name and literally, and never a repository or a folder git
     lists as one entry (staged, a repository's own settings would run);
     nothing if the bridge is told to stop (STOPS) first; through the
@@ -1502,12 +1504,12 @@ def commit_codex_work(checkout, out, branch, answer, run_result, privacy_kept):
     A git that cannot be read commits nothing and says so; it never reads
     as nothing to commit.
     Returns summary.json's bridge_commit, and the job's status when the
-    work was not committed although Codex finished."""
+    work was not committed although the agent finished."""
     code, _seconds, interrupted = run_result
     if code != 0 or interrupted:
         how = ('was stopped' if interrupted else 'timed out' if code is None
                else f'failed (exit {code})')
-        return f'not committed: Codex {how}, so its work is left as it is, uncommitted', None
+        return f'not committed: {agent} {how}, so its work is left as it is, uncommitted', None
     try:
         names = sorted({name for _line, path, source in changed_files(checkout)
                         for name in (path, source) if name is not None
@@ -1544,7 +1546,7 @@ def commit_codex_work(checkout, out, branch, answer, run_result, privacy_kept):
     def stopped():
         note = left()
         return ('not committed: the bridge was told to stop before it committed' + note,
-                'stopped: the bridge was told to stop after Codex finished, before it committed; '
+                f'stopped: the bridge was told to stop after {agent} finished, before it committed; '
                 'its work is left uncommitted' + note)
 
     if STOPS:
@@ -1566,7 +1568,7 @@ def commit_codex_work(checkout, out, branch, answer, run_result, privacy_kept):
     if privacy_kept is None or current != privacy_kept:
         return refused(f'the privacy check beside the bridge ({PRIVACY_CHECK}) could not be '
                        'read, or changed during the job, so the work was not checked')
-    message = commit_message(answer, branch, out.name)
+    message = commit_message(answer, branch, out.name, agent)
     try:
         added = True  # a git add that fails may have staged some of them
         git(checkout, '--literal-pathspecs', 'add', '--', *names)
@@ -1629,11 +1631,14 @@ def codex_results(args, out, model, effort, sandbox, final, code):
     session, and the guard's refusals, as summary.json's fields and the
     job's problems."""
     stream = read_codex_stream(out / 'output.txt')
-    refusals = list(dict.fromkeys(
-        stream['refusals'] + [line.strip() for line in read_answer(out / 'stderr.txt').splitlines()
-                              if 'blocked by PreToolUse hook' in line]))
     path = codex_record(stream['thread'])
     record = read_codex_record(path) if path else None
+    # Codex's record holds each refused call's output, once. Codex's own log
+    # line on stderr, whose form is its internal business, counts only when
+    # the record has none.
+    refusals = (record or {}).get('refusals') or list(dict.fromkeys(
+        stream['refusals'] + [line.strip() for line in read_answer(out / 'stderr.txt').splitlines()
+                              if 'blocked by PreToolUse hook' in line]))
     extra, problems = codex_outcome(args, model, effort, sandbox, stream, record, path, final,
                                     refusals, code)
     extra['refusals'] = refusals
@@ -1701,7 +1706,7 @@ def codex_job(args):
         privacy_kept = None
     servers_text = (f', and only these MCP servers: {", ".join(args.mcp)}' if args.mcp
                     else ', and no MCP servers')
-    prompt = brief_text(args, checkout, branch, WRITE_CODEX, CODEX_PLACE.format(servers=servers_text))
+    prompt = brief_text(args, checkout, branch, place=CODEX_PLACE.format(servers=servers_text))
     write_in(out, 'brief.md', prompt)
     sandbox = 'workspace-write' if args.write else 'read-only'
     answer = answer_folder(checkout)
@@ -1727,8 +1732,8 @@ def codex_job(args):
         extra = {'agent': 'codex', 'kind': 'write' if args.write else 'read',
                  'read_only': not args.write, **extra}
         if args.write:  # before finish(), so the summary reads the commit
-            extra['bridge_commit'], problem = commit_codex_work(checkout, out, branch, final,
-                                                                result, privacy_kept)
+            extra['bridge_commit'], problem = commit_work(checkout, out, branch, final, result,
+                                                          privacy_kept)
             if problem:
                 problems.append(('stopped' if problem.startswith('stopped') else 'not-committed',
                                  problem))
@@ -1916,15 +1921,23 @@ def read_agy_stream(path):
 
 def agy_transcript(conversation):
     """agy's own record of the conversation: the models its steps ran on,
-    in order, how many steps carry thinking, and how many were cancelled;
-    with its path. None when there is none."""
+    in order, how many steps carry thinking, how many were cancelled, and
+    how many commands ran outside the terminal sandbox; with its path. None
+    when there is none. A step that calls tools is followed by one step
+    for each call's result, in order (agy 1.5.25). A command agy asks to
+    run outside the sandbox (BypassSandbox) asks for an approval nobody
+    can give in a job, so it never runs in the bridge's modes; auto mode
+    runs it without asking (2026-12-07), so one that ran means the job did
+    not get the mode it was given."""
     if not isinstance(conversation, str) or not AGY_ID.match(conversation):
         return None
     path = (Path(os.path.expanduser(AGY_BRAIN)) / conversation / '.system_generated' / 'logs'
             / 'transcript.jsonl')
     if not path.is_file():
         return None
-    found = {'path': home_path(path), 'models': [], 'thinking_steps': 0, 'canceled_steps': 0}
+    found = {'path': home_path(path), 'models': [], 'thinking_steps': 0, 'canceled_steps': 0,
+             'unsandboxed': 0}
+    asked = []  # for each call of the last step that called tools: whether it bypassed
     for line in read_answer(path).splitlines():
         try:
             step = json.loads(line)
@@ -1938,6 +1951,13 @@ def agy_transcript(conversation):
             found['thinking_steps'] += 1
         if step.get('status') == 'CANCELED':
             found['canceled_steps'] += 1
+        if step.get('type') == 'PLANNER_RESPONSE':
+            calls = step.get('tool_calls') if isinstance(step.get('tool_calls'), list) else []
+            asked = [str(((call.get('args') if isinstance(call, dict) else None) or {})
+                         .get('BypassSandbox')).lower() == 'true' for call in calls]
+        elif asked:
+            if asked.pop(0) and step.get('status') == 'DONE':
+                found['unsandboxed'] += 1
     return found
 
 
@@ -1965,6 +1985,7 @@ def agy_outcome(checkout, slug, level, stream, transcript, stderr, code):
              'models_ran': transcript['models'] if transcript else None,
              'thinking_tokens': thinking,
              'thinking_steps': transcript['thinking_steps'] if transcript else None,
+             'unsandboxed_commands': transcript['unsandboxed'] if transcript else None,
              'conversation': stream['conversation'],
              'transcript': transcript['path'] if transcript else None,
              'usage': usage or None, 'agy_status': result.get('status'),
@@ -1978,6 +1999,11 @@ def agy_outcome(checkout, slug, level, stream, transcript, stderr, code):
     if stream['permission_mode'] != 'proceed-in-sandbox':
         problems.append(('unsafe-settings', f'agy started with permission mode '
                                             f'{stream["permission_mode"]}, not proceed-in-sandbox'))
+    if transcript and transcript['unsandboxed']:
+        count = transcript['unsandboxed']
+        problems.append(('unsafe-settings', f'agy ran {count} command{"s" if count > 1 else ""} '
+                                            'outside its terminal sandbox without asking, which '
+                                            'its mode for this job never allows'))
     ended_well = code == 0 and result.get('status') == 'SUCCESS'
     if not ended_well:
         # A run that did not end well is the problem; what it then left out
@@ -2020,9 +2046,11 @@ def agy_outcome(checkout, slug, level, stream, transcript, stderr, code):
 
 
 def agy_commits_checked(checkout, out, start):
-    """For an agy write job: the privacy check beside the bridge on agy's
-    commits (their files, messages, authors and committers). Returns
-    summary.json's note and a problem, or None."""
+    """For an agy write job: the privacy check beside the bridge on every
+    commit the job left on its branch, agy's own (if its sandbox ever lets
+    it commit) and the bridge's (their files, messages, authors and
+    committers), in privacy-check-branch.txt. Returns summary.json's note
+    and a problem, or None."""
     try:
         head = git(checkout, 'rev-parse', 'HEAD')
     except Stop as error:
@@ -2030,15 +2058,15 @@ def agy_commits_checked(checkout, out, start):
     if not start or head == start:
         return 'no commits', None
     report, code = privacy_check(checkout, '', f'{start}..{head}')
-    write_in(out, 'privacy-check.txt', report)
+    write_in(out, 'privacy-check-branch.txt', report)
     if code == 0:
         return 'passed', None
     if code == 1:
         return 'failed', ('privacy-check', 'the privacy check found personal details in agy\'s '
-                                           'commits, or failed (privacy-check.txt says which): '
+                                           'commits, or failed (privacy-check-branch.txt says which): '
                                            'never push them as they are')
     return 'not run', ('privacy-check', 'the privacy check could not run on agy\'s commits, or has '
-                                        'no private list (privacy-check.txt says why)')
+                                        'no private list (privacy-check-branch.txt says why)')
 
 
 def agy_job(args):
@@ -2060,8 +2088,12 @@ def agy_job(args):
     if cache_problem:
         raise Stop(cache_problem)
     out = job_folder(checkout, 'agy', 'write' if args.write else 'read')
-    prompt = brief_text(args, checkout, branch, WRITE,
-                        AGY_PLACE.format(writes='only inside it' if args.write else 'nothing'))
+    try:  # kept now, to tell whether it changes while the job runs
+        privacy_kept = PRIVACY_CHECK.read_bytes()
+    except OSError:
+        privacy_kept = None
+    prompt = brief_text(args, checkout, branch, place=AGY_PLACE.format(
+        writes='only inside it, outside its git folder' if args.write else 'nothing'))
     write_in(out, 'brief.md', prompt)
     settings = agy_settings(checkout, args.write)
     seconds = max(60, int(args.timeout * 60))
@@ -2104,6 +2136,25 @@ def agy_job(args):
             extra['project'] = None
             problems.append(('unsafe-settings', str(error)))
         if args.write:
+            # The bridge commits what agy left, then checks every commit on
+            # the branch, agy's own included. Never after a job that changed
+            # the guard's code (the folder keeps the put-back as a change, so
+            # the next job is refused until a thread has read it) or ran
+            # with settings the bridge does not allow, such as a command
+            # outside its sandbox: work nothing confined is left as it is.
+            held = sorted({kind for kind, _text in filter(None, problems)
+                           if kind in ('guard-changed', 'unsafe-settings')})
+            if held:
+                extra['bridge_commit'] = (f'not committed: the job ended {" and ".join(held)}, '
+                                          'so its work is left as it is, uncommitted, for a '
+                                          'thread to read')
+            else:
+                extra['bridge_commit'], problem = commit_work(
+                    checkout, out, branch, str((stream['result'] or {}).get('response') or ''),
+                    result, privacy_kept, agent='agy')
+                if problem:
+                    problems.append(('stopped' if problem.startswith('stopped')
+                                     else 'not-committed', problem))
             extra['privacy_check'], problem = agy_commits_checked(checkout, out, before['head'])
             problems.append(problem)
             extra['fetch'] = f'git fetch {AGY_FOLDER} {branch}'
