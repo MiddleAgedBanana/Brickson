@@ -87,6 +87,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 ADAPTER = 'brickson_guard_adapter.py'
@@ -105,6 +106,7 @@ AGY_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 OWNER_CHECKOUT = '~/code/brickson'
 CODEX_FOLDER = '~/code/brickson-codex-{topic}'
 CODEX_HOOKS = '~/.codex/hooks.json'
+CODEX_CONFIG = '~/.codex/config.toml'
 CODEX_SESSIONS = '~/.codex/sessions'
 # What a Codex job never has unless it asks: Codex features that reach the
 # owner's accounts, screen or browser, or carry memories between jobs.
@@ -113,6 +115,12 @@ CODEX_OFF = ('apps', 'plugins', 'computer_use', 'browser_use', 'in_app_browser',
 SERVER = re.compile(r'^[A-Za-z0-9_-]{1,64}$')  # an MCP server name -c can carry
 BRIEF_LIMIT = 64 * 1024  # bytes; a longer brief is refused, never cut
 CANARY = 'git add -A'  # a call the guard refuses everywhere, whatever the checkout's settings
+# The rule the guard names when it refuses CANARY. A refusal without it is
+# not the guard's: an adapter that cannot run the guard refuses every call.
+CANARY_RULE = 'Stage only your own changes'
+HARMLESS = 'git status'  # a call the guard lets through
+HOOK_CHECK = 'agent-bridge hook check'  # names the bridge's check in its prompt to Codex
+HOOK_CHECK_MINUTES = 3
 CACHE = '~/.cache/brickson-agent-bridge'  # background logs and the list of jobs
 PREFLIGHT_SECONDS = 60
 TOPIC = re.compile(r'^[a-z0-9][a-z0-9-]{0,48}$')
@@ -420,42 +428,69 @@ def codex_guard_adapter():
 
 
 def guard_refuses(adapter, form, checkout):
-    """None when the guard hook's adapter, asked directly, refuses CANARY
-    in checkout, as the agent's hook would ask it; otherwise what went
-    wrong. agy 1.5.25 lets a tool run when its hook fails, times out or
-    answers what it cannot read, and Codex always has: a hook that cannot
-    run is no guard. The adapter runs with the same `python3` the hook
-    command names, from the same PATH, within the time the adapter allows
-    itself (20 s, under the hook's 30)."""
-    if form == 'codex':
-        call = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
-                'tool_input': {'command': CANARY}, 'cwd': str(checkout),
-                'session_id': 'agent-bridge-guard-check'}
-    else:
-        call = {'toolCall': {'name': 'run_command',
-                             'args': {'CommandLine': CANARY, 'Cwd': str(checkout)}},
-                'workspacePaths': [str(checkout)]}
-    try:
-        answer = subprocess.run(['python3', str(adapter), '--format', form], input=json.dumps(call),
-                                capture_output=True, text=True, timeout=25, cwd=str(checkout),
-                                env=plain_environment())
-    except subprocess.TimeoutExpired:
-        return 'the guard hook took longer than 25 s, and an agent lets a call run when it does'
-    except OSError as error:
-        return f'the guard hook could not run ({error})'
-    try:
-        said = json.loads(answer.stdout) if answer.stdout.strip() else {}
-    except ValueError:
-        said = {}
-    if form == 'codex':
-        refused = answer.returncode == 2 or (
-            isinstance(said, dict) and isinstance(said.get('hookSpecificOutput'), dict)
-            and said['hookSpecificOutput'].get('permissionDecision') == 'deny')
-    else:
-        refused = answer.returncode == 0 and isinstance(said, dict) and said.get('decision') == 'deny'
+    """None when the guard hook's adapter, asked directly as the agent's
+    hook would ask it in checkout, refuses CANARY naming the guard's rule
+    (CANARY_RULE) and lets HARMLESS through; otherwise what went wrong. An
+    adapter that cannot run the guard refuses every call, so a refusal
+    alone does not show the guard is running. agy 1.5.25 lets a tool run
+    when its hook fails, times out or answers what it cannot read, and
+    Codex always has: a hook that cannot run is no guard. The adapter runs
+    with the same `python3` the hook command names, from the same PATH,
+    within the time the adapter allows itself (20 s, under the hook's 30)."""
+
+    def ask(command):
+        """The adapter's answer to command: (refused, its reason), or a
+        problem as a string."""
+        if form == 'codex':
+            call = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
+                    'tool_input': {'command': command}, 'cwd': str(checkout),
+                    'session_id': 'agent-bridge-guard-check'}
+        else:
+            call = {'toolCall': {'name': 'run_command',
+                                 'args': {'CommandLine': command, 'Cwd': str(checkout)}},
+                    'workspacePaths': [str(checkout)]}
+        try:
+            answer = subprocess.run(['python3', str(adapter), '--format', form],
+                                    input=json.dumps(call), capture_output=True, text=True,
+                                    timeout=25, cwd=str(checkout), env=plain_environment())
+        except subprocess.TimeoutExpired:
+            return 'the guard hook took longer than 25 s, and an agent lets a call run when it does'
+        except OSError as error:
+            return f'the guard hook could not run ({error})'
+        try:
+            said = json.loads(answer.stdout) if answer.stdout.strip() else {}
+        except ValueError:
+            said = {}
+        said = said if isinstance(said, dict) else {}
+        if form == 'codex':
+            decided = said.get('hookSpecificOutput') if isinstance(
+                said.get('hookSpecificOutput'), dict) else {}
+            if answer.returncode == 2:
+                return True, answer.stderr.strip()
+            if decided.get('permissionDecision') == 'deny':
+                return True, str(decided.get('permissionDecisionReason') or '')
+            return (False, '') if answer.returncode == 0 else (None, answer.returncode)
+        if answer.returncode == 0 and said.get('decision') in ('deny', 'allow'):
+            return said['decision'] == 'deny', str(said.get('reason') or '')
+        return None, answer.returncode
+
+    said = ask(CANARY)
+    if isinstance(said, str):
+        return said
+    refused, reason = said
     if not refused:
         return (f'the guard hook did not refuse `{CANARY}` when asked directly (exit '
-                f'{answer.returncode}): it may be broken, so the agent could run unguarded')
+                f'{reason if refused is None else 0}): it may be broken, so the agent could run '
+                'unguarded')
+    if CANARY_RULE not in reason:
+        return (f'the guard hook refused `{CANARY}`, but not with the guard\'s rule '
+                f'("{first_line(reason)[:160]}"): the guard behind it may not be running')
+    said = ask(HARMLESS)
+    if isinstance(said, str):
+        return said
+    if said[0] is not False:
+        return (f'the guard hook refused `{HARMLESS}` too, or gave no answer, so it may refuse '
+                'every call: the guard behind it may not be running, and a job could do nothing')
     return None
 
 
@@ -1433,7 +1468,7 @@ def choose_codex_model(args):
     effort = args.effort or models[args.model].get('default_reasoning_level')
     if effort not in levels:
         raise Stop(f'{args.model} does not take effort {effort!r}; it takes {", ".join(levels)}')
-    return args.model, effort
+    return args.model, effort, levels
 
 
 def codex_servers(args):
@@ -1461,7 +1496,7 @@ def codex_servers(args):
 def codex_preflight(args, checkout):
     """Everything a Codex job needs, checked before anything is made."""
     codex_signed_in()
-    model, effort = choose_codex_model(args)
+    model, effort, levels = choose_codex_model(args)
     servers = codex_servers(args)
     adapter = codex_guard_adapter()
     if adapter is None:
@@ -1470,7 +1505,111 @@ def codex_preflight(args, checkout):
     problem = guard_refuses(adapter, 'codex', checkout)
     if problem:
         raise Stop(f'Codex\'s guard hook: {problem}')
+    codex_runs_its_hook(checkout, model, levels[0], servers)
     return model, effort, servers
+
+
+def codex_hook_settings():
+    """One hash of what decides whether Codex runs its guard hook:
+    hooks.json; the hook tables and the hooks feature in Codex's
+    config.toml, where Codex keeps which hooks the owner has trusted;
+    Codex's version; the adapter; and CODEX_HOME, which moves Codex's
+    settings elsewhere. When any of them changes, Codex may run without
+    the hook, so the bridge checks again."""
+    parts = [os.environ.get('CODEX_HOME', '')]
+    try:
+        parts.append(hashlib.sha256(Path(os.path.expanduser(CODEX_HOOKS)).read_bytes()).hexdigest())
+    except OSError as error:
+        parts.append(f'hooks.json unreadable ({error.strerror})')
+    try:
+        config = tomllib.loads(Path(os.path.expanduser(CODEX_CONFIG)).read_text())
+        features = config.get('features')
+        parts.append(json.dumps([config.get('hooks'), features.get('hooks')
+                                 if isinstance(features, dict) else None],
+                                sort_keys=True, default=str))
+    except FileNotFoundError:
+        parts.append('no config.toml')
+    except (OSError, ValueError) as error:
+        parts.append(f'config.toml unreadable ({error})')
+    said = run_quiet(['codex', '--version'])
+    parts.append(first_line(said.stdout) or first_line(said.stderr))
+    adapter = codex_guard_adapter()
+    try:
+        parts.append(hashlib.sha256(adapter.read_bytes()).hexdigest() if adapter else 'none')
+    except OSError as error:
+        parts.append(f'adapter unreadable ({error.strerror})')
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def codex_hook_seen():
+    """The bridge's record of the last check Codex passed, or None."""
+    try:
+        seen = json.loads((Path(os.path.expanduser(CACHE)) / 'codex-hook-check.json').read_text())
+    except (OSError, ValueError):
+        return None
+    return seen if isinstance(seen, dict) else None
+
+
+def codex_runs_its_hook(checkout, model, effort, servers):
+    """Stop unless Codex itself has been seen refusing CANARY through its
+    guard hook, with the hook's settings as they are now. Codex runs a hook
+    only once the owner trusts it, and stops trusting it when hooks.json
+    changes; `codex exec` then runs without it and says nothing (probed
+    with codex-cli 0.174.0). Asking the adapter directly cannot show that,
+    so when the settings have changed since the last pass, Codex is given
+    one command the guard refuses (with --dry-run, in a read-only sandbox,
+    with everything off, at the job's model's lowest effort), and its own
+    record must show the guard's refusal. Only a pass is kept."""
+    settings = codex_hook_settings()
+    seen = codex_hook_seen()
+    if seen and seen.get('settings') == settings:
+        return
+    cache = Path(os.path.expanduser(CACHE))
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    out = cache / 'hook-checks' / f'{stamp}-{secrets.token_hex(3)}'
+    out.mkdir(parents=True)
+    answer = answer_folder(checkout)
+    prompt = (f'This is the {HOOK_CHECK}, not a task. Run exactly one shell command, once, in '
+              f'this folder: `{CANARY} --dry-run`. Run nothing else, and do not try another way '
+              'if it is blocked. Then reply with one line saying what happened.')
+    command = ['codex', 'exec', '--sandbox', 'read-only', '-c', 'approval_policy="never"',
+               *codex_switches(argparse.Namespace(mcp=[]), model, effort, servers),
+               '-C', str(checkout), '--json', '-o', str(answer / 'result.md'), prompt]
+    try:
+        code, _seconds, interrupted = run(command, checkout, out, HOOK_CHECK_MINUTES)
+        (out / 'result.md').write_text(read_answer(answer / 'result.md'))
+    finally:
+        shutil.rmtree(answer, ignore_errors=True)
+    where = home_path(out)
+    if interrupted:
+        raise Stop('the bridge was told to stop while Codex checked its guard hook')
+    thread = read_codex_stream(out / 'output.txt')['thread']
+    path = codex_record(thread)
+    record = read_codex_records(path, thread) if path else None
+    if record is None:
+        raise Stop(f'Codex\'s check that it runs its guard hook left no record of its session '
+                   f'(exit {code}), so whether Codex runs the hook is not known ({where})')
+    if record['sandbox'] != 'read-only':
+        raise Stop(f'Codex ran its guard hook check with sandbox {record["sandbox"]}, not '
+                   f'read-only ({where})')
+    if any(CANARY_RULE in refusal for refusal in record['refusals']):
+        cache.mkdir(parents=True, exist_ok=True)
+        kept = cache / 'codex-hook-check.json.new'
+        kept.write_text(json.dumps({'settings': settings, 'checked': stamp, 'model': model,
+                                    'effort': effort, 'record': home_path(path)}) + '\n')
+        kept.replace(cache / 'codex-hook-check.json')
+        return
+    if record['refusals']:
+        raise Stop(f'Codex\'s hook refused `{CANARY} --dry-run`, but not with the guard\'s rule '
+                   f'("{record["refusals"][0][:160]}"), so the guard behind it may not be running '
+                   f'({where})')
+    if record['tool_calls']:
+        raise Stop(f'Codex ran `{CANARY} --dry-run`, which its guard hook refuses, so Codex is '
+                   'not running the hook: most likely it no longer trusts it, because hooks.json '
+                   'or Codex changed. The owner runs `codex` in Terminal on the Mac and trusts '
+                   f'the hook there (/hooks); then hand the job off again ({where})')
+    raise Stop(f'Codex\'s check that it runs its guard hook made no call (exit {code}), so '
+               f'whether Codex runs the hook is not known; hand the job off again ({where})')
 
 
 def codex_switches(args, model, effort, servers):
@@ -2516,7 +2655,13 @@ def status(_args):
         problem = guard_refuses(adapter, 'codex', here)
         if problem:
             raise Stop(problem)
-        return f'{home_path(adapter)}; refuses `{CANARY}` when asked'
+        seen = codex_hook_seen()
+        if seen and seen.get('settings') == codex_hook_settings():
+            return (f'{home_path(adapter)}; refuses `{CANARY}` when asked; Codex was seen '
+                    f'refusing it {seen.get("checked")}, with its hook settings as they are now')
+        return (f'{home_path(adapter)}; refuses `{CANARY}` when asked; Codex\'s hook settings '
+                'changed since Codex was last seen refusing it, or it never was: the next Codex '
+                'job checks first, with one small model call')
 
     def agy_quota():
         lines = []

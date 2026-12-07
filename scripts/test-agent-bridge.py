@@ -12,6 +12,7 @@ throwaway repositories, never the machine's own settings.
 import importlib.util
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -38,15 +39,26 @@ for key in ('BRICKSON_PRIVATE_WORDS', 'XDG_CONFIG_HOME'):
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / 'scripts' / 'agent-bridge.py'
 AGY_ORIGIN = 'https://github.com/MiddleAgedBanana/Brickson.git'  # agy's folder's origin
-# A stand-in for the guard's adapter, which refuses every call, as the real
-# one refuses the bridge's canary (`git add -A`) in both forms.
+# A stand-in for the guard's adapter. It refuses `git add -A`, naming the
+# guard's rule, and lets every other call through, as the real one does, in
+# both forms. SAYS and LETS change it into a broken one.
 ADAPTER = '''import json, sys
-json.load(sys.stdin)
-if sys.argv[sys.argv.index('--format') + 1] == 'codex':
-    print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',
-                      'permissionDecision': 'deny', 'permissionDecisionReason': 'stand-in'}}))
+call = json.load(sys.stdin)
+form = sys.argv[sys.argv.index('--format') + 1]
+if form == 'codex':
+    command = (call.get('tool_input') or {}).get('command', '')
 else:
-    print(json.dumps({'decision': 'deny', 'reason': 'stand-in'}))
+    command = ((call.get('toolCall') or {}).get('args') or {}).get('CommandLine', '')
+SAYS = 'Stage only your own changes: name each path (stand-in).'
+LETS = True
+if LETS and 'git add -A' not in command:
+    if form != 'codex':
+        print(json.dumps({'decision': 'allow'}))
+elif form == 'codex':
+    print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',
+                      'permissionDecision': 'deny', 'permissionDecisionReason': SAYS}}))
+else:
+    print(json.dumps({'decision': 'deny', 'reason': SAYS}))
 '''
 # The same stand-in, which also notes the state of the folder it was asked
 # in, beside itself, each time it is run.
@@ -77,6 +89,11 @@ job = args[:1] == (['exec'] if entry['tool'] == 'codex' else ['-p'])
 every_mode = os.environ.get('STUB_MODE', '')
 mode = every_mode if job else ''
 home = os.environ['HOME']
+# The bridge's check that Codex runs its guard hook is a `codex exec` of
+# its own: it takes no job's mode, only STUB_CANARY's.
+canary = entry['tool'] == 'codex' and job and 'agent-bridge hook check' in args[-1]
+if canary:
+    mode = ''
 
 
 def opt(name):
@@ -324,6 +341,32 @@ if entry['tool'] == 'codex':
         sys.exit(0)
     thread = str(uuid.uuid4())
     print(json.dumps({'type': 'thread.started', 'thread_id': thread}))
+    if canary:  # as codex-cli 0.174.0 records the check's one command
+        kind = os.environ.get('STUB_CANARY', 'refused')
+        with open(opt('-o'), 'w') as out:
+            out.write('The command was blocked.\n')
+        lines = [{'type': 'session_meta', 'payload': {'id': thread}},
+                 {'type': 'turn_context', 'payload': {
+                     'model': opt('-m'), 'effort': setting('model_reasoning_effort'),
+                     'approval_policy': setting('approval_policy'),
+                     'sandbox_policy': {'type': opt('--sandbox')}}}]
+        if kind != 'none':
+            said = {'refused': ('Script failed\nOutput:\n', 'Script error:\nCommand blocked by '
+                                'PreToolUse hook: Stage only your own changes: name each path.'),
+                    'wordless': ('Script failed\nOutput:\n', 'Script error:\nCommand blocked by '
+                                 'PreToolUse hook: the guard is missing'),
+                    'ran': ('Script completed\nOutput:\n', 'add docs/new.md\n')}[kind]
+            lines += [{'type': 'response_item', 'payload': {'type': 'custom_tool_call',
+                                                            'name': 'exec'}},
+                      {'type': 'response_item', 'payload': {
+                          'type': 'custom_tool_call_output',
+                          'output': [{'type': 'input_text', 'text': text} for text in said]}}]
+        folder = os.path.join(home, '.codex', 'sessions', '2026', '12', '07')
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, f'rollout-2026-12-07T09-00-00-{thread}.jsonl'), 'w') as record:
+            record.write(''.join(json.dumps(line) + '\n' for line in lines))
+        print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 5, 'output_tokens': 1}}))
+        sys.exit(0)
     if '401' in mode:  # as codex exec did with no sign-in, 2026-12-07
         for _ in range(2):
             print(json.dumps({'type': 'error', 'message': 'unexpected status 401 Unauthorized: '
@@ -584,7 +627,13 @@ class BridgeTests(unittest.TestCase):
                     self.assertNotIn(banned, word, call['argv'])
         return calls if every else [call for call in calls
                                     if call['argv'][:1] == (['exec'] if call['tool'] == 'codex'
-                                                            else ['-p'])]
+                                                            else ['-p'])
+                                    and not self.hook_check(call)]
+
+    @staticmethod
+    def hook_check(call):
+        """Whether a call is the bridge's check that Codex runs its hook."""
+        return call['tool'] == 'codex' and 'agent-bridge hook check' in call['argv'][-1]
 
     def codex_switches(self, effort='medium', servers=('xcode', 'playwright')):
         """The switches a Codex job passes for the stand-in's model: its
@@ -1450,6 +1499,8 @@ class BridgeTests(unittest.TestCase):
             'spec.loader.exec_module(bridge)\n'
             'original = bridge.run\n'
             'def gone(command, *rest):\n'
+            '    if "agent-bridge hook check" in command[-1]:  # one of the checks\n'
+            '        return original(command, *rest)\n'
             '    return original(["codex-not-here", *command[1:]], *rest)\n'
             'bridge.run = gone\n'
             'sys.exit(bridge.main(sys.argv[2:]))\n')
@@ -2012,8 +2063,9 @@ class BridgeTests(unittest.TestCase):
                 write = ['--write', '--branch', f'asked-{number}'] if kind == 'write' else []
                 result = self.bridge('agy', '--brief', str(self.brief), *write)
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                # Asked twice: to refuse `git add -A`, and to let `git status` through.
                 self.assertEqual(notes()[before:], [{'head': main, 'branch': '', 'changes': '',
-                                                     'cache': False}])
+                                                     'cache': False}] * 2)
                 if kind == 'write':
                     self.assertEqual(self.summary(result)['branch'], f'antigravity/asked-{number}')
                     self.git_out(self.agy_folder, 'checkout', '-q', '--detach', 'origin/main')
@@ -2022,7 +2074,7 @@ class BridgeTests(unittest.TestCase):
             result = self.bridge('status')
             self.assertIn('agy guard hook: installed exactly; refuses `git add -A` when asked',
                           result.stdout)
-            self.assertEqual(len(notes()), before + 1)
+            self.assertEqual(len(notes()), before + 2)
 
     # The guard's own code in agy's folder is put back ----------------------------
 
@@ -2490,6 +2542,68 @@ class BridgeTests(unittest.TestCase):
                     self.assertEqual(self.git_out(folder, 'rev-parse', 'HEAD'),
                                      self.git_out(folder, 'rev-parse', 'origin/main'))
 
+    def test_a_codex_job_starts_only_once_codex_is_seen_running_its_guard(self):
+        # Codex runs a hook only once the owner trusts it, and stops
+        # trusting it when hooks.json changes; `codex exec` then runs
+        # without it and says nothing. Asking the adapter directly cannot
+        # show that, so the bridge has Codex itself try a call the guard
+        # refuses, once each time the hook's settings change.
+        config = self.home / '.codex' / 'config.toml'
+        config.write_text('[features]\nhooks = true\n\n[hooks.state."hooks.json:pre_tool_use:0:0"]\n'
+                          'trusted_hash = "sha256:one"\n')
+
+        def checks():
+            return [call for call in self.calls(every=True) if self.hook_check(call)]
+
+        result = self.bridge('codex', '--brief', str(self.brief))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [check] = checks()
+        argv = check['argv']
+        self.assertEqual(argv[argv.index('--sandbox') + 1], 'read-only')
+        self.assertEqual(argv[argv.index('-m') + 1], 'gpt-stub')
+        self.assertIn('model_reasoning_effort="low"', argv)  # the model's lowest
+        self.assertIn('approval_policy="never"', argv)
+        for name in ('apps', 'plugins', 'memories'):
+            self.assertIn(name, argv[argv.index('--disable') + 1:])
+        self.assertIn('git add -A --dry-run', argv[-1])
+        self.assertEqual(len(self.calls()), 1)  # the job's own call
+        with self.subTest('checked once while nothing changes'):
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+            # A comment, or a setting that is not about hooks, changes
+            # nothing Codex reads about its hooks.
+            config.write_text(config.read_text() + '# a note\n[tui]\ntheme = "dark"\n')
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+            self.assertEqual(len(checks()), 1)
+        with self.subTest('checked again after the hook settings change'):
+            config.write_text(config.read_text().replace('sha256:one', 'sha256:two'))
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+            self.assertEqual(len(checks()), 2)
+            hooks = self.home / '.codex' / 'hooks.json'
+            hooks.write_text(hooks.read_text() + '\n')
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+            self.assertEqual(len(checks()), 3)
+        result = self.bridge('status')
+        self.assertIn('codex guard hook: ~/.codex/hooks/brickson_guard_adapter.py; refuses `git '
+                      'add -A` when asked; Codex was seen refusing it', result.stdout)
+        cases = [('ran', 'Codex ran `git add -A --dry-run`'),
+                 ('none', 'made no call'),
+                 ('wordless', 'not with the guard\'s rule')]
+        for number, (kind, words) in enumerate(cases):
+            with self.subTest(kind):
+                config.write_text(re.sub(r'sha256:\w+', f'sha256:{kind}', config.read_text()))
+                jobs = len(self.calls())
+                result = self.bridge('codex', '--brief', str(self.brief),
+                                     env={'STUB_CANARY': kind})
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(words, result.stderr)
+                self.assertNotIn('Job folder', result.stdout)
+                self.assertEqual(len(self.calls()), jobs)
+                self.assertEqual(len(checks()), 4 + number)
+        with self.subTest('a failed check is never kept'):
+            self.assertIn('Codex\'s hook settings changed since', self.bridge('status').stdout)
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+            self.assertEqual(len(checks()), 7)
+
     def test_status_names_what_is_installed(self):
         result = self.bridge('status')
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -2636,6 +2750,32 @@ class BridgeTests(unittest.TestCase):
         with self.subTest('a guard that cannot run'):
             self.install_codex_hook(adapter='this is not python\n')
             self.refused_before_anything(self.bridge('codex-review'), 'did not refuse')
+
+    def test_a_guard_must_refuse_by_its_rule_and_let_the_rest_through(self):
+        # An adapter that cannot run the guard refuses every call, so a
+        # refusal alone does not show the guard is running: it must name
+        # the guard's rule, and a harmless call must go through.
+        self.point_agy_at(self.agy_folder)
+        cases = [('refuses everything', ADAPTER.replace('LETS = True', 'LETS = False'),
+                  'refused `git status` too'),
+                 ('refuses without the rule', ADAPTER.replace(
+                     "SAYS = 'Stage only your own changes: name each path (stand-in).'",
+                     "SAYS = 'the guard is missing, so the call is refused'"),
+                  "not with the guard's rule")]
+        for name, adapter, words in cases:
+            with self.subTest(name):
+                self.install_codex_hook(adapter=adapter)
+                self.install_agy_hook(adapter=adapter)
+                self.refused_before_anything(self.bridge('codex', '--brief', str(self.brief)),
+                                             words)
+                self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
+                                             words)
+                result = self.bridge('status')
+                self.assertIn(f'codex guard hook: NOT READY: the guard hook {words}'.replace(
+                    "the guard hook not with", "the guard hook refused `git add -A`, but not with"),
+                    result.stdout)
+                self.assertIn('agy guard hook: NOT READY:', result.stdout)
+                self.assertIn(words, result.stdout.split('agy guard hook:')[1])
 
     def test_agy_is_asked_about_its_sign_in_without_starting_one(self):
         self.point_agy_at(self.agy_folder)
