@@ -2626,6 +2626,11 @@ class BridgeTests(unittest.TestCase):
                 (top / '.codex' / 'hooks.json').write_text('{"hooks": {}}\n')
                 self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
                 self.assertEqual(len(checks()), 5 + number)
+            # Whether Codex reads a checkout's requirements.toml is not
+            # documented, so a change to one counts too.
+            (self.worktree / '.codex' / 'requirements.toml').write_text('# none yet\n')
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+            self.assertEqual(len(checks()), 7)
         result = self.bridge('status')
         self.assertIn('codex guard hook: ~/.codex/hooks/brickson_guard_adapter.py; refuses `git '
                       'add -A` when asked; Codex was seen refusing it', result.stdout)
@@ -2642,11 +2647,11 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn(words, result.stderr)
                 self.assertNotIn('Job folder', result.stdout)
                 self.assertEqual(len(self.calls()), jobs)
-                self.assertEqual(len(checks()), 7 + number)
+                self.assertEqual(len(checks()), 8 + number)
         with self.subTest('a failed check is never kept'):
             self.assertIn('Codex\'s hook settings here changed since', self.bridge('status').stdout)
             self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
-            self.assertEqual(len(checks()), 10)
+            self.assertEqual(len(checks()), 11)
 
     def test_a_codex_job_waits_for_codex_quota(self):
         # Codex reports its limits only inside a session, so the bridge

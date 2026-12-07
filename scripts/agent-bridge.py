@@ -1628,7 +1628,7 @@ def codex_hook_settings(checkout):
               (CODEX_REQUIREMENTS, 'requirements.toml')]
     files += [(str(layer / '.codex' / name), f'project layer {number} {name}')
               for number, layer in enumerate(codex_layers(checkout))
-              for name in ('hooks.json', 'config.toml')]
+              for name in ('hooks.json', 'config.toml', 'requirements.toml')]
     for path, name in files:
         try:
             parts.append(hashlib.sha256(Path(os.path.expanduser(path)).read_bytes()).hexdigest())
