@@ -1028,14 +1028,23 @@ release in docs/ROADMAP.md when no thread has it yet.
   neither comes with Get Attention's, if it comes. *(the owner, then a
   new thread)*
 - Chains of activations through Settings' screens are scored on its
-  first screens, on Set Up Step by Step's first two steps and on Voice
+  first screens, on every step of Set Up Step by Step and on Voice
   Settings (`SettingsOnHomeTests` with the chain engine, on CI's iPad and
   iPhone; docs/DECISIONS.md, "One chain engine for dwell safety"). The
   steps after the second (the voice, turning on what was chosen,
-  keeping Brickson open, the summary) are not followed: a look held on
-  Next walks into them unscored, as it did into every step after the
-  first before 2026-11-01. Since 2026-10-30 no hazard is open on the
-  scored screens in the models: a held look no longer saves a setup
+  keeping Brickson open, the summary) are followed since 2026-12-07,
+  and three hazards are open there, recorded until the new design
+  places the steps and reported by `SettingsOnHomeTests` without
+  failing: a look held on the second step's Next meets a speed or a
+  voice on the voice step (CI's iPad at both text sizes and in
+  landscape, the iPhone at the default size), one held on the voice
+  step's Next meets Open Dwell Control Settings, which leaves Brickson
+  (the iPhone at the default size with Eye Tracking alone chosen), and
+  one held on the summary's Done meets the check-in card's rows and
+  answers the check-in (the iPhone at the default size, the iPad at
+  AX5) (docs/DECISIONS.md, "The later setup steps, reached with a held
+  look"). *(the new design's build)* Since 2026-10-30 no other hazard
+  is open on the scored screens in the models: a held look no longer saves a setup
   answer or closes Settings under the look, on CI's windows or on 630
   swept ones, and `SettingsOnHomeTests` fails on any (docs/DECISIONS.md,
   "The first step's own rows"); each of the second step's choices lies
@@ -1107,7 +1116,10 @@ release in docs/ROADMAP.md when no thread has it yet.
   scrolled before a row other than Go Through Setup Again or Voice
   Settings is chosen, the card's other rows on the phone at the largest
   text size included, where the card lies below the first screenful;
-  the first step's guide scrolled; and Settings' other screens.
+  the first step's guide scrolled; the later steps scrolled, and the
+  step that turns on what was chosen with other ways chosen; Family
+  Setup reopened once the check-in was answered; and Settings' other
+  screens.
   Since 2026-10-30, answers change Home's sizes as Settings closes;
   Settings' first screens over a larger Home are scored
   (`ProfileChoiceTests`), and `HomeSizesTests` audits them over the

@@ -738,7 +738,13 @@ what passes and who checks it:
   bordering the message; the top of Stop's well nearest Again; by
   centre, dimmed phrases bordering Clear and Put Back; on iPhone
   Duo at AX5, the chain that starts at Family Setup's Back and reaches
-  Back to Talking and Get Attention (R0 item 13); and three that no
+  Back to Talking and Get Attention (R0 item 13); on Set Up Step by
+  Step's later steps, a look held on the second step's Next meeting a
+  speed or a voice on the voice step, one held on the voice step's Next
+  meeting Open Dwell Control Settings, and one held on the summary's
+  Done answering the check-in, each recorded until the new design places
+  the steps (docs/DECISIONS.md, "The later setup steps, reached with a
+  held look"); and three that no
   edit can make: an Emergency already short
   of four phrases and a rest board already short of four, whose empty
   cells meet Clear or Put Back while typing and a phrase that speaks
@@ -759,8 +765,8 @@ what passes and who checks it:
   Settings is chosen, the first step's guide scrolled, and Settings'
   other screens), and finds nothing new. *Checks:* a thread and CI
   score; after the Snap to Item device check (Q12), the owner decides
-  each hazard that placement does not remove. *Today:* seven open, plus
-  iPhone Duo's changed-window finding. Three of the seven are the
+  each hazard that placement does not remove. *Today:* ten open, plus
+  iPhone Duo's changed-window finding. Three of the ten are the
   ones above that no edit makes, each scored and pinned as
   strict known issues, waiting for the owner's decision after Q12 (the
   owner's rule of 2026-11-05 keeps three everyday categories in every
@@ -777,7 +783,10 @@ what passes and who checks it:
   held after Family Setup's row met a speed on main's CI frames, is
   placed and scored from 2026-11-12, with nothing found in the model
   (`VoiceSettingsChainsTests`, and in the app on CI's iPad and iPhone,
-  where the row showed whole, by pull request #105's run 43307160244); the Duo chain was scored on
+  where the row showed whole, by pull request #105's run 43307160244); Set
+  Up Step by Step's later steps are followed from 2026-12-07, where CI's
+  iPad and iPhone found the three above, each pinned as a strict known
+  issue on the iPhone's frames (`LaterSetupStepsChainsTests`); the Duo chain was scored on
   2026-10-25's app and not again since Settings changed on 2026-10-30;
   the unscored screens are in docs/HANDOFF.md, *Known gaps*.
 - **Q3. Every floor named.** Every control on every screen meets the
