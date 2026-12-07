@@ -2585,19 +2585,20 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(len(self.calls()), 1)  # the job's own call
         with self.subTest('checked once while nothing changes'):
             self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
-            # A comment, or a setting that is not about hooks, changes
-            # nothing Codex reads about its hooks.
-            config.write_text(config.read_text() + '# a note\n[tui]\ntheme = "dark"\n')
-            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
             self.assertEqual(len(checks()), 1)
-        with self.subTest('checked again after the hook settings change'):
-            config.write_text(config.read_text().replace('sha256:one', 'sha256:two'))
+        with self.subTest('checked again after any change to Codex\'s settings'):
+            # Which settings turn hooks off is Codex's to decide, so a
+            # setting that does not name hooks counts too.
+            config.write_text(config.read_text() + '[tui]\ntheme = "dark"\n')
             self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
             self.assertEqual(len(checks()), 2)
+            config.write_text(config.read_text().replace('sha256:one', 'sha256:two'))
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+            self.assertEqual(len(checks()), 3)
             hooks = self.home / '.codex' / 'hooks.json'
             hooks.write_text(hooks.read_text() + '\n')
             self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
-            self.assertEqual(len(checks()), 3)
+            self.assertEqual(len(checks()), 4)
         result = self.bridge('status')
         self.assertIn('codex guard hook: ~/.codex/hooks/brickson_guard_adapter.py; refuses `git '
                       'add -A` when asked; Codex was seen refusing it', result.stdout)
@@ -2614,11 +2615,11 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn(words, result.stderr)
                 self.assertNotIn('Job folder', result.stdout)
                 self.assertEqual(len(self.calls()), jobs)
-                self.assertEqual(len(checks()), 4 + number)
+                self.assertEqual(len(checks()), 5 + number)
         with self.subTest('a failed check is never kept'):
             self.assertIn('Codex\'s hook settings changed since', self.bridge('status').stdout)
             self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
-            self.assertEqual(len(checks()), 7)
+            self.assertEqual(len(checks()), 8)
 
     def test_a_codex_job_waits_for_codex_quota(self):
         # Codex reports its limits only inside a session, so the bridge

@@ -87,7 +87,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import tomllib
 from pathlib import Path
 
 ADAPTER = 'brickson_guard_adapter.py'
@@ -1577,26 +1576,21 @@ def codex_preflight(args, checkout):
 
 def codex_hook_settings():
     """One hash of what decides whether Codex runs its guard hook:
-    hooks.json; the hook tables and the hooks feature in Codex's
-    config.toml, where Codex keeps which hooks the owner has trusted;
-    Codex's version; the adapter; and CODEX_HOME, which moves Codex's
-    settings elsewhere. When any of them changes, Codex may run without
-    the hook, so the bridge checks again."""
+    hooks.json; all of Codex's config.toml, where Codex keeps which hooks
+    the owner has trusted and whether hooks are on at all (the whole file,
+    because which settings turn hooks off is Codex's to decide, and
+    because reading TOML needs Python 3.11); Codex's version; the
+    adapter; and CODEX_HOME, which moves Codex's settings elsewhere. When
+    any of them changes, Codex may run without the hook, so the bridge
+    checks again."""
     parts = [os.environ.get('CODEX_HOME', '')]
-    try:
-        parts.append(hashlib.sha256(Path(os.path.expanduser(CODEX_HOOKS)).read_bytes()).hexdigest())
-    except OSError as error:
-        parts.append(f'hooks.json unreadable ({error.strerror})')
-    try:
-        config = tomllib.loads(Path(os.path.expanduser(CODEX_CONFIG)).read_text())
-        features = config.get('features')
-        parts.append(json.dumps([config.get('hooks'), features.get('hooks')
-                                 if isinstance(features, dict) else None],
-                                sort_keys=True, default=str))
-    except FileNotFoundError:
-        parts.append('no config.toml')
-    except (OSError, ValueError) as error:
-        parts.append(f'config.toml unreadable ({error})')
+    for path, name in ((CODEX_HOOKS, 'hooks.json'), (CODEX_CONFIG, 'config.toml')):
+        try:
+            parts.append(hashlib.sha256(Path(os.path.expanduser(path)).read_bytes()).hexdigest())
+        except FileNotFoundError:
+            parts.append(f'no {name}')
+        except OSError as error:
+            parts.append(f'{name} unreadable ({error.strerror})')
     said = run_quiet(['codex', '--version'])
     parts.append(first_line(said.stdout) or first_line(said.stderr))
     adapter = codex_guard_adapter()
