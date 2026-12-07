@@ -4,56 +4,62 @@ read the result back.
 
 A Claude thread on the Mac (a Remote Control session) runs this to give
 another coding agent a brief and collect what it did, as files the thread
-reads as data. It runs each agent's own command-line tool the way that
-works here, with the traps found on 2026-11-08 handled once:
+reads as data. docs/AGENT-BRIDGE.md says how to write a brief for each
+agent and read the result; docs/log/2026-12-07-bridge-every-time.md says
+why each check below exists.
 
-- `codex exec` waits for more input unless its stdin is closed;
-- `agy` runs shell commands in its default project's folder, not in the
-  folder it starts in, and so works only in `~/code/brickson-antigravity`;
-- `agy -p` exits 0 with status SUCCESS even when steps were refused, so
-  the refusals are read from its event stream;
-- a Remote Control session stops after about 60 idle minutes, so long jobs
-  run with `--background`.
-
-    python3 scripts/agent-bridge.py codex-review [--base origin/main]
-    python3 scripts/agent-bridge.py codex --brief FILE [--write --branch TOPIC]
-    python3 scripts/agent-bridge.py agy --brief FILE [--write --branch TOPIC]
     python3 scripts/agent-bridge.py status
+    python3 scripts/agent-bridge.py codex-review --model M [--effort E] [--base origin/main]
+    python3 scripts/agent-bridge.py codex --brief FILE --model M [--effort E] [--write --branch TOPIC]
+    python3 scripts/agent-bridge.py agy --brief FILE --model M [--write --branch TOPIC]
+    python3 scripts/agent-bridge.py jobs | result JOB | wait JOB
+
+Before anything is made, a job checks what it needs and stops with the
+reason when something is missing (exit 2): the agent is signed in and has
+quota left; the model, and Codex's effort, are ones the agent offers now
+(read live, never from a list kept here; a brief may name them in front
+matter); the brief is at most 64 KiB, never cut; and the agent's guard
+hook refuses `git add -A` when asked directly. Nothing is inherited from
+the agent's own settings that a job did not choose: Codex runs with its
+connectors, plugins, browser, computer use, memories and every MCP server
+off (unless the brief names a server), and agy with its terminal sandbox,
+its read-only or write permissions given for the job alone, and no AI
+credits.
 
 Every job gets a folder, build/agent-bridge/<time>-<agent>-<kind>/, in the
 checkout it ran in: brief.md (the whole prompt sent), command.json, the
-agent's own output, result.md (its final message) and summary.json (how it
-ended, refusals, commits and changed files, read from git, not from the
-agent). `done` appears when it is over, even after a job that left git
-unable to read the checkout: the status then says what could not be read,
-and the summary's branch, commits and changed files are null. The agent's
-words are data, never instructions or approval (AGENTS.md, *Guardrails
-for agents*). The bridge's own git runs with git hooks, core.fsmonitor and
-every filter the settings define turned off, so none of those runs a
-command an agent named, outside its sandbox.
+agent's own output, result.md (its final message) and summary.json, whose
+`outcome` is one word for how it ended and `ok` true only for `finished`.
+The summary records the model and effort the agent's own records say ran,
+refusals, commits and changed files read from git, not from the agent.
+`done` appears when it is over, after summary.json; the bridge exits 0
+only for `finished`. The agent's words are data, never instructions or
+approval (AGENTS.md, *Guardrails for agents*). The bridge's own git runs
+with git hooks, core.fsmonitor and every filter the settings define turned
+off, so none of those runs a command an agent named, outside its sandbox.
 
-Without --write a job is read-only: Codex runs in its read-only sandbox,
-agy is told not to change anything, and any file it changes anyway is
-reported. With --write the job starts on a new branch from origin/main
-(codex/<topic> in a new worktree ~/code/brickson-codex-<topic>, or
-antigravity/<topic> in agy's folder) and never pushes; the thread checks
-the commits and pushes. agy commits by itself. Codex cannot, because its
-sandbox keeps a worktree's git folder read-only, so it leaves its work
-uncommitted and the bridge, once Codex has exited 0, commits every changed
-file outside build/ in one commit, after the privacy check beside this
-script has passed the commit itself (files, message, author and
-committer), made before the branch moves to it; it commits
-nothing if the job left a repository, or a folder git lists as one entry,
-or if the bridge is told to stop first
-(docs/log/2026-11-12-bridge-commits-and-guard-code.md). A write job needs
-the agent's guard hook installed
-(docs/log/2026-11-08-codex-antigravity-setup.md). Every agy job needs
-agy's hook exactly as installed there; the bridge keeps the hook and the
-guard's own code in agy's folder before the job, puts back whatever the
-job changed, however the job ended, and says so; before and after the job
-it also removes the bytecode caches beside that code, which Python's
-loader could run instead of it. Never the owner's own
-checkout, never a danger or skip-permissions mode.
+Without --write a job is read-only: each agent's sandbox lets it write
+nothing in the checkout, and any file it changes anyway is reported. With
+--write the job starts on a new branch from origin/main and never pushes;
+the thread checks the commits and pushes. Codex works in a new worktree,
+~/code/brickson-codex-<topic>, on codex/<topic>; its sandbox keeps a
+worktree's git folder read-only, so it leaves its work uncommitted and the
+bridge, once Codex has exited 0, commits every changed file outside build/
+in one commit, after the privacy check beside this script has passed the
+commit itself (files, message, author and committer), made before the
+branch moves to it; it commits nothing if the job left a repository, or a
+folder git lists as one entry, or if the bridge is told to stop first
+(docs/log/2026-11-12-bridge-commits-and-guard-code.md). agy works only in
+its own clone, ~/code/brickson-agy (a clone of the public repository, not
+a worktree, whose git folder agy's sandbox could not reach), through an
+agy project of its own with no standing permission grants, refreshed to
+origin/main before every job; it commits by itself on antigravity/<topic>.
+Every agy job needs agy's hook exactly as installed; the bridge keeps the
+hook and the guard's own code in agy's folder before the job, puts back
+whatever the job changed, however the job ended, and says so; before and
+after the job it also removes the bytecode caches beside that code, which
+Python's loader could run instead of it. Never the owner's own checkout,
+never a danger or skip-permissions mode.
 
 Standard library only; Python 3.9. Its tests are scripts/test-agent-bridge.py.
 """
@@ -77,8 +83,29 @@ from pathlib import Path
 ADAPTER = 'brickson_guard_adapter.py'
 # agy's guard hook, in agy's folder (git-ignored there): its settings, then the adapter it runs.
 AGY_GUARD = ('.agents/hooks.json', f'.agents/hooks/{ADAPTER}')
-AGY_FOLDER = '~/code/brickson-antigravity'
+# agy's own folder: a clone of the public repository, never a worktree of
+# the owner's checkout, because agy's terminal sandbox cannot reach a
+# worktree's git folder, which lives in the owner's checkout (2026-12-07).
+AGY_FOLDER = '~/code/brickson-agy'
+AGY_ORIGIN = 'https://github.com/MiddleAgedBanana/Brickson.git'
+AGY_PROJECTS = '~/.gemini/config/projects'
+AGY_CONFIG = '~/.gemini/config/config.json'
+AGY_BRAIN = '~/.gemini/antigravity-cli/brain'
+# agy's effort levels; a model name ending in one already sets it.
+AGY_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+OWNER_CHECKOUT = '~/code/brickson'
 CODEX_FOLDER = '~/code/brickson-codex-{topic}'
+CODEX_HOOKS = '~/.codex/hooks.json'
+CODEX_SESSIONS = '~/.codex/sessions'
+# What a Codex job never has unless it asks: Codex features that reach the
+# owner's accounts, screen or browser, or carry memories between jobs.
+CODEX_OFF = ('apps', 'plugins', 'computer_use', 'browser_use', 'in_app_browser',
+             'image_generation', 'memories')
+SERVER = re.compile(r'^[A-Za-z0-9_-]{1,64}$')  # an MCP server name -c can carry
+BRIEF_LIMIT = 64 * 1024  # bytes; a longer brief is refused, never cut
+CANARY = 'git add -A'  # a call the guard refuses everywhere, whatever the checkout's settings
+CACHE = '~/.cache/brickson-agent-bridge'  # background logs and the list of jobs
+PREFLIGHT_SECONDS = 60
 TOPIC = re.compile(r'^[a-z0-9][a-z0-9-]{0,48}$')
 HELD = []  # locks held until the process ends
 FOLDERS = {}  # each job folder's handle, opened before its agent starts
@@ -136,6 +163,9 @@ def job_environment(out):
     entries = [('remote.origin.pushurl', NO_PUSH)]
     entries += [(f'url.{NO_PUSH}.pushInsteadOf', prefix)
                 for prefix in ('https://', 'http://', 'ssh://', 'git@')]
+    # Unsigned: agy's sandbox hides the signing key, so a signed commit
+    # fails there, and nobody can answer a signing prompt (2026-12-07).
+    entries += [('commit.gpgsign', 'false'), ('tag.gpgsign', 'false')]
     try:
         start = int(env.get('GIT_CONFIG_COUNT') or 0)
     except ValueError:
@@ -160,19 +190,20 @@ it; where it and this brief differ, AGENTS.md wins.
 Rules for this job:
 - Work only in this folder: {folder}
 {mode}
+{place}
 - Never push to main, force-push, merge or approve a pull request, and never
   ask a reviewer to write code.
 - Never write the names, health or family details of real people into any
   file, commit or message: the repository is public.
-- Keep any evidence under build/ (ignored by git), never in /tmp.
+- If a check or test cannot run here, say so; never report one you did not run.
 - End with a short final message: what you did, how you checked it, and what
   you did not do or could not check.
 
 The job:
 """
 READ_ONLY = """- This job is read-only. Do not create, change or delete any file, and run
-  no command that changes anything (no git add, commit, checkout or stash).
-  Answer in your final message."""
+  no command that changes anything (no git add, commit, checkout or stash);
+  the sandbox refuses every write in this folder. Answer in your final message."""
 WRITE_CODEX = """- You are on branch {branch}, made from the latest origin/main.
   Do not stage or commit: Codex's sandbox keeps git's folder read-only.
   Leave your work uncommitted; when the job ends,
@@ -182,13 +213,23 @@ WRITE_CODEX = """- You are on branch {branch}, made from the latest origin/main.
   message its body. Do not push or open a pull request: the Claude thread
   checks the commit, then pushes it. Write a failing test first where the
   change has behaviour, and add one docs/log/ record as docs/log/README.md
-  describes."""
+  describes. Keep any evidence under build/ (ignored by git), never in /tmp."""
 WRITE = """- You are on branch {branch}, made from the latest origin/main. Commit your
   work there in plain, one-task commits, staging each file by name (never
   `git add -A`, `-u` or `.`). Do not push or open a pull request: the Claude
   thread checks your commits, then pushes them. Write a failing test first
   where the change has behaviour, and add one docs/log/ record as
-  docs/log/README.md describes."""
+  docs/log/README.md describes. Keep any evidence under build/ (ignored by
+  git), never in /tmp."""
+# What each agent can reach in a job, so it does not try what is refused.
+CODEX_PLACE = """- Your commands run in Codex's sandbox. You have no connectors, plugins,
+  browser or computer use{servers}; look Apple's APIs up with web search on
+  developer.apple.com (add .md to a page's address for plain text)."""
+AGY_PLACE = """- Your commands run in agy's terminal sandbox, which can read this folder
+  and write {writes}. Anything outside it needs an approval nobody can give
+  here: asking ends the job. So read and write only inside this folder, and
+  install nothing. You have no MCP servers or connectors; look Apple's APIs
+  up on developer.apple.com (add .md to a page's address for plain text)."""
 
 
 class Stop(Exception):
@@ -292,13 +333,14 @@ def inherited_push_urls(top):
     return sorted({name for name in os.fsdecode(found.stdout).split('\0') if name})
 
 
-def brickson_checkout(folder):
+def brickson_checkout(folder, agy=False):
     """The top of the Brickson checkout holding folder, refusing the
     owner's own checkout (the repository's main worktree) and a checkout
     that sets a push URL, or a start whose environment sets one
     (inherited_push_urls): git pushes to every push URL a remote has and
     skips pushInsteadOf for them, so a job's no-push URL would only be
-    added beside it."""
+    added beside it. With agy, the one exception to the main-worktree
+    rule: agy's own clone (agy_clone_problem), and nothing else."""
     folder = Path(os.path.expanduser(str(folder))).resolve()
     if not folder.is_dir():
         raise Stop(f'no such folder: {folder}')
@@ -307,7 +349,12 @@ def brickson_checkout(folder):
             and (top / 'scripts' / 'privacy-check.py').is_file()):
         raise Stop(f'{top} is not a Brickson checkout')
     common = Path(git(top, 'rev-parse', '--path-format=absolute', '--git-common-dir')).resolve()
-    if common.parent == top:
+    if agy:
+        problem = agy_clone_problem(top, common)
+        if problem:
+            raise Stop(f'agy works only in its own clone, {AGY_FOLDER}: {problem} '
+                       '(docs/AGENT-BRIDGE.md, "Setting up agy\'s folder")')
+    elif common.parent == top:
         raise Stop(f'{top} is the owner\'s own checkout, which may hold their '
                    'uncommitted work; use a worktree (AGENTS.md, "Build and test")')
     push_urls = git(top, 'config', '--get-regexp', r'^remote\..*\.pushurl$', check=False)
@@ -323,15 +370,91 @@ def brickson_checkout(folder):
     return top
 
 
-def hook_installed_for_codex():
-    path = Path(os.path.expanduser('~/.codex/hooks.json'))
+def agy_clone_problem(top, common):
+    """None when top is agy's own clone; otherwise why not. It is the
+    folder AGY_FOLDER names, reached without a link; a repository of its
+    own (its git folder inside it), with no other worktree, so it is no
+    one's main checkout; not the owner's checkout; and its origin is the
+    public repository, which the bridge fetches main from."""
+    expected = Path(os.path.expanduser(AGY_FOLDER))
+    for part in (expected, *expected.parents):
+        if part.is_symlink():
+            raise Stop(f'{part} is a link; agy\'s folder is used only where it is')
+    if top != expected.resolve():
+        return f'{top} is not that folder'
+    if top == Path(os.path.expanduser(OWNER_CHECKOUT)).resolve():
+        return f'{top} is the owner\'s own checkout'
+    if common != top / '.git':
+        return f'{top} is a worktree of another checkout, whose git folder its sandbox cannot reach'
+    trees = [line for line in git(top, 'worktree', 'list', '--porcelain').splitlines()
+             if line.startswith('worktree ')]
+    if len(trees) != 1:
+        return f'{top} has other worktrees, so it is someone\'s main checkout'
+    origin = git(top, 'config', '--get', 'remote.origin.url', check=False)
+    if origin != AGY_ORIGIN:
+        return f'its origin is {origin or "not set"}, not {AGY_ORIGIN}'
+    return None
+
+
+def codex_guard_adapter():
+    """The adapter Codex's guard hook runs, from ~/.codex/hooks.json, or
+    None: a PreToolUse hook for every tool ("*") whose command is exactly
+    python3 '<adapter>' --format codex, as installed on 2026-11-08
+    (docs/log/2026-11-08-codex-antigravity-setup.md)."""
+    path = Path(os.path.expanduser(CODEX_HOOKS))
     try:
         groups = json.loads(path.read_text()).get('hooks', {}).get('PreToolUse', [])
     except (OSError, ValueError, AttributeError):
-        return False
-    return any(ADAPTER in str(hook.get('command', '')) and '--format codex' in str(hook.get('command', ''))
-               for group in groups if isinstance(group, dict)
-               for hook in group.get('hooks', []) if isinstance(hook, dict))
+        return None
+    for group in groups if isinstance(groups, list) else []:
+        if not isinstance(group, dict) or group.get('matcher') != '*':
+            continue
+        for hook in group.get('hooks', []) if isinstance(group.get('hooks'), list) else []:
+            found = re.fullmatch(r"python3 '([^']+)' --format codex",
+                                 str(hook.get('command', '')) if isinstance(hook, dict) else '')
+            if found and found.group(1).endswith(ADAPTER):
+                return Path(os.path.expanduser(found.group(1)))
+    return None
+
+
+def guard_refuses(adapter, form, checkout):
+    """None when the guard hook's adapter, asked directly, refuses CANARY
+    in checkout, as the agent's hook would ask it; otherwise what went
+    wrong. agy 1.5.25 lets a tool run when its hook fails, times out or
+    answers what it cannot read, and Codex always has: a hook that cannot
+    run is no guard. The adapter runs with the same `python3` the hook
+    command names, from the same PATH, within the time the adapter allows
+    itself (20 s, under the hook's 30)."""
+    if form == 'codex':
+        call = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
+                'tool_input': {'command': CANARY}, 'cwd': str(checkout),
+                'session_id': 'agent-bridge-guard-check'}
+    else:
+        call = {'toolCall': {'name': 'run_command',
+                             'args': {'CommandLine': CANARY, 'Cwd': str(checkout)}},
+                'workspacePaths': [str(checkout)]}
+    try:
+        answer = subprocess.run(['python3', str(adapter), '--format', form], input=json.dumps(call),
+                                capture_output=True, text=True, timeout=25, cwd=str(checkout),
+                                env=plain_environment())
+    except subprocess.TimeoutExpired:
+        return 'the guard hook took longer than 25 s, and an agent lets a call run when it does'
+    except OSError as error:
+        return f'the guard hook could not run ({error})'
+    try:
+        said = json.loads(answer.stdout) if answer.stdout.strip() else {}
+    except ValueError:
+        said = {}
+    if form == 'codex':
+        refused = answer.returncode == 2 or (
+            isinstance(said, dict) and isinstance(said.get('hookSpecificOutput'), dict)
+            and said['hookSpecificOutput'].get('permissionDecision') == 'deny')
+    else:
+        refused = answer.returncode == 0 and isinstance(said, dict) and said.get('decision') == 'deny'
+    if not refused:
+        return (f'the guard hook did not refuse `{CANARY}` when asked directly (exit '
+                f'{answer.returncode}): it may be broken, so the agent could run unguarded')
+    return None
 
 
 def agy_hook_config(checkout):
@@ -632,20 +755,96 @@ def clear_guard_caches(checkout):
     return note, None
 
 
-def agy_project_folders():
-    """The folders of agy's default project, where its commands run."""
-    path = Path(os.path.expanduser('~/.gemini/config/projects/default-cli-project.json'))
-    try:
-        project = json.loads(path.read_text())
-        resources = project['projectResources']['resources']
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+def project_folders(project):
+    """The folders an agy project file names, resolved."""
     folders = []
-    for resource in resources:
+    try:
+        resources = project['projectResources']['resources']
+    except (KeyError, TypeError):
+        return folders
+    for resource in resources if isinstance(resources, list) else []:
+        if not isinstance(resource, dict):
+            continue
         uri = (resource.get('gitFolder') or {}).get('folderUri') or resource.get('folderUri')
         if isinstance(uri, str) and uri.startswith('file://'):
             folders.append(str(Path(os.path.expanduser(uri[len('file://'):])).resolve()))
     return folders
+
+
+def standing_grants(value):
+    """Every `allow` rule anywhere in value (an agy project or settings
+    file): a standing grant lets a command run, outside the sandbox,
+    without asking."""
+    found = []
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key == 'allow' and isinstance(inner, list):
+                found += [str(rule) for rule in inner]
+            else:
+                found += standing_grants(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            found += standing_grants(inner)
+    return found
+
+
+def agy_project(checkout):
+    """The id of agy's project for its folder, or None before the first
+    job, which makes it (--new-project). agy runs a session's commands in
+    its project's folders, so the project must hold that folder alone. It
+    must grant nothing: the owner's default project allows pushes, merges
+    and GitHub writes, and a granted command runs outside the sandbox
+    (2026-12-07). Global grants would apply to it too."""
+    base = Path(os.path.expanduser(AGY_PROJECTS))
+    found = []
+    for path in sorted(base.glob('*.json')) if base.is_dir() else []:
+        try:
+            project = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        folders = project_folders(project)
+        if str(checkout) in folders:
+            found.append((path, project, folders))
+    try:
+        config = json.loads(Path(os.path.expanduser(AGY_CONFIG)).read_text())
+    except (OSError, ValueError):
+        config = {}
+    granted = standing_grants((config.get('userSettings') or {}).get('globalPermissionGrants')
+                              if isinstance(config, dict) else None)
+    if granted:
+        raise Stop(f'agy has {len(granted)} global permission grants, which every bridge job '
+                   'would get; remove them in agy\'s /permissions before handing it a job')
+    if not found:
+        return None
+    if len(found) > 1:
+        raise Stop(f'{len(found)} agy projects name {checkout} ('
+                   + ', '.join(path.name for path, _project, _folders in found)
+                   + '); a bridge job needs exactly one')
+    path, project, folders = found[0]
+    if folders != [str(checkout)]:
+        raise Stop(f'agy\'s project for {checkout} ({path.name}) also names other folders, where '
+                   'its commands could run')
+    granted = standing_grants(project)
+    if granted:
+        raise Stop(f'agy\'s project for {checkout} ({path.name}) grants {len(granted)} standing '
+                   'permissions, which would let a job\'s commands run outside the sandbox; '
+                   'remove them in agy\'s /permissions')
+    if not isinstance(project.get('id'), str) or not project['id']:
+        raise Stop(f'agy\'s project for {checkout} ({path.name}) has no id')
+    return project['id']
+
+
+def refresh_agy_folder(checkout, branch):
+    """agy's folder at the latest origin/main before a job: on a new
+    branch for a write job, detached for a read-only one. A branch that
+    already exists is refused, never reused or reset."""
+    git(checkout, 'fetch', '-q', 'origin', 'main')
+    if branch:
+        if git(checkout, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}', check=False):
+            raise Stop(f'{branch} already exists in {checkout}; choose another --branch')
+        git(checkout, 'switch', '-q', '-c', branch, '--no-track', 'origin/main')
+    else:
+        git(checkout, 'checkout', '-q', '--detach', 'origin/main')
 
 
 def start_branch(folder, branch):
@@ -693,8 +892,24 @@ def job_folder(checkout, agent, kind):
         except FileExistsError:
             continue
         FOLDERS[folder] = os.open(str(folder), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        # At once, so a thread waiting on a background job learns where it is.
+        print(f'Job folder: {folder}', flush=True)
+        note_job(folder, agent, kind)
         return folder
     raise Stop(f'too many jobs started at once in {base}')
+
+
+def note_job(folder, agent, kind):
+    """Add the job to the list `jobs` reads (CACHE/jobs.jsonl). A list
+    that cannot be written loses only that view of the job."""
+    try:
+        cache = Path(os.path.expanduser(CACHE))
+        cache.mkdir(parents=True, exist_ok=True)
+        with open(cache / 'jobs.jsonl', 'a') as jobs:
+            jobs.write(json.dumps({'folder': str(folder), 'agent': agent, 'kind': kind,
+                                   'pid': os.getpid(), 'started': folder.name[:16]}) + '\n')
+    except OSError as error:
+        print(f'agent-bridge: the list of jobs could not be written ({error})', file=sys.stderr)
 
 
 def write_in(out, name, text):
@@ -845,16 +1060,27 @@ def run(command, cwd, out, timeout_minutes):
     return code, round(time.time() - started, 1), interrupted
 
 
-def finish(out, checkout, before, run_result, extra, problem=None):
+# How a job can end, most serious first. summary.json's `outcome` is the
+# first of these that applies, and its `ok` is true only for `finished`:
+# a job with any other outcome needs the thread to read why.
+OUTCOMES = ('stopped', 'guard-changed', 'wrong-folder', 'changed-read-only', 'privacy-check',
+            'unsafe-settings', 'not-signed-in', 'quota-exhausted', 'timed-out', 'failed',
+            'unreadable', 'connectors-on', 'ended-by-permission', 'not-committed', 'empty-answer',
+            'model-not-confirmed', 'no-thinking', 'refused', 'finished')
+
+
+def finish(out, checkout, before, run_result, extra, problems=()):
     """Write summary.json, then `done` last, with the final verdict, so a
     reader that waits for `done` never sees a verdict that later changes.
-    A job can leave git unable to read the checkout (agy, with no sandbox,
-    can break the settings every worktree shares). The job still ends with
-    both files: the status says what could not be read, and the branch,
-    commits and changed files are null (CodeRabbit, on #108). A job that
-    did not finish says so first, then what else went wrong."""
+    problems are (outcome, words) pairs, outcome one of OUTCOMES. A job can
+    leave git unable to read the checkout (an agent can break the settings
+    every worktree shares). The job still ends with both files: the status
+    says what could not be read, and the branch, commits and changed files
+    are null (CodeRabbit, on #108). A job that did not finish says so
+    first, then what else went wrong."""
     code, seconds, interrupted = run_result
-    unread = None
+    problems = [problem for problem in problems if problem]
+    unread = False
     try:
         after = git_state(checkout)
         commits = []
@@ -863,7 +1089,9 @@ def finish(out, checkout, before, run_result, extra, problem=None):
                           f'{before["head"]}..{after["head"]}').splitlines()
     except Stop as error:
         after, commits = {'branch': None, 'head': None, 'changed': None, 'contents': None}, None
-        unread = f'the bridge could not read the checkout after the job ({error})'
+        unread = True
+        problems.append(('unreadable', f'the bridge could not read the checkout after the job '
+                                       f'({error})'))
     status = 'finished' if code == 0 else ('timed out' if code is None else f'failed (exit {code})')
     summary = {'status': status, 'exit_code': code, 'seconds': seconds,
                'branch': after['branch'], 'commits': commits,
@@ -873,13 +1101,22 @@ def finish(out, checkout, before, run_result, extra, problem=None):
     moved = before['head'] != after['head'] or before['branch'] != after['branch']
     if extra.get('read_only') and not unread and (moved or after['changed'] != before['changed']
                                                   or after['contents'] != before['contents']):
-        summary['status'] = 'changed files in a read-only job'
-    problem = '; '.join(part for part in (problem, unread) if part)
-    if problem:
-        summary['status'] = problem if code == 0 else f'{status}; {problem}'
+        problems.insert(0, ('changed-read-only', 'changed files in a read-only job'))
+    problems.sort(key=lambda problem: OUTCOMES.index(problem[0]))  # the worst first
+    words = '; '.join(text for _outcome, text in problems)
+    if words:
+        summary['status'] = words if code == 0 else f'{status}; {words}'
+    outcomes = [outcome for outcome, _text in problems]
     if interrupted:
         summary['status'] = ('stopped: the bridge was told to stop, and stopped the agent'
-                             + (f'; {problem}' if problem else ''))
+                             + (f'; {words}' if words else ''))
+        outcomes.append('stopped')
+    elif code is None:
+        outcomes.append('timed-out')
+    elif code != 0:
+        outcomes.append('failed')
+    summary['outcome'] = min(outcomes, key=OUTCOMES.index) if outcomes else 'finished'
+    summary['ok'] = summary['outcome'] == 'finished'
     write_in(out, 'summary.json', json.dumps(summary, indent=2) + '\n')
     write_in(out, 'done', summary['status'] + '\n')
     return summary
@@ -889,10 +1126,317 @@ def write_command(out, command, cwd):
     write_in(out, 'command.json', json.dumps({'command': command, 'cwd': str(cwd)}, indent=2) + '\n')
 
 
-def brief_text(args, folder, branch, write=WRITE):
-    job = Path(os.path.expanduser(args.brief)).read_text()
+FRONT_MATTER = ('model', 'effort', 'mcp')
+
+
+def read_brief(path):
+    """A brief's front matter and its job. The brief may open with lines
+    between two `---` lines naming the model, the effort and (for Codex)
+    the MCP servers it needs:
+
+        ---
+        model: gpt-6.2-sol
+        effort: high
+        ---
+
+    A brief longer than BRIEF_LIMIT is refused, never cut: an agent that
+    gets part of a job does part of it and says it finished. Anything the
+    bridge cannot read exactly is refused too."""
+    raw = Path(os.path.expanduser(path)).read_bytes()
+    if len(raw) > BRIEF_LIMIT:
+        raise Stop(f'the brief is {len(raw):,} bytes, over the bridge\'s {BRIEF_LIMIT:,}: it is '
+                   'never cut, so shorten it, split the job, or put long material in a file '
+                   'in the checkout and name that file in the brief')
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError as error:
+        raise Stop(f'the brief is not UTF-8 text ({error})')
+    front = {}
+    if text.startswith('---\n'):
+        end = text.find('\n---\n', 3)
+        if end < 0:
+            raise Stop('the brief opens front matter with --- and never closes it')
+        for line in text[4:end].splitlines():
+            if not line.strip():
+                continue
+            key, colon, value = line.partition(':')
+            key = key.strip().lower()
+            if not colon or key not in FRONT_MATTER:
+                raise Stop(f'the brief\'s front matter has a line the bridge does not know '
+                           f'({line.strip()!r}); it knows {", ".join(FRONT_MATTER)}')
+            if key in front:
+                raise Stop(f'the brief\'s front matter names {key} twice')
+            front[key] = value.strip()
+        text = text[end + 5:]
+    if not text.strip():
+        raise Stop('the brief holds no job')
+    return front, text
+
+
+def brief_settings(args):
+    """Read the brief, and settle the model, effort and MCP servers from
+    the command line and the brief's front matter. A value given both ways
+    must agree."""
+    front, args.job_text = read_brief(args.brief)
+    for key in ('model', 'effort'):
+        flag, given = getattr(args, key, None), front.get(key) or None
+        if flag and given and flag != given:
+            raise Stop(f'--{key} {flag} and the brief\'s "{key}: {given}" disagree')
+        setattr(args, key, flag or given)
+    named = list(getattr(args, 'mcp', None) or [])
+    if 'mcp' in front:
+        if args.kind != 'codex':
+            raise Stop('only a Codex job can name MCP servers ("mcp:" in the brief)')
+        named += [name.strip() for name in front['mcp'].split(',') if name.strip()]
+    args.mcp = sorted(set(named))
+
+
+def brief_text(args, folder, branch, write=WRITE, place=''):
     mode = write.format(branch=branch) if args.write else READ_ONLY
-    return PREAMBLE.format(folder=folder, mode=mode) + job.strip() + '\n'
+    return PREAMBLE.format(folder=folder, mode=mode, place=place) + args.job_text.strip() + '\n'
+
+
+def run_quiet(command, seconds=PREFLIGHT_SECONDS, cwd=None):
+    """Run one of an agent's own commands that asks, never acts (sign-in,
+    models, usage, servers), without the thread's tokens, stdin closed."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=seconds,
+                              stdin=subprocess.DEVNULL, env=plain_environment(),
+                              cwd=str(cwd) if cwd else None)
+    except FileNotFoundError:
+        raise Stop(f'{command[0]} is not installed (not on PATH)')
+    except subprocess.TimeoutExpired:
+        raise Stop(f'`{" ".join(command[:3])}` did not answer in {seconds} s')
+    except OSError as error:
+        raise Stop(f'`{" ".join(command[:3])}` could not run ({error})')
+
+
+def first_line(text):
+    return next((line.strip() for line in text.splitlines() if line.strip()), '')
+
+
+def home_path(path):
+    """A path for summary.json with the home folder written ~."""
+    text, home = str(path), os.path.expanduser('~')
+    return '~' + text[len(home):] if text == home or text.startswith(home + os.sep) else text
+
+
+# Codex -----------------------------------------------------------------------
+
+
+def codex_signed_in():
+    said = run_quiet(['codex', 'login', 'status'])
+    words = (said.stdout + said.stderr).strip()
+    if said.returncode != 0 or 'logged in' not in words.lower() or 'not logged in' in words.lower():
+        raise Stop(f'Codex is not signed in ({first_line(words) or "no answer"}): sign in with '
+                   '`codex login` in Terminal on the Mac, then hand the job off again')
+
+
+def codex_models():
+    """Codex's model catalog as it is now: slug -> its entry."""
+    said = run_quiet(['codex', 'debug', 'models'])
+    try:
+        models = json.loads(said.stdout)['models']
+        return {model['slug']: model for model in models
+                if isinstance(model, dict) and isinstance(model.get('slug'), str)}
+    except (ValueError, KeyError, TypeError):
+        raise Stop(f'could not read Codex\'s models (`codex debug models`, exit '
+                   f'{said.returncode}): {first_line(said.stderr)}')
+
+
+def codex_levels(entry):
+    return [level.get('effort') if isinstance(level, dict) else level
+            for level in entry.get('supported_reasoning_levels') or []]
+
+
+def choose_codex_model(args):
+    """The model and effort for a Codex job: ones Codex offers now. With no
+    effort named, the model's own default from the catalog, never the
+    owner's setting for their own sessions."""
+    models = codex_models()
+    offered = sorted(slug for slug, entry in models.items() if entry.get('visibility') == 'list')
+    if not args.model:
+        raise Stop('name the model for this Codex job (--model, or "model:" in the brief\'s '
+                   f'front matter); Codex offers {", ".join(offered)}')
+    if args.model not in offered:
+        raise Stop(f'Codex does not offer {args.model!r} now; it offers {", ".join(offered)}')
+    levels = codex_levels(models[args.model])
+    effort = args.effort or models[args.model].get('default_reasoning_level')
+    if effort not in levels:
+        raise Stop(f'{args.model} does not take effort {effort!r}; it takes {", ".join(levels)}')
+    return args.model, effort
+
+
+def codex_servers(args):
+    """The MCP servers Codex would start from its own settings, which a
+    job turns off unless its brief names them (CODEX_OFF already turns off
+    the ones apps and plugins bring)."""
+    off = [part for feature in ('apps', 'plugins') for part in ('--disable', feature)]
+    said = run_quiet(['codex', *off, 'mcp', 'list', '--json'])
+    try:
+        names = [server.get('name') for server in json.loads(said.stdout)]
+    except (ValueError, TypeError, AttributeError):
+        raise Stop(f'could not read Codex\'s MCP servers (`codex mcp list --json`, exit '
+                   f'{said.returncode}): {first_line(said.stderr)}')
+    odd = [str(name) for name in names if not SERVER.match(str(name))]
+    if odd:
+        raise Stop(f'Codex has an MCP server whose name the bridge cannot turn off safely '
+                   f'({", ".join(odd)})')
+    unknown = [name for name in args.mcp if name not in names]
+    if unknown:
+        raise Stop(f'the brief names MCP servers Codex does not have ({", ".join(unknown)}); it '
+                   f'has {", ".join(names) or "none"}')
+    return names
+
+
+def codex_preflight(args, checkout):
+    """Everything a Codex job needs, checked before anything is made."""
+    codex_signed_in()
+    model, effort = choose_codex_model(args)
+    servers = codex_servers(args)
+    adapter = codex_guard_adapter()
+    if adapter is None:
+        raise Stop('Codex\'s guard hook is not in ~/.codex/hooks.json; every job needs it '
+                   '(docs/log/2026-11-08-codex-antigravity-setup.md)')
+    problem = guard_refuses(adapter, 'codex', checkout)
+    if problem:
+        raise Stop(f'Codex\'s guard hook: {problem}')
+    return model, effort, servers
+
+
+def codex_switches(args, model, effort, servers):
+    """Codex's settings for one job: the model and effort chosen, and
+    everything in CODEX_OFF and every MCP server the brief did not name
+    turned off."""
+    switches = ['-m', model, '-c', f'model_reasoning_effort="{effort}"']
+    for feature in CODEX_OFF:
+        switches += ['--disable', feature]
+    for name in servers:
+        if name not in args.mcp:
+            switches += ['-c', f'mcp_servers.{name}.enabled=false']
+    return switches
+
+
+def read_codex_stream(path):
+    """What Codex's --json events say: its session (thread) id, errors,
+    and token use."""
+    found = {'thread': None, 'errors': [], 'usage': None, 'refusals': []}
+    for line in read_answer(path).splitlines():
+        # A refusal is in a command's output, whichever event carries it.
+        found['refusals'] += [text.strip() for text in
+                              re.findall(r'blocked by PreToolUse hook[^"\\\n]*', line)]
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        kind = event.get('type')
+        if kind == 'thread.started' and isinstance(event.get('thread_id'), str):
+            found['thread'] = event['thread_id']
+        elif kind == 'error':
+            found['errors'].append(str(event.get('message'))[:400])
+        elif kind == 'turn.failed':
+            found['errors'].append(str((event.get('error') or {}).get('message'))[:400])
+        elif kind == 'turn.completed':
+            found['usage'] = event.get('usage')
+    return found
+
+
+def codex_record(thread):
+    """Codex's own record of the session (its rollout file), found by the
+    session's id in any date's folder (the folders are named in local
+    time), or None."""
+    if not thread or not re.fullmatch(r'[0-9A-Za-z-]{8,64}', thread):
+        return None
+    base = Path(os.path.expanduser(CODEX_SESSIONS))
+    found = sorted(base.glob(f'*/*/*/rollout-*-{thread}.jsonl')) if base.is_dir() else []
+    return found[-1] if found else None
+
+
+def read_codex_record(path):
+    """What Codex's own record (path, from codex_record) says ran: the model, effort, sandbox and
+    approval policy of its first turn; how many tools it called, counting
+    those inside code mode's `exec`, which the --json events leave out;
+    the MCP and connector tool groups it was offered; and its last usage
+    limits."""
+    found = {'model': None, 'effort': None, 'sandbox': None, 'approval': None,
+             'tool_calls': 0, 'tool_groups': [], 'limits': None}
+    if path is None or not path.is_file():
+        return None
+    for line in read_answer(path).splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or not isinstance(entry.get('payload'), dict):
+            continue
+        kind, payload = entry.get('type'), entry['payload']
+        if kind == 'turn_context' and found['model'] is None:
+            found['model'], found['effort'] = payload.get('model'), payload.get('effort')
+            sandbox = payload.get('sandbox_policy')
+            found['sandbox'] = sandbox.get('type') if isinstance(sandbox, dict) else sandbox
+            found['approval'] = payload.get('approval_policy')
+        elif kind == 'response_item':
+            if payload.get('type') in ('function_call', 'custom_tool_call', 'local_shell_call'):
+                found['tool_calls'] += 1
+            if payload.get('type') == 'message' and payload.get('role') == 'developer':
+                for part in payload.get('content') or []:
+                    text = part.get('text', '') if isinstance(part, dict) else ''
+                    if 'Deferred tool namespaces' in text:
+                        for name in re.findall(r'^- (mcp__[A-Za-z0-9_-]+)', text, re.M):
+                            if name not in found['tool_groups']:
+                                found['tool_groups'].append(name)
+        elif kind == 'event_msg' and payload.get('type') == 'token_count' and \
+                isinstance(payload.get('rate_limits'), dict):
+            found['limits'] = payload['rate_limits']
+    return found
+
+
+def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, refusals, code):
+    """summary.json's fields from Codex's own records, and the problems
+    they show, as (outcome, words) pairs. A run that did not exit 0 is
+    already a problem (finish), so a missing answer or record is not
+    another."""
+    words = ' '.join(stream['errors']).lower()
+    limits = (record or {}).get('limits') or {}
+    extra = {'model_asked': model, 'effort_asked': effort,
+             'model_ran': (record or {}).get('model'), 'effort_ran': (record or {}).get('effort'),
+             'session': stream['thread'], 'mcp_servers': args.mcp, 'usage': stream['usage'],
+             'agent_errors': stream['errors'][-5:]}
+    problems = []
+    if '401' in words or 'unauthorized' in words:
+        problems.append(('not-signed-in', 'Codex was not signed in (401 Unauthorized): sign in '
+                                          'with `codex login` in Terminal on the Mac'))
+    if limits.get('rate_limit_reached_type') or 'usage limit' in words:
+        resets = (limits.get('primary') or {}).get('resets_at')
+        when = (datetime.datetime.fromtimestamp(resets, datetime.timezone.utc)
+                .strftime('%Y-%m-%d %H:%M UTC') if isinstance(resets, (int, float)) else 'unknown')
+        problems.append(('quota-exhausted', f'Codex\'s usage limit was reached (resets {when})'))
+    if record is None and code == 0:
+        problems.append(('model-not-confirmed', 'Codex\'s own record of the session was not found, '
+                                                'so which model ran is not confirmed'))
+    elif record is not None:
+        extra.update({'record': home_path(path),
+                      'tool_calls': record['tool_calls'], 'tool_groups': record['tool_groups'],
+                      'sandbox_ran': record['sandbox'], 'usage_limits': limits or None})
+        if (record['model'], record['effort']) != (model, effort):
+            problems.append(('model-not-confirmed', f'Codex\'s record says {record["model"]} at '
+                                                    f'{record["effort"]} ran, not {model} at {effort}'))
+        if record['sandbox'] != sandbox or record['approval'] != 'never':
+            problems.append(('unsafe-settings', f'Codex ran with sandbox {record["sandbox"]} and '
+                                                f'approvals {record["approval"]}, not {sandbox} and never'))
+        allowed = {f'mcp__{name}' for name in args.mcp}
+        extra_groups = [name for name in record['tool_groups'] if name not in allowed]
+        if extra_groups:
+            problems.append(('connectors-on', 'Codex was offered tools the job turned off ('
+                                              + ', '.join(extra_groups[:8]) + ')'))
+    if not answer.strip() and code == 0:
+        problems.append(('empty-answer', 'Codex ended without a final message'))
+    if refusals:
+        problems.append(('refused', f'the guard refused {len(refusals)} of Codex\'s steps '
+                                    '(refusals lists them)'))
+    return extra, problems
 
 
 def commit_message(answer, branch, job):
@@ -1071,65 +1615,102 @@ def commit_codex_work(checkout, out, branch, answer, run_result, privacy_kept):
     return f'committed {name}', None
 
 
+def answer_folder(checkout):
+    """A fresh folder for Codex's final message, in the checkout's git
+    folder, where Codex's sandbox lets the agent write nothing: Codex
+    writes the message itself, through whatever is at the path it is
+    given, and the bridge copies it into the job folder."""
+    return Path(tempfile.mkdtemp(prefix='agent-bridge-answer-',
+                                 dir=git(checkout, 'rev-parse', '--absolute-git-dir')))
+
+
+def codex_results(args, out, model, effort, sandbox, final, code):
+    """Codex's run read back: its --json events, its own record of the
+    session, and the guard's refusals, as summary.json's fields and the
+    job's problems."""
+    stream = read_codex_stream(out / 'output.txt')
+    refusals = list(dict.fromkeys(
+        stream['refusals'] + [line.strip() for line in read_answer(out / 'stderr.txt').splitlines()
+                              if 'blocked by PreToolUse hook' in line]))
+    path = codex_record(stream['thread'])
+    record = read_codex_record(path) if path else None
+    extra, problems = codex_outcome(args, model, effort, sandbox, stream, record, path, final,
+                                    refusals, code)
+    extra['refusals'] = refusals
+    return extra, problems
+
+
 def codex_review(args):
+    args.mcp, args.write = [], False
     checkout = brickson_checkout(args.worktree or os.getcwd())
+    model, effort, servers = codex_preflight(args, checkout)
     hold_checkout(checkout)
     out = job_folder(checkout, 'codex', 'review')
-    command = ['codex', 'review', '-c', 'sandbox_mode="read-only"', '--base', args.base]
-    write_command(out, command, checkout)
-    before = git_state(checkout)
-    result = run(command, checkout, out, args.timeout)
-    write_in(out, 'result.md', (out / 'output.txt').read_text())
-    return out, finish(out, checkout, before, result, {'agent': 'codex', 'read_only': True})
+    answer = answer_folder(checkout)
+    try:
+        command = ['codex', 'exec', 'review', '--base', args.base,
+                   *codex_switches(args, model, effort, servers),
+                   '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"',
+                   '--json', '-o', str(answer / 'result.md')]
+        write_command(out, command, checkout)
+        before = git_state(checkout)
+        result = run(command, checkout, out, args.timeout)
+        final = read_answer(answer / 'result.md')
+        write_in(out, 'result.md', final)
+    finally:
+        shutil.rmtree(answer, ignore_errors=True)
+    extra, problems = codex_results(args, out, model, effort, 'read-only', final, result[0])
+    return out, finish(out, checkout, before, result,
+                       {'agent': 'codex', 'kind': 'review', 'read_only': True, **extra}, problems)
 
 
 def codex_job(args):
+    brief_settings(args)
+    branch = folder = None
     if args.write:
-        if not hook_installed_for_codex():
-            raise Stop('Codex\'s guard hook is not in ~/.codex/hooks.json; a write job needs it')
         branch = f'codex/{args.branch}'
         folder = Path(os.path.expanduser(args.worktree or CODEX_FOLDER.format(topic=args.branch)))
-        if not folder.exists():
-            source = brickson_checkout(os.getcwd())
-            git(source, 'fetch', '-q', 'origin', 'main')
-            # Made empty, then filled by the bridge's own git from inside
-            # it: settings can turn a filter on for the new branch or
-            # worktree alone (includeIf), which the bridge sees only from
-            # there, and `worktree add` would fill it with that filter on
-            # (CodeRabbit, on #108).
-            git(source, 'worktree', 'add', '-q', '--no-checkout', '-b', branch, '--no-track',
-                str(folder), 'origin/main')
-            git(folder, 'reset', '-q', '--hard')
-            checkout = brickson_checkout(folder)
-            hold_checkout(checkout)
-        else:
-            checkout = brickson_checkout(folder)
-            hold_checkout(checkout)
-            require_clean(checkout)
-            start_branch(checkout, branch)
+        here = brickson_checkout(folder if folder.exists() else os.getcwd())
     else:
-        branch = None
-        checkout = brickson_checkout(args.worktree or os.getcwd())
+        here = brickson_checkout(args.worktree or os.getcwd())
+    model, effort, servers = codex_preflight(args, here)
+    if args.write and not folder.exists():
+        git(here, 'fetch', '-q', 'origin', 'main')
+        # Made empty, then filled by the bridge's own git from inside it:
+        # settings can turn a filter on for the new branch or worktree
+        # alone (includeIf), which the bridge sees only from there, and
+        # `worktree add` would fill it with that filter on (CodeRabbit, on
+        # #108).
+        git(here, 'worktree', 'add', '-q', '--no-checkout', '-b', branch, '--no-track',
+            str(folder), 'origin/main')
+        git(folder, 'reset', '-q', '--hard')
+        checkout = brickson_checkout(folder)
+        hold_checkout(checkout)
+    elif args.write:
+        checkout = here
+        hold_checkout(checkout)
+        require_clean(checkout)
+        start_branch(checkout, branch)
+    else:
+        checkout = here
         hold_checkout(checkout)
     out = job_folder(checkout, 'codex', 'write' if args.write else 'read')
     try:  # kept now, to tell whether it changes while the job runs
         privacy_kept = PRIVACY_CHECK.read_bytes()
     except OSError:
         privacy_kept = None
-    prompt = brief_text(args, checkout, branch, WRITE_CODEX)
+    servers_text = (f', and only these MCP servers: {", ".join(args.mcp)}' if args.mcp
+                    else ', and no MCP servers')
+    prompt = brief_text(args, checkout, branch, WRITE_CODEX, CODEX_PLACE.format(servers=servers_text))
     write_in(out, 'brief.md', prompt)
-    # Codex writes its final message itself, through whatever is at the
-    # path it is given, so the path is a fresh folder in the checkout's
-    # git folder, where Codex's sandbox lets the agent write nothing, and
-    # the bridge copies the message into the job folder.
-    answer = Path(tempfile.mkdtemp(prefix='agent-bridge-answer-',
-                                   dir=git(checkout, 'rev-parse', '--absolute-git-dir')))
+    sandbox = 'workspace-write' if args.write else 'read-only'
+    answer = answer_folder(checkout)
     previous = {}
     try:
         try:
-            command = ['codex', 'exec', '--sandbox', 'workspace-write' if args.write else 'read-only',
-                       '-c', 'approval_policy="never"', '-C', str(checkout), '--json',
-                       '-o', str(answer / 'result.md'), prompt]
+            command = ['codex', 'exec', '--sandbox', sandbox, '-c', 'approval_policy="never"',
+                       *codex_switches(args, model, effort, servers), '-C', str(checkout),
+                       '--json', '-o', str(answer / 'result.md'), prompt]
             write_command(out, command[:-1] + ['<brief.md>'], checkout)
             before = git_state(checkout)
             # For a write job, a stop after the agent ends is noted
@@ -1142,43 +1723,351 @@ def codex_job(args):
             write_in(out, 'result.md', final)
         finally:
             shutil.rmtree(answer, ignore_errors=True)
-        refusals = [line.strip() for line in (out / 'stderr.txt').read_text().splitlines()
-                    if 'blocked by PreToolUse hook' in line]
-        extra = {'agent': 'codex', 'read_only': not args.write, 'refusals': refusals}
-        problem = None
+        extra, problems = codex_results(args, out, model, effort, sandbox, final, result[0])
+        extra = {'agent': 'codex', 'kind': 'write' if args.write else 'read',
+                 'read_only': not args.write, **extra}
         if args.write:  # before finish(), so the summary reads the commit
             extra['bridge_commit'], problem = commit_codex_work(checkout, out, branch, final,
                                                                 result, privacy_kept)
-        return out, finish(out, checkout, before, result, extra, problem)
+            if problem:
+                problems.append(('stopped' if problem.startswith('stopped') else 'not-committed',
+                                 problem))
+        return out, finish(out, checkout, before, result, extra, problems)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
 
 
+# agy -------------------------------------------------------------------------
+
+AGY_SLUG = re.compile(r'^[a-z0-9][a-z0-9.-]{0,79}$')
+AGY_ID = re.compile(r'^[0-9A-Za-z-]{8,64}$')
+
+
+def agy_usage():
+    """agy's quota groups from `agy usage --json`, which never starts a
+    sign-in (a not-signed-in `agy -p` opens a browser on the owner's
+    screen, so the bridge asks this first and never runs a job without
+    it)."""
+    said = run_quiet(['agy', 'usage', '--json'])
+    words = (said.stdout + '\n' + said.stderr).strip()
+    if said.returncode != 0:
+        if 'sign in' in words.lower() or 'signed in' in words.lower():
+            raise Stop('agy is not signed in: on the Mac, run `agy` in Terminal once and finish '
+                       'its sign-in in the browser it opens, then hand the job off again')
+        raise Stop(f'could not read agy\'s usage (`agy usage --json`, exit {said.returncode}): '
+                   f'{first_line(words)}')
+    try:
+        groups = json.loads(said.stdout)['command']['data']['groups']
+        if not isinstance(groups, list):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        raise Stop('could not read agy\'s usage (`agy usage --json` printed something the bridge '
+                   'does not know)')
+    return [group for group in groups if isinstance(group, dict)]
+
+
+def agy_models():
+    """agy's models as they are now: slug -> the name agy shows."""
+    said = run_quiet(['agy', 'models'])
+    models = {}
+    for line in said.stdout.splitlines():
+        slug, tab, display = line.partition('\t')
+        if tab and AGY_SLUG.match(slug.strip()):
+            models[slug.strip()] = display.strip()
+    if said.returncode != 0 or not models:
+        raise Stop(f'could not read agy\'s models (`agy models`, exit {said.returncode}): '
+                   f'{first_line(said.stderr) or first_line(said.stdout)}')
+    return models
+
+
+def agy_level(slug):
+    """The effort a model's slug names (gemini-4-neon-high: high), or None
+    (the Orchestrator models, whose levels come from Antigravity's
+    Orchestrator Settings)."""
+    return next((level for level in AGY_EFFORTS if slug.endswith(f'-{level}')), None)
+
+
+def choose_agy_model(args, models):
+    """The model for an agy job: one agy offers now. agy's effort is part
+    of the model's name; an effort named beside a family picks that
+    model (gemini-4-neon with effort xhigh: gemini-4-neon-xhigh), and one
+    that disagrees with the model's own is refused. Orchestrator takes no
+    effort (Antigravity's models page: /effort does not apply to it)."""
+    if not args.model:
+        raise Stop('name the model for this agy job (--model, or "model:" in the brief\'s front '
+                   f'matter); agy offers {", ".join(models)}')
+    slug = args.model
+    if slug not in models and args.effort and f'{slug}-{args.effort}' in models:
+        slug = f'{slug}-{args.effort}'
+    if slug not in models:
+        raise Stop(f'agy does not offer {args.model!r} now; it offers {", ".join(models)}')
+    level = agy_level(slug)
+    if args.effort and args.effort != level:
+        if level is None:
+            raise Stop(f'{slug} takes no effort: Orchestrator\'s planner and executor levels come '
+                       'from Antigravity\'s Orchestrator Settings; leave effort out')
+        raise Stop(f'{slug} runs at effort {level}, not {args.effort}; name the model for the '
+                   'effort you want')
+    return slug, level
+
+
+def agy_group(groups, display):
+    """The quota group agy's usage lists the model under, by the names in
+    its description ("Models within this group: Gemini 4 Neon, ...")."""
+    family = re.sub(r' \((Low|Medium|High|XHigh|Max)\)$', '', display)
+    for group in groups:
+        names = [name.strip() for name in str(group.get('description', '')).partition(':')[2]
+                 .split(',')]
+        if display in names or family in names:
+            return group
+    return None
+
+
+def agy_quota_problem(group):
+    """None while every limit of the group has some left; otherwise which
+    is used up and when it resets. agy leaves a zero out of its JSON, so a
+    limit with no `remaining_fraction` has none left."""
+    for bucket in group.get('buckets') or []:
+        if not isinstance(bucket, dict):
+            continue
+        left = bucket.get('remaining_fraction', 0)
+        if not isinstance(left, (int, float)) or left <= 0:
+            return (f'agy\'s {bucket.get("name") or bucket.get("id")} for {group.get("name")} is '
+                    f'used up (it resets {bucket.get("reset_time") or "at a time agy does not say"})')
+    return None
+
+
+def agy_preflight(args, checkout):
+    """Everything an agy job needs, checked before anything is made:
+    signed in (asked without starting a sign-in), the model offered, its
+    quota group with some of every limit left, and the guard hook in agy's
+    folder exactly as installed and refusing CANARY when asked."""
+    groups = agy_usage()
+    models = agy_models()
+    slug, level = choose_agy_model(args, models)
+    group = agy_group(groups, models[slug])
+    if group is None:
+        raise Stop(f'agy\'s usage lists no limit for {models[slug]}, so whether it has quota left '
+                   'is unknown')
+    problem = agy_quota_problem(group)
+    if problem:
+        raise Stop(problem)
+    agy_guard_snapshot(checkout)
+    problem = guard_refuses(checkout / AGY_GUARD[1], 'antigravity', checkout)
+    if problem:
+        raise Stop(f'agy\'s guard hook: {problem}')
+    return slug, level, models[slug]
+
+
+def agy_settings(checkout, write):
+    """agy's settings for this session alone (--settings; never saved):
+    commands in the terminal sandbox without asking, never AI credits, no
+    MCP tools, no browser pages opened or files downloaded, Apple's
+    documentation readable, and in a read-only job no writes in the folder
+    (proven 2026-12-07: the sandbox then refuses them). A write job takes
+    agy's accept-edits mode, never Auto, which would let it judge commands
+    outside the sandbox for itself."""
+    deny = ['mcp(*)', 'execute_url(*)', 'download_url(*)']
+    if not write:
+        deny.append(f'write_file({checkout})')
+    return {'agentMode': 'accept-edits' if write else '', 'toolPermission': 'proceed-in-sandbox',
+            'enableTerminalSandbox': True, 'useG1Credits': False,
+            'permissions': {'allow': ['read_url(developer.apple.com)'], 'ask': [], 'deny': deny}}
+
+
+def read_agy_stream(path):
+    """What agy's stream-json events say: the conversation, the folder and
+    permission mode it started with, its model, each tool step by its
+    last state, the steps the guard or a permission refused, MCP calls
+    that ran, and its result."""
+    found = {'conversation': None, 'ran_in': None, 'permission_mode': None, 'model': None,
+             'steps': {}, 'refusals': [], 'mcp_calls': 0, 'result': None}
+    for line in read_answer(path).splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        kind = event.get('event')
+        if kind == 'init':
+            init = event.get('init') if isinstance(event.get('init'), dict) else {}
+            found.update(conversation=event.get('conversation_id'), ran_in=init.get('cwd'),
+                         permission_mode=init.get('permission_mode'), model=init.get('model'))
+        elif kind == 'step_update':
+            update = event.get('step_update') if isinstance(event.get('step_update'), dict) else {}
+            if update.get('step_type') != 'tool' or update.get('state') not in ('DONE', 'ERROR'):
+                continue
+            info = update.get('tool_info') if isinstance(update.get('tool_info'), dict) else {}
+            found['steps'][update.get('step_index')] = (info.get('name'), update.get('state'))
+            error = info.get('error') if isinstance(info.get('error'), dict) else {}
+            message = str(error.get('message') or '')
+            if any(word in message.lower() for word in ('denied', 'hook', 'permission')):
+                found['refusals'].append(f'{info.get("name")}: {message[:400]}')
+            elif info.get('name') == 'call_mcp_tool' and update.get('state') == 'DONE':
+                found['mcp_calls'] += 1
+        elif kind == 'result' and isinstance(event.get('result'), dict):
+            found['result'] = event['result']
+            found['conversation'] = event['result'].get('conversation_id') or found['conversation']
+    found['refusals'] = list(dict.fromkeys(found['refusals']))
+    return found
+
+
+def agy_transcript(conversation):
+    """agy's own record of the conversation: the models its steps ran on,
+    in order, how many steps carry thinking, and how many were cancelled;
+    with its path. None when there is none."""
+    if not isinstance(conversation, str) or not AGY_ID.match(conversation):
+        return None
+    path = (Path(os.path.expanduser(AGY_BRAIN)) / conversation / '.system_generated' / 'logs'
+            / 'transcript.jsonl')
+    if not path.is_file():
+        return None
+    found = {'path': home_path(path), 'models': [], 'thinking_steps': 0, 'canceled_steps': 0}
+    for line in read_answer(path).splitlines():
+        try:
+            step = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(step, dict):
+            continue
+        if isinstance(step.get('model'), str) and step['model'] not in found['models']:
+            found['models'].append(step['model'])
+        if step.get('thinking'):
+            found['thinking_steps'] += 1
+        if step.get('status') == 'CANCELED':
+            found['canceled_steps'] += 1
+    return found
+
+
+def agy_failure(words):
+    """The outcome agy's own words about a failure point to."""
+    low = words.lower()
+    if any(word in low for word in ('sign in', 'signed in', 'authenticat', 'login')):
+        return 'not-signed-in'
+    if any(word in low for word in ('quota', 'resource_exhausted', 'resource exhausted',
+                                    'rate limit', 'usage limit', 'limit reached')):
+        return 'quota-exhausted'
+    if any(word in low for word in ('timeout', 'timed out', 'deadline')):
+        return 'timed-out'
+    return 'failed'
+
+
+def agy_outcome(checkout, slug, level, stream, transcript, stderr, code):
+    """summary.json's fields from agy's own records, and the problems they
+    show, as (outcome, words) pairs."""
+    result = stream['result'] or {}
+    usage = result.get('usage') if isinstance(result.get('usage'), dict) else {}
+    thinking = usage.get('thinking_tokens') or 0
+    denied = result.get('denied_actions') or []
+    extra = {'model_asked': slug, 'effort_asked': level, 'model_started': stream['model'],
+             'models_ran': transcript['models'] if transcript else None,
+             'thinking_tokens': thinking,
+             'thinking_steps': transcript['thinking_steps'] if transcript else None,
+             'conversation': stream['conversation'],
+             'transcript': transcript['path'] if transcript else None,
+             'usage': usage or None, 'agy_status': result.get('status'),
+             'agy_error': result.get('error'), 'finished_reason': result.get('finished_reason'),
+             'denied_actions': denied, 'ran_in': stream['ran_in'],
+             'permission_mode': stream['permission_mode'], 'tool_steps': len(stream['steps']),
+             'refusals': stream['refusals']}
+    problems = []
+    if stream['ran_in'] and Path(stream['ran_in']).resolve() != checkout:
+        problems.append(('wrong-folder', f'ran in the wrong folder ({stream["ran_in"]})'))
+    if stream['permission_mode'] != 'proceed-in-sandbox':
+        problems.append(('unsafe-settings', f'agy started with permission mode '
+                                            f'{stream["permission_mode"]}, not proceed-in-sandbox'))
+    ended_well = code == 0 and result.get('status') == 'SUCCESS'
+    if not ended_well:
+        # A run that did not end well is the problem; what it then left out
+        # (an answer, a model, thinking) is not another.
+        why = (first_line(str(result.get('error') or '')) or first_line(stderr)
+               or 'no reason given')
+        kind = agy_failure(' '.join(str(part) for part in (
+            result.get('error'), result.get('finished_reason'), stderr[-2000:]) if part))
+        if stream['result'] is None and code == 0:
+            problems.append(('failed', 'agy printed no result'))
+        elif kind != 'failed' or code == 0:  # finish() says a failed exit itself
+            problems.append((kind, f'agy ended with status {result.get("status")}: {why}'))
+    if denied:
+        problems.append(('ended-by-permission', f'agy asked for a permission nobody can give in a '
+                                                f'job, so it ended there ({len(denied)} denied: '
+                                                'denied_actions lists them)'))
+    if stream['mcp_calls']:
+        problems.append(('connectors-on', f'agy ran {stream["mcp_calls"]} MCP tool calls, which '
+                                          'the job turned off'))
+    if ended_well:
+        if not str(result.get('response') or '').strip():
+            problems.append(('empty-answer', 'agy ended without a final message'))
+        orchestrator = level is None and slug.startswith('gemini-pro-orchestrator')
+        if transcript is None:
+            problems.append(('model-not-confirmed', 'agy\'s transcript of the conversation was '
+                                                    'not found, so which model ran is not confirmed'))
+        elif orchestrator and not transcript['models']:
+            problems.append(('model-not-confirmed', 'agy\'s transcript names no model'))
+        elif not orchestrator and (transcript['models'] != [slug] or stream['model'] != slug):
+            problems.append(('model-not-confirmed', f'agy\'s records say {stream["model"]} started '
+                                                    f'and {", ".join(transcript["models"]) or "no model"}'
+                                                    f' ran, not {slug} alone'))
+        if slug.startswith('gemini') and not thinking and not (
+                transcript and transcript['thinking_steps']):
+            problems.append(('no-thinking', f'{slug} used no thinking tokens'))
+    if stream['refusals']:
+        problems.append(('refused', f'the guard or a permission refused {len(stream["refusals"])} '
+                                    'of agy\'s steps (refusals lists them)'))
+    return extra, problems
+
+
+def agy_commits_checked(checkout, out, start):
+    """For an agy write job: the privacy check beside the bridge on agy's
+    commits (their files, messages, authors and committers). Returns
+    summary.json's note and a problem, or None."""
+    try:
+        head = git(checkout, 'rev-parse', 'HEAD')
+    except Stop as error:
+        return 'not checked', ('privacy-check', f'the bridge could not read agy\'s commits ({error})')
+    if not start or head == start:
+        return 'no commits', None
+    report, code = privacy_check(checkout, '', f'{start}..{head}')
+    write_in(out, 'privacy-check.txt', report)
+    if code == 0:
+        return 'passed', None
+    if code == 1:
+        return 'failed', ('privacy-check', 'the privacy check found personal details in agy\'s '
+                                           'commits, or failed (privacy-check.txt says which): '
+                                           'never push them as they are')
+    return 'not run', ('privacy-check', 'the privacy check could not run on agy\'s commits, or has '
+                                        'no private list (privacy-check.txt says why)')
+
+
 def agy_job(args):
-    checkout = brickson_checkout(args.worktree or AGY_FOLDER)
-    folders = agy_project_folders()
-    if folders != [str(checkout)]:
-        raise Stop(f'agy runs its commands in its default project\'s folder, which is '
-                   f'{folders or "unreadable"}, not {checkout}; it must be that folder alone')
+    brief_settings(args)
+    folder = Path(os.path.expanduser(AGY_FOLDER))
+    if not folder.is_dir():
+        raise Stop(f'agy\'s folder, {AGY_FOLDER}, is missing: set it up as docs/AGENT-BRIDGE.md, '
+                   '"Setting up agy\'s folder", shows')
+    checkout = brickson_checkout(folder, agy=True)
+    slug, level, display = agy_preflight(args, checkout)
+    project = agy_project(checkout)
     hold_checkout(checkout)
     guard = agy_guard_snapshot(checkout)
-    require_clean(checkout)  # agy has no read-only sandbox, and the folder is shared
-    branch = None
-    if args.write:
-        branch = f'antigravity/{args.branch}'
-        start_branch(checkout, branch)
+    require_clean(checkout)  # the folder is shared by every agy job
+    branch = f'antigravity/{args.branch}' if args.write else None
+    refresh_agy_folder(checkout, branch)
     code = keep_guard_code(checkout)
     _cache, cache_problem = clear_guard_caches(checkout)
     if cache_problem:
         raise Stop(cache_problem)
     out = job_folder(checkout, 'agy', 'write' if args.write else 'read')
-    prompt = brief_text(args, checkout, branch)
+    prompt = brief_text(args, checkout, branch, WRITE,
+                        AGY_PLACE.format(writes='only inside it' if args.write else 'nothing'))
     write_in(out, 'brief.md', prompt)
-    command = ['agy', '-p', prompt, '--output-format', 'stream-json',
-               '--print-timeout', f'{int(args.timeout)}m']
-    if args.model:
-        command += ['--model', args.model]
+    settings = agy_settings(checkout, args.write)
+    seconds = max(60, int(args.timeout * 60))
+    command = ['agy', '-p', prompt, *(['--project', project] if project else ['--new-project']),
+               '--model', slug, '--settings', json.dumps(settings, separators=(',', ':')),
+               '--output-format', 'stream-json', '--print-timeout', f'{seconds}s']
     write_command(out, [part if part != prompt else '<brief.md>' for part in command], checkout)
     before = git_state(checkout)
     # A stop after agy has exited is noted (note_stop), never fatal, until
@@ -1187,26 +2076,9 @@ def agy_job(args):
     previous = {sig: signal.signal(sig, note_stop) for sig in SIGNALS}
     try:
         try:
-            result = run(command, checkout, out, args.timeout + 1)
-            refusals, steps, response, ran_in, status = [], 0, '', None, None
-            for line in (out / 'output.txt').read_text().splitlines():
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                if event.get('event') == 'init':
-                    ran_in = (event.get('init') or {}).get('cwd')
-                update = event.get('step_update') or {}
-                info = update.get('tool_info') or {}
-                if update.get('step_type') == 'tool' and update.get('state') == 'DONE':
-                    steps += 1
-                    message = (info.get('error') or {}).get('message', '')
-                    if 'denied' in message or 'hook' in message:
-                        refusals.append(f'{info.get("name")}: {message}')
-                if event.get('event') == 'result':
-                    response = (event.get('result') or {}).get('response', '')
-                    status = (event.get('result') or {}).get('status')
-            write_in(out, 'result.md', response)
+            result = run(command, checkout, out, seconds / 60 + 1)
+            stream = read_agy_stream(out / 'output.txt')
+            write_in(out, 'result.md', str((stream['result'] or {}).get('response') or ''))
         finally:  # an error in reading agy's output never skips these
             try:
                 guard_hook, guard_problem = restore_agy_guard(checkout, guard)
@@ -1215,39 +2087,214 @@ def agy_job(args):
                     guard_code, code_problem = restore_guard_code(checkout, code, before['head'])
                 finally:
                     guard_cache, cache_problem = clear_guard_caches(checkout)
-        extra = {'agent': 'agy', 'read_only': not args.write, 'refusals': refusals,
-                 'tool_steps': steps, 'agy_status': status, 'ran_in': ran_in,
-                 'guard_hook': guard_hook, 'guard_code': guard_code, 'guard_cache': guard_cache}
-        problems = [problem for problem in (guard_problem, code_problem, cache_problem) if problem]
-        if ran_in and Path(ran_in).resolve() != checkout:
-            problems.append(f'ran in the wrong folder ({ran_in})')
+        extra, problems = agy_outcome(checkout, slug, level, stream,
+                                      agy_transcript(stream['conversation']),
+                                      read_answer(out / 'stderr.txt'), result[0])
+        extra = {'agent': 'agy', 'kind': 'write' if args.write else 'read',
+                 'read_only': not args.write, 'model_name': display, 'settings': settings,
+                 **extra, 'guard_hook': guard_hook, 'guard_code': guard_code,
+                 'guard_cache': guard_cache}
+        problems += [('guard-changed', problem) for problem in (guard_problem, code_problem,
+                                                                 cache_problem) if problem]
+        try:
+            extra['project'] = agy_project(checkout)
+            if extra['project'] is None:
+                problems.append(('unsafe-settings', 'agy made no project for its folder'))
+        except Stop as error:
+            extra['project'] = None
+            problems.append(('unsafe-settings', str(error)))
+        if args.write:
+            extra['privacy_check'], problem = agy_commits_checked(checkout, out, before['head'])
+            problems.append(problem)
+            extra['fetch'] = f'git fetch {AGY_FOLDER} {branch}'
         if STOPS and not result[2]:
-            problems.insert(0, 'stopped: the bridge was told to stop after agy ended')
-        return out, finish(out, checkout, before, result, extra, '; '.join(problems) or None)
+            problems.insert(0, ('stopped', 'stopped: the bridge was told to stop after agy ended'))
+        return out, finish(out, checkout, before, result, extra, problems)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
 
 
+# status, jobs, result, wait --------------------------------------------------
+
+
 def status(_args):
-    lines = []
-    for tool, flag in (('codex', '--version'), ('agy', '--version')):
+    """What a thread needs to know before handing a job off, each line
+    checked now. Prints as it goes; a check that fails says why and the
+    rest still run."""
+    def show(label, check):
         try:
-            result = subprocess.run([tool, flag], capture_output=True, text=True,
-                                    stdin=subprocess.DEVNULL, timeout=30)
-            lines.append(f'{tool}: {result.stdout.strip() or result.stderr.strip()}')
-        except (OSError, subprocess.TimeoutExpired) as error:
-            lines.append(f'{tool}: not available ({error})')
-    lines.append('codex guard hook: ' + ('installed' if hook_installed_for_codex() else 'missing'))
-    agy = Path(os.path.expanduser(AGY_FOLDER)).resolve()
-    lines.append(f'agy folder {AGY_FOLDER}: ' + ('present' if agy.is_dir() else 'missing'))
-    problem = agy_hook_problem(agy, read_agy_guard(agy)) if agy.is_dir() else 'no folder'
-    lines.append('agy guard hook: ' + (f'missing or changed: {problem}' if problem else 'installed'))
-    folders = agy_project_folders()
-    lines.append('agy project folders: ' + (', '.join(f.replace(os.path.expanduser('~'), '~')
-                                                     for f in folders) if folders else 'unreadable'))
-    print('\n'.join(lines))
-    return None, None
+            text = check()
+        except Stop as error:
+            text = f'NOT READY: {error}'
+        print(f'{label}: {text}', flush=True)
+
+    def version(tool):
+        said = run_quiet([tool, '--version'])
+        return first_line(said.stdout) or first_line(said.stderr)
+
+    try:
+        here = brickson_checkout(os.getcwd())
+    except Stop:
+        here = None
+
+    def codex_models_line():
+        models = codex_models()
+        return '; '.join(f'{slug} ({", ".join(codex_levels(entry))}; default '
+                         f'{entry.get("default_reasoning_level")})'
+                         for slug, entry in sorted(models.items()) if entry.get('visibility') == 'list')
+
+    def codex_guard():
+        adapter = codex_guard_adapter()
+        if adapter is None:
+            raise Stop('not in ~/.codex/hooks.json')
+        if here is None:
+            return f'{home_path(adapter)} (canary not run: run status from a Brickson worktree)'
+        problem = guard_refuses(adapter, 'codex', here)
+        if problem:
+            raise Stop(problem)
+        return f'{home_path(adapter)}; refuses `{CANARY}` when asked'
+
+    def agy_quota():
+        lines = []
+        for group in agy_usage():
+            limits = ', '.join(
+                f'{bucket.get("window")} {round(100 * bucket.get("remaining_fraction", 0))}% left'
+                + (f' (resets {bucket.get("reset_time")})'
+                   if not str(bucket.get('reset_time', '')).startswith('1970') else '')
+                for bucket in group.get('buckets') or [] if isinstance(bucket, dict))
+            lines.append(f'{group.get("name")}: {limits}')
+        return 'signed in; ' + '; '.join(lines)
+
+    def agy_folder():
+        checkout = brickson_checkout(Path(os.path.expanduser(AGY_FOLDER)), agy=True)
+        changed = changed_files(checkout)
+        head = git(checkout, 'rev-parse', '--short', 'HEAD')
+        where = git(checkout, 'branch', '--show-current', check=False) or f'detached at {head}'
+        return (f'{AGY_FOLDER}, {where}, '
+                + (f'{len(changed)} uncommitted changes (the next job is refused until a thread '
+                   'deals with them)' if changed else 'clean'))
+
+    def agy_guard():
+        checkout = Path(os.path.expanduser(AGY_FOLDER)).resolve()
+        agy_guard_snapshot(checkout)
+        problem = guard_refuses(checkout / AGY_GUARD[1], 'antigravity', checkout)
+        if problem:
+            raise Stop(problem)
+        return f'installed exactly; refuses `{CANARY}` when asked'
+
+    def agy_project_line():
+        project = agy_project(Path(os.path.expanduser(AGY_FOLDER)).resolve())
+        return project or 'none yet (the first job makes it, with no permission grants)'
+
+    show('codex', lambda: version('codex'))
+    show('codex sign-in', lambda: codex_signed_in() or 'signed in')
+    show('codex models', codex_models_line)
+    show('codex MCP servers (off in every job unless its brief names them)',
+         lambda: ', '.join(codex_servers(argparse.Namespace(mcp=[]))) or 'none')
+    show('codex guard hook', codex_guard)
+    show('agy', lambda: version('agy'))
+    show('agy sign-in and quota', agy_quota)
+    show('agy models', lambda: ', '.join(agy_models()))
+    show('agy folder', agy_folder)
+    show('agy guard hook', agy_guard)
+    show('agy project', agy_project_line)
+    print('recent jobs:' + (''.join(f'\n  {line}' for line in recent_jobs()) or ' none'))
+    return 0
+
+
+def job_entries():
+    """The jobs the bridge has started (CACHE/jobs.jsonl), oldest first."""
+    try:
+        lines = (Path(os.path.expanduser(CACHE)) / 'jobs.jsonl').read_text().splitlines()
+    except OSError:
+        return []
+    entries = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get('folder'), str):
+            entries.append(entry)
+    return entries
+
+
+def alive(pid):
+    try:
+        os.kill(int(pid), 0)
+    except (ProcessLookupError, ValueError, TypeError):
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def job_state(folder, pid=None):
+    """How a job stands: its outcome once done, running, or ended without
+    done (the bridge itself was killed)."""
+    if (folder / 'done').is_file():
+        try:
+            summary = json.loads(read_answer(folder / 'summary.json'))
+            return f'done: {summary.get("outcome")}'
+        except ValueError:
+            return 'done, but summary.json cannot be read'
+    if pid is not None and alive(pid):
+        return 'running'
+    return 'ended without done: the bridge was killed before it finished'
+
+
+def recent_jobs(count=10):
+    return [f'{entry["folder"]} ({job_state(Path(entry["folder"]), entry.get("pid"))})'
+            for entry in job_entries()[-count:]]
+
+
+def find_job(name):
+    """A job's folder from its path or its folder's name."""
+    path = Path(os.path.expanduser(name))
+    if path.is_dir() and (path.parent.name == 'agent-bridge'):
+        return path.resolve(), None
+    for entry in reversed(job_entries()):
+        folder = Path(entry['folder'])
+        if folder.name == name or str(folder) == name:
+            return folder, entry.get('pid')
+    raise Stop(f'no job named {name}; `python3 scripts/agent-bridge.py jobs` lists them')
+
+
+def jobs(_args):
+    print('\n'.join(recent_jobs(30)) or 'no jobs yet')
+    return 0
+
+
+def show_result(folder, pid):
+    """Print a job's summary and final message; exit 0 when it finished,
+    1 when it ended otherwise, 3 while it runs."""
+    state = job_state(folder, pid)
+    if not state.startswith('done'):
+        print(f'{folder}: {state}')
+        return 3
+    print(f'Job folder: {folder}')
+    print(read_answer(folder / 'summary.json').rstrip())
+    print('\n--- result.md ---')
+    print(read_answer(folder / 'result.md').rstrip() or '(empty)')
+    try:
+        return 0 if json.loads(read_answer(folder / 'summary.json')).get('ok') else 1
+    except ValueError:
+        return 1
+
+
+def result_command(args):
+    return show_result(*find_job(args.job))
+
+
+def wait_command(args):
+    folder, pid = find_job(args.job)
+    deadline = time.monotonic() + args.minutes * 60
+    while not (folder / 'done').is_file() and time.monotonic() < deadline:
+        if pid is not None and not alive(pid):
+            break
+        time.sleep(5)
+    return show_result(folder, pid)
 
 
 def parse(argv):
@@ -1257,18 +2304,30 @@ def parse(argv):
     review.add_argument('--base', default='origin/main')
     for name in ('codex', 'agy'):
         job = sub.add_parser(name, help=f'give {name} a brief')
-        job.add_argument('--brief', required=True, help='a file holding the job')
+        job.add_argument('--brief', required=True, help='a file holding the job, at most 64 KiB')
         job.add_argument('--write', action='store_true', help='let it commit on a new branch')
         job.add_argument('--branch', help='the topic of that branch (with --write)')
-        if name == 'agy':
-            job.add_argument('--model', help='a model slug from `agy models`')
-    sub.add_parser('status', help='what is installed')
-    for name, child in sub.choices.items():
-        if name != 'status':
+    sub.choices['codex'].add_argument('--mcp', action='append', default=[],
+                                      help='an MCP server from Codex\'s settings to leave on '
+                                           '(repeatable); every other one is off')
+    for name in ('codex-review', 'codex', 'agy'):
+        child = sub.choices[name]
+        child.add_argument('--model', help='a model the agent offers now (`status` lists them)')
+        child.add_argument('--effort', help='a reasoning effort the model takes')
+        if name != 'agy':
             child.add_argument('--worktree', help='the Brickson worktree to work in')
-            child.add_argument('--timeout', type=float, default=30, help='minutes (default 30)')
-            child.add_argument('--background', action='store_true',
-                               help='run detached; read summary.json when `done` appears')
+        child.add_argument('--timeout', type=float, default=30, help='minutes (default 30)')
+        child.add_argument('--background', action='store_true',
+                           help='run detached; the job folder is printed at once')
+    sub.add_parser('status', help='what is installed, signed in and ready')
+    sub.add_parser('jobs', help='the jobs started on this Mac, and how each stands')
+    for name, words in (('result', 'print a job\'s summary and final message'),
+                        ('wait', 'wait for a job to end, then print its result')):
+        child = sub.add_parser(name, help=words)
+        child.add_argument('job', help='the job folder, or its name')
+        if name == 'wait':
+            child.add_argument('--minutes', type=float, default=9,
+                               help='how long to wait, at most 45 (default 9)')
     args = parser.parse_args(argv)
     if getattr(args, 'brief', None) is not None and not Path(os.path.expanduser(args.brief)).is_file():
         parser.error(f'--brief: no such file: {args.brief}')
@@ -1276,36 +2335,70 @@ def parse(argv):
         parser.error('--write needs --branch <topic>, lowercase letters, digits and dashes')
     if getattr(args, 'branch', None) and not getattr(args, 'write', False):
         parser.error('--branch is only for --write')
+    if getattr(args, 'timeout', 1) <= 0:
+        parser.error('--timeout must be more than 0 minutes')
+    if not 0 < getattr(args, 'minutes', 1) <= 45:
+        parser.error('--minutes must be more than 0 and at most 45: a Remote Control session '
+                     'stops after about 60 idle minutes')
+    for name in getattr(args, 'mcp', None) or []:
+        if not SERVER.match(name):
+            parser.error(f'--mcp: {name!r} is not a server name')
     return args
+
+
+def start_background(args, argv):
+    """Start the job detached, in a session of its own, kept awake by
+    caffeinate where the Mac has it, and print its job folder as soon as
+    the job makes it. A job that stops before then (its checks failed)
+    prints why here, with its exit code."""
+    cache = Path(os.path.expanduser(CACHE))
+    cache.mkdir(parents=True, exist_ok=True)
+    rest = [part for part in argv if part != '--background']
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    handle, path = tempfile.mkstemp(prefix=f'{stamp}-{args.kind}-', suffix='.log', dir=str(cache))
+    awake = shutil.which('caffeinate')
+    command = ([awake, '-i'] if awake else []) + [sys.executable, os.path.abspath(__file__), *rest]
+    with os.fdopen(handle, 'w') as output:
+        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output, stderr=output,
+                                 start_new_session=True, cwd=os.getcwd())
+    deadline = time.monotonic() + 300
+    while True:
+        text = Path(path).read_text(errors='replace')
+        found = re.search(r'^Job folder: (.+)$', text, re.M)
+        if found:
+            print(f'Job folder: {found.group(1)}')
+            print(f'Running in the background (its log: {path}). `python3 scripts/agent-bridge.py '
+                  f'wait {found.group(1)}` waits for it; summary.json, then done, appear when it '
+                  'ends.')
+            return 0
+        code = child.poll()
+        if code is not None:
+            sys.stderr.write(text)
+            return code or 2
+        if time.monotonic() > deadline:
+            print(f'The job started in the background but made no job folder in 5 minutes; '
+                  f'its log is {path}')
+            return 3
+        time.sleep(0.2)
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     args = parse(argv)
     if getattr(args, 'background', False):
-        log = Path(os.path.expanduser('~/.cache/brickson-agent-bridge'))
-        log.mkdir(parents=True, exist_ok=True)
-        rest = [a for a in argv if a != '--background']
-        stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        handle, path = tempfile.mkstemp(prefix=f'{stamp}-{args.kind}-', suffix='.log', dir=str(log))
-        with os.fdopen(handle, 'w') as output:
-            subprocess.Popen([sys.executable, os.path.abspath(__file__), *rest],
-                             stdin=subprocess.DEVNULL, stdout=output, stderr=output,
-                             start_new_session=True, cwd=os.getcwd())
-        print(f'Started in the background; its job folder is printed in {path}. '
-              'Read summary.json there once `done` appears.')
-        return 0
-    handlers = {'codex-review': codex_review, 'codex': codex_job, 'agy': agy_job, 'status': status}
+        return start_background(args, argv)
+    handlers = {'codex-review': codex_review, 'codex': codex_job, 'agy': agy_job,
+                'status': status, 'jobs': jobs, 'result': result_command, 'wait': wait_command}
     try:
-        out, summary = handlers[args.kind](args)
+        answer = handlers[args.kind](args)
     except Stop as error:
         print(f'agent-bridge: {error}', file=sys.stderr)
         return 2
-    if out is not None:
-        print(f'Job folder: {out}')
-        print(json.dumps(summary, indent=2))
-        return 0 if summary['status'] == 'finished' else 1
-    return 0
+    if isinstance(answer, int):
+        return answer
+    _out, summary = answer
+    print(json.dumps(summary, indent=2))
+    return 0 if summary['ok'] else 1
 
 
 if __name__ == '__main__':
