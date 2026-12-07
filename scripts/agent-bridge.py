@@ -1528,12 +1528,13 @@ def choose_codex_model(args):
     return args.model, effort, levels
 
 
-def codex_servers(args):
-    """The MCP servers Codex would start from its own settings, which a
-    job turns off unless its brief names them (CODEX_OFF already turns off
-    the ones apps and plugins bring)."""
+def codex_servers(args, checkout=None):
+    """The MCP servers Codex would start in checkout from its settings,
+    which a job turns off unless its brief names them (CODEX_OFF already
+    turns off the ones apps and plugins bring). Asked in the checkout the
+    job runs in, whose own settings can add servers."""
     off = [part for feature in ('apps', 'plugins') for part in ('--disable', feature)]
-    said = run_quiet(['codex', *off, 'mcp', 'list', '--json'])
+    said = run_quiet(['codex', *off, 'mcp', 'list', '--json'], cwd=checkout)
     try:
         names = [server.get('name') for server in json.loads(said.stdout)]
     except (ValueError, TypeError, AttributeError):
@@ -1558,7 +1559,7 @@ def codex_preflight(args, checkout):
     if problem:
         raise Stop(problem)
     model, effort, levels = choose_codex_model(args)
-    servers = codex_servers(args)
+    servers = codex_servers(args, checkout)
     adapter = codex_guard_adapter()
     if adapter is None:
         raise Stop('Codex\'s guard hook is not in ~/.codex/hooks.json; every job needs it '
@@ -2187,6 +2188,7 @@ def codex_job(args):
         git(folder, 'reset', '-q', '--hard')
         checkout = brickson_checkout(folder)
         hold_checkout(checkout)
+        servers = codex_servers(args, checkout)  # the new checkout's settings may add some
     elif args.write:
         checkout = here
         hold_checkout(checkout)
@@ -2780,7 +2782,7 @@ def status(_args):
     show('codex quota', codex_quota)
     show('codex models', codex_models_line)
     show('codex MCP servers (off in every job unless its brief names them)',
-         lambda: ', '.join(codex_servers(argparse.Namespace(mcp=[]))) or 'none')
+         lambda: ', '.join(codex_servers(argparse.Namespace(mcp=[]), here)) or 'none')
     show('codex guard hook', codex_guard)
     show('agy', lambda: version('agy'))
     show('agy sign-in and quota', agy_quota)

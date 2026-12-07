@@ -338,7 +338,13 @@ if entry['tool'] == 'codex':
              'default_reasoning_level': 'low'}]}))
         sys.exit(0)
     if 'mcp' in args and 'list' in args:
-        print(json.dumps([{'name': 'xcode', 'enabled': True}, {'name': 'playwright', 'enabled': True}]))
+        servers = [{'name': 'xcode', 'enabled': True}, {'name': 'playwright', 'enabled': True}]
+        # A checkout's own settings can add servers: STUB_LOCAL_SERVER is
+        # <folder name>=<server>, listed only when asked from that folder.
+        place, _, name = os.environ.get('STUB_LOCAL_SERVER', '').partition('=')
+        if place and os.path.basename(os.getcwd()) == place:
+            servers.append({'name': name, 'enabled': True})
+        print(json.dumps(servers))
         sys.exit(0)
     thread = str(uuid.uuid4())
     print(json.dumps({'type': 'thread.started', 'thread_id': thread}))
@@ -2639,6 +2645,23 @@ class BridgeTests(unittest.TestCase):
             self.assertIn('codex quota: 40% of the weekly limit used (resets 2030-03-17 17:46 '
                           'UTC), as of the newest Codex session (2026-12-06T10:00:01',
                           self.bridge('status').stdout)
+
+    def test_codex_servers_are_listed_in_the_checkout_the_job_runs_in(self):
+        # A checkout's own Codex settings can add MCP servers, so the list
+        # the job turns off comes from where the job runs, not from where
+        # the bridge was started.
+        for kind, place in (('read', self.worktree.name), ('write', 'brickson-codex-local')):
+            with self.subTest(kind):
+                self.log.unlink(missing_ok=True)
+                extra = ['--write', '--branch', 'local'] if kind == 'write' else [
+                    '--worktree', str(self.worktree)]
+                result = self.bridge('codex', '--brief', str(self.brief), *extra,
+                                     env={'STUB_LOCAL_SERVER': f'{place}=local-{kind}',
+                                          'STUB_MODE': 'work' if kind == 'write' else ''},
+                                     cwd=self.owner if kind == 'read' else self.worktree)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                [call] = self.calls()
+                self.assertIn(f'mcp_servers.local-{kind}.enabled=false', call['argv'])
 
     def test_status_names_what_is_installed(self):
         result = self.bridge('status')
