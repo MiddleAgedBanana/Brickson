@@ -972,8 +972,9 @@ def git_state(checkout):
 
 
 def stop_group(process):
-    """Stop every process the agent started, so nothing changes the
-    checkout after the summary is written."""
+    """Stop the agent's process group. A command the agent ran in a
+    session or group of its own is outside it: AgentProcesses stops
+    those."""
     for sig, grace in ((signal.SIGTERM, 5), (signal.SIGKILL, 5)):
         try:
             os.killpg(process.pid, sig)
@@ -990,6 +991,111 @@ def stop_group(process):
             except (ProcessLookupError, PermissionError):
                 return
             time.sleep(0.1)
+
+
+def process_table():
+    """Every process ps lists, {pid: (parent, group, state, started,
+    name)}, started being its start time, so a pid the system has since
+    given to another process is never taken for the one seen. None when
+    ps cannot be read in 10 seconds."""
+    try:
+        said = subprocess.run(['ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,comm='],
+                              capture_output=True, text=True, timeout=10,
+                              stdin=subprocess.DEVNULL, env={**plain_environment(), 'LC_ALL': 'C'})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    table = {}
+    for line in said.stdout.splitlines():
+        parts = line.split(None, 9)  # the start time is five words: Mon Dec  7 05:57:38 2026
+        if len(parts) >= 9 and all(part.isdigit() for part in parts[:3]):
+            table[int(parts[0])] = (int(parts[1]), int(parts[2]), parts[3], ' '.join(parts[4:9]),
+                                    os.path.basename(parts[9].strip()) if len(parts) > 9 else '')
+    return table if said.returncode == 0 and table else None
+
+
+class AgentProcesses:
+    """What an agent started, found by looking while it runs: every
+    process below it, by parent, and every process in a group with one of
+    them, each kept with its start time. Codex runs each command in a
+    session of its own, which stopping the agent's group never reaches, and
+    once the agent ends such a command belongs to launchd (2026-12-07): it
+    is found only by having been seen. A command started and moved to a
+    group of its own between two looks, after its parent ended, is still
+    missed."""
+
+    def __init__(self, root):
+        self.root = root
+        self.seen = {}  # pid: start time
+        self.unread = False  # whether ps could not be read at some look
+        self.own_groups = {os.getpgrp()}
+
+    def live(self, table):
+        """The processes seen that still run: same pid, same start time,
+        and not ended (a zombie)."""
+        return {pid for pid, started in self.seen.items() if pid in table
+                and table[pid][3] == started and not table[pid][2].startswith('Z')}
+
+    def look(self):
+        """Add what runs below the agent now. Returns ps's table, or None."""
+        table = process_table()
+        if table is None:
+            self.unread = True
+            return None
+        if not self.seen and self.root in table:  # the agent itself, the first time
+            self.seen[self.root] = table[self.root][3]
+        live = self.live(table)
+        groups = {table[pid][1] for pid in live} - self.own_groups - {0, 1}
+        children = {}
+        for pid, entry in table.items():
+            children.setdefault(entry[0], []).append(pid)
+        found = {pid for pid, entry in table.items() if entry[1] in groups}
+        todo = list(live | found)
+        while todo:
+            for child in children.get(todo.pop(), ()):
+                if child not in found:
+                    found.add(child)
+                    todo.append(child)
+        for pid in found - live:
+            if pid > 1 and pid != os.getpid() and table[pid][1] not in self.own_groups:
+                self.seen[pid] = table[pid][3]
+        return table
+
+    def stop(self, grace=5):
+        """Stop every process seen that still runs, and anything now below
+        it, TERM then KILL. Returns summary.json's left_running."""
+        names = {}
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            table = self.look()
+            if table is None:
+                break
+            targets = self.live(table) - {self.root}  # the agent's group is stop_group's
+            if not targets:
+                break
+            for pid in sorted(targets):
+                names[pid] = table[pid][4] or '?'
+                try:
+                    os.kill(pid, sig)
+                except OSError:
+                    pass
+            deadline = time.monotonic() + grace
+            while time.monotonic() < deadline:
+                table = process_table()
+                if table is None or not self.live(table) & targets:
+                    break
+                time.sleep(0.2)
+        note = (f'{len(names)} process{"es" if len(names) > 1 else ""} it started still ran '
+                f'when it ended, and were stopped: {", ".join(sorted(set(names.values())))}'
+                if names else 'none')
+        if self.unread:
+            note += ('; the bridge could not read the process list at some point (ps failed), '
+                     'so a command the agent started may still run')
+        return note
+
+
+# What the agent left running, by job folder, for finish() to report.
+LEFT_RUNNING = {}
+# Seconds to the first look at what the agent runs, then between looks.
+LOOKS = (0.5, 1.5)
 
 
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -1032,10 +1138,21 @@ def run(command, cwd, out, timeout_minutes):
             except OSError as error:  # not installed, or not runnable
                 stderr.write(f'could not start {command[0]}: {error}\n')
                 return 127, round(time.time() - started, 1), False
+            processes = AgentProcesses(process.pid)
+            deadline = time.monotonic() + timeout_minutes * 60
+            pause = LOOKS[0]
             try:
-                code = process.wait(timeout=timeout_minutes * 60)
-            except subprocess.TimeoutExpired:
-                code = None
+                while True:
+                    try:
+                        code = process.wait(timeout=max(0.0, min(pause,
+                                                                 deadline - time.monotonic())))
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() >= deadline:
+                            code = None
+                            break
+                    processes.look()
+                    pause = LOOKS[1]
             except Interrupted:
                 code, interrupted = None, True
             finally:
@@ -1046,7 +1163,9 @@ def run(command, cwd, out, timeout_minutes):
                 # job, so there the stop is dropped, as it was before.
                 for sig in SIGNALS:
                     signal.signal(sig, note_stop)
+                processes.look()  # the last look, before anything is stopped
                 stop_group(process)
+                LEFT_RUNNING[str(out)] = processes.stop()
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
@@ -1088,7 +1207,8 @@ def finish(out, checkout, before, run_result, extra, problems=()):
     status = 'finished' if code == 0 else ('timed out' if code is None else f'failed (exit {code})')
     summary = {'status': status, 'exit_code': code, 'seconds': seconds,
                'branch': after['branch'], 'commits': commits,
-               'changed_files': after['changed'], **extra}
+               'changed_files': after['changed'], **extra,
+               'left_running': LEFT_RUNNING.get(str(out))}
     # A checkout moved to another commit or branch changes files without
     # leaving a changed file or a new commit behind.
     moved = before['head'] != after['head'] or before['branch'] != after['branch']

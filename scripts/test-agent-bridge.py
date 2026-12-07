@@ -12,6 +12,7 @@ throwaway repositories, never the machine's own settings.
 import importlib.util
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -144,6 +145,13 @@ if 'guardcode' in mode:  # the guard's own code, which agy's hook runs
 if 'badoutput' in mode:  # output the bridge cannot read as text
     sys.stdout.buffer.write(b'\xff\xfe not text\n')
     sys.stdout.flush()
+if 'orphan' in mode:  # a command in a session of its own, as Codex runs each one
+    import subprocess
+    child = subprocess.Popen(['sleep', '60'], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(os.path.join(os.environ['STUB_OUTSIDE'], 'orphan.pid'), 'w') as note:
+        note.write(str(child.pid))
+    time.sleep(3)  # long enough for the bridge to see it while the agent runs
 if 'sleep' in mode:
     time.sleep(float(os.environ.get('STUB_SLEEP', '20')))
 if 'touch' in mode:
@@ -1093,6 +1101,107 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         summary = json.loads((self.job_folder(result) / 'summary.json').read_text())
         self.assertEqual(summary['status'], 'timed out')
+
+    def test_a_command_the_agent_ran_in_a_session_of_its_own_is_stopped_too(self):
+        # Codex runs each command in a session of its own, so stopping the
+        # agent's process group left a timed-out job's `sleep 300` running
+        # after the summary was written (2026-12-07). So could a command an
+        # agent leaves behind when it ends.
+        def running(pid):
+            said = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True,
+                                  text=True)
+            state = said.stdout.strip()
+            return said.returncode == 0 and bool(state) and not state.startswith('Z')
+
+        outside = Path(self.temp.name) / 'outside'
+        outside.mkdir()
+        # A process the agent did not start runs on, whatever the job did.
+        unrelated = subprocess.Popen(['sleep', '60'], start_new_session=True)
+        self.addCleanup(unrelated.wait)
+        self.addCleanup(unrelated.kill)
+        # With no look while the agent runs, only the last one, just before
+        # the agent is stopped, can find a command started since the one
+        # before it.
+        driver = Path(self.temp.name) / 'driver-no-looks.py'
+        driver.write_text(
+            'import importlib.util, sys\n'
+            'spec = importlib.util.spec_from_file_location("bridge", sys.argv[1])\n'
+            'bridge = importlib.util.module_from_spec(spec)\n'
+            'spec.loader.exec_module(bridge)\n'
+            'bridge.LOOKS = (1000.0, 1000.0)\n'
+            'sys.exit(bridge.main(sys.argv[2:]))\n')
+        job = ('codex', '--model', MODELS['codex'], '--brief', str(self.brief))
+        for case, mode, args, script in (
+                ('timed out', 'orphan sleep', (*job, '--timeout', '0.1'), BRIDGE),
+                ('finished', 'orphan', job, BRIDGE),
+                ('timed out, seen at the last look', 'orphan sleep',
+                 (str(BRIDGE), *job, '--timeout', '0.1'), driver)):
+            with self.subTest(case):
+                (outside / 'orphan.pid').unlink(missing_ok=True)
+                result = self.bridge(*args, script=script,
+                                     env={'STUB_MODE': mode, 'STUB_OUTSIDE': str(outside)})
+                pid = int((outside / 'orphan.pid').read_text())
+                try:
+                    self.assertEqual(self.summary(result)['outcome'],
+                                     'finished' if case == 'finished' else 'timed-out')
+                    deadline = time.time() + 10
+                    while running(pid) and time.time() < deadline:
+                        time.sleep(0.1)
+                    self.assertFalse(running(pid), f'{pid} still runs after the job ended')
+                    self.assertIn('1 process it started still ran when it ended, and were '
+                                  'stopped: sleep', self.summary(result)['left_running'])
+                    self.assertTrue(running(unrelated.pid))
+                finally:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+
+    def test_only_what_the_agent_started_is_stopped(self):
+        # ps as the bridge would read it, look by look. The pid of a process
+        # seen earlier can be given to another once it ends: only one with
+        # the same start time is stopped. What runs below the agent at the
+        # last look, or in a group with a command it started, is stopped
+        # with it; nothing else is.
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+
+        def entry(parent, group, started, name, state='S'):
+            return (parent, group, state, started, name)
+
+        cases = {
+            'reused': [{500: entry(1, 500, 'T0', 'codex'), 600: entry(500, 600, 'T1', 'zsh')},
+                       {600: entry(1, 600, 'T9', 'someone-elses')}],
+            'last look': [{500: entry(1, 500, 'T0', 'codex')},
+                          {500: entry(1, 500, 'T0', 'codex'), 650: entry(500, 650, 'T2', 'zsh'),
+                           800: entry(1, 800, 'T3', 'unrelated')}],
+            'its group': [{500: entry(1, 500, 'T0', 'codex'), 600: entry(500, 600, 'T1', 'zsh')},
+                          {600: entry(1, 600, 'T1', 'zsh'), 610: entry(1, 600, 'T4', 'sleep'),
+                           611: entry(610, 611, 'T5', 'node'),
+                           620: entry(1, 620, 'T6', 'zombie', 'Z')}],
+        }
+        expected = {'reused': [], 'last look': [650], 'its group': [600, 610, 611]}
+        killed, kill = [], os.kill
+        os.kill = lambda pid, sig: killed.append(pid)
+        try:
+            for case, tables in cases.items():
+                with self.subTest(case):
+                    looks = []  # the last table stands for every later look
+
+                    def table(tables=tables):
+                        looks.append(None)
+                        return tables[min(len(looks), len(tables)) - 1]
+
+                    bridge.process_table = table
+                    processes = bridge.AgentProcesses(500)
+                    processes.look()
+                    killed.clear()
+                    note = processes.stop(grace=0)
+                    self.assertEqual(sorted(set(killed)), expected[case])
+                    self.assertEqual(note == 'none', not expected[case])
+        finally:
+            os.kill = kill
 
     def test_background_returns_at_once_and_finishes_later(self):
         started = time.time()
