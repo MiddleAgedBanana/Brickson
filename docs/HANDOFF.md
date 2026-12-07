@@ -25,11 +25,14 @@ test waits), #123 (a phrase the speech service never begins), #124,
 #127, #128 and #129 (the speech service's pause and carry-on reports),
 #130 (a design review sheet) and #131 (what GitHub's agent logged when a
 Mac job is cancelled) have merged too, and #108, #109's draft twin, was
-closed. Open pull requests: #115, the record of the simulator
-experiments; and #136, which tightens when agents ask each reviewer,
-records what each one does now and says what happens when the decision
-index reaches its limit
-([`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md)).
+closed. #115, the record of the simulator experiments, and #136, which
+tightens when agents ask each reviewer and says what happens when the
+decision index reaches its limit
+([`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md)),
+have merged since. Open pull requests: #137, which marks the word being
+spoken in Home's message; and #139, which rebuilds the agent bridge and
+proves it with real Codex and agy jobs
+([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)).
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -1870,13 +1873,16 @@ settings, date) and summarise it here.
   support page's "in development" lines change at release, and the
   accessibility page changes with every device check and every row of
   `docs/ACCESSIBILITY.md` that changes what it says.
-- On the owner's Mac, Antigravity's only Brickson folder is
-  `~/code/brickson-antigravity`, and since 2026-11-08 local, git-ignored
-  hooks hold Antigravity and Codex to what the guard below refuses
-  (Codex not for input typed into a command already running). Since #91
-  merged (2026-11-08), a thread on the Mac hands them a job and reads the
-  result with `scripts/agent-bridge.py`
-  ([`log/2026-11-08-codex-antigravity-setup.md`](log/2026-11-08-codex-antigravity-setup.md)).
+- On the owner's Mac, since 2026-11-08 local, git-ignored hooks hold
+  Antigravity and Codex to what the guard below refuses (Codex not for
+  input typed into a command already running). Since #91 merged
+  (2026-11-08), a thread on the Mac hands them a job and reads the result
+  with `scripts/agent-bridge.py`
+  ([`log/2026-11-08-codex-antigravity-setup.md`](log/2026-11-08-codex-antigravity-setup.md));
+  [`AGENT-BRIDGE.md`](AGENT-BRIDGE.md) says how. Since 2026-12-07 the
+  bridge runs agy only in `~/code/brickson-agy`, a clone of its own with
+  an agy project of its own and no standing permissions; the older
+  `~/code/brickson-antigravity` is no longer used.
   Its jobs cannot push by mistake, but that is a guard, not a sandbox: an
   agent that unsets the job's no-push settings can still push, and
   isolation outside the agent is not built
@@ -1927,9 +1933,14 @@ settings, date) and summarise it here.
   found that it had stopped refusing a start whose environment sets a
   push URL (`GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS`), which a job's
   push would have reached; the bridge refuses such a start again (same
-  record, *After it was marked ready*). None of this
-  has been run through a real Codex or agy job on the Mac yet (same
-  record, *Not verified*).
+  record, *After it was marked ready*). On 2026-12-07, #139 rebuilt the
+  bridge's job layer and ran every command and failure case through real
+  Codex and agy jobs on the Mac: each job now names its model, confirmed
+  from the agent's own record; the bridge commits agy's work as it does
+  Codex's; a Codex write job's commands stay off the network; and
+  commands an agent leaves running are stopped. A real 60-minute idle
+  stop and a real usage limit were not shown
+  ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
   Jules, Google's cloud coding agent, is no longer one of Brickson's
   agents: Google made it read-only after 2026-11-11 and shuts it down on
   2026-12-31, so the documents no longer name it, and no other agent

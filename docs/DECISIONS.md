@@ -8195,3 +8195,103 @@ agent reads the groups its work touches in both files.
 - **The archive needs no change to `AGENTS.md`.** That file is within a
   few bytes of its 32 KiB limit, and the index's opening is where an
   agent reading the index learns of the archive.
+
+## The agent bridge
+
+*2026-12-07. The owner asked for the bridge to work every time, whatever
+it takes; how it does so is a default, reversible if the owner objects,
+and the owner decides on the merge
+([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)).*
+
+**Decision.** `scripts/agent-bridge.py` keeps the hardened core it had
+(the no-push environment, the bridge's own git with hooks,
+`core.fsmonitor` and filters off, the guard put back, the
+privacy-checked commit, process groups, the lock) and rebuilds the job
+layer: checks before a job, settings the job chose, and an outcome read
+from the agent's own records. Chose rebuilding the job layer over a
+rewrite, because about thirty behaviours earned in review are pinned by
+its tests. [`docs/AGENT-BRIDGE.md`](AGENT-BRIDGE.md) is how a thread uses
+it.
+
+- **The model is chosen per job, never inherited.** `--model` and, for
+  Codex, `--effort`, or the brief's front matter, checked against what
+  the agent offers at that moment (`codex debug models`, `agy models`),
+  over a default or a list kept in the bridge: the owner chooses per job,
+  a silent default hides which model ran, and a kept list goes stale.
+  agy takes no effort: it is part of the model's name, and agy's
+  Orchestrator picks its own models.
+- **What ran is read from the agent's own record.** Codex's session
+  record (model, effort, sandbox, approvals, tool groups, refusals) and
+  agy's transcript (each step's model, thinking, context), over the flags
+  the bridge passed or the agents' event streams: Codex's `--json`
+  events leave out commands run inside its code-mode `exec`, and agy's
+  first event cannot show its agent mode. A record that does not show
+  what was asked is a problem, never a pass.
+- **Checks before anything starts.** Signed in, quota left, the model
+  valid, the brief at most 64 KiB, the guard hook refusing `git add -A`
+  when asked; a failure is exit 2 with the reason, before any folder or
+  branch exists. Chose refusing a long brief over cutting it, because a
+  cut brief is a different job; 64 KiB leaves a wide margin under every
+  model's context, and long material goes in a file the agent reads.
+  agy's sign-in is read only through `agy usage --json`, because a job
+  started while agy is signed out opens a sign-in page on the owner's
+  screen.
+- **Codex keeps its settings file, with everything a job did not ask for
+  turned off.** Chose `--disable` and `-c` switches over
+  `--ignore-user-config`, because Codex loads the guard's hook only from
+  its settings. Connectors, plugins, browser, computer use, image
+  generation, memories and every MCP server the brief does not name are
+  off, because a Brickson job has no business in mail or files. A write
+  job's commands cannot reach the network
+  (`sandbox_workspace_write.network_access=false`, which Codex's record
+  must confirm), as a read-only job's cannot, so the sandbox stops a push
+  too, not only the guard; Codex's own web search stays, for Apple's
+  documentation.
+- **agy works in a clone of its own, through a project of its own with
+  no standing permissions.** Chose a new clone, `~/code/brickson-agy`,
+  over a worktree of `~/code/brickson`, because agy's sandbox cannot
+  reach a worktree's git folder; and over reusing the old folder, because
+  its project's standing grants applied to every job, and a granted
+  command may run outside the sandbox. The bridge refuses a project, or
+  agy as a whole, that grants any, and refreshes the clone to
+  `origin/main` before every job, because the old folder had fallen weeks
+  behind, with an old guard.
+- **agy's permissions are given per job, in agy's default mode.** Each
+  job passes its own settings (read-only denies writes in the folder; MCP
+  servers, running URLs and downloads are denied; reading
+  developer.apple.com is allowed; AI credits are off), over agy's own,
+  and runs in agy's default mode, where a step that needs approval ends
+  the job (`ended-by-permission`), over Auto mode, which ran a command
+  outside the sandbox without asking in a control run. A command that ran
+  outside the sandbox anyway is `unsafe-settings`.
+- **The bridge commits both agents' work.** agy's sandbox keeps git's
+  folder read-only, as Codex's does, so chose committing agy's work the
+  way Codex's already was over opening git's folder to the sandbox,
+  which would let a job change git's settings and hooks. Nothing is
+  committed after `guard-changed` or `unsafe-settings`: work done beside
+  a guard change, or by an unconfined command, is left uncommitted for a
+  thread to read, never made to look like a clean commit. Commit messages
+  write the home folder as `~`, because an agent's answer names files by
+  full path.
+- **One outcome word.** `summary.json`'s `outcome`, the most serious
+  problem first, with `ok` true only for `finished`, and exit 0 only
+  then, over the agent's exit code, because `agy -p` exits 0 after
+  refusals. When the agent did not finish, checks that would only restate
+  that (an empty answer, the model, thinking) are skipped.
+- **Background jobs wait in steps.** `--background` prints the job folder
+  at once and runs the job detached, under `caffeinate`; `wait` returns
+  within 45 minutes (9 by default), because a Remote Control session
+  stops after about 60 idle minutes and a tool call must end before it.
+- **Commands the agent leaves running are stopped.** The bridge looks at
+  what runs below the agent while it runs and once more before stopping
+  it, then stops whatever is left and reports it (`left_running`), over
+  stopping only the agent's process group, because Codex runs each
+  command in a session of its own and a real timed-out job left one
+  running. A command that moves to a group of its own between two looks,
+  after its parent ended, can still be missed.
+- **A named MCP server that never arrived is a problem.** A brief's
+  server with no tools in Codex's record ends `server-missing`, because a
+  real job that named one got none and guessed its tools' names.
+- **One pull request.** The rebuild and its tests (about 2,300 lines)
+  cannot be divided, and a second pull request for the late fixes would
+  have left the first shipping a fault real runs had found.

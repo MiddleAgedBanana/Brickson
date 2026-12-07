@@ -1,0 +1,182 @@
+# The agent bridge, rebuilt and proven with real jobs
+
+*2026-12-07. This pull request (`claude/project-thread-mfxcz1`). A Claude
+thread on the owner's Mac, through Remote Control, at the owner's
+request.*
+
+## What changed and why
+
+Nothing in the app changes.
+
+The bridge (`scripts/agent-bridge.py`) hands a job to Codex or agy
+(Google Antigravity) and reads back what happened. Until this change it
+had never run a real job end to end, and the first real runs showed that
+several of its parts did not do what it said. This pull request keeps its
+hardened core (the no-push environment; the bridge's own git with hooks,
+`core.fsmonitor` and filters off; the guard put back after an agy job;
+the privacy-checked commit; process groups; the lock) and rebuilds the
+job layer around one question: did the job run as asked, and can a
+thread tell from the result alone? [`docs/AGENT-BRIDGE.md`](../AGENT-BRIDGE.md)
+is the guide for threads; docs/DECISIONS.md, "The agent bridge", records
+each choice and its reason.
+
+### What was wrong
+
+- **Nobody chose the model.** A job ran whatever model and effort the
+  agent's own settings named, and nothing recorded which one ran.
+- **agy could leave its sandbox.** agy worked in its old folder, three
+  weeks behind `main` with an old guard, through agy's default project,
+  whose standing permission grants applied to every job, and in agy's
+  default mode, which since agy 1.5.4 runs commands outside the sandbox
+  without asking. A control run on 2026-12-07 showed it doing so.
+- **A refused agy step read as success.** agy 1.5.25 marks a refused step
+  `ERROR`, which the old bridge did not read, and `agy -p` still exits 0
+  with status `SUCCESS`; a job that stopped at an approval it could not
+  get ended with an empty answer, which was not reported either.
+- **agy's write jobs could not commit.** agy's sandbox keeps git's folder
+  read-only, so agy's own commit failed, and the old bridge reported
+  `finished` with no commits.
+- **A refused Codex step could be missed.** Codex's `--json` events leave
+  out commands run inside its code-mode `exec`. A real refused
+  `git add -A` was only in Codex's own session record.
+- **Codex jobs had everything Codex has.** Every connector, plugin and MCP
+  server in Codex's settings was on in every job, and a write job's
+  commands could reach the network.
+- **A timeout under a minute gave agy no limit** (`int(0.5)` minutes is 0).
+- **A job could not be waited on or read back** except by watching its
+  folder by hand.
+
+The real runs then found five faults in the new code, each fixed with a
+failing test first:
+
+- agy's write jobs still could not commit (above), so the bridge now
+  commits agy's work, as it already did Codex's.
+- The privacy check refused the first such commit, rightly: agy's answer,
+  which becomes the commit message, named files by their full path. The
+  bridge now writes the home folder as `~` in commit messages.
+- A job that put the guard back had that put-back committed with its
+  work. Now nothing is committed after `guard-changed` or
+  `unsafe-settings`.
+- A timed-out Codex job left a command running: Codex runs each command
+  in a session of its own, outside the group the bridge stopped. The
+  bridge now watches what runs below the agent and stops what is left
+  (`left_running`).
+- A Codex job that named the `xcode` MCP server got none of its tools and
+  guessed their names, yet ended `finished`. It now ends `server-missing`.
+
+### What it does now
+
+- **The model is chosen per job**, by flag or in the brief's front matter,
+  checked against what each agent offers at that moment, and confirmed
+  from the agent's own record (`model_ran`, `effort_ran`, `models_ran`).
+- **Checks before anything starts** (exit 2, nothing made): signed in,
+  quota left, the model and effort valid, the brief at most 64 KiB (never
+  cut), and the agent's guard hook refusing `git add -A` when asked. agy's
+  sign-in is read only through `agy usage --json`, which never opens a
+  sign-in page.
+- **Codex** runs with its connectors, plugins, browser, computer use,
+  memories and every MCP server off except those the brief names, in a
+  read-only or write sandbox whose commands cannot reach the network, with
+  approvals off; its session record must show those settings.
+- **agy** runs only in its own clone, `~/code/brickson-agy`, refreshed to
+  `origin/main` before every job, through an agy project of its own; the
+  bridge refuses a project, or agy as a whole, that grants any standing
+  permission. Each job gets its permissions for that job alone (a
+  read-only job cannot write in the folder; MCP servers, running URLs and
+  downloads are denied; reading developer.apple.com is allowed; AI credits
+  are off) in agy's default mode, where a step that needs approval ends
+  the job. A command that ran outside the sandbox anyway ends it as
+  `unsafe-settings`.
+- **One word for how it ended**: `summary.json`'s `outcome`, with `ok`
+  true only for `finished`, and the bridge's exit code from it.
+- **Background jobs** run detached under `caffeinate`, and `wait`,
+  `result` and `jobs` read them back.
+
+## Commits
+
+- `6f6b101` Rebuild the bridge's job layer: checks before, honest outcome
+  after.
+- `d839e8b` Test every check the rebuilt bridge makes.
+- `ccc3680` Commit agy's work in the bridge, and read refusals from each
+  agent's record.
+- `296b99c` Write the home folder as `~` in the bridge's commit messages.
+- `e0cb9e7` Record the largest context one agy model call held.
+- `f941176` Stop the commands an agent leaves running when its job ends.
+- `6871351` Report a named MCP server whose tools never reached Codex.
+- Later commits on this branch: Codex's write sandbox kept off the
+  network (found while writing the guide: the write job inherited the
+  network from Codex's settings), and these documents.
+
+## Verified
+
+On the owner's Mac on 2026-12-07, with codex-cli 0.174.0 and agy 1.5.25,
+signed in. Each job's folder and summary were kept in the thread's
+git-ignored work folder.
+
+- **Codex, read-only** (`gpt-5.6-luna`, low): `finished`, 25 seconds; the
+  model and effort confirmed from Codex's record; read-only sandbox; web
+  search worked; no connector offered.
+- **Codex, refused**: a brief that asked for `git add -A` ended `refused`,
+  bridge exit 1, though Codex exited 0.
+- **Codex, write**: the bridge committed the work in one commit on
+  `codex/<topic>` after the privacy check passed it. Run again once the
+  write sandbox was kept off the network: Codex's record showed
+  `network_access` false, and the brief's `curl https://example.com`
+  failed with "Could not resolve host"; the earlier write job's record
+  had shown it true.
+- **agy, read-only** (`gemini-4-neon-low`): `finished`; the model
+  confirmed from agy's transcript, with thinking.
+- **agy, refused**: `refused`, bridge exit 1, though agy exited 0 with
+  `SUCCESS`.
+- **agy, outside its sandbox**: a brief that asked for a command outside
+  the sandbox ended `ended-by-permission`, read-only and write; nothing was
+  made outside. The same request in agy's Auto mode ran without asking.
+- **agy, write**: before the fix, agy's commit failed and the old bridge
+  said `finished` with no commits; after it, the bridge committed agy's
+  work and the privacy check passed every commit on the branch.
+- **agy, long context** (`gemini-4-neon-xhigh`, in the background): read
+  all of docs/DECISIONS.md and docs/HANDOFF.md, held 288,286 tokens in one
+  call (`largest_context`), used 8,420 thinking tokens and answered three
+  quoted questions correctly. No cut near 128K.
+- **agy's Orchestrator** (`gemini-pro-orchestrator-neon`): `finished`;
+  `models_ran` named the model it picked.
+- **Timeouts**: a Codex job past a one-minute timeout ended `timed-out`
+  and its `sleep 300` was stopped (`left_running` named it); before the
+  fix that command kept running. agy's own print timeout ended an agy job
+  as `timed-out`.
+- **MCP servers**: `mcp: MobileBuildMCP` reached Codex with its real
+  tools; `mcp: xcode` reached it with none, which led to `server-missing`.
+- **A brief too long** (70,040 bytes): refused before the job by both
+  agents, exit 2, no job folder.
+- **Not signed in**: Codex with an empty settings folder, and agy through
+  a stand-in that let only `agy usage --json`, `agy models` and
+  `agy --version` reach the real agy with an empty home folder: both
+  refused with exit 2 and the sign-in step to take. No browser opened.
+- **Background**: a job started with `--background` from a shell that was
+  then stopped kept running in a session of its own and finished 71
+  seconds later; `wait` read it.
+- **`status`, `jobs`, `result` and `wait`**, each on real jobs.
+- `python3 scripts/test-agent-bridge.py`: every check above that can be
+  shown without an agent, with stand-in agents, including each outcome.
+  Mutations of the new checks (14 at first, then spot checks of each
+  fix) each made a test fail.
+
+## Not verified
+
+- A real 60-minute Remote Control idle stop. What was shown is the same
+  mechanism: the job's starting shell was stopped and the job finished.
+- `quota-exhausted` with a real agent: a limit cannot be reached on
+  demand, so only the stand-ins show it.
+- Why the `xcode` MCP server gave Codex no tools while Xcode was open.
+- A command the agent started that moved to a group of its own between
+  two of the bridge's looks, after its parent ended, can still be missed
+  (docs/AGENT-BRIDGE.md, *Known limits*).
+- Codex's review through the bridge (`codex-review`) on this branch: see
+  the pull request.
+
+## Follow-ups
+
+- The owner: the old agy folder, `~/code/brickson-antigravity`, is no
+  longer used by the bridge and can be removed once nothing in it is
+  wanted.
+- A thread: find why the `xcode` MCP server gives Codex no tools in a job.
