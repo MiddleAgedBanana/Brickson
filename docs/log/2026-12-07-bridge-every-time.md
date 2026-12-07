@@ -117,6 +117,34 @@ import. The check now hashes all of Codex's `config.toml`, which also
 catches a setting that turns hooks off without naming them; the tests
 pass under both Pythons.
 
+The real runs on that code found two more. `jobs` said the bridge had
+been killed for a write job whose worktree a thread had removed after
+reading it; it now says the folder is gone. And `summary.json` copied
+the account's plan and credits from Codex's record beside its limits; it
+now keeps only the limit windows, since a thread may quote a summary.
+
+Codex's review of the fixes (`gpt-6.2-sol`, medium) then found five:
+
+- **P1.** A pass of the Codex hook check counted for every checkout, but
+  Codex also reads the `.codex` settings of the checkout a job runs in
+  (and of the main checkout, for a linked worktree), and a write job ran
+  in a new worktree the check never saw. The check now covers those
+  settings and the system's, and runs again in a write job's new
+  worktree.
+- **P2.** A write job refused by a check in its new worktree left the
+  worktree and branch behind, so the same topic could not be handed off
+  again. They are now taken away.
+- **P2.** An empty or unknown agy transcript counted as read, so its work
+  could be committed. A transcript must now name the model of at least
+  one step.
+- **P2.** `result` and `wait` checked `summary.json` against the
+  bridge's record, then read it again to show it, and never checked
+  `result.md`, which a later agy job's agent can write. Both are now
+  read once, checked, and shown as checked.
+- **P2, declined.** A full usage window refuses a Codex job even when the
+  account has paid credits left. Kept: a job never spends the owner's
+  money (docs/DECISIONS.md, "The agent bridge").
+
 ### What it does now
 
 - **The model is chosen per job**, by flag or in the brief's front matter,
@@ -180,6 +208,14 @@ pass under both Pythons.
   its guard; the guard's rule), `8b87792` (Codex's quota), `51494ee`
   (servers listed in the job's checkout), `37547d3` (MCP lists agree),
   `6097d22` (a refusal's envelope), `70ef6d5` (agy's time limit).
+- `005ceaf` Keep the bridge on the Mac's own Python 3.9; `7153754` these
+  documents for the review's fixes.
+- Found in the real runs: `ac8221c` (a removed job folder), `02bbd0b`
+  (only the limit windows in a summary).
+- Codex's review of the fixes: `41619b2` and `624f8a1` (an agy
+  transcript that names no model), `7675bb1` (a result shown as
+  checked), `8d6421f` (the hook check in the job's own checkout, and a
+  refused new worktree taken away).
 
 ## Verified
 
@@ -235,18 +271,53 @@ git-ignored work folder.
   Mutations of the new checks (14 at first, then spot checks of each
   fix) each made a test fail.
 
+### Again, on the final code
+
+The same Mac, later that day: the Codex read, refusal and write jobs on
+`ac8221c`, the rest on `02bbd0b`, and the last two after `8d6421f`.
+
+- **Codex's hook check, for real**: a Codex read job first ran the check
+  (8 seconds, `gpt-5.6-luna` at low) and Codex's record showed the guard
+  refusing `git add -A --dry-run`; the job then `finished`. With a
+  stand-in home folder whose Codex had the guard hook but had not
+  trusted it, Codex ran the command (only its read-only sandbox stopped
+  it), and the bridge refused the job, exit 2, with no job folder and no
+  pass kept. The owner's settings were not changed.
+- **Codex**: read `finished`; refused `refused` (exit 1, Codex exit 0);
+  write committed by the bridge, with `network_access` false in Codex's
+  record and `curl` unable to resolve a host. After `8d6421f`, a write
+  job checked its new worktree with the pass already kept (one model
+  call for both checkouts) and committed; `result` showed it, exit 0.
+- **agy**: read `finished` with the model confirmed; write committed and
+  every commit passed the privacy check; a write job that asked to run a
+  command outside its sandbox ended `ended-by-permission`, exit 1, though
+  agy exited 0, and its work was left uncommitted, nothing made outside.
+  After `8d6421f`, a read job `finished` and `result` showed it.
+- **Background**: a job started with `--background`; `wait` by its full
+  path returned `running` (exit 3) at once, then `finished` (exit 0).
+- **`jobs`** named a write job whose worktree had been removed as gone,
+  and jobs finished before `7675bb1` as not confirmed, since the bridge's
+  record of them holds no `result.md`.
+- All eight Python check suites pass; `scripts/test-agent-bridge.py`
+  passes under the Mac's `/usr/bin/python3` (3.9) and the newest Python.
+  Taking each new fix out made its test fail.
+
 ## Not verified
 
 - A real 60-minute Remote Control idle stop. What was shown is the same
   mechanism: the job's starting shell was stopped and the job finished.
 - `quota-exhausted` with a real agent: a limit cannot be reached on
   demand, so only the stand-ins show it.
+- A write job refused by a check in its new worktree, with real Codex:
+  the stand-ins show it, with real git taking the worktree and branch
+  away.
 - Why the `xcode` MCP server gave Codex no tools while Xcode was open.
 - A command the agent started that moved to a group of its own between
   two of the bridge's looks, after its parent ended, can still be missed
   (docs/AGENT-BRIDGE.md, *Known limits*).
-- Codex's review through the bridge (`codex-review`) on this branch: see
-  the pull request.
+- Codex's reviews through the bridge (`codex-review`) on this branch
+  ran: the full one (`gpt-6.2-sol`, xhigh) and one of the fixes
+  (medium); their findings are above.
 
 ## Follow-ups
 

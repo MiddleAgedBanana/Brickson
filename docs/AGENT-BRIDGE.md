@@ -32,7 +32,9 @@ The checks before every job:
 - **Quota left.** agy's from `agy usage --json`. Codex reports its limits
   only inside a session, so the bridge reads them from the newest Codex
   session on the Mac: a limit reached that has not reset since refuses
-  the job, and `status` shows how much is used and as of when.
+  the job, and `status` shows how much is used and as of when. A full
+  window refuses the job even when the account has paid credits left: a
+  job never spends credits (agy's run with AI credits off too).
 - **The model and effort**, the brief (at most 64 KiB) and its settings
   (*Writing a brief*).
 - **The guard hook, asked directly**, must refuse `git add -A` naming the
@@ -45,9 +47,11 @@ The checks before every job:
 - **Codex runs the hook.** Codex runs a hook only once the owner has
   trusted it, and stops trusting it when `hooks.json` changes; `codex
   exec` then runs without the guard and says nothing. So whenever the
-  hook's settings may have changed (`hooks.json`, anything in Codex's
-  `config.toml`, Codex's version, the adapter or `CODEX_HOME`), a Codex
-  job first has Codex run `git add -A --dry-run` in a read-only sandbox
+  hook's settings may have changed (any `hooks.json`, `config.toml` or
+  `requirements.toml` Codex reads: the system's, yours, and the `.codex`
+  folder of the checkout the job runs in and of the main checkout;
+  Codex's version, the adapter or `CODEX_HOME`), a Codex job first has
+  Codex run `git add -A --dry-run` in a read-only sandbox
   with everything off, at the job's model's lowest effort: one small
   model call. Codex's own record must show the guard's refusal. A pass is
   kept until those change; `status` says which. If Codex ran the
@@ -123,6 +127,10 @@ python3 scripts/agent-bridge.py codex-review --model gpt-6.2-sol --effort high -
 
 - `--timeout` is in minutes (default 30); agy's is at least 1. Past it
   the agent is stopped and the job ends `timed-out`.
+- A Codex write job makes its worktree, then checks the MCP servers and
+  that Codex runs its hook again there, since Codex reads that
+  checkout's own settings. If one refuses, the worktree and branch are
+  taken away again, so the same `--branch` can be used once it is fixed.
 - For anything longer than a few minutes, add `--background`: it prints
   the job folder at once and the job runs detached, so it keeps going if
   the thread's session stops (a Remote Control session stops after about
@@ -151,9 +159,9 @@ Every job has a folder, `build/agent-bridge/<time>-<agent>-<kind>/`, in
 the checkout it ran in: `brief.md`, `command.json`, the agent's own output
 (`output.txt`, `stderr.txt`), `result.md` (its final message),
 `summary.json`, and `done`, written last. The bridge also keeps its own
-record, outside the checkout, that it wrote that `summary.json`; `jobs`,
-`result` and `wait` call a job done only when the two match. Read
-`summary.json` first:
+record, outside the checkout, of the `summary.json` and `result.md` it
+wrote; `jobs`, `result` and `wait` call a job done only when both match,
+and show what they checked. Read `summary.json` first:
 
 - **`outcome`**, one word for how the job ended, and **`ok`**, true only
   for `finished`. `status` says the same in words.
@@ -198,7 +206,8 @@ job was refused before it started (nothing ran), and 3 from `result` or
 ### After a write job
 
 The bridge commits a write job's work only when the agent's own record
-was read (Codex's session record, agy's transcript) and the job ended
+was read (Codex's session record, agy's transcript, which must name the
+model of at least one step) and the job ended
 `finished`, `refused`, `model-not-confirmed`, `no-thinking` or
 `server-missing`: the job ran confined and to its end, and the outcome
 says what was less than asked. After any other outcome, the work is left
