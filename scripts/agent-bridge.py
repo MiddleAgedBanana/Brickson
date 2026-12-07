@@ -2854,6 +2854,8 @@ def job_state(folder, pid=None):
             return 'done, but summary.json cannot be read'
     if pid is not None and alive(pid):
         return 'running'
+    if not folder.is_dir():  # a write job's worktree, removed once read
+        return 'its folder is gone: removed after the job, so nothing of it can be read'
     if (folder / 'done').exists() or (folder / 'summary.json').exists():
         return ('not confirmed: done or summary.json is there, but not the bridge\'s own record '
                 'that it wrote them, so they may not be the bridge\'s: read the folder by hand')

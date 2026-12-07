@@ -3072,6 +3072,15 @@ class BridgeTests(unittest.TestCase):
         waited = self.bridge('wait', running.name, '--minutes', '1')
         self.assertEqual(waited.returncode, 0, waited.stdout)
         self.assertIn('"outcome": "finished"', waited.stdout)
+        # A thread removes a write job's worktree once it has read it: the
+        # list says the folder is gone, never that the bridge was killed.
+        shutil.rmtree(bad)
+        listed = self.bridge('jobs')
+        self.assertIn(f'{bad} (its folder is gone', listed.stdout)
+        self.assertNotIn('killed', listed.stdout)
+        shown = self.bridge('result', bad.name)
+        self.assertEqual(shown.returncode, 3, shown.stdout)
+        self.assertIn('its folder is gone', shown.stdout)
 
     def test_only_the_bridge_can_say_a_job_is_done(self):
         # A write job's agent can write in its job folder: `done` and
