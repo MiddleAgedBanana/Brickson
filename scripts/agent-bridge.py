@@ -1441,10 +1441,15 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
 
 
 def commit_message(answer, branch, job, agent='Codex'):
-    """The bridge's commit message for a Codex write job: the first line of
-    Codex's final message with Markdown's markers taken off, cut to 72
+    """The bridge's commit message for a write job: the first line of the
+    agent's final message with Markdown's markers taken off, cut to 72
     characters, as the subject; the rest as the body; and a last line
-    saying who committed it, for which job."""
+    saying who committed it, for which job. The home folder is written ~,
+    as the privacy check asks: an agent names files by their full path."""
+    home = os.path.expanduser('~')
+    for place in sorted({home, os.path.realpath(home)}, key=len, reverse=True):
+        if place not in ('', '/'):
+            answer = re.sub(re.escape(place) + r'(?![\w.-])', '~', answer)  # the whole name
     lines = answer.strip().splitlines()
     subject, body = '', ''
     for number, line in enumerate(lines):

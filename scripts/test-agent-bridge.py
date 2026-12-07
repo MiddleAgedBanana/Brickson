@@ -1457,7 +1457,14 @@ class BridgeTests(unittest.TestCase):
         cases = [('a heading', '## **Add the thing**\n\nWhy it matters.\nAnd more.\n',
                   'Add the thing', 'Why it matters.\nAnd more.'),
                  ('a long line', long + '\n', long[:72].rstrip(), None),
-                 ('nothing', '', None, None)]
+                 ('nothing', '', None, None),
+                 # An agent's answer names files by their full path, which
+                 # holds the owner's home folder; the message says ~ instead,
+                 # as the privacy check asks (agy's first real write job).
+                 ('a home folder', f'Add the file\n\nChanged {self.home}/code/x/docs/new.md and '
+                  f'{os.path.realpath(self.home)}/code/y.md, not {self.home}2/z.md\n',
+                  'Add the file', f'Changed ~/code/x/docs/new.md and ~/code/y.md, not '
+                  f'{self.home}2/z.md')]
         for number, (case, answer, subject, body) in enumerate(cases):
             with self.subTest(case):
                 result, folder, out, summary = self.codex_write(f'message-{number}',
