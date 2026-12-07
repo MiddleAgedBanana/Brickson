@@ -46,7 +46,7 @@ each choice and its reason.
 - **A job could not be waited on or read back** except by watching its
   folder by hand.
 
-The real runs then found six faults in the new code, each fixed with a
+The real runs then found seven faults in the new code, each fixed with a
 failing test first:
 
 - agy's write jobs still could not commit (above), so the bridge now
@@ -68,7 +68,14 @@ failing test first:
   subagent session of its own, so the session its events name holds no
   turn. The bridge now reads every subagent session a job starts
   (`subagent_records`) for the model, settings, tools and refusals, and a
-  field two sessions disagree on fails.
+  field two sessions disagree on fails. That review also pointed out that
+  the first version stopped after 20 subagent sessions without saying so;
+  it now reads them all.
+- The next small review ended `refused` though nothing was refused: Codex
+  had read the bridge's own diff, which quotes the hook's words. Only a
+  refused call's own output counts now (it begins with the hook's words,
+  or holds them right after code mode's `Script error:` line), and Codex's
+  event stream is no longer read for refusals.
 
 ### What it does now
 
