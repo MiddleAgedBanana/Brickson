@@ -274,10 +274,9 @@ struct LaterSetupStepsChainsTests {
         #expect(map.unknown == [])
         let hazards = map.map.hazards(from: SettingsChains.starts(in: map.map, home: Self.home))
         #expect(hazards.allSatisfy { SettingsChains.openHazard(of: $0) != nil }, "\(ChainFinding.findings(in: hazards))")
-        let named = Set(hazards.compactMap { chain in
-            SettingsChains.openHazard(of: chain).flatMap { open in
-                chain.hazard.map { "\(open.rawValue): \($0.control.name) in \($0.state)" }
-            }
+        let named = Set(hazards.compactMap { chain -> String? in
+            guard let open = SettingsChains.openHazard(of: chain), let hazard = chain.hazard else { return nil }
+            return "\(open.rawValue): \(hazard.control.name) in \(hazard.state)"
         })
         withKnownIssue("docs/DECISIONS.md, \"The later setup steps, reached with a held look\": open until the steps are placed") {
             #expect(named == [])
