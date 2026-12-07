@@ -8289,11 +8289,11 @@ it.
   Each job passes its own settings (read-only denies writes in the
   folder; MCP servers, running URLs and downloads are denied; reading
   developer.apple.com is allowed; AI credits are off), over agy's own,
-  and names its agent mode, agy's Default mode for a read-only job and
-  accept-edits for a write job, where a step that needs approval ends the
-  job (`ended-by-permission`), over leaving the mode unnamed, which since
-  agy 1.5.4 means Auto mode and ran a command outside the sandbox without
-  asking in a control run. A command that ran outside the sandbox anyway
+  and names its agent mode, agy's Default mode for a read-only job (an
+  empty `agentMode`) and accept-edits for a write job, where a step that
+  needs approval ends the job (`ended-by-permission`), over leaving the
+  setting out, which since agy 1.5.4 means Auto mode and ran a command
+  outside the sandbox without asking in a control run. A command that ran outside the sandbox anyway
   is `unsafe-settings`.
 - **The bridge commits both agents' work.** agy's sandbox keeps git's
   folder read-only, as Codex's does, so chose committing agy's work the

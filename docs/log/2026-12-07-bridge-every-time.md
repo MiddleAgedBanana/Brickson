@@ -188,8 +188,9 @@ places where these records said more than was shown:
   read-only job cannot write in the folder; MCP servers, running URLs and
   downloads are denied; reading developer.apple.com is allowed; AI credits
   are off) and names its agent mode, never Auto: a read-only job runs in
-  agy's Default mode and a write job in accept-edits, where a step that
-  needs approval ends the job. A command that ran outside the sandbox
+  agy's Default mode (an empty `agentMode`; a missing one means Auto) and
+  a write job in accept-edits, where a step that needs approval ends the
+  job. A command that ran outside the sandbox
   anyway ends it as `unsafe-settings`.
 - **One word for how it ended**: `summary.json`'s `outcome`, with `ok`
   true only for `finished`, and the bridge's exit code from it.

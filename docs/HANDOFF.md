@@ -1944,8 +1944,8 @@ settings, date) and summarise it here.
   and that ended confined and to its end; a Codex write job's commands
   stay off the network; Codex itself is seen running its guard whenever
   the hook's settings change; and commands an agent leaves running are
-  stopped. The other failures, a real 60-minute idle stop and a real
-  usage limit among them, are shown by tests alone
+  stopped. The other outcomes are shown with stand-in agents only, and
+  a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
   Jules, Google's cloud coding agent, is no longer one of Brickson's
   agents: Google made it read-only after 2026-11-11 and shuts it down on

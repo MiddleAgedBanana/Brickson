@@ -2457,9 +2457,10 @@ def agy_settings(checkout, write):
     commands in the terminal sandbox without asking, never AI credits, no
     MCP tools, no browser pages opened or files downloaded, Apple's
     documentation readable, and in a read-only job no writes in the folder
-    (proven 2026-12-07: the sandbox then refuses them). A write job takes
-    agy's accept-edits mode, never Auto, which would let it judge commands
-    outside the sandbox for itself."""
+    (proven 2026-12-07: the sandbox then refuses them). A read-only job
+    names agy's Default mode with an empty agentMode (a missing one means
+    Auto since agy 1.5.4) and a write job accept-edits, never Auto, which
+    would let it judge commands outside the sandbox for itself."""
     deny = ['mcp(*)', 'execute_url(*)', 'download_url(*)']
     if not write:
         deny.append(f'write_file({checkout})')
