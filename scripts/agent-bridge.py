@@ -114,6 +114,7 @@ AGY_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 OWNER_CHECKOUT = '~/code/brickson'
 CODEX_FOLDER = '~/code/brickson-codex-{topic}'
 CODEX_HOOKS = '~/.codex/hooks.json'
+CODEX_ADAPTER = '~/.codex/hooks/' + ADAPTER  # as installed, 2026-11-08
 CODEX_CONFIG = '~/.codex/config.toml'
 CODEX_REQUIREMENTS = '~/.codex/requirements.toml'
 # Codex's system settings, which can add hooks or allow only managed ones.
@@ -420,8 +421,9 @@ def agy_clone_problem(top, common):
 def codex_guard_adapter():
     """The adapter Codex's guard hook runs, from ~/.codex/hooks.json, or
     None: a PreToolUse hook for every tool ("*") whose command is exactly
-    python3 '<adapter>' --format codex, as installed on 2026-11-08
-    (docs/log/2026-11-08-codex-antigravity-setup.md)."""
+    python3 '<adapter>' --format codex, the adapter being CODEX_ADAPTER, as
+    installed on 2026-11-08 (docs/log/2026-11-08-codex-antigravity-setup.md).
+    A file of that name anywhere else is not it (Copilot, on #140)."""
     path = Path(os.path.expanduser(CODEX_HOOKS))
     try:
         groups = json.loads(path.read_text()).get('hooks', {}).get('PreToolUse', [])
@@ -433,7 +435,8 @@ def codex_guard_adapter():
         for hook in group.get('hooks', []) if isinstance(group.get('hooks'), list) else []:
             found = re.fullmatch(r"python3 '([^']+)' --format codex",
                                  str(hook.get('command', '')) if isinstance(hook, dict) else '')
-            if found and found.group(1).endswith(ADAPTER):
+            if found and os.path.normpath(os.path.expanduser(found.group(1))) == \
+                    os.path.normpath(os.path.expanduser(CODEX_ADAPTER)):
                 return Path(os.path.expanduser(found.group(1)))
     return None
 
@@ -996,13 +999,10 @@ def write_in(out, name, text):
 
 
 def read_answer(path):
-    """The text of an agent's answer file, never read through a link."""
-    try:
-        handle = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
-    except OSError:
-        return ''
-    with os.fdopen(handle, encoding='utf-8', errors='replace') as file:
-        return file.read()
+    """The text of an agent's answer file, never read through a link or
+    from anything but a plain file (read_regular)."""
+    data = read_regular(path)
+    return '' if data is None else data.decode('utf-8', errors='replace')
 
 
 def changed_files(checkout):
@@ -1322,14 +1322,32 @@ def end_record(folder):
     return Path(os.path.expanduser(CACHE)) / 'ended' / f'{name}.json'
 
 
-def read_unlinked(path):
-    """A file's bytes, never read through a link, or None."""
+def read_regular(path, follow=False):
+    """A plain file's bytes, or None: never read through a link unless
+    follow, and never from a named pipe or a device, whose reading can
+    wait for a writer that never comes (O_NONBLOCK) or never end. An agent
+    can leave either where the bridge reads a file later: in an earlier
+    job's folder, or in the checkout's own settings (Greptile and Codex,
+    on #140)."""
+    flags = os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW)
     try:
-        handle = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+        handle = os.open(str(path), flags)
     except OSError:
         return None
-    with os.fdopen(handle, 'rb') as file:
-        return file.read()
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            return None
+        with os.fdopen(handle, 'rb', closefd=False) as file:
+            return file.read()
+    except OSError:
+        return None
+    finally:
+        os.close(handle)
+
+
+def read_unlinked(path):
+    """A plain file's bytes, never read through a link, or None."""
+    return read_regular(path)
 
 
 def digest(data):
@@ -1566,6 +1584,8 @@ def codex_servers(args, checkout=None):
     off = [part for feature in ('apps', 'plugins') for part in ('--disable', feature)]
     said = run_quiet(['codex', *off, 'mcp', 'list', '--json'], cwd=checkout)
     try:
+        if said.returncode != 0:  # a list that parses may still leave servers out (Copilot, on #140)
+            raise ValueError(said.returncode)
         names = [server.get('name') for server in json.loads(said.stdout)]
     except (ValueError, TypeError, AttributeError):
         raise Stop(f'could not read Codex\'s MCP servers (`codex mcp list --json`, exit '
@@ -1581,8 +1601,27 @@ def codex_servers(args, checkout=None):
     return names
 
 
+def codex_home_problem():
+    """Why the bridge hands Codex no job with the Codex folder named where
+    it was started, or None. With CODEX_HOME set, Codex reads its settings
+    and keeps its session records there, and the bridge reads them in
+    ~/.codex alone, so it refuses another folder rather than check one
+    place while Codex runs from another (Greptile and Graphify, on #140)."""
+    named = os.environ.get('CODEX_HOME')
+    if not named:
+        return None
+    if Path(named).expanduser().resolve() == Path(os.path.expanduser('~/.codex')).resolve():
+        return None
+    return (f'CODEX_HOME is set ({home_path(Path(named).expanduser())}), where Codex would read '
+            'its settings and keep its records, and the bridge reads them in ~/.codex alone; '
+            'start the bridge without CODEX_HOME')
+
+
 def codex_preflight(args, checkout):
     """Everything a Codex job needs, checked before anything is made."""
+    problem = codex_home_problem()
+    if problem:
+        raise Stop(problem)
     codex_signed_in()
     limits = codex_limits()
     problem = codex_quota_problem(limits[1], time.time()) if limits else None
@@ -1592,7 +1631,8 @@ def codex_preflight(args, checkout):
     servers = codex_servers(args, checkout)
     adapter = codex_guard_adapter()
     if adapter is None:
-        raise Stop('Codex\'s guard hook is not in ~/.codex/hooks.json; every job needs it '
+        raise Stop(f'Codex\'s guard hook is not in ~/.codex/hooks.json (a PreToolUse hook for '
+                   f'every tool running {CODEX_ADAPTER}); every job needs it '
                    '(docs/log/2026-11-08-codex-antigravity-setup.md)')
     problem = guard_refuses(adapter, 'codex', checkout)
     if problem:
@@ -1630,12 +1670,16 @@ def codex_hook_settings(checkout):
               for number, layer in enumerate(codex_layers(checkout))
               for name in ('hooks.json', 'config.toml', 'requirements.toml')]
     for path, name in files:
-        try:
-            parts.append(hashlib.sha256(Path(os.path.expanduser(path)).read_bytes()).hexdigest())
-        except FileNotFoundError:
+        # Through a link, since settings files often are one, but never
+        # from a pipe an agent left in a checkout's .codex (read_regular).
+        path = Path(os.path.expanduser(path))
+        data = read_regular(path, follow=True)
+        if data is not None:
+            parts.append(hashlib.sha256(data).hexdigest())
+        elif os.path.lexists(path):
+            parts.append(f'{name} unreadable or not a plain file')
+        else:
             parts.append(f'no {name}')
-        except OSError as error:
-            parts.append(f'{name} unreadable ({error.strerror})')
     said = run_quiet(['codex', '--version'])
     parts.append(first_line(said.stdout) or first_line(said.stderr))
     adapter = codex_guard_adapter()
@@ -1653,6 +1697,30 @@ def codex_hook_seen():
     except (OSError, ValueError):
         return None
     return seen if isinstance(seen, dict) else None
+
+
+def keep_hook_check(seen):
+    """Keep a pass of Codex's hook check, through a file of this job's own:
+    two jobs can pass at once, and a shared name would let one take the
+    other's file from under it (Codex, on #140). A pass that cannot be
+    kept is said, never raised: the job passed, and the next one checks
+    again."""
+    cache = Path(os.path.expanduser(CACHE))
+    temp = None
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        handle, temp = tempfile.mkstemp(prefix='codex-hook-check.', suffix='.new', dir=str(cache))
+        with os.fdopen(handle, 'w') as file:
+            file.write(json.dumps(seen) + '\n')
+        os.replace(temp, cache / 'codex-hook-check.json')
+    except OSError as error:
+        if temp:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+        print(f'agent-bridge: Codex passed its hook check, but the bridge could not keep its pass '
+              f'({error}); the next job checks again', file=sys.stderr)
 
 
 def codex_runs_its_hook(checkout, model, effort, servers):
@@ -1698,11 +1766,8 @@ def codex_runs_its_hook(checkout, model, effort, servers):
         raise Stop(f'Codex ran its guard hook check with sandbox {record["sandbox"]}, not '
                    f'read-only ({where})')
     if any(CANARY_RULE in refusal for refusal in record['refusals']):
-        cache.mkdir(parents=True, exist_ok=True)
-        kept = cache / 'codex-hook-check.json.new'
-        kept.write_text(json.dumps({'settings': settings, 'checked': stamp, 'model': model,
-                                    'effort': effort, 'record': home_path(path)}) + '\n')
-        kept.replace(cache / 'codex-hook-check.json')
+        keep_hook_check({'settings': settings, 'checked': stamp, 'model': model,
+                         'effort': effort, 'record': home_path(path)})
         return
     if record['refusals']:
         raise Stop(f'Codex\'s hook refused `{CANARY} --dry-run`, but not with the guard\'s rule '
@@ -2246,6 +2311,19 @@ def undo_worktree(here, folder, branch):
                   f'({error}); remove it by hand', file=sys.stderr)
 
 
+def undo_branch(checkout, held, branch):
+    """Put a worktree a write job was given back on what it held (git switch
+    arguments) and take away the job's new branch, when a check made on
+    that branch refuses the job. The worktree itself is never removed: the
+    bridge did not make it."""
+    for command in (('switch', '-q', *held), ('branch', '-D', branch)):
+        try:
+            git(checkout, *command)
+        except Stop as error:
+            print(f'agent-bridge: could not put {checkout} back as it was ({error}); do it by '
+                  'hand', file=sys.stderr)
+
+
 def codex_job(args):
     brief_settings(args)
     branch = folder = None
@@ -2280,7 +2358,18 @@ def codex_job(args):
         checkout = here
         hold_checkout(checkout)
         require_clean(checkout)
+        held = git(checkout, 'symbolic-ref', '-q', '--short', 'HEAD', check=False)
+        held = [held] if held else ['--detach', git(checkout, 'rev-parse', 'HEAD')]
         start_branch(checkout, branch)
+        try:
+            # The branch starts from the latest origin/main, whose own Codex
+            # settings can differ from those just checked: checked again,
+            # as in a new worktree (Greptile, on #140).
+            servers = codex_servers(args, checkout)
+            codex_runs_its_hook(checkout, model, lowest, servers)
+        except Stop:
+            undo_branch(checkout, held, branch)
+            raise
     else:
         checkout = here
         hold_checkout(checkout)
@@ -2799,6 +2888,9 @@ def status(_args):
                          for slug, entry in sorted(models.items()) if entry.get('visibility') == 'list')
 
     def codex_guard():
+        problem = codex_home_problem()
+        if problem:
+            raise Stop(problem)
         adapter = codex_guard_adapter()
         if adapter is None:
             raise Stop('not in ~/.codex/hooks.json')

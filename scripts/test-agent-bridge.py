@@ -90,6 +90,8 @@ job = args[:1] == (['exec'] if entry['tool'] == 'codex' else ['-p'])
 every_mode = os.environ.get('STUB_MODE', '')
 mode = every_mode if job else ''
 home = os.environ['HOME']
+# Codex keeps its settings and records in CODEX_HOME when it is set.
+codex_home = os.environ.get('CODEX_HOME') or os.path.join(home, '.codex')
 # The bridge's check that Codex runs its guard hook is a `codex exec` of
 # its own: it takes no job's mode, only STUB_CANARY's.
 canary = entry['tool'] == 'codex' and job and 'agent-bridge hook check' in args[-1]
@@ -344,8 +346,8 @@ if entry['tool'] == 'codex':
         place, _, name = os.environ.get('STUB_LOCAL_SERVER', '').partition('=')
         if place and os.path.basename(os.getcwd()) == place:
             servers.append({'name': name, 'enabled': True})
-        print(json.dumps(servers))
-        sys.exit(0)
+        print(json.dumps([] if 'brokenlist' in every_mode else servers))
+        sys.exit(1 if 'brokenlist' in every_mode else 0)
     thread = str(uuid.uuid4())
     print(json.dumps({'type': 'thread.started', 'thread_id': thread}))
     if canary:  # as codex-cli 0.174.0 records the check's one command
@@ -354,6 +356,13 @@ if entry['tool'] == 'codex':
         if os.environ.get('STUB_CANARY_IN', os.path.basename(opt('-C'))) != \
                 os.path.basename(opt('-C')):
             kind = 'refused'
+        # STUB_CANARY_ON: only a check in a folder on that branch goes so.
+        if os.environ.get('STUB_CANARY_ON'):
+            import subprocess
+            branch = subprocess.run(['git', '-C', opt('-C'), 'symbolic-ref', '-q', '--short',
+                                     'HEAD'], capture_output=True, text=True).stdout.strip()
+            if branch != os.environ['STUB_CANARY_ON']:
+                kind = 'refused'
         with open(opt('-o'), 'w') as out:
             out.write('The command was blocked.\n')
         lines = [{'type': 'session_meta', 'payload': {'id': thread}},
@@ -372,7 +381,7 @@ if entry['tool'] == 'codex':
                       {'type': 'response_item', 'payload': {
                           'type': 'custom_tool_call_output',
                           'output': [{'type': 'input_text', 'text': text} for text in said]}}]
-        folder = os.path.join(home, '.codex', 'sessions', '2026', '12', '07')
+        folder = os.path.join(codex_home, 'sessions', '2026', '12', '07')
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, f'rollout-2026-12-07T09-00-00-{thread}.jsonl'), 'w') as record:
             record.write(''.join(json.dumps(line) + '\n' for line in lines))
@@ -390,7 +399,7 @@ if entry['tool'] == 'codex':
             out.write('' if 'empty' in mode else os.environ['STUB_ANSWER'] if 'STUB_ANSWER' in os.environ
                       else 'No P0 or P1 findings.\n' if review else 'codex final answer\n')
     if 'norecord' not in mode:  # Codex's own record of the session
-        folder = os.path.join(home, '.codex', 'sessions', '2026', '12', '07')
+        folder = os.path.join(codex_home, 'sessions', '2026', '12', '07')
         os.makedirs(folder, exist_ok=True)
         sandbox = 'workspace-write' if 'unsafe' in mode else opt('--sandbox') or setting('sandbox_mode')
         lines = [{'type': 'session_meta', 'payload': {'id': thread}},
@@ -631,14 +640,14 @@ class BridgeTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def bridge(self, *args, env=None, cwd=None, script=BRIDGE, model=True):
+    def bridge(self, *args, env=None, cwd=None, script=BRIDGE, model=True, timeout=120):
         """Run the bridge; a job names the stand-in's model unless it names
         one itself, or model is False."""
         if model and args and args[0] in MODELS and '--model' not in args:
             args = (args[0], '--model', MODELS[args[0]], *args[1:])
         return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True,
                               env={**os.environ, **self.env, **(env or {})},
-                              cwd=str(cwd or self.worktree), timeout=120)
+                              cwd=str(cwd or self.worktree), timeout=timeout)
 
     def calls(self, every=False):
         """The agents' jobs (`codex exec`, `agy -p`) the stand-ins ran; with
@@ -1678,6 +1687,17 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
                 self.assertIn(said, result.stderr)
                 self.assertIn('GIT_CONFIG_COUNT', result.stderr)
+        with self.subTest('git\'s global settings, named by GIT_CONFIG_GLOBAL'):
+            # Every git command reads them, the bridge's own too, so its look
+            # at the checkout's push URLs finds one set there. GIT_CONFIG,
+            # which a job keeps, points `git config` alone at a file and
+            # never a push (Copilot, on #140).
+            other = Path(self.temp.name) / 'global-with-push.gitconfig'
+            other.write_text(f'[remote "origin"]\n\tpushurl = {origin}\n')
+            result = self.bridge('codex', '--brief', str(self.brief),
+                                 env={'STUB_MODE': 'push', 'GIT_CONFIG_GLOBAL': str(other)})
+            self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+            self.assertIn('sets a push URL (remote.origin.pushurl)', result.stderr)
         self.assertEqual(self.calls(), [])
         self.assertFalse((self.worktree / 'build').exists())
         branches = subprocess.run(['git', '-C', str(self.owner), 'ls-remote', '--heads', 'origin'],
@@ -2771,6 +2791,111 @@ class BridgeTests(unittest.TestCase):
                                  cwd=self.worktree, env={'STUB_MODE': 'work'})
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(len(self.calls()), 1)
+
+    def test_a_reused_worktree_is_checked_again_on_the_job_s_branch(self):
+        # A write job in a worktree it is given starts its branch from the
+        # latest origin/main only after the checks, and Codex reads that
+        # branch's own settings: the checks run again there. When one
+        # refuses, the worktree goes back to what it held and the new branch
+        # goes, so the topic can be handed off again (Greptile, on #140).
+        held = self.git_out(self.worktree, 'symbolic-ref', '--short', 'HEAD').strip()
+        (self.worktree / '.codex').mkdir()
+        (self.worktree / '.codex' / 'config.toml').write_text('[features]\nhooks = true\n')
+        self.git(self.worktree, 'add', '.codex/config.toml')
+        self.git(self.worktree, 'commit', '-q', '-m', 'Codex settings of this branch alone')
+        head = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'again',
+                             '--worktree', str(self.worktree),
+                             env={'STUB_MODE': 'work', 'STUB_CANARY': 'ran',
+                                  'STUB_CANARY_ON': 'codex/again'})
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('Codex ran `git add -A --dry-run`', result.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.git_out(self.worktree, 'symbolic-ref', '--short', 'HEAD').strip(),
+                         held)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), head)
+        self.assertEqual(self.git_out(self.worktree, 'branch', '--list', 'codex/again'), b'')
+
+    def test_codex_s_guard_hook_is_the_adapter_in_codex_s_own_folder(self):
+        # The hook is ~/.codex/hooks/brickson_guard_adapter.py, as installed;
+        # a hooks.json naming a file of that name anywhere else is not it
+        # (Copilot, on #140).
+        elsewhere = Path(self.temp.name) / 'elsewhere'
+        elsewhere.mkdir()
+        (elsewhere / 'brickson_guard_adapter.py').write_text(ADAPTER)
+        (self.home / '.codex' / 'hooks.json').write_text(json.dumps({'hooks': {'PreToolUse': [
+            {'matcher': '*', 'hooks': [{'type': 'command', 'command':
+             f"python3 '{elsewhere / 'brickson_guard_adapter.py'}' --format codex"}]}]}}))
+        self.refused_before_anything(self.bridge('codex', '--brief', str(self.brief)),
+                                     'Codex\'s guard hook is not')
+
+    def test_codex_jobs_are_refused_while_codex_keeps_its_settings_elsewhere(self):
+        # With CODEX_HOME set, Codex reads its settings and keeps its
+        # session records there, and the bridge reads them in ~/.codex
+        # alone: it hands no Codex job off, rather than check one place
+        # while Codex runs from another (Greptile and Graphify, on #140).
+        other = Path(self.temp.name) / 'other-codex'
+        other.mkdir()
+        for command in (('codex', '--brief', str(self.brief)), ('codex-review',)):
+            with self.subTest(command[0]):
+                self.refused_before_anything(
+                    self.bridge(*command, env={'CODEX_HOME': str(other)}), 'CODEX_HOME')
+        self.assertIn('codex guard hook: NOT READY: CODEX_HOME',
+                      self.bridge('status', env={'CODEX_HOME': str(other)}).stdout)
+        with self.subTest('the usual folder, named'):
+            result = self.bridge('codex', '--brief', str(self.brief),
+                                 env={'CODEX_HOME': str(self.home / '.codex')})
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_server_list_codex_could_not_finish_is_never_taken_as_whole(self):
+        # A list that parses but came with a failure may leave servers out,
+        # which a job would then not turn off (Copilot, on #140).
+        self.refused_before_anything(
+            self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': 'brokenlist'}),
+            'could not read Codex\'s MCP servers (`codex mcp list --json`, exit 1)')
+
+    def test_the_kept_hook_check_never_stops_a_job_that_passed_it(self):
+        # Two jobs can pass the check at once, and one's way of keeping the
+        # pass must not take the other's (Codex, on #140): each keeps it
+        # through a file of its own. A pass that cannot be kept is said,
+        # and the job runs; the next job checks again.
+        cache = self.home / '.cache' / 'brickson-agent-bridge'
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / 'codex-hook-check.json.new').mkdir()  # in the way of a shared name
+        result = self.bridge('codex', '--brief', str(self.brief))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((cache / 'codex-hook-check.json').is_file())
+        with self.subTest('a pass that cannot be kept'):
+            (cache / 'codex-hook-check.json').unlink()
+            (cache / 'codex-hook-check.json').mkdir()
+            (cache / 'codex-hook-check.json' / 'in the way').write_text('')
+            result = self.bridge('codex', '--brief', str(self.brief))
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('could not keep its pass', result.stderr)
+            self.assertEqual(len(self.calls()), 2)
+
+    def test_a_pipe_where_the_bridge_reads_a_file_never_hangs_it(self):
+        # A write job's agent can leave a named pipe where the bridge later
+        # reads a file: an earlier job's summary.json or result.md, or the
+        # checkout's own Codex settings. Reading one waits for a writer that
+        # never comes, so the bridge reads plain files only, without waiting
+        # (Greptile and Codex, on #140).
+        result = self.bridge('codex', '--brief', str(self.brief))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = self.job_folder(result)
+        for name in ('result.md', 'summary.json'):
+            with self.subTest(name):
+                (out / name).unlink()
+                os.mkfifo(out / name)
+                shown = self.bridge('result', str(out), timeout=30)
+                self.assertEqual(shown.returncode, 3, shown.stdout + shown.stderr)
+                self.assertIn('not confirmed', shown.stdout)
+                self.assertIn('not confirmed', self.bridge('jobs', timeout=30).stdout)
+        with self.subTest('the checkout\'s Codex settings'):
+            (self.worktree / '.codex').mkdir()
+            os.mkfifo(self.worktree / '.codex' / 'hooks.json')
+            result = self.bridge('codex', '--brief', str(self.brief), timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_status_names_what_is_installed(self):
         result = self.bridge('status')
