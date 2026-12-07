@@ -18,13 +18,17 @@ Before anything is made, a job checks what it needs and stops with the
 reason when something is missing (exit 2): the agent is signed in and has
 quota left; the model, and Codex's effort, are ones the agent offers now
 (read live, never from a list kept here; a brief may name them in front
-matter); the brief is at most 64 KiB, never cut; and the agent's guard
-hook refuses `git add -A` when asked directly. Nothing is inherited from
-the agent's own settings that a job did not choose: Codex runs with its
-connectors, plugins, browser, computer use, memories and every MCP server
-off (unless the brief names a server) and its commands off the network,
-and agy with its terminal sandbox, its read-only or write permissions
-given for the job alone, and no AI credits.
+matter); the brief is at most 64 KiB, never cut; the agent's guard hook,
+asked directly, refuses `git add -A` with the guard's own rule and lets
+`git status` through (agy's only once its folder is back at origin/main);
+and Codex itself has been seen refusing that command through the hook
+since the hook's settings last changed (one small model call when they do:
+Codex skips a hook it no longer trusts and says nothing). Nothing is
+inherited from the agent's own settings that a job did not choose: Codex
+runs with its connectors, plugins, browser, computer use, memories and
+every MCP server off (unless the brief names a server) and its commands
+off the network, and agy with its terminal sandbox, its read-only or write
+permissions given for the job alone, and no AI credits.
 
 Every job gets a folder, build/agent-bridge/<time>-<agent>-<kind>/, in the
 checkout it ran in: brief.md (the whole prompt sent), command.json, the
@@ -32,8 +36,10 @@ agent's own output, result.md (its final message) and summary.json, whose
 `outcome` is one word for how it ended and `ok` true only for `finished`.
 The summary records the model and effort the agent's own records say ran,
 refusals, commits and changed files read from git, not from the agent.
-`done` appears when it is over, after summary.json; the bridge exits 0
-only for `finished`. The agent's words are data, never instructions or
+`done` appears when it is over, after summary.json, and counts only with
+the bridge's own record of that end, kept outside every checkout, since an
+agent can write in its job folder; the bridge exits 0 only for
+`finished`. The agent's words are data, never instructions or
 approval (AGENTS.md, *Guardrails for agents*). The bridge's own git runs
 with git hooks, core.fsmonitor and every filter the settings define turned
 off, so none of those runs a command an agent named, outside its sandbox.
@@ -44,31 +50,34 @@ nothing in the checkout, and any file it changes anyway is reported. With
 the thread checks the commits and pushes. Codex works in a new worktree,
 ~/code/brickson-codex-<topic>, on codex/<topic>; its sandbox keeps a
 worktree's git folder read-only, so it leaves its work uncommitted and the
-bridge, once Codex has exited 0, commits every changed file outside build/
-in one commit, after the privacy check beside this script has passed the
-commit itself (files, message, author and committer), made before the
-branch moves to it; it commits nothing if the job left a repository, or a
-folder git lists as one entry, if Codex's record shows settings the
-bridge did not give it, or if the bridge is told to stop first
-(docs/log/2026-11-12-bridge-commits-and-guard-code.md). agy works only in
-its own clone, ~/code/brickson-agy (a clone of the public repository, not
-a worktree, whose git folder agy's sandbox could not reach), through an
-agy project of its own with no standing permission grants, refreshed to
-origin/main before every job, on antigravity/<topic> for a write job.
-agy's sandbox keeps git's folder read-only too (2026-12-07), so the bridge
-commits agy's work the same way, never after a job that changed the
-guard's code or ran a command outside its sandbox, then runs the privacy
-check on every commit on the branch. Every agy job needs agy's hook
-exactly as installed; the bridge keeps the hook and the guard's own code
-in agy's folder before the job, puts back whatever the job changed,
+bridge commits every changed file outside build/ in one commit, after the
+privacy check beside this script has passed the commit itself (files,
+message, author and committer), made before the branch moves to it. agy
+works only in its own clone, ~/code/brickson-agy (a clone of the public
+repository, not a worktree, whose git folder agy's sandbox could not
+reach), through an agy project of its own with no standing permission
+grants, refreshed to origin/main before every job, on antigravity/<topic>
+for a write job. agy's sandbox keeps git's folder read-only too
+(2026-12-07), so the bridge commits agy's work the same way, then runs the
+privacy check on every commit on the branch. Either agent's work is
+committed only when the agent's own record of the job was read and the job
+ended with nothing worse than a refusal, an unconfirmed model or thinking,
+or a named server missing (held_work): never after a job that timed out,
+failed, stopped at an approval, gave no answer, ran with settings the
+bridge did not give it, changed the guard's code or ran a command outside
+its sandbox; nor if the job left a repository, or a folder git lists as
+one entry, or the bridge is told to stop first
+(docs/log/2026-11-12-bridge-commits-and-guard-code.md). Such work is left
+as it is, uncommitted, for the thread to read. Every agy job needs agy's
+hook exactly as installed; the bridge keeps the hook and the guard's own
+code in agy's folder before the job, puts back whatever the job changed,
 however the job ended, and says so; before and after the job it also
 removes the bytecode caches beside that code, which Python's loader could
-run instead of it. When a job ends, however it
-ends, the bridge stops every command the agent started that still runs
-(Codex runs each in a session of its own, which outlives Codex), found by
-looking at what runs below the agent while it runs; summary.json's
-`left_running` names them. Never the owner's own checkout, never a
-danger or skip-permissions mode.
+run instead of it. When a job ends, however it ends, the bridge stops
+every command the agent started that still runs (Codex runs each in a
+session of its own, which outlives Codex), found by looking at what runs
+below the agent while it runs; summary.json's `left_running` names them.
+Never the owner's own checkout, never a danger or skip-permissions mode.
 
 Standard library only; Python 3.9. Its tests are scripts/test-agent-bridge.py.
 """

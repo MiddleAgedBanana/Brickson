@@ -77,16 +77,63 @@ failing test first:
   or holds them right after code mode's `Script error:` line), and Codex's
   event stream is no longer read for refusals.
 
+Codex's full review of the branch through the bridge (`gpt-6.2-sol`,
+xhigh) then found twelve problems. Each was fixed with a failing test
+first, except one half, declined:
+
+- **P1.** agy's guard was asked directly before the bridge had checked
+  agy's folder, so code an earlier job left there (uncommitted, committed
+  on its branch, or a bytecode cache) would have run outside agy's
+  sandbox. It is now asked only once the folder is clean, at the latest
+  `origin/main`, with no cache. Declined for Codex: its guard is asked in
+  the checkout the bridge itself runs from, the guard Codex's own hook
+  runs outside its sandbox on every call of the job.
+- **P1.** Codex skips a hook it no longer trusts, and `codex exec` says
+  nothing, so asking the adapter directly could pass while every job ran
+  unguarded. Codex itself now shows it (*What it does now*).
+- **P2.** Work was committed after a job whose record could not be read,
+  and after agy stopped at an approval part way, which it ends with
+  exit 0.
+- **P2.** `wait` and `result`, given a job's full path, found no process,
+  so `wait` returned at once; and a `done` or `summary.json` in the job
+  folder, where a write job's agent can write, was trusted.
+- **P2.** Codex's MCP servers were listed where the bridge was started,
+  not in the checkout the job runs in, whose own settings can add some.
+- **P2.** Codex's quota was not checked before a job, though the guide
+  said it was.
+- **P2.** A guard that refused every call passed the check.
+- **P2.** `--mcp` flags and a brief's `mcp:` line were joined, not
+  required to agree.
+- **P3.** A command that printed a refusal's two lines counted as
+  refused.
+- **P3.** An agy time limit under a minute was raised to a minute
+  without saying so; it is now refused.
+
+Found while documenting those fixes: the first version of the Codex hook
+check read Codex's settings with Python's TOML reader, which needs Python
+3.11, but `scripts/test.sh` runs the bridge's tests with the Mac's own
+`/usr/bin/python3` (3.9), so CI's unit tests would have failed at the
+import. The check now hashes all of Codex's `config.toml`, which also
+catches a setting that turns hooks off without naming them; the tests
+pass under both Pythons.
+
 ### What it does now
 
 - **The model is chosen per job**, by flag or in the brief's front matter,
   checked against what each agent offers at that moment, and confirmed
   from the agent's own record (`model_ran`, `effort_ran`, `models_ran`).
 - **Checks before anything starts** (exit 2, nothing made): signed in,
-  quota left, the model and effort valid, the brief at most 64 KiB (never
-  cut), and the agent's guard hook refusing `git add -A` when asked. agy's
-  sign-in is read only through `agy usage --json`, which never opens a
-  sign-in page.
+  quota left (Codex's from its newest session record), the model and
+  effort valid, the brief at most 64 KiB (never cut), and the agent's
+  guard hook, asked directly, refusing `git add -A` with the guard's rule
+  and letting `git status` through; agy's only once its folder is at
+  `origin/main`. agy's sign-in is read only through `agy usage --json`,
+  which never opens a sign-in page.
+- **Codex is seen running its guard.** Whenever the hook's settings
+  may have changed (any change to Codex's `config.toml` counts), Codex
+  runs `git add -A --dry-run`, read-only with everything off, at the
+  job's model's lowest effort, and its own record must show the guard's
+  refusal before any job runs.
 - **Codex** runs with its connectors, plugins, browser, computer use,
   memories and every MCP server off except those the brief names, in a
   read-only or write sandbox whose commands cannot reach the network, with
@@ -102,8 +149,12 @@ failing test first:
   `unsafe-settings`.
 - **One word for how it ended**: `summary.json`'s `outcome`, with `ok`
   true only for `finished`, and the bridge's exit code from it.
+- **Work is committed** only from a job whose own record was read and
+  that ended confined and to its end (`finished`, or only `refused`,
+  `model-not-confirmed`, `no-thinking` or `server-missing`).
 - **Background jobs** run detached under `caffeinate`, and `wait`,
-  `result` and `jobs` read them back.
+  `result` and `jobs` read them back, calling a job done only when the
+  bridge's own record, kept outside the checkout, matches its summary.
 
 ## Commits
 
@@ -116,9 +167,19 @@ failing test first:
 - `e0cb9e7` Record the largest context one agy model call held.
 - `f941176` Stop the commands an agent leaves running when its job ends.
 - `6871351` Report a named MCP server whose tools never reached Codex.
-- Later commits on this branch: Codex's write sandbox kept off the
-  network (found while writing the guide: the write job inherited the
-  network from Codex's settings), and these documents.
+- `008d074` Keep a Codex write job's commands off the network (found
+  while writing the guide: the write job inherited the network from
+  Codex's settings).
+- `fbc3d26`, `7807aa2`, `edda369` These documents.
+- `86ae5dc` Read the subagent sessions a Codex job starts, where a review
+  runs.
+- `97cad86` Count only a refused call's own output as a Codex refusal.
+- The review's fixes: `fce8820` (only the bridge marks a job done; wait
+  on a full path), `2b6c2a1` (commit only confirmed, finished work),
+  `40c4bf7` (agy's guard asked at main), `d9a25ae` (Codex seen running
+  its guard; the guard's rule), `8b87792` (Codex's quota), `51494ee`
+  (servers listed in the job's checkout), `37547d3` (MCP lists agree),
+  `6097d22` (a refusal's envelope), `70ef6d5` (agy's time limit).
 
 ## Verified
 

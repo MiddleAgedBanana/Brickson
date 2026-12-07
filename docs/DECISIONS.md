@@ -8236,7 +8236,29 @@ it.
   model's context, and long material goes in a file the agent reads.
   agy's sign-in is read only through `agy usage --json`, because a job
   started while agy is signed out opens a sign-in page on the owner's
-  screen.
+  screen. Codex's quota is read from its newest session record, because
+  Codex reports its limits only inside a session. The guard, asked
+  directly, must name its rule when it refuses and let `git status`
+  through, because a hook that cannot run the guard refuses every call.
+  agy's guard is asked only once agy's folder is clean and at the latest
+  `origin/main`, because asked directly it runs that folder's code
+  outside agy's sandbox; Codex's is asked in the checkout the bridge
+  itself runs from, the guard Codex's hook runs outside its sandbox on
+  every call anyway, so that half of the review's finding was declined.
+- **Codex itself is seen running the guard.** Whenever the hook's
+  settings may have changed (`hooks.json`, anything in Codex's
+  `config.toml`, Codex's version, the adapter, `CODEX_HOME`), Codex runs
+  `git add -A --dry-run` read-only with everything off, at the job's
+  model's lowest effort, and its record must show the guard's refusal;
+  only a pass is kept. Chose this over reading Codex's trust hashes,
+  because how Codex computes them is its own and may change, and over a
+  check before every job, because the settings are what decide and one
+  small model call each time they change is enough. Chose the whole of
+  `config.toml` over its hook tables, because which settings turn hooks
+  off is Codex's to decide and the bridge stays on Python 3.9, which
+  cannot read TOML; an unrelated edit costs one more check. Codex skips
+  a hook it no longer trusts and `codex exec` says nothing, so the
+  direct check alone could pass while every job ran unguarded.
 - **Codex keeps its settings file, with everything a job did not ask for
   turned off.** Chose `--disable` and `-c` switches over
   `--ignore-user-config`, because Codex loads the guard's hook only from
@@ -8268,12 +8290,16 @@ it.
 - **The bridge commits both agents' work.** agy's sandbox keeps git's
   folder read-only, as Codex's does, so chose committing agy's work the
   way Codex's already was over opening git's folder to the sandbox,
-  which would let a job change git's settings and hooks. Nothing is
-  committed after `guard-changed` or `unsafe-settings`: work done beside
-  a guard change, or by an unconfined command, is left uncommitted for a
-  thread to read, never made to look like a clean commit. Commit messages
-  write the home folder as `~`, because an agent's answer names files by
-  full path.
+  which would let a job change git's settings and hooks. Work is
+  committed only when the agent's own record was read and the job ended
+  with nothing but a refusal, an unconfirmed model, no thinking or a
+  missing server; anything else, including an outcome added later, leaves
+  the work uncommitted for a thread to read. Chose this default over a
+  list of outcomes that hold the work, because a job that stopped part
+  way at an approval, ended with no final message or ran with tools it
+  should not have had was otherwise committed like a clean one. Commit
+  messages write the home folder as `~`, because an agent's answer names
+  files by full path.
 - **One outcome word.** `summary.json`'s `outcome`, the most serious
   problem first, with `ok` true only for `finished`, and exit 0 only
   then, over the agent's exit code, because `agy -p` exits 0 after
@@ -8283,6 +8309,11 @@ it.
   at once and runs the job detached, under `caffeinate`; `wait` returns
   within 45 minutes (9 by default), because a Remote Control session
   stops after about 60 idle minutes and a tool call must end before it.
+- **Only the bridge marks a job done.** The bridge keeps its own record,
+  outside the checkout, of each `summary.json` it wrote, and `jobs`,
+  `result` and `wait` call a job done only when the folder's matches,
+  over trusting the folder's `done`, because a write job's agent can
+  write in its job folder.
 - **Commands the agent leaves running are stopped.** The bridge looks at
   what runs below the agent while it runs and once more before stopping
   it, then stops whatever is left and reports it (`left_running`), over
@@ -8293,6 +8324,8 @@ it.
 - **A named MCP server that never arrived is a problem.** A brief's
   server with no tools in Codex's record ends `server-missing`, because a
   real job that named one got none and guessed its tools' names.
-- **One pull request.** The rebuild and its tests (about 2,300 lines)
-  cannot be divided, and a second pull request for the late fixes would
-  have left the first shipping a fault real runs had found.
+- **One pull request.** The rebuild and its tests cannot be divided, and
+  a second pull request for the late fixes would have left the first
+  shipping a fault real runs had found (a command left running after a
+  stopped job), with tests that pin the code they arrive with. It
+  changes about 4,200 lines, most of them the bridge and its tests.

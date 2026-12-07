@@ -21,10 +21,38 @@ python3 scripts/agent-bridge.py status
 
 Each line is checked as it prints: each agent's version, sign-in, quota
 left, the models it offers now with their efforts, Codex's MCP servers,
-that each agent's guard hook refuses `git add -A` when asked, and agy's
-folder and project. A line that starts `NOT READY` says what to do. Run it
-before handing off a job: a job that would fail on one of these is
-refused before it starts anyway (exit 2), with the same reason.
+each agent's guard hook, and agy's folder and project. A line that starts
+`NOT READY` says what to do. Run it before handing off a job: a job that
+would fail on one of these is refused before it starts anyway (exit 2),
+with the same reason, before any folder or branch exists.
+
+The checks before every job:
+
+- **Signed in**, asked without starting a sign-in.
+- **Quota left.** agy's from `agy usage --json`. Codex reports its limits
+  only inside a session, so the bridge reads them from the newest Codex
+  session on the Mac: a limit reached that has not reset since refuses
+  the job, and `status` shows how much is used and as of when.
+- **The model and effort**, the brief (at most 64 KiB) and its settings
+  (*Writing a brief*).
+- **The guard hook, asked directly**, must refuse `git add -A` naming the
+  guard's rule ("Stage only your own changes") and let `git status`
+  through: a hook that cannot run the guard refuses every call, so a
+  refusal alone shows nothing. agy's guard runs the code in agy's folder,
+  so it is asked only once that folder is clean, at the latest
+  `origin/main`, with no bytecode cache beside the guard; `status` asks
+  it only in that state, and otherwise says the next job will.
+- **Codex runs the hook.** Codex runs a hook only once the owner has
+  trusted it, and stops trusting it when `hooks.json` changes; `codex
+  exec` then runs without the guard and says nothing. So whenever the
+  hook's settings may have changed (`hooks.json`, anything in Codex's
+  `config.toml`, Codex's version, the adapter or `CODEX_HOME`), a Codex
+  job first has Codex run `git add -A --dry-run` in a read-only sandbox
+  with everything off, at the job's model's lowest effort: one small
+  model call. Codex's own record must show the guard's refusal. A pass is
+  kept until those change; `status` says which. If Codex ran the
+  command, the owner runs `codex` in Terminal on the Mac and trusts the
+  hook under `/hooks`.
 
 ## Writing a brief
 
@@ -52,8 +80,8 @@ list. Quote its first line. Change nothing.
   leave on, separated by commas (`mcp: MobileBuildMCP`). Every other one
   is off, with Codex's connectors, plugins, browser, computer use and
   memories. agy gets no MCP servers at all.
-- A flag and the brief must agree; a brief the bridge cannot follow
-  exactly is refused, never half followed.
+- A flag and the brief must agree (for `mcp`, the same servers); a brief
+  the bridge cannot follow exactly is refused, never half followed.
 - **At most 64 KiB.** A longer brief is refused, never cut. Put long
   material in a file in the checkout and name the file.
 
@@ -75,7 +103,7 @@ touch. Name rules from `AGENTS.md` that the job is likely to meet.
 | Works in | read-only: your worktree; write: a new worktree `~/code/brickson-codex-<topic>` on `codex/<topic>` | its own clone, `~/code/brickson-agy`, detached at the latest `origin/main`, or on `antigravity/<topic>` for a write job |
 | Read-only | its sandbox refuses every write, temporary files too, so checks that make a temporary folder (many of `scripts/test-*.py`) fail there: ask for those in a write job, or run them yourself | its sandbox refuses writes in the folder; `scripts/test-docs.py` runs |
 | Commits | never: the sandbox keeps git's folder read-only, so the bridge commits its work once it ends | the same, since 2026-12-07 |
-| Network | its web search, which the rules send to developer.apple.com; commands reach the network only in a write job, and only where Codex's own settings allow it (`sandbox_workspace_write.network_access`) | its sandbox lets commands reach the network; its web tools are off except reading developer.apple.com |
+| Network | its web search, which the rules send to developer.apple.com; its commands never reach the network, in a write job too (`sandbox_workspace_write.network_access=false`, which its record must show) | its sandbox lets commands reach the network; its web tools are off except reading developer.apple.com |
 | Outside its sandbox | never | asking for it ends the job (`ended-by-permission`); a command that ran there anyway ends it as `unsafe-settings` |
 
 For a write job, ask the agent to begin its final message with one line of
@@ -93,8 +121,8 @@ python3 scripts/agent-bridge.py agy --brief build/brief.md --write --branch fix-
 python3 scripts/agent-bridge.py codex-review --model gpt-6.2-sol --effort high --base origin/main
 ```
 
-- `--timeout` is in minutes (default 30). Past it the agent is stopped and
-  the job ends `timed-out`.
+- `--timeout` is in minutes (default 30); agy's is at least 1. Past it
+  the agent is stopped and the job ends `timed-out`.
 - For anything longer than a few minutes, add `--background`: it prints
   the job folder at once and the job runs detached, so it keeps going if
   the thread's session stops (a Remote Control session stops after about
@@ -108,7 +136,9 @@ python3 scripts/agent-bridge.py wait <job folder> --minutes 9
 `--minutes` (at most 45) with exit 3, not done yet: call it again. If
 it says the job *ended without done*, the bridge itself was stopped
 before it finished: waiting again changes nothing, so read the job
-folder instead.
+folder instead. If it says *not confirmed*, a `done` or `summary.json` is
+in the folder but the bridge has no record of writing it: an agent can
+write in its job folder, so read the folder by hand before trusting it.
 `jobs` lists the jobs on this Mac and how each stands; `result <job>`
 prints one job's summary and final message.
 
@@ -120,7 +150,10 @@ agy job at a time.
 Every job has a folder, `build/agent-bridge/<time>-<agent>-<kind>/`, in
 the checkout it ran in: `brief.md`, `command.json`, the agent's own output
 (`output.txt`, `stderr.txt`), `result.md` (its final message),
-`summary.json`, and `done`, written last. Read `summary.json` first:
+`summary.json`, and `done`, written last. The bridge also keeps its own
+record, outside the checkout, that it wrote that `summary.json`; `jobs`,
+`result` and `wait` call a job done only when the two match. Read
+`summary.json` first:
 
 - **`outcome`**, one word for how the job ended, and **`ok`**, true only
   for `finished`. `status` says the same in words.
@@ -137,7 +170,7 @@ the checkout it ran in: `brief.md`, `command.json`, the agent's own output
 
 The bridge exits 0 for `finished`, 1 for any other outcome, 2 when the
 job was refused before it started (nothing ran), and 3 from `result` or
-`wait` when the job is not done, or ended without done.
+`wait` when the job is not done, ended without done, or is not confirmed.
 
 | Outcome | What happened | What to do |
 |---|---|---|
@@ -163,6 +196,13 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `refused` | The guard refused some of the agent's steps. | Read `refusals`: the agent tried something the rules forbid. |
 
 ### After a write job
+
+The bridge commits a write job's work only when the agent's own record
+was read (Codex's session record, agy's transcript) and the job ended
+`finished`, `refused`, `model-not-confirmed`, `no-thinking` or
+`server-missing`: the job ran confined and to its end, and the outcome
+says what was less than asked. After any other outcome, the work is left
+uncommitted for a thread to read, and `bridge_commit` says why.
 
 Codex's work is in its worktree; agy's is in its folder, and
 `summary.json`'s `fetch` names the command that brings the branch into
@@ -220,8 +260,13 @@ origin/main` after removing the job's files, and delete its
   runs below the agent while it runs (often, and once more just before it
   stops the agent). A command started and moved to a group of its own
   between two looks, after its parent ended, can still be missed.
-- `quota-exhausted` is shown only by the tests' stand-in agents: a real
-  limit cannot be reached on demand.
+- `quota-exhausted`, and a job refused for Codex's quota, are shown only
+  by the tests' stand-in agents: a real limit cannot be reached on demand.
+  Codex's quota is as of the newest Codex session on the Mac, so a limit
+  reached since then is found only when the job runs.
+- Codex's check that it runs its hook shows the hook ran for that one
+  command, with those settings. A hook that runs for some calls and not
+  others would not be caught.
 - On 2026-12-07 a Codex job that named the `xcode` server got none of its
   tools, though Xcode was open; why is not known. The job now ends
   `server-missing` instead of `finished`.
