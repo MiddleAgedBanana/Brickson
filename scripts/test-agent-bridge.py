@@ -344,6 +344,17 @@ if entry['tool'] == 'codex':
                     {'type': 'input_text', 'text': 'Script failed\nOutput:\n'},
                     {'type': 'input_text', 'text': 'Script error:\nCommand blocked by PreToolUse '
                      'hook: Stage only your own changes: name each path. Command: git add -A'}]}})
+        if 'quoted' in mode:  # a command printed the bridge's own source, which names the words
+            quoted = ("+                refused = re.search(r'Command blocked by PreToolUse "
+                      "hook[^\\n]*', text)\n")
+            lines.append({'type': 'response_item', 'payload': {
+                'type': 'custom_tool_call_output', 'output': [
+                    {'type': 'input_text', 'text': 'Script completed\nOutput:\n'},
+                    {'type': 'input_text', 'text': quoted}]}})
+            lines.append({'type': 'response_item', 'payload': {
+                'type': 'function_call_output', 'output': quoted}})
+            print(json.dumps({'type': 'item.completed', 'item': {
+                'type': 'command_execution', 'status': 'completed', 'aggregated_output': quoted}}))
         groups = os.environ.get('STUB_GROUPS') or ('mcp__gmail' if 'connectors' in mode else '')
         if groups:
             lines.append({'type': 'response_item', 'payload': {
@@ -829,6 +840,17 @@ class BridgeTests(unittest.TestCase):
                     self.assertEqual(summary['outcome'], 'refused')
                     self.assertTrue(summary['refusals'][0].startswith(
                         'Command blocked by PreToolUse hook'), summary['refusals'])
+
+    def test_words_a_command_printed_are_not_a_refusal(self):
+        # A real review read the bridge's own diff, which quotes the
+        # refusal's words: only a refused call's own output counts.
+        for mode in ('quoted', 'quoted norecord'):
+            with self.subTest(mode):
+                result = self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': mode})
+                summary = self.summary(result)
+                self.assertEqual(summary['refusals'], [], summary['status'])
+                if mode == 'quoted':
+                    self.assertEqual(summary['outcome'], 'finished', summary['status'])
 
     def test_codex_review_is_read_only_against_the_base(self):
         result = self.bridge('codex-review')

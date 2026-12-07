@@ -1442,14 +1442,15 @@ def codex_switches(args, model, effort, servers):
     return switches
 
 
+REFUSED_CALL = re.compile(r'(?:\A|^Script error:\n)(Command blocked by PreToolUse hook:[^\n]*)',
+                          re.M)
+
+
 def read_codex_stream(path):
     """What Codex's --json events say: its session (thread) id, errors,
     and token use."""
-    found = {'thread': None, 'errors': [], 'usage': None, 'refusals': []}
+    found = {'thread': None, 'errors': [], 'usage': None}
     for line in read_answer(path).splitlines():
-        # A refusal is in a command's output, whichever event carries it.
-        found['refusals'] += [text.strip() for text in
-                              re.findall(r'blocked by PreToolUse hook[^"\\\n]*', line)]
         try:
             event = json.loads(line)
         except ValueError:
@@ -1479,7 +1480,7 @@ def codex_record(thread):
     return found[-1] if found else None
 
 
-def codex_subagent_records(path, thread, most=20):
+def codex_subagent_records(path, thread):
     """The records of the subagent sessions a session started, and theirs
     in turn, found in the same date's folder and the next by the parent's
     id in their first line. Codex 0.174.0 runs `exec review` in a review
@@ -1504,10 +1505,10 @@ def codex_subagent_records(path, thread, most=20):
             if isinstance(meta, dict) and isinstance(meta.get('parent_thread_id'), str):
                 firsts[candidate] = (meta['parent_thread_id'], meta.get('id'))
     found, parents = [], [thread]
-    while parents and len(found) < most:
+    while parents:  # each file is taken once, so this ends
         parent = parents.pop(0)
         for candidate, (named, child) in sorted(firsts.items()):
-            if named == parent and candidate not in found and len(found) < most:
+            if named == parent and candidate not in found:
                 found.append(candidate)
                 if isinstance(child, str):
                     parents.append(child)
@@ -1573,13 +1574,19 @@ def read_codex_record(path):
             if payload.get('type') in ('function_call', 'custom_tool_call', 'local_shell_call'):
                 found['tool_calls'] += 1
             if payload.get('type') in ('function_call_output', 'custom_tool_call_output'):
+                # A refused call's output begins with the hook's words, or
+                # holds them right after code mode's "Script error:" line;
+                # the same words inside a command's output (a file it
+                # printed) are not a refusal.
                 output = payload.get('output')
-                text = output if isinstance(output, str) else ''.join(
-                    part.get('text', '') for part in output if isinstance(part, dict)
-                ) if isinstance(output, list) else json.dumps(output)
-                refused = re.search(r'Command blocked by PreToolUse hook[^\n]*', text)
-                if refused:
-                    found['refusals'].append(refused.group(0).strip()[:400])
+                parts = [output] if isinstance(output, str) else [
+                    part.get('text', '') for part in output
+                    if isinstance(part, dict) and isinstance(part.get('text'), str)
+                ] if isinstance(output, list) else []
+                for text in parts:
+                    refused = REFUSED_CALL.search(text)
+                    if refused:
+                        found['refusals'].append(refused.group(1).strip()[:400])
             if payload.get('type') == 'message' and payload.get('role') == 'developer':
                 for part in payload.get('content') or []:
                     text = part.get('text', '') if isinstance(part, dict) else ''
@@ -1863,10 +1870,11 @@ def codex_results(args, out, model, effort, sandbox, final, code):
     record = read_codex_records(path, stream['thread']) if path else None
     # Codex's record holds each refused call's output, once. Codex's own log
     # line on stderr, whose form is its internal business, counts only when
-    # the record has none.
+    # the record has none. The --json events are not read for refusals: a
+    # command's output there may quote the hook's words.
     refusals = (record or {}).get('refusals') or list(dict.fromkeys(
-        stream['refusals'] + [line.strip() for line in read_answer(out / 'stderr.txt').splitlines()
-                              if 'blocked by PreToolUse hook' in line]))
+        line.strip() for line in read_answer(out / 'stderr.txt').splitlines()
+        if 'error=Command blocked by PreToolUse hook' in line))
     extra, problems = codex_outcome(args, model, effort, sandbox, stream, record, path, final,
                                     refusals, code)
     extra['refusals'] = refusals
