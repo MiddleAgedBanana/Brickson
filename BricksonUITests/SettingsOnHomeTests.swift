@@ -192,6 +192,75 @@ final class SettingsOnHomeTests: XCTestCase {
         try readAndScore("row-whole")
     }
 
+    /// The step that turns on what was chosen shows only the ways chosen on
+    /// the first step, so where its Open Dwell Control Settings sits, which
+    /// leaves Brickson for the Settings app, depends on the answers: with
+    /// Eye Tracking alone, or Head Tracking alone, it comes soon after the
+    /// step's first words, which a look held on Next walks into. Chooses
+    /// each alone in turn, at the default text size, reads the second step
+    /// and the later steps, and fails on any hazard a held look meets
+    /// there. Home is left out: an answer changes Home's sizes as Settings
+    /// closes, which `ProfileChoiceTests` scores.
+    @MainActor
+    func testTheLaterStepsWithEyeOrHeadTrackingChosen() throws {
+        let app = launchedApp(shortTimeouts: false)
+        let window = app.windows.firstMatch.frame
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        app.buttons["settings"].tap()
+        waitToAppear(app.buttons["familySetup"], "Settings did not open from Home (\(device))")
+        let cover = try Self.onCover(screenControls(in: app))
+        open("familySetup", leaving: "familySetup", in: app, context: device)
+        let familySetup = try Self.onCover(screenControls(in: app))
+        open("guidedSetup", leaving: "guidedSetup", in: app, context: device)
+        var chosen: String?
+        for way in ["Eye Tracking", "Head Tracking"] {
+            let context = "default text, portrait, \(device), \(way) chosen, window \(window.size)"
+            // One way alone. A choice only ever adds, so the way chosen
+            // before goes with Clear My Choices.
+            if let before = chosen {
+                let cleared = app.buttons[before]
+                app.buttons["Clear My Choices"].tap()
+                waitUntil("Clear My Choices did not clear \(before) on the first step (\(context))") { !cleared.isSelected }
+            }
+            let answer = app.buttons[way]
+            waitToAppear(answer, "the first step has no \(way) (\(context))")
+            answer.tap()
+            waitUntil("\(way) is not chosen on the first step (\(context))") { answer.isSelected }
+            chosen = way
+            open(SettingsChains.firstStepNext, leaving: SettingsChains.learnAboutEachWay, in: app, context: context)
+            waitToAppear(app.navigationBars[SettingsChains.secondStep], "Next did not open the second step (\(context))")
+            let secondStep = try Self.onCover(screenControls(in: app))
+            let later = try readTheLaterSteps(in: app, context: context)
+            open(SettingsChains.back, leaving: "restBoardEveryCategory", in: app, context: context)
+            waitToAppear(app.navigationBars[SettingsChains.firstStep], "Back did not return to the first step (\(context))")
+
+            let shown = { (controls: [ScreenControl]) in Self.named(Self.onScreen(controls, in: window)) }
+            let screens = SettingsChains.Screens(
+                root: shown(cover), familySetup: shown(familySetup), firstStep: nil, secondStep: shown(secondStep),
+                voiceStep: later.first.map(shown), turnOnStep: later.dropFirst().first.map(shown),
+                keepOpenStep: later.dropFirst(2).first.map(shown), readyStep: later.dropFirst(3).first.map(shown)
+            )
+            XCTAssertEqual(later.count, 4, "the later steps were not all read (\(context))")
+            XCTAssertTrue(
+                later.dropFirst().first?.contains { $0.name == SettingsChains.openDwellControlSettings } ?? false,
+                "the step that turns on what was chosen has no Open Dwell Control Settings (\(context))"
+            )
+            // Back to Talking closes onto a Home this map does not hold, so
+            // chains end there.
+            let settings = SettingsChains.map(screens, closingOnto: "Home, not scored here")
+            XCTAssertEqual(settings.unknown, [], "the chains do not know what these controls do (\(context))")
+            let hazards = settings.map.hazards(from: SettingsChains.starts(in: settings.map, home: "Home, not scored here"))
+            let found = ChainFinding.findings(in: hazards).map { finding in
+                "\(SettingsChains.kind(of: finding.example)?.rawValue ?? "none"): \(finding)"
+            }
+            let report = XCTAttachment(string: found.joined(separator: "\n"))
+            report.name = "later-steps-chains-\(context)".replacingOccurrences(of: ", ", with: "-")
+            report.lifetime = .keepAlways
+            add(report)
+            XCTAssertEqual(found, [], "a held look meets a hazard on the steps (\(context))")
+        }
+    }
+
     /// The iPhone keeps portrait (docs/DECISIONS.md, "Orientations"), so
     /// this checks the iPad's other arrangement only.
     @MainActor
