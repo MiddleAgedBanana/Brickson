@@ -1875,13 +1875,27 @@ def answer_folder(checkout):
                                  dir=git(checkout, 'rev-parse', '--absolute-git-dir')))
 
 
-def held_work(problems):
-    """Why the bridge leaves a write job's work uncommitted, or None: never
-    after a job that changed the guard or ran with settings the bridge does
-    not allow (a command outside agy's sandbox, Codex's network on), so
-    work nothing confined is never made to look like a clean commit."""
+# What a write job may end with and still have its work committed: the job
+# ran confined and to its end, and the outcome says what was less than
+# asked. Anything else, or a kind added later, leaves the work uncommitted.
+COMMIT_DESPITE = ('refused', 'model-not-confirmed', 'no-thinking', 'server-missing')
+
+
+def held_work(problems, confirmed):
+    """Why the bridge leaves a write job's work uncommitted, or None. Work is
+    committed only from a job whose own record was read (confirmed: Codex's
+    session record, agy's transcript), so how it ran is known, and that
+    ended with nothing but COMMIT_DESPITE: never after a job that changed
+    the guard, ran with settings the bridge does not allow, was offered
+    tools it should not have, stopped at an approval, or ended without a
+    final message, so work that may be partial or unconfined is never made
+    to look like a clean commit."""
+    if not confirmed:
+        return ('not committed: the agent\'s own record of the job could not be read, so how '
+                'it ran is not confirmed; its work is left as it is, uncommitted, for a thread '
+                'to read')
     held = sorted({kind for kind, _text in filter(None, problems)
-                   if kind in ('guard-changed', 'unsafe-settings')})
+                   if kind not in COMMIT_DESPITE})
     return (f'not committed: the job ended {" and ".join(held)}, so its work is left as it '
             'is, uncommitted, for a thread to read') if held else None
 
@@ -1993,7 +2007,7 @@ def codex_job(args):
         extra = {'agent': 'codex', 'kind': 'write' if args.write else 'read',
                  'read_only': not args.write, **extra}
         if args.write:  # before finish(), so the summary reads the commit
-            held = held_work(problems)
+            held = held_work(problems, confirmed=extra.get('sandbox_ran') is not None)
             if held:
                 extra['bridge_commit'] = held
             else:
@@ -2409,12 +2423,14 @@ def agy_job(args):
             problems.append(('unsafe-settings', str(error)))
         if args.write:
             # The bridge commits what agy left, then checks every commit on
-            # the branch, agy's own included. Never after a job that changed
-            # the guard's code (the folder keeps the put-back as a change, so
-            # the next job is refused until a thread has read it) or ran
-            # with settings the bridge does not allow, such as a command
-            # outside its sandbox: work nothing confined is left as it is.
-            held = held_work(problems)
+            # the branch, agy's own included. Only when agy's transcript was
+            # read and the job ended with nothing held_work() refuses: never
+            # after a job that changed the guard's code (the folder keeps
+            # the put-back as a change, so the next job is refused until a
+            # thread has read it), ran a command outside its sandbox, or
+            # stopped at an approval part way.
+            held = held_work(problems,
+                             confirmed=extra.get('unsandboxed_commands') is not None)
             if held:
                 extra['bridge_commit'] = held
             else:

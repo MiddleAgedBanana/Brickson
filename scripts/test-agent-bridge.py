@@ -1159,6 +1159,33 @@ class BridgeTests(unittest.TestCase):
                         summary)
         self.assertEqual(summary['commits'], [])
 
+    def test_work_is_committed_only_from_a_finished_job_whose_record_was_read(self):
+        # The bridge commits only work it can show was done as asked: the
+        # agent's own record read, and nothing that says the job stopped
+        # part way, or ran with more than it was given.
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        self.install_codex_hook()
+        cases = [('agy', 'work denied', 'ended-by-permission'),
+                 ('agy', 'work empty', 'empty-answer'),
+                 ('agy', 'work notranscript', 'could not be read'),
+                 ('codex', 'work norecord', 'could not be read'),
+                 ('codex', 'work empty', 'empty-answer'),
+                 ('codex', 'work connectors', 'connectors-on')]
+        for number, (agent, mode, words) in enumerate(cases):
+            with self.subTest(agent=agent, mode=mode):
+                result = self.bridge(agent, '--brief', str(self.brief), '--write',
+                                     '--branch', f'held-{number}', env={'STUB_MODE': mode})
+                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                summary = self.summary(result)
+                self.assertTrue(summary['bridge_commit'].startswith('not committed'),
+                                summary['bridge_commit'])
+                self.assertIn(words, summary['bridge_commit'])
+                self.assertEqual(summary['commits'], [])
+                if agent == 'agy':  # the next agy job needs a clean folder
+                    self.git_out(self.agy_folder, 'reset', '-q', '--hard')
+                    self.git_out(self.agy_folder, 'clean', '-qfd')
+
     def test_an_agy_job_that_ran_a_command_outside_its_sandbox_is_not_committed(self):
         # Work made by a command nothing confined is left for a thread to
         # read, never committed as though the job had kept its rules.
@@ -1651,7 +1678,10 @@ class BridgeTests(unittest.TestCase):
         cases = [('a heading', '## **Add the thing**\n\nWhy it matters.\nAnd more.\n',
                   'Add the thing', 'Why it matters.\nAnd more.'),
                  ('a long line', long + '\n', long[:72].rstrip(), None),
-                 ('nothing', '', None, None),
+                 # A first line of Markdown markers only gives no subject,
+                 # so the bridge names the branch. (No final message at all
+                 # is empty-answer, which commits nothing.)
+                 ('markers only', '## **\n\nWhy it matters.\n', None, 'Why it matters.'),
                  # An agent's answer names files by their full path, which
                  # holds the owner's home folder; the message says ~ instead,
                  # as the privacy check asks (agy's first real write job).
@@ -1663,10 +1693,8 @@ class BridgeTests(unittest.TestCase):
             with self.subTest(case):
                 result, folder, out, summary = self.codex_write(f'message-{number}',
                                                                 STUB_ANSWER=answer)
-                self.assertEqual(result.returncode, 1 if case == 'nothing' else 0,
-                                 result.stderr + result.stdout)
-                self.assertEqual(summary['outcome'],
-                                 'empty-answer' if case == 'nothing' else 'finished')
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertEqual(summary['outcome'], 'finished')
                 self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
                 message = self.git_out(folder, 'log', '-1', '--format=%B').decode().strip()
                 lines = message.splitlines()
