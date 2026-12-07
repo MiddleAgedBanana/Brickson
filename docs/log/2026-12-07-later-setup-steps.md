@@ -33,8 +33,9 @@ on the iPhone at the default size (the iPad's are reported, not
 pinned). Every other hazard still fails. The owner decides, by merging
 or asking otherwise, whether they wait for the new design or are moved
 now; the release gate (ROADMAP, *Release gate*, and Q2) now counts ten
-open hazards, and docs/ACCESSIBILITY.md's Eye Tracking and Dwell row
-says which screens are scored.
+open hazards, docs/ACCESSIBILITY.md's Eye Tracking and Dwell row says
+which screens are scored, and the website's accessibility page names
+the three in its known limits, in plain words.
 
 The same run showed a false alarm in the model: once the check-in was
 answered, Back from Family Setup led to a first screen whose row showed
@@ -50,7 +51,8 @@ without the card, as the app does, and chains end there.
 - `ec6b3d7` Name only the speeds and voices met under Next as open
 - `2901c9e` Say what the Linux runs covered in the record
 - `32723a9` Read the named open hazards without nested closures
-- Say the three hazards are open, not accepted (this commit: review round 1)
+- `514eb80` Say the three later-step hazards are open, not accepted (review round 1)
+- Name the three in the website's known limits (this commit: review round 2)
 
 ## Verified
 
