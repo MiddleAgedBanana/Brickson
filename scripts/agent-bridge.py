@@ -2472,8 +2472,9 @@ def agy_transcript(conversation):
     many commands ran outside the terminal sandbox, and the largest context
     one model call held (its new and cached input tokens), so a job cut
     short near a context limit can be told from one that ended early; with
-    its path. None
-    when there is none. A step that calls tools is followed by one step
+    its path. None when there is none, and when no step in it names a model
+    (empty, broken, or in a form this bridge does not know): then nothing
+    in it shows how the job ran. A step that calls tools is followed by one step
     for each call's result, in order (agy 1.5.25). A command agy asks to
     run outside the sandbox (BypassSandbox) asks for an approval nobody
     can give in a job, so it never runs in the bridge's modes; auto mode
