@@ -48,6 +48,17 @@ if sys.argv[sys.argv.index('--format') + 1] == 'codex':
 else:
     print(json.dumps({'decision': 'deny', 'reason': 'stand-in'}))
 '''
+# The same stand-in, which also notes the state of the folder it was asked
+# in, beside itself, each time it is run.
+NOTING_ADAPTER = ADAPTER + '''import subprocess
+from pathlib import Path
+def git(*args):
+    return subprocess.run(['git', *args], capture_output=True, text=True).stdout.strip()
+with open(Path(__file__).with_name('asked.jsonl'), 'a') as log:
+    log.write(json.dumps({'head': git('rev-parse', 'HEAD'), 'branch': git('symbolic-ref', '-q', 'HEAD'),
+                          'changes': git('status', '--porcelain'),
+                          'cache': Path('scripts/__pycache__').exists()}) + '\\n')
+'''
 MODELS = {'codex': 'gpt-stub', 'codex-review': 'gpt-stub', 'agy': 'gemini-4-neon-high'}
 
 STUB = r'''#!/usr/bin/env python3
@@ -626,14 +637,14 @@ class BridgeTests(unittest.TestCase):
             'type': 'command', 'command': f"python3 '{adapter}' --format antigravity",
             'timeout': 30}]}]}}
 
-    def install_agy_hook(self, text=None):
+    def install_agy_hook(self, text=None, adapter=ADAPTER):
         # .agents/ is git-ignored here, as on the Mac.
         hooks = self.agy_folder / '.agents' / 'hooks'
         hooks.mkdir(parents=True, exist_ok=True)
         for path in (hooks / 'brickson_guard_adapter.py', hooks.parent / 'hooks.json'):
             if path.is_symlink() or path.exists():
                 path.unlink()  # never write through a link an earlier case left
-        (hooks / 'brickson_guard_adapter.py').write_text(ADAPTER)
+        (hooks / 'brickson_guard_adapter.py').write_text(adapter)
         (self.agy_folder / '.agents' / 'hooks.json').write_text(
             text if text is not None else json.dumps(self.agy_hook(), indent=2) + '\n')
 
@@ -1960,6 +1971,58 @@ class BridgeTests(unittest.TestCase):
                     self.assertTrue(any((outside / 'cache').iterdir()))
                 again = self.bridge('agy', '--brief', str(self.brief))
                 self.assertEqual(again.returncode, 0, again.stderr)
+
+    def test_agys_guard_is_asked_only_once_its_folder_is_back_at_main(self):
+        # The bridge asks agy's guard hook directly, outside any sandbox, and
+        # the guard runs the code in agy's folder: never code an earlier job
+        # left there (uncommitted, committed on its branch, or a bytecode
+        # cache), only the code at origin/main, with no cache beside it.
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook(adapter=NOTING_ADAPTER)
+        asked = self.agy_folder / '.agents' / 'hooks' / 'asked.jsonl'
+
+        def notes():
+            lines = asked.read_text().splitlines() if asked.exists() else []
+            return [json.loads(line) for line in lines]
+
+        with self.subTest('an unclean folder'):
+            (self.agy_folder / 'AGENTS.md').write_text('changed by an earlier job\n')
+            result = self.bridge('agy', '--brief', str(self.brief))
+            self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+            self.assertIn('uncommitted changes', result.stderr)
+            self.assertEqual(notes(), [])
+            self.git_out(self.agy_folder, 'checkout', '-q', '--', 'AGENTS.md')
+        self.git_out(self.agy_folder, 'fetch', '-q', 'origin', 'main')
+        main = self.git_out(self.agy_folder, 'rev-parse', 'origin/main').decode().strip()
+        # As an earlier write job leaves it: on its branch, with its commit,
+        # and a cache beside the guard's code.
+        self.git_out(self.agy_folder, 'switch', '-q', '-c', 'antigravity/earlier')
+        (self.agy_folder / 'AGENTS.md').write_text('committed by an earlier job\n')
+        self.git_out(self.agy_folder, '-c', 'commit.gpgsign=false', 'commit', '-qam', 'Earlier')
+        with self.subTest('status leaves it for the next job'):
+            result = self.bridge('status')
+            self.assertIn('agy guard hook: installed exactly; whether it refuses `git add -A` is '
+                          'checked when the next job starts', result.stdout)
+            self.assertIn('not at origin/main', result.stdout)
+            self.assertEqual(notes(), [])
+        for number, kind in enumerate(('read', 'write')):
+            with self.subTest(kind):
+                (self.agy_folder / 'scripts' / '__pycache__').mkdir(exist_ok=True)
+                before = len(notes())
+                write = ['--write', '--branch', f'asked-{number}'] if kind == 'write' else []
+                result = self.bridge('agy', '--brief', str(self.brief), *write)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertEqual(notes()[before:], [{'head': main, 'branch': '', 'changes': '',
+                                                     'cache': False}])
+                if kind == 'write':
+                    self.assertEqual(self.summary(result)['branch'], f'antigravity/asked-{number}')
+                    self.git_out(self.agy_folder, 'checkout', '-q', '--detach', 'origin/main')
+        with self.subTest('status asks it at origin/main'):
+            before = len(notes())
+            result = self.bridge('status')
+            self.assertIn('agy guard hook: installed exactly; refuses `git add -A` when asked',
+                          result.stdout)
+            self.assertEqual(len(notes()), before + 1)
 
     # The guard's own code in agy's folder is put back ----------------------------
 

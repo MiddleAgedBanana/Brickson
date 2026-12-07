@@ -836,17 +836,38 @@ def agy_project(checkout):
     return project['id']
 
 
-def refresh_agy_folder(checkout, branch):
-    """agy's folder at the latest origin/main before a job: on a new
-    branch for a write job, detached for a read-only one. A branch that
-    already exists is refused, never reused or reset."""
+def refresh_agy_folder(checkout):
+    """agy's folder detached at the latest origin/main before a job, so
+    the guard the bridge asks, and the code it runs, are main's."""
     git(checkout, 'fetch', '-q', 'origin', 'main')
-    if branch:
-        if git(checkout, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}', check=False):
-            raise Stop(f'{branch} already exists in {checkout}; choose another --branch')
-        git(checkout, 'switch', '-q', '-c', branch, '--no-track', 'origin/main')
-    else:
-        git(checkout, 'checkout', '-q', '--detach', 'origin/main')
+    git(checkout, 'checkout', '-q', '--detach', 'origin/main')
+
+
+def start_agy_branch(checkout, branch):
+    """A write job's new branch in agy's folder, at origin/main. A branch
+    that already exists is refused, never reused or reset."""
+    if git(checkout, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}', check=False):
+        raise Stop(f'{branch} already exists in {checkout}; choose another --branch')
+    git(checkout, 'switch', '-q', '-c', branch, '--no-track', 'origin/main')
+
+
+def agy_guard_unready(checkout):
+    """Why `status` leaves asking agy's guard to the next job, or None.
+    The guard, asked directly, runs the code in agy's folder outside any
+    sandbox, so it is asked only when that code is main's: the folder
+    clean, at origin/main, with no bytecode cache beside the guard's code,
+    and no job running in it."""
+    if changed_files(checkout):
+        return 'the folder has uncommitted changes'
+    if git(checkout, 'rev-parse', 'HEAD') != git(checkout, 'rev-parse', 'origin/main'):
+        return 'the folder is not at origin/main'
+    if any(os.path.lexists(checkout / name) for name in GUARD_CACHES):
+        return 'a bytecode cache is beside the guard\'s code'
+    try:
+        hold_checkout(checkout)
+    except Stop:
+        return 'a job is running in the folder'
+    return None
 
 
 def start_branch(folder, branch):
@@ -2126,7 +2147,8 @@ def agy_preflight(args, checkout):
     """Everything an agy job needs, checked before anything is made:
     signed in (asked without starting a sign-in), the model offered, its
     quota group with some of every limit left, and the guard hook in agy's
-    folder exactly as installed and refusing CANARY when asked."""
+    folder exactly as installed. agy_job() asks the guard to refuse CANARY
+    once the folder is at origin/main."""
     groups = agy_usage()
     models = agy_models()
     slug, level = choose_agy_model(args, models)
@@ -2138,9 +2160,6 @@ def agy_preflight(args, checkout):
     if problem:
         raise Stop(problem)
     agy_guard_snapshot(checkout)
-    problem = guard_refuses(checkout / AGY_GUARD[1], 'antigravity', checkout)
-    if problem:
-        raise Stop(f'agy\'s guard hook: {problem}')
     return slug, level, models[slug]
 
 
@@ -2368,11 +2387,19 @@ def agy_job(args):
     guard = agy_guard_snapshot(checkout)
     require_clean(checkout)  # the folder is shared by every agy job
     branch = f'antigravity/{args.branch}' if args.write else None
-    refresh_agy_folder(checkout, branch)
+    refresh_agy_folder(checkout)
     code = keep_guard_code(checkout)
     _cache, cache_problem = clear_guard_caches(checkout)
     if cache_problem:
         raise Stop(cache_problem)
+    # Asked directly, the guard runs the folder's code outside agy's
+    # sandbox: only now is that code main's, with no cache an earlier job
+    # left beside it (Codex's review of this change).
+    problem = guard_refuses(checkout / AGY_GUARD[1], 'antigravity', checkout)
+    if problem:
+        raise Stop(f'agy\'s guard hook: {problem}')
+    if branch:
+        start_agy_branch(checkout, branch)
     out = job_folder(checkout, 'agy', 'write' if args.write else 'read')
     try:  # kept now, to tell whether it changes while the job runs
         privacy_kept = PRIVACY_CHECK.read_bytes()
@@ -2514,6 +2541,10 @@ def status(_args):
     def agy_guard():
         checkout = Path(os.path.expanduser(AGY_FOLDER)).resolve()
         agy_guard_snapshot(checkout)
+        unready = agy_guard_unready(checkout)
+        if unready:
+            return (f'installed exactly; whether it refuses `{CANARY}` is checked when the next '
+                    f'job starts, at origin/main ({unready})')
         problem = guard_refuses(checkout / AGY_GUARD[1], 'antigravity', checkout)
         if problem:
             raise Stop(problem)
