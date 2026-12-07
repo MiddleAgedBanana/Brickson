@@ -1240,9 +1240,34 @@ def finish(out, checkout, before, run_result, extra, problems=()):
         outcomes.append('failed')
     summary['outcome'] = min(outcomes, key=OUTCOMES.index) if outcomes else 'finished'
     summary['ok'] = summary['outcome'] == 'finished'
-    write_in(out, 'summary.json', json.dumps(summary, indent=2) + '\n')
+    text = json.dumps(summary, indent=2) + '\n'
+    write_in(out, 'summary.json', text)
     write_in(out, 'done', summary['status'] + '\n')
+    note_end(out, text)
     return summary
+
+
+def end_record(folder):
+    """Where the bridge keeps its own record that a job ended (CACHE/ended/):
+    outside every job folder, where no agent's sandbox lets it write, since
+    a write job's agent can write in its own job folder."""
+    name = hashlib.sha256(str(Path(folder).resolve()).encode()).hexdigest()[:40]
+    return Path(os.path.expanduser(CACHE)) / 'ended' / f'{name}.json'
+
+
+def note_end(out, text):
+    """Record that the bridge itself wrote out's summary: its folder and
+    the summary's hash. A record that cannot be written leaves the job
+    unconfirmed for `result` and `wait`, which say so; it never makes it
+    look done."""
+    try:
+        path = end_record(out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({'folder': str(Path(out).resolve()),
+                                    'summary_sha256': hashlib.sha256(text.encode()).hexdigest()}))
+    except OSError as error:
+        print(f'agent-bridge: the record that this job ended could not be written ({error})',
+              file=sys.stderr)
 
 
 def write_command(out, command, cwd):
@@ -2526,16 +2551,25 @@ def alive(pid):
 
 
 def job_state(folder, pid=None):
-    """How a job stands: its outcome once done, running, or ended without
-    done (the bridge itself was killed)."""
-    if (folder / 'done').is_file():
+    """How a job stands: its outcome once the bridge has recorded its end
+    (end_record) for the summary.json that is there, running while the
+    bridge runs, or else not done, saying why."""
+    try:
+        record = json.loads(end_record(folder).read_text())
+        summary = (folder / 'summary.json').read_bytes()
+    except (OSError, ValueError):
+        record, summary = None, None
+    if isinstance(record, dict) and summary is not None and \
+            record.get('summary_sha256') == hashlib.sha256(summary).hexdigest():
         try:
-            summary = json.loads(read_answer(folder / 'summary.json'))
-            return f'done: {summary.get("outcome")}'
+            return f'done: {json.loads(summary).get("outcome")}'
         except ValueError:
             return 'done, but summary.json cannot be read'
     if pid is not None and alive(pid):
         return 'running'
+    if (folder / 'done').exists() or (folder / 'summary.json').exists():
+        return ('not confirmed: done or summary.json is there, but not the bridge\'s own record '
+                'that it wrote them, so they may not be the bridge\'s: read the folder by hand')
     return 'ended without done: the bridge was killed before it finished'
 
 
@@ -2545,10 +2579,15 @@ def recent_jobs(count=10):
 
 
 def find_job(name):
-    """A job's folder from its path or its folder's name."""
+    """A job's folder from its path or its folder's name, with the process
+    that runs it from the list of jobs."""
     path = Path(os.path.expanduser(name))
     if path.is_dir() and (path.parent.name == 'agent-bridge'):
-        return path.resolve(), None
+        path = path.resolve()
+        for entry in reversed(job_entries()):
+            if Path(entry['folder']).resolve() == path:
+                return path, entry.get('pid')
+        return path, None
     for entry in reversed(job_entries()):
         folder = Path(entry['folder'])
         if folder.name == name or str(folder) == name:
@@ -2585,10 +2624,14 @@ def result_command(args):
 def wait_command(args):
     folder, pid = find_job(args.job)
     deadline = time.monotonic() + args.minutes * 60
-    while not (folder / 'done').is_file() and time.monotonic() < deadline:
-        if pid is not None and not alive(pid):
+    while True:
+        state = job_state(folder, pid)
+        # A job with no known process may still be starting: wait for it.
+        waiting = state == 'running' or (pid is None and state.startswith('ended without'))
+        left = deadline - time.monotonic()
+        if not waiting or left <= 0:
             break
-        time.sleep(5)
+        time.sleep(min(5, left))
     return show_result(folder, pid)
 
 

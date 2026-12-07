@@ -2728,16 +2728,47 @@ class BridgeTests(unittest.TestCase):
                               env={'STUB_MODE': 'sleep', 'STUB_SLEEP': '8'})
         self.assertEqual(started.returncode, 0, started.stderr)
         running = self.job_folder(started)
-        shown = self.bridge('result', running.name)
-        self.assertEqual(shown.returncode, 3, shown.stdout)
-        self.assertIn('running', shown.stdout)
-        began = time.monotonic()
-        waited = self.bridge('wait', running.name, '--minutes', '0.05')
-        self.assertEqual(waited.returncode, 3, waited.stdout)
-        self.assertLess(time.monotonic() - began, 15)
+        # By its name, and by the full path --background prints, which the
+        # guide tells a thread to pass.
+        for name in (running.name, str(running)):
+            with self.subTest(name):
+                shown = self.bridge('result', name)
+                self.assertEqual(shown.returncode, 3, shown.stdout)
+                self.assertIn('running', shown.stdout)
+                self.assertNotIn('ended without done', shown.stdout)
+                began = time.monotonic()
+                waited = self.bridge('wait', name, '--minutes', '0.05')
+                self.assertEqual(waited.returncode, 3, waited.stdout)
+                self.assertIn('running', waited.stdout)
+                self.assertLess(time.monotonic() - began, 15)
         waited = self.bridge('wait', running.name, '--minutes', '1')
         self.assertEqual(waited.returncode, 0, waited.stdout)
         self.assertIn('"outcome": "finished"', waited.stdout)
+
+    def test_only_the_bridge_can_say_a_job_is_done(self):
+        # A write job's agent can write in its job folder: `done` and
+        # summary.json there count only with the bridge's own record of the
+        # end, kept where no agent's sandbox lets it write.
+        finished = self.job_folder(self.bridge('codex', '--brief', str(self.brief)))
+        self.assertEqual(self.bridge('result', str(finished)).returncode, 0)
+        summary = json.loads((finished / 'summary.json').read_text())
+        summary.update({'outcome': 'finished', 'ok': True, 'status': 'finished'})
+        failed = self.job_folder(self.bridge('codex', '--brief', str(self.brief),
+                                             env={'STUB_MODE': 'empty'}))
+        (failed / 'summary.json').write_text(json.dumps(summary))  # as an agent might
+        shown = self.bridge('result', str(failed))
+        self.assertEqual(shown.returncode, 3, shown.stdout)
+        self.assertIn("not the bridge's own record", shown.stdout)
+        # A job folder with `done` but no record of the bridge's at all.
+        forged = finished.parent / (finished.name + '-forged')
+        forged.mkdir()
+        for name in ('summary.json', 'done', 'result.md'):
+            (forged / name).write_bytes((finished / name).read_bytes())
+        shown = self.bridge('result', str(forged))
+        self.assertEqual(shown.returncode, 3, shown.stdout)
+        self.assertIn("not the bridge's own record", shown.stdout)
+        waited = self.bridge('wait', str(forged), '--minutes', '0.05')
+        self.assertEqual(waited.returncode, 3, waited.stdout)
 
     def test_a_background_job_refused_by_its_checks_says_why_at_once(self):
         result = self.bridge('codex', '--brief', str(self.brief), '--background',
