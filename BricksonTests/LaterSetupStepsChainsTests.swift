@@ -203,4 +203,141 @@ struct LaterSetupStepsChainsTests {
             )
         }
     }
+
+    /// Fails if Back in Family Setup, once the check-in was answered, stops
+    /// leading to a first screen whose row reopens Family Setup without the
+    /// card, as the app shows it, which is not read: a chain there would
+    /// otherwise meet the card's rows again and count an answer already
+    /// given as given unasked.
+    @Test func onceTheCheckInIsAnsweredFamilySetupReopensWithoutTheCard() throws {
+        let map = SettingsChains.map(Self.screens, closingOnto: Self.home).map
+        let back = try #require(Self.controls(map, SettingsChains.familySetupAfterCheckIn)[SettingsChains.back])
+        #expect(back.leadsTo == SettingsChains.rootAfterCheckIn)
+        let chains = map.follow(.choosing(back, in: SettingsChains.familySetupAfterCheckIn), rule: .centre, pointer: .staysOnControl)
+        #expect(chains.map(\.end) == [.leaves(SettingsChains.familySetupReopened)])
+        #expect(chains.first?.steps.map(\.state) == [SettingsChains.familySetupAfterCheckIn, SettingsChains.rootAfterCheckIn])
+        #expect(chains.first?.steps.map(\.control.name) == [SettingsChains.back, SettingsChains.familySetupRow])
+    }
+
+    // MARK: The hazards recorded as open
+
+    /// CI's iPhone at the default text size, portrait, as
+    /// `SettingsOnHomeTests` read it in the app with a check-in due: the
+    /// window 402 by 874 points, every step's Back to Talking, Back and the
+    /// bar's Next (Done on the summary), and only what intersects the
+    /// window. The step that turns on what was chosen is as read with Eye
+    /// Tracking alone chosen, where its Open Dwell Control Settings comes
+    /// first; its other frames do not depend on the answers.
+    private enum Measured {
+        static let backToTalking = CGRect(x: 252, y: 70, width: 134, height: 64)
+        static let back = CGRect(x: 16, y: 152, width: 44, height: 44)
+        static let next = CGRect(x: 0, y: 694.33, width: 402, height: 110)
+        static func row(_ y: CGFloat) -> CGRect { CGRect(x: 16, y: y, width: 370, height: 78) }
+        static let bar: [(name: String, frame: CGRect)] = [
+            (SettingsChains.backToTalking, backToTalking), (SettingsChains.back, back), (SettingsChains.firstStepNext, next),
+        ]
+        static let screens = SettingsChains.Screens(
+            root: [(SettingsChains.backToTalking, backToTalking), (SettingsChains.familySetupRow, row(312))],
+            familySetup: [
+                (SettingsChains.backToTalking, backToTalking), (SettingsChains.back, back), (SettingsChains.guidedSetupRow, row(312)),
+                (SettingsChains.checkInGoThrough, row(659)), (SettingsChains.checkInNotNow, row(753)),
+                (SettingsChains.checkInStopAsking, row(847)),
+            ],
+            firstStep: bar + [
+                (SettingsChains.learnAboutEachWay, row(312)), ("Touch", row(609)), ("Voice Control", row(703)),
+                ("Switch Control", row(797)),
+            ],
+            secondStep: bar + [("restBoardEveryCategory", row(410.67)), ("restBoardCategory", row(504.67)), ("restBoardCategory", row(849.33))],
+            voiceStep: bar + [
+                ("60% of normal speed", row(558)), ("70% of normal speed", row(652)), ("80% of normal speed", row(746)),
+                ("90% of normal speed", row(840)),
+            ],
+            turnOnStep: bar + [(SettingsChains.openDwellControlSettings, CGRect(x: 16, y: 690.67, width: 370.33, height: 78))],
+            keepOpenStep: bar,
+            readyStep: bar
+        )
+    }
+
+    /// Fails if a hazard recorded as open stops being named as one
+    /// (docs/DECISIONS.md, "The later setup steps, reached with a held
+    /// look"), or the frames CI measured stop finding each: a look held on
+    /// the second step's Next meets a speed on the voice step, one held on
+    /// the voice step's Next meets Open Dwell Control Settings, and one
+    /// held on Done meets the check-in card's rows in Family Setup. Every
+    /// hazard these frames give is one of the three, as in the app. The
+    /// pin is strict: should the map, the engine or the names stop finding
+    /// one of them on these frames, this fails, so the record changes with
+    /// it. The pull request that places the steps removes it with
+    /// `SettingsChains.OpenHazard`.
+    @Test func theHazardsRecordedAsOpenAreFoundOnTheFramesCIMeasured() {
+        let map = SettingsChains.map(Measured.screens, closingOnto: Self.home)
+        #expect(map.unknown == [])
+        let hazards = map.map.hazards(from: SettingsChains.starts(in: map.map, home: Self.home))
+        #expect(hazards.allSatisfy { SettingsChains.openHazard(of: $0) != nil }, "\(ChainFinding.findings(in: hazards))")
+        let named = Set(hazards.compactMap { chain in
+            SettingsChains.openHazard(of: chain).flatMap { open in
+                chain.hazard.map { "\(open.rawValue): \($0.control.name) in \($0.state)" }
+            }
+        })
+        withKnownIssue("docs/DECISIONS.md, \"The later setup steps, reached with a held look\": open until the steps are placed") {
+            #expect(named == [])
+        }
+        #expect(named == [
+            "theVoiceUnderNext: 70% of normal speed in Step 3 of 6",
+            "theVoiceUnderNext: 80% of normal speed in Step 3 of 6",
+            "theDwellLinkUnderNext: Open Dwell Control Settings in Step 4 of 6",
+            "theCheckInUnderDone: checkInGoThrough in Family Setup",
+            "theCheckInUnderDone: checkInNotNow in Family Setup",
+        ])
+    }
+
+    /// Fails if a hazard other than the three recorded as open is named as
+    /// one, so it would no longer fail `SettingsOnHomeTests`: the same
+    /// controls met another way (a speed through the voice step's own
+    /// choice, a speed through Back on the step after it, Open Dwell
+    /// Control Settings through Back on the step after it, a check-in row
+    /// through Back on the first step or through Done on a summary that
+    /// returns to Family Setup with the check-in answered) or a control on
+    /// another step met through Next (a choice on the second step).
+    @Test func noOtherHazardIsNamedAsOpen() {
+        func chain(_ steps: [(state: String, name: String, effect: ChainEffect)]) -> Chain {
+            let met = steps.enumerated().map { index, step in
+                ChainStep(state: step.state, control: ChainControl(step.name, Measured.row(400), step.effect), asked: index == 0)
+            }
+            return Chain(start: .choosing(met[0].control, in: met[0].state), rule: .centre, pointer: .staysOnControl, steps: met, end: .hazard)
+        }
+        let next = SettingsChains.firstStepNext
+        let named = [
+            chain([(SettingsChains.secondStep, next, .navigates), (SettingsChains.thirdStep, "70% of normal speed", .changesData)]),
+            chain([(SettingsChains.secondStepFromCheckIn, next, .navigates), (SettingsChains.laterStepsFromCheckIn[0], "Hear Daniel", .speaks)]),
+            chain([(SettingsChains.secondStepAfterCheckIn, next, .navigates), (SettingsChains.laterStepsAfterCheckIn[0], "Use Daniel", .changesData)]),
+            chain([
+                (SettingsChains.laterStepsAfterCheckIn[0], next, .navigates),
+                (SettingsChains.laterStepsAfterCheckIn[1], SettingsChains.openDwellControlSettings, .leavesBrickson),
+            ]),
+            chain([(SettingsChains.laterSteps[3], next, .navigates), (SettingsChains.familySetup, SettingsChains.checkInStopAsking, .changesData)]),
+        ]
+        #expect(named.map { SettingsChains.openHazard(of: $0) } == [.theVoiceUnderNext, .theVoiceUnderNext, .theVoiceUnderNext, .theDwellLinkUnderNext, .theCheckInUnderDone])
+
+        let others = [
+            chain([(SettingsChains.thirdStep, "60% of normal speed", .changesData), (SettingsChains.thirdStep, "70% of normal speed", .changesData)]),
+            chain([(SettingsChains.laterSteps[1], SettingsChains.back, .navigates), (SettingsChains.thirdStep, "70% of normal speed", .changesData)]),
+            chain([
+                (SettingsChains.laterSteps[2], SettingsChains.back, .navigates),
+                (SettingsChains.laterSteps[1], SettingsChains.openDwellControlSettings, .leavesBrickson),
+            ]),
+            chain([(SettingsChains.firstStep, SettingsChains.back, .navigates), (SettingsChains.familySetup, SettingsChains.checkInNotNow, .changesData)]),
+            chain([
+                (SettingsChains.laterStepsFromCheckIn[3], next, .navigates), (SettingsChains.familySetup, SettingsChains.checkInNotNow, .changesData),
+            ]),
+            chain([(SettingsChains.firstStep, next, .navigates), (SettingsChains.secondStep, "restBoardCategory", .changesData)]),
+            chain([(SettingsChains.laterSteps[1], next, .navigates), (SettingsChains.laterSteps[2], SettingsChains.openDwellControlSettings, .leavesBrickson)]),
+        ]
+        #expect(others.map { SettingsChains.openHazard(of: $0) } == Array(repeating: nil, count: others.count))
+        // Not a hazard at all.
+        let walked = Chain(
+            start: named[0].start, rule: .centre, pointer: .staysOnControl, steps: named[0].steps, end: .tooLong
+        )
+        #expect(SettingsChains.openHazard(of: walked) == nil)
+    }
 }

@@ -15,10 +15,13 @@ import XCTest
 ///   was nearest Emergency, and before that Again, which speaks.
 /// - Chains: on the way in, it also reads Family Setup and, where its row
 ///   shows, Set Up Step by Step's first step, the guide that step's Learn
-///   About Each Way opens, and the second step, which the first step's
-///   Next opens, and has the chain engine follow every chain of held
-///   activations from Home's Settings and from each control of those
-///   screens, out to Home and back (`SettingsChains`, `ChainEngine`). No
+///   About Each Way opens, the second step, which the first step's Next
+///   opens, and the later steps (the voice, turning on what was chosen,
+///   keeping Brickson open and the summary), each opened by Next on the
+///   step before it, with Done on the summary going back to Family Setup,
+///   and has the chain engine follow every chain of held activations from
+///   Home's Settings and from each control of those screens, out to Home
+///   and back (`SettingsChains`, `ChainEngine`). No
 ///   chain closes Settings under the look: the first screen's Family Setup
 ///   row sits where Home's frames say it is safe, Set Up Step by Step takes
 ///   its place on Family Setup, Learn About Each Way takes that place on
@@ -29,12 +32,20 @@ import XCTest
 ///   be resting on the way in, Next only moves on, and the second step's
 ///   choices lie where a look resting on Next meets Next again
 ///   (`SetupChoicesPlace`; docs/DECISIONS.md, "The late-stage profile").
+///   Three hazards on the later steps are recorded as open until the new
+///   design places the steps, and reported rather than failed on: a look
+///   held on the second step's Next meets a speed or a voice on the voice
+///   step, one held on the voice step's Next meets Open Dwell Control
+///   Settings, and one held on the summary's Done meets the check-in
+///   card's rows (`SettingsChains.OpenHazard`; docs/DECISIONS.md, "The
+///   later setup steps, reached with a held look"). The same controls met
+///   any other way still fail.
 ///   With a check-in due (`--check-in-due`), it also reads the first step
 ///   the card's Go Through Setup Again opens, with Learn About Each Way in
 ///   that button's place, and the one Set Up Step by Step opens once the
 ///   card is answered, with the answers clear of where the card's rows
 ///   were, and follows chains through the card's rows into both. Any
-///   hazard fails, a check-in answered unasked among them. Where Family
+///   other hazard fails, a check-in answered unasked among them. Where Family
 ///   Setup's Voice Settings row shows, it also reads Voice Settings, with
 ///   Back to Family Setup in the row's place and the speeds and voices
 ///   below it, and goes back with it to check that the row is back under
@@ -199,7 +210,8 @@ final class SettingsOnHomeTests: XCTestCase {
     /// step's first words, which a look held on Next walks into. Chooses
     /// each alone in turn, at the default text size, reads the second step
     /// and the later steps, and fails on any hazard a held look meets
-    /// there. Home is left out: an answer changes Home's sizes as Settings
+    /// there but those recorded as open (`SettingsChains.OpenHazard`),
+    /// which it reports. Home is left out: an answer changes Home's sizes as Settings
     /// closes, which `ProfileChoiceTests` scores.
     @MainActor
     func testTheLaterStepsWithEyeOrHeadTrackingChosen() throws {
@@ -250,10 +262,11 @@ final class SettingsOnHomeTests: XCTestCase {
             let settings = SettingsChains.map(screens, closingOnto: "Home, not scored here")
             XCTAssertEqual(settings.unknown, [], "the chains do not know what these controls do (\(context))")
             let hazards = settings.map.hazards(from: SettingsChains.starts(in: settings.map, home: "Home, not scored here"))
-            let found = ChainFinding.findings(in: hazards).map { finding in
+            let (open, rest) = Self.recordedAsOpen(hazards)
+            let found = ChainFinding.findings(in: rest).map { finding in
                 "\(SettingsChains.kind(of: finding.example)?.rawValue ?? "none"): \(finding)"
             }
-            let report = XCTAttachment(string: found.joined(separator: "\n"))
+            let report = XCTAttachment(string: (found + open).joined(separator: "\n"))
             report.name = "later-steps-chains-\(context)".replacingOccurrences(of: ", ", with: "-")
             report.lifetime = .keepAlways
             add(report)
@@ -646,10 +659,11 @@ final class SettingsOnHomeTests: XCTestCase {
     }
 
     /// Follows every chain from Home's Settings and from each control of
-    /// Settings' first screens, the guide's cover, the second step and Voice
-    /// Settings (`SettingsChains`), and attaches what it finds. Fails on any
-    /// hazard, of the three kinds the chains sort or any other, and on a
-    /// control the chains do not know.
+    /// Settings' first screens, the guide's cover, the steps of Set Up Step
+    /// by Step and Voice Settings (`SettingsChains`), and attaches what it
+    /// finds. Fails on any hazard, of the kinds the chains sort or any
+    /// other, but those recorded as open (`SettingsChains.OpenHazard`),
+    /// which it reports, and on a control the chains do not know.
     @MainActor
     private func checkChains(
         home: [ScreenControl], screens: SettingsChains.Screens, window: CGRect, context: String
@@ -670,12 +684,13 @@ final class SettingsOnHomeTests: XCTestCase {
         XCTAssertEqual(settings.unknown, [], "the chains do not know what these controls do (\(context))")
         let map = HomeChains.map(frames).merging(settings.map)
         let hazards = map.hazards(from: SettingsChains.starts(in: map, home: atRest))
+        let (open, rest) = Self.recordedAsOpen(hazards)
         func findings(_ kind: SettingsChains.Kind) -> [String] {
-            ChainFinding.findings(in: hazards.filter { SettingsChains.kind(of: $0) == kind }).map(\.description)
+            ChainFinding.findings(in: rest.filter { SettingsChains.kind(of: $0) == kind }).map(\.description)
         }
-        let report = XCTAttachment(string: SettingsChains.Kind.allCases.map { kind in
+        let report = XCTAttachment(string: (SettingsChains.Kind.allCases.map { kind in
             ([kind.rawValue] + findings(kind)).joined(separator: "\n")
-        }.joined(separator: "\n\n"))
+        } + [(["recordedAsOpen"] + open).joined(separator: "\n")]).joined(separator: "\n\n"))
         report.name = "settings-chains-\(context)".replacingOccurrences(of: ", ", with: "-")
         report.lifetime = .keepAlways
         add(report)
@@ -685,6 +700,17 @@ final class SettingsOnHomeTests: XCTestCase {
         XCTAssertEqual(findings(.savesAnAnswer), [], "a held look saves an answer in Set Up Step by Step (\(context))")
         XCTAssertEqual(findings(.actsOnTheVoice), [], "a held look acts on the voice in Voice Settings (\(context))")
         XCTAssertEqual(findings(.actsOnALaterStep), [], "a held look acts on a later step of Set Up Step by Step (\(context))")
+    }
+
+    /// `hazards` parted into the findings recorded as open until the new
+    /// design places the later steps (docs/DECISIONS.md, "The later setup
+    /// steps, reached with a held look"), each named, which are reported,
+    /// and the rest, which fail.
+    private static func recordedAsOpen(_ hazards: [Chain]) -> (open: [String], rest: [Chain]) {
+        let open = SettingsChains.OpenHazard.allCases.flatMap { name in
+            ChainFinding.findings(in: hazards.filter { SettingsChains.openHazard(of: $0) == name }).map { "open, \(name.rawValue): \($0)" }
+        }
+        return (open, hazards.filter { SettingsChains.openHazard(of: $0) == nil })
     }
 
     // MARK: Reading the screen

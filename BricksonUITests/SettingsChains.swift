@@ -16,7 +16,9 @@ import Foundation
 ///   and Not Now and Stop Asking leave Family Setup with the card's place
 ///   kept by passive words and its rows gone (`CheckInPolicy`). There, Set
 ///   Up Step by Step opens the first step after the check-in, which keeps
-///   its answers clear of where the card's rows were.
+///   its answers clear of where the card's rows were, and Back returns to
+///   the first screen, whose row reopens Family Setup without the card's
+///   rows; that is not read, so chains end there.
 /// - Set Up Step by Step's first step: Back returns to Family Setup; Learn
 ///   About Each Way opens the Reaching the Screen guide as a cover of its
 ///   own; Next opens the second step; every other control saves the
@@ -39,6 +41,8 @@ import Foundation
 ///   Open Dwell Control Settings leaves Brickson for the Settings app; the
 ///   last two show words alone. A held look on Next can walk through them
 ///   (`GuidedSetupView`), so they are followed for each way the steps open.
+///   Three hazards a held look meets through them are recorded as open
+///   until the new design places the steps (`OpenHazard`).
 /// - The first step opened from the check-in card, read on its own since
 ///   its Learn About Each Way takes Go Through Setup Again's place, and the
 ///   first step Set Up Step by Step opens once the card is answered, read
@@ -75,6 +79,13 @@ nonisolated enum SettingsChains {
     /// Family Setup once its check-in card was answered: the card's place
     /// kept by passive words, its rows gone.
     static let familySetupAfterCheckIn = "Family Setup, check-in answered"
+    /// Settings' first screen reached with Back from Family Setup once its
+    /// check-in was answered, and Family Setup reopened from it: the app
+    /// shows the card's place kept by passive words, but its controls are
+    /// not read, so chains reaching it end there rather than meet the
+    /// card's rows again as if the check-in were still due.
+    static let rootAfterCheckIn = "Settings, check-in answered"
+    static let familySetupReopened = "Family Setup, reopened once the check-in was answered"
     /// The first step opened with the check-in card's Go Through Setup
     /// Again, and the guide and the second step reached from it.
     static let firstStepFromCheckIn = "Step 1 of 6, from the check-in"
@@ -216,10 +227,15 @@ nonisolated enum SettingsChains {
             if read.contains(where: { checkInRows.contains($0.name) }) {
                 states[familySetupAfterCheckIn] = read.filter { !checkInRows.contains($0.name) }.map { control in
                     switch control.name {
+                    case back: ChainControl(control.name, control.frame, .navigates, leadsTo: rootAfterCheckIn)
                     case guidedSetupRow: ChainControl(control.name, control.frame, .navigates, leadsTo: firstStepAfterCheckIn)
                     case voiceSettingsRow: ChainControl(control.name, control.frame, .navigates, leadsTo: voiceSettingsAfterCheckIn)
                     default: control
                     }
+                }
+                states[rootAfterCheckIn] = (states[root] ?? []).map { control in
+                    control.name == familySetupRow
+                        ? ChainControl(control.name, control.frame, .navigates, leadsTo: familySetupReopened) : control
                 }
             }
         }
@@ -331,7 +347,7 @@ nonisolated enum SettingsChains {
     /// Settings' screens in the map, as against Home's states.
     static let screens = Set([
         root, familySetup, firstStep, eachWay, secondStep,
-        familySetupAfterCheckIn, firstStepFromCheckIn, eachWayFromCheckIn, secondStepFromCheckIn,
+        familySetupAfterCheckIn, rootAfterCheckIn, firstStepFromCheckIn, eachWayFromCheckIn, secondStepFromCheckIn,
         firstStepAfterCheckIn, eachWayAfterCheckIn, secondStepAfterCheckIn, voiceSettings, voiceSettingsAfterCheckIn,
     ]).union(laterStepStates)
 
@@ -351,6 +367,44 @@ nonisolated enum SettingsChains {
             }
             return []
         }
+    }
+
+    /// The hazards recorded as open on the later steps until the new
+    /// design places them (docs/DECISIONS.md, "The later setup steps,
+    /// reached with a held look"), each named by the activation that
+    /// leads into it and what it meets there, so that the same control
+    /// met any other way, and anything else, still fails.
+    enum OpenHazard: String, CaseIterable, Sendable {
+        /// A look held on the second step's Next meets a control of the
+        /// voice step that Next opens: a speed or a voice chosen, or a
+        /// sample played.
+        case theVoiceUnderNext
+        /// A look held on the voice step's Next meets Open Dwell Control
+        /// Settings on the step that Next opens, which leaves Brickson.
+        case theDwellLinkUnderNext
+        /// A look held on Done, on the summary opened from Set Up Step by
+        /// Step with a check-in due, meets one of the check-in card's rows
+        /// in Family Setup, which answers it.
+        case theCheckInUnderDone
+    }
+
+    /// The hazard recorded as open that `chain` ended in; nil when it
+    /// ended in another, or in none.
+    static func openHazard(of chain: Chain) -> OpenHazard? {
+        guard let hazard = chain.hazard, chain.steps.count > 1 else { return nil }
+        let before = chain.steps[chain.steps.count - 2]
+        guard before.control.name == firstStepNext else { return nil }
+        let seconds = [secondStep, secondStepFromCheckIn, secondStepAfterCheckIn]
+        let voiceSteps = [laterSteps[0], laterStepsFromCheckIn[0], laterStepsAfterCheckIn[0]]
+        let turnOnSteps = [laterSteps[1], laterStepsFromCheckIn[1], laterStepsAfterCheckIn[1]]
+        if seconds.contains(before.state), voiceSteps.contains(hazard.state) { return .theVoiceUnderNext }
+        if voiceSteps.contains(before.state), turnOnSteps.contains(hazard.state), hazard.control.name == openDwellControlSettings {
+            return .theDwellLinkUnderNext
+        }
+        if before.state == laterSteps[3], hazard.state == familySetup, checkInRows.contains(hazard.control.name) {
+            return .theCheckInUnderDone
+        }
+        return nil
     }
 
     /// The kinds of hazard found through Settings (docs/DECISIONS.md, "One

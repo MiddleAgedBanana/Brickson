@@ -651,7 +651,10 @@ struct SettingsChainsTests {
     /// opening the first step from the card, Not Now or Stop Asking stops
     /// leaving Family Setup with the card's rows gone and the rest in their
     /// places, Set Up Step by Step there stops opening the first step after
-    /// the check-in, or the first step from the card or after it, its guide
+    /// the check-in, Back there stops returning to a first screen whose row
+    /// reopens Family Setup without the card, which is not read (where the
+    /// first screen's own row would show the card's rows again, answered
+    /// already), or the first step from the card or after it, its guide
     /// and its second step stop leading back to each other and to Family
     /// Setup with the check-in answered, and on to the voice step opened
     /// the same way (`LaterSetupStepsChainsTests`).
@@ -701,7 +704,15 @@ struct SettingsChainsTests {
         #expect((built.map.states[SettingsChains.familySetupAfterCheckIn] ?? []).map(\.frame) == kept.map(\.frame))
         #expect(answered.count == 4)
         #expect(answered[SettingsChains.guidedSetupRow]?.leadsTo == SettingsChains.firstStepAfterCheckIn)
-        #expect(answered[SettingsChains.back]?.leadsTo == SettingsChains.root)
+        #expect(answered[SettingsChains.back]?.leadsTo == SettingsChains.rootAfterCheckIn)
+        let rootAfterCheckIn = built.map.states[SettingsChains.rootAfterCheckIn] ?? []
+        #expect(rootAfterCheckIn.map(\.name) == (built.map.states[SettingsChains.root] ?? []).map(\.name))
+        #expect(rootAfterCheckIn.map(\.frame) == (built.map.states[SettingsChains.root] ?? []).map(\.frame))
+        let reopens = Self.controls(built.map, SettingsChains.rootAfterCheckIn)
+        #expect(reopens[SettingsChains.familySetupRow]?.leadsTo == SettingsChains.familySetupReopened)
+        #expect(reopens[SettingsChains.familySetupRow]?.effect == .navigates)
+        #expect(reopens[SettingsChains.backToTalking]?.leadsTo == Self.home)
+        #expect(built.map.states[SettingsChains.familySetupReopened] == nil)
         #expect(answered[SettingsChains.voiceSettingsRow]?.leadsTo == SettingsChains.voiceSettingsAfterCheckIn)
         for (step, guide, second, third) in [
             (
@@ -740,7 +751,8 @@ struct SettingsChainsTests {
         withoutTheCard.firstStepAfterCheckIn = nil
         let plain = SettingsChains.map(withoutTheCard, closingOnto: Self.home).map
         for state in [
-            SettingsChains.familySetupAfterCheckIn, SettingsChains.firstStepFromCheckIn, SettingsChains.eachWayFromCheckIn,
+            SettingsChains.familySetupAfterCheckIn, SettingsChains.rootAfterCheckIn,
+            SettingsChains.firstStepFromCheckIn, SettingsChains.eachWayFromCheckIn,
             SettingsChains.secondStepFromCheckIn, SettingsChains.firstStepAfterCheckIn, SettingsChains.eachWayAfterCheckIn,
             SettingsChains.secondStepAfterCheckIn,
         ] {
@@ -783,6 +795,7 @@ struct SettingsChainsTests {
             SettingsChains.familySetupAfterCheckIn, SettingsChains.firstStepFromCheckIn, SettingsChains.eachWayFromCheckIn,
             SettingsChains.secondStepFromCheckIn, SettingsChains.firstStepAfterCheckIn, SettingsChains.eachWayAfterCheckIn,
             SettingsChains.secondStepAfterCheckIn, SettingsChains.voiceSettings, SettingsChains.voiceSettingsAfterCheckIn,
+            SettingsChains.rootAfterCheckIn,
         ]).union(SettingsChains.laterSteps + SettingsChains.laterStepsFromCheckIn + SettingsChains.laterStepsAfterCheckIn)
         #expect(SettingsChains.screens == screens)
         let starts = SettingsChains.starts(in: map, home: Self.home)
