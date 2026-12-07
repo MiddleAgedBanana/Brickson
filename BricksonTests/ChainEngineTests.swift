@@ -653,7 +653,8 @@ struct SettingsChainsTests {
     /// places, Set Up Step by Step there stops opening the first step after
     /// the check-in, or the first step from the card or after it, its guide
     /// and its second step stop leading back to each other and to Family
-    /// Setup with the check-in answered.
+    /// Setup with the check-in answered, and on to the voice step opened
+    /// the same way (`LaterSetupStepsChainsTests`).
     @Test func eachControlDoesWhatSettingsDoes() {
         let built = SettingsChains.map(Self.screens, closingOnto: Self.home)
         #expect(built.unknown.isEmpty)
@@ -702,9 +703,15 @@ struct SettingsChainsTests {
         #expect(answered[SettingsChains.guidedSetupRow]?.leadsTo == SettingsChains.firstStepAfterCheckIn)
         #expect(answered[SettingsChains.back]?.leadsTo == SettingsChains.root)
         #expect(answered[SettingsChains.voiceSettingsRow]?.leadsTo == SettingsChains.voiceSettingsAfterCheckIn)
-        for (step, guide, second) in [
-            (SettingsChains.firstStepFromCheckIn, SettingsChains.eachWayFromCheckIn, SettingsChains.secondStepFromCheckIn),
-            (SettingsChains.firstStepAfterCheckIn, SettingsChains.eachWayAfterCheckIn, SettingsChains.secondStepAfterCheckIn),
+        for (step, guide, second, third) in [
+            (
+                SettingsChains.firstStepFromCheckIn, SettingsChains.eachWayFromCheckIn, SettingsChains.secondStepFromCheckIn,
+                SettingsChains.laterStepsFromCheckIn[0]
+            ),
+            (
+                SettingsChains.firstStepAfterCheckIn, SettingsChains.eachWayAfterCheckIn, SettingsChains.secondStepAfterCheckIn,
+                SettingsChains.laterStepsAfterCheckIn[0]
+            ),
         ] {
             let first = Self.controls(built.map, step)
             #expect(first[SettingsChains.backToTalking]?.leadsTo == Self.home, "\(step)")
@@ -718,7 +725,7 @@ struct SettingsChainsTests {
             #expect(cover[SettingsChains.eachWayDone]?.leadsTo == step, "\(guide)")
             let next = Self.controls(built.map, second)
             #expect(next[SettingsChains.back]?.leadsTo == step, "\(second)")
-            #expect(next[SettingsChains.firstStepNext]?.leadsTo == SettingsChains.thirdStep, "\(second)")
+            #expect(next[SettingsChains.firstStepNext]?.leadsTo == third, "\(second)")
             #expect(
                 (built.map.states[second] ?? []).map(\.frame) == (built.map.states[SettingsChains.secondStep] ?? []).map(\.frame),
                 "\(second)"
@@ -755,19 +762,28 @@ struct SettingsChainsTests {
             states: [Self.home: [yes, settings], "Elsewhere": [yes, settings]],
             resting: [Self.home: [("the message", CGRect(x: 16, y: 60, width: 370, height: 100))]]
         )
-        // With Voice Settings read, so every screen of Settings has starts.
+        // With Voice Settings and the later steps read, so every screen of
+        // Settings has starts.
         var read = Self.screens
         read.voiceSettings = [
             (SettingsChains.backToTalking, Self.backToTalking), (SettingsChains.back, Self.back),
             (SettingsChains.voiceWayBack, Self.row(832)), ("60% of normal speed", Self.row(1004)),
         ]
+        let bar: [(name: String, frame: CGRect)] = [
+            (SettingsChains.backToTalking, Self.backToTalking), (SettingsChains.back, Self.back),
+            (SettingsChains.firstStepNext, CGRect(x: 0, y: 694.3, width: 402, height: 110)),
+        ]
+        read.voiceStep = bar + [("60% of normal speed", Self.row(362))]
+        read.turnOnStep = bar
+        read.keepOpenStep = bar
+        read.readyStep = bar
         let map = home.merging(SettingsChains.map(read, closingOnto: Self.home).map)
-        let screens: Set = [
+        let screens = Set([
             SettingsChains.root, SettingsChains.familySetup, SettingsChains.firstStep, SettingsChains.eachWay, SettingsChains.secondStep,
             SettingsChains.familySetupAfterCheckIn, SettingsChains.firstStepFromCheckIn, SettingsChains.eachWayFromCheckIn,
             SettingsChains.secondStepFromCheckIn, SettingsChains.firstStepAfterCheckIn, SettingsChains.eachWayAfterCheckIn,
             SettingsChains.secondStepAfterCheckIn, SettingsChains.voiceSettings, SettingsChains.voiceSettingsAfterCheckIn,
-        ]
+        ]).union(SettingsChains.laterSteps + SettingsChains.laterStepsFromCheckIn + SettingsChains.laterStepsAfterCheckIn)
         #expect(SettingsChains.screens == screens)
         let starts = SettingsChains.starts(in: map, home: Self.home)
         #expect(starts == map.everyStart().filter { start in

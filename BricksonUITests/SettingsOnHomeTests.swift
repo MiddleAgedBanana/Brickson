@@ -279,6 +279,7 @@ final class SettingsOnHomeTests: XCTestCase {
         var firstStep: [ScreenControl]?
         var eachWay: [ScreenControl]?
         var secondStep: [ScreenControl]?
+        var laterSteps: [[ScreenControl]] = []
         if Self.onScreen(familySetup, in: window).contains(where: { $0.name == SettingsChains.guidedSetupRow }) {
             open("guidedSetup", leaving: "guidedSetup", in: app, context: context)
             let step = try Self.onCover(screenControls(in: app))
@@ -296,6 +297,7 @@ final class SettingsOnHomeTests: XCTestCase {
             )
             secondStep = try Self.onCover(screenControls(in: app))
             attachCapture(app, name: "second-step-opened-\(context)".replacingOccurrences(of: ", ", with: "-"))
+            laterSteps = try readTheLaterSteps(in: app, context: context)
         }
         var fromCheckIn: [ScreenControl]?
         var afterCheckIn: [ScreenControl]?
@@ -328,7 +330,11 @@ final class SettingsOnHomeTests: XCTestCase {
                 firstStepFromCheckIn: fromCheckIn.map { Self.named(Self.onScreen($0, in: window)) },
                 firstStepAfterCheckIn: afterCheckIn.map { Self.named(Self.onScreen($0, in: window)) },
                 secondStepAfterCheckIn: secondAfterCheckIn.map { Self.named(Self.onScreen($0, in: window)) },
-                voiceSettings: voiceSettings.map { Self.named(Self.onScreen($0, in: window)) }
+                voiceSettings: voiceSettings.map { Self.named(Self.onScreen($0, in: window)) },
+                voiceStep: laterSteps.first.map { Self.named(Self.onScreen($0, in: window)) },
+                turnOnStep: laterSteps.dropFirst().first.map { Self.named(Self.onScreen($0, in: window)) },
+                keepOpenStep: laterSteps.dropFirst(2).first.map { Self.named(Self.onScreen($0, in: window)) },
+                readyStep: laterSteps.dropFirst(3).first.map { Self.named(Self.onScreen($0, in: window)) }
             ),
             window: window, context: context
         )
@@ -379,6 +385,33 @@ final class SettingsOnHomeTests: XCTestCase {
             app.buttons[name].tap()
         }
         waitToDisappear(app.buttons[leaving], "\(name) did not open its screen (\(context))")
+    }
+
+    /// From the second step, walks Next through the later steps (the voice,
+    /// turning on what was chosen, keeping Brickson open, and the summary),
+    /// reading each where it rests once the step before it has gone, then
+    /// comes back with Back, step by step, to the second step, where the
+    /// check-in's reads start. Their frames do not depend on what opened
+    /// the steps, so they are read on this way in alone.
+    @MainActor
+    private func readTheLaterSteps(in app: XCUIApplication, context: String) throws -> [[ScreenControl]] {
+        let titles = [SettingsChains.secondStep] + SettingsChains.laterSteps
+        var read: [[ScreenControl]] = []
+        for (from, to) in zip(titles, titles.dropFirst()) {
+            app.buttons[SettingsChains.firstStepNext].tap()
+            waitToAppear(app.navigationBars[to], "Next on \(from) did not open \(to) (\(context))")
+            waitToDisappear(app.navigationBars[from], "\(from) did not go once Next opened \(to) (\(context))")
+            let controls = try Self.onCover(screenControls(in: app))
+            read.append(controls)
+            let name = to.lowercased().replacingOccurrences(of: " ", with: "-")
+            attachCapture(app, name: "\(name)-opened-\(context)".replacingOccurrences(of: ", ", with: "-"))
+        }
+        for (from, to) in zip(titles.reversed(), titles.reversed().dropFirst()) {
+            app.buttons[SettingsChains.back].tap()
+            waitToAppear(app.navigationBars[to], "Back on \(from) did not return to \(to) (\(context))")
+            waitToDisappear(app.navigationBars[from], "\(from) did not go once Back returned to \(to) (\(context))")
+        }
+        return read
     }
 
     /// Opens the guide with the first step's Learn About Each Way, reads its
@@ -582,6 +615,7 @@ final class SettingsOnHomeTests: XCTestCase {
         XCTAssertEqual(findings(.closesUnderTheLook), [], "a held look closes Settings under the look (\(context))")
         XCTAssertEqual(findings(.savesAnAnswer), [], "a held look saves an answer in Set Up Step by Step (\(context))")
         XCTAssertEqual(findings(.actsOnTheVoice), [], "a held look acts on the voice in Voice Settings (\(context))")
+        XCTAssertEqual(findings(.actsOnALaterStep), [], "a held look acts on a later step of Set Up Step by Step (\(context))")
     }
 
     // MARK: Reading the screen
