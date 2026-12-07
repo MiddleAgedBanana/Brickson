@@ -1436,6 +1436,63 @@ def codex_signed_in():
                    '`codex login` in Terminal on the Mac, then hand the job off again')
 
 
+def codex_limits():
+    """Codex's usage limits as the newest session record on this Mac left
+    them, with that record's time: (time, rate_limits), or None. Codex
+    reports its limits only inside a session, so they are as of the last
+    Codex session here, whoever started it; a session just begun may have
+    none yet, so the newest few are read."""
+    base = Path(os.path.expanduser(CODEX_SESSIONS))
+    try:
+        paths = sorted(base.glob('*/*/*/rollout-*.jsonl'), key=lambda path: path.stat().st_mtime)
+    except OSError:
+        return None
+    for path in reversed(paths[-5:]):
+        found = None
+        for line in read_answer(path).splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            payload = event.get('payload') if isinstance(event, dict) else None
+            if (isinstance(payload, dict) and payload.get('type') == 'token_count'
+                    and isinstance(payload.get('rate_limits'), dict)):
+                found = (str(event.get('timestamp') or 'an unknown time'), payload['rate_limits'])
+        if found:
+            return found
+    return None
+
+
+def codex_windows(limits):
+    """Each of Codex's limit windows in its rate_limits: (name, window)."""
+    for key in ('primary', 'secondary'):
+        window = limits.get(key)
+        if isinstance(window, dict):
+            minutes = window.get('window_minutes')
+            yield ({300: '5-hour', 10080: 'weekly'}.get(minutes, f'{minutes}-minute'), window)
+
+
+def utc_text(seconds):
+    return (datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
+            .strftime('%Y-%m-%d %H:%M UTC'))
+
+
+def codex_quota_problem(limits, now):
+    """Why Codex has no quota left at now (seconds since 1970), from its
+    rate_limits, or None: a limit reached that has not reset since."""
+    windows = [window for _name, window in codex_windows(limits)]
+    full = [window for window in windows if (window.get('used_percent') or 0) >= 100]
+    if not full and not limits.get('rate_limit_reached_type'):
+        return None
+    resets = [window.get('resets_at') for window in full or windows
+              if isinstance(window.get('resets_at'), (int, float))]
+    if resets and max(resets) <= now:
+        return None  # reset since that session
+    when = f'it resets {utc_text(max(resets))}' if resets else 'Codex did not record when it resets'
+    return (f'Codex\'s usage limit was reached ({when}): wait for the reset, or hand the job to '
+            'agy')
+
+
 def codex_models():
     """Codex's model catalog as it is now: slug -> its entry."""
     said = run_quiet(['codex', 'debug', 'models'])
@@ -1496,6 +1553,10 @@ def codex_servers(args):
 def codex_preflight(args, checkout):
     """Everything a Codex job needs, checked before anything is made."""
     codex_signed_in()
+    limits = codex_limits()
+    problem = codex_quota_problem(limits[1], time.time()) if limits else None
+    if problem:
+        raise Stop(problem)
     model, effort, levels = choose_codex_model(args)
     servers = codex_servers(args)
     adapter = codex_guard_adapter()
@@ -2701,6 +2762,22 @@ def status(_args):
 
     show('codex', lambda: version('codex'))
     show('codex sign-in', lambda: codex_signed_in() or 'signed in')
+
+    def codex_quota():
+        limits = codex_limits()
+        if limits is None:
+            return 'not known: no Codex session on this Mac has recorded its limits yet'
+        when, limits = limits
+        problem = codex_quota_problem(limits, time.time())
+        if problem:
+            raise Stop(problem)
+        used = '; '.join(f'{round(window.get("used_percent") or 0)}% of the {name} limit used'
+                         + (f' (resets {utc_text(window["resets_at"])})'
+                            if isinstance(window.get('resets_at'), (int, float)) else '')
+                         for name, window in codex_windows(limits))
+        return f'{used or "no limit recorded"}, as of the newest Codex session ({when})'
+
+    show('codex quota', codex_quota)
     show('codex models', codex_models_line)
     show('codex MCP servers (off in every job unless its brief names them)',
          lambda: ', '.join(codex_servers(argparse.Namespace(mcp=[]))) or 'none')

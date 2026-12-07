@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -2604,6 +2605,41 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
             self.assertEqual(len(checks()), 7)
 
+    def test_a_codex_job_waits_for_codex_quota(self):
+        # Codex reports its limits only inside a session, so the bridge
+        # reads them from the newest session record on the Mac.
+        folder = self.home / '.codex' / 'sessions' / '2026' / '12' / '06'
+        folder.mkdir(parents=True)
+
+        def record(name, used, reached, resets):
+            path = folder / f'rollout-2026-12-06T10-00-00-{name}.jsonl'
+            path.write_text(''.join(json.dumps(line) + '\n' for line in [
+                {'type': 'session_meta', 'payload': {'id': name}},
+                {'timestamp': '2026-12-06T10:00:01.000Z', 'type': 'event_msg', 'payload': {
+                    'type': 'token_count', 'rate_limits': {
+                        'limit_id': 'codex', 'primary': {'used_percent': used,
+                                                         'window_minutes': 10080,
+                                                         'resets_at': resets},
+                        'secondary': None, 'rate_limit_reached_type': reached}}},
+                {'type': 'event_msg', 'payload': {'type': 'token_count', 'rate_limits': None}}]))
+            return path
+
+        record('used-up', 100.0, 'primary', 1900000000)
+        self.refused_before_anything(self.bridge('codex', '--brief', str(self.brief)),
+                                     "Codex's usage limit was reached (it resets 2030-03-17 "
+                                     '17:46 UTC)')
+        self.refused_before_anything(self.bridge('codex-review'), "Codex's usage limit")
+        self.assertIn('codex quota: NOT READY: Codex\'s usage limit was reached',
+                      self.bridge('status').stdout)
+        with self.subTest('a limit that has reset since'):
+            os.utime(record('reset', 100.0, 'primary', 1000), (time.time() + 5,) * 2)
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+        with self.subTest('a session with some left'):
+            os.utime(record('some-left', 40.0, None, 1900000000), (time.time() + 60,) * 2)
+            self.assertIn('codex quota: 40% of the weekly limit used (resets 2030-03-17 17:46 '
+                          'UTC), as of the newest Codex session (2026-12-06T10:00:01',
+                          self.bridge('status').stdout)
+
     def test_status_names_what_is_installed(self):
         result = self.bridge('status')
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -2807,6 +2843,9 @@ class BridgeTests(unittest.TestCase):
                  ('fail', 'failed', 1, 'failed (exit 3)')]
         for mode, outcome, code, words in cases:
             with self.subTest(mode or 'finished'):
+                # A job's record of a used-up limit would refuse the next job
+                # before it starts (test_a_codex_job_waits_for_codex_quota).
+                shutil.rmtree(self.home / '.codex' / 'sessions', ignore_errors=True)
                 result = self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': mode})
                 self.assertEqual(result.returncode, code, result.stderr + result.stdout)
                 summary = self.summary(result)
