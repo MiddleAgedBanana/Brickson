@@ -39,23 +39,29 @@ without the card, as the app does, and chains end there.
 - `b3c32e4` Follow held-look chains through setup's later steps
 - `5be1c1d` Score the later setup steps with Eye or Head Tracking chosen
 - `b4f4ba7` Record the later steps' three held-look hazards as open
-- Record the later setup steps' held-look chains: this record and the documents it changes
+- `d9ab0d2` Record the later setup steps' held-look chains (this record and the documents it changes)
+- `ec6b3d7` Name only the speeds and voices met under Next as open
 
 ## Verified
 
-- The pure-Swift chain tests (`ChainEngineTests`, `SettingsChainsTests`,
-  `LaterSetupStepsChainsTests`, the layout engine's tests) built and
-  passed with warnings as errors on a Linux Swift 6.4.3 toolchain in the
-  cloud session, at `b4f4ba7`: 115 tests, the strict known issues as
-  recorded. The model on the frames CI measured on the iPhone finds
+- The pure-Swift chain tests built and passed with warnings as errors on
+  a Linux Swift 6.4.3 toolchain in the cloud session, the strict known
+  issues as recorded: at `b4f4ba7`, `ChainEngineTests`,
+  `HomeChainsTests`, `SettingsChainsTests`, `LaterSetupStepsChainsTests`,
+  `HomeLayoutEngineTests` and `SettingsRowPlaceTests` (115 tests); at
+  `ec6b3d7`, `SettingsChainsTests`, `LaterSetupStepsChainsTests`,
+  `VoiceSettingsChainsTests`, `SetupChoicesPlaceTests`,
+  `SettingsReservedRegionChainTests`, `ProfileChoiceTests`,
+  `LateStageProfileTests` and `LibraryChainsTests` (73 tests, with
+  Settings' SwiftUI-only metrics copied into the scratch package). The model on the frames CI measured on the iPhone finds
   exactly the five chains named in the pin. A change that would fail
   each new test: Family Setup's Back after the check-in leading to the
   plain first screen again
   (`onceTheCheckInIsAnsweredFamilySetupReopensWithoutTheCard`); the map
   or the engine no longer finding one of the three on those frames, or
   finding another (`theHazardsRecordedAsOpenAreFoundOnTheFramesCIMeasured`);
-  `OpenHazard` naming a hazard met any other way
-  (`noOtherHazardIsNamedAsOpen`).
+  `OpenHazard` naming a hazard met any other way, or a Personal Voice
+  button met under Next (`noOtherHazardIsNamedAsOpen`).
 - CI's run 47797760510 on `5be1c1d` (workflow dispatch, before this
   pull request opened): unit tests green; `SettingsOnHomeTests` failed
   on the iPhone 17 and the 13-inch iPad exactly on the three hazards and
