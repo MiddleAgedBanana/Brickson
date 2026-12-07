@@ -1319,16 +1319,31 @@ def end_record(folder):
     return Path(os.path.expanduser(CACHE)) / 'ended' / f'{name}.json'
 
 
+def read_unlinked(path):
+    """A file's bytes, never read through a link, or None."""
+    try:
+        handle = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    with os.fdopen(handle, 'rb') as file:
+        return file.read()
+
+
+def digest(data):
+    return None if data is None else hashlib.sha256(data).hexdigest()
+
+
 def note_end(out, text):
-    """Record that the bridge itself wrote out's summary: its folder and
-    the summary's hash. A record that cannot be written leaves the job
-    unconfirmed for `result` and `wait`, which say so; it never makes it
-    look done."""
+    """Record that the bridge itself wrote out's summary and final
+    message: its folder and both files' hashes. A record that cannot be
+    written leaves the job unconfirmed for `result` and `wait`, which say
+    so; it never makes it look done."""
     try:
         path = end_record(out)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({'folder': str(Path(out).resolve()),
-                                    'summary_sha256': hashlib.sha256(text.encode()).hexdigest()}))
+                                    'summary_sha256': digest(text.encode()),
+                                    'result_sha256': digest(read_unlinked(Path(out) / 'result.md'))}))
     except OSError as error:
         print(f'agent-bridge: the record that this job ended could not be written ({error})',
               file=sys.stderr)
@@ -2853,21 +2868,39 @@ def alive(pid):
     return True
 
 
-def job_state(folder, pid=None):
-    """How a job stands: its outcome once the bridge has recorded its end
-    (end_record) for the summary.json that is there, running while the
-    bridge runs, or else not done, saying why."""
+def ended_files(folder):
+    """The summary.json and result.md the bridge wrote when the job ended,
+    each read once, as (summary, result) bytes (result None if there was
+    none), or None unless both match the bridge's own record of that end
+    (end_record): a later job's agent can write in an earlier job's folder
+    in the same checkout."""
     try:
         record = json.loads(end_record(folder).read_text())
-        summary = (folder / 'summary.json').read_bytes()
     except (OSError, ValueError):
-        record, summary = None, None
-    if isinstance(record, dict) and summary is not None and \
-            record.get('summary_sha256') == hashlib.sha256(summary).hexdigest():
-        try:
-            return f'done: {json.loads(summary).get("outcome")}'
-        except ValueError:
-            return 'done, but summary.json cannot be read'
+        return None
+    summary = read_unlinked(folder / 'summary.json')
+    result = read_unlinked(folder / 'result.md')
+    if not isinstance(record, dict) or summary is None or \
+            record.get('summary_sha256') != digest(summary) or \
+            record.get('result_sha256') != digest(result):
+        return None
+    return summary, result
+
+
+def outcome_of(summary):
+    try:
+        return f'done: {json.loads(summary).get("outcome")}'
+    except ValueError:
+        return 'done, but summary.json cannot be read'
+
+
+def job_state(folder, pid=None):
+    """How a job stands: its outcome once the bridge has recorded its end
+    for the files that are there (ended_files), running while the bridge
+    runs, or else not done, saying why."""
+    ended = ended_files(folder)
+    if ended is not None:
+        return outcome_of(ended[0])
     if pid is not None and alive(pid):
         return 'running'
     if not folder.is_dir():  # a write job's worktree, removed once read
@@ -2908,16 +2941,18 @@ def jobs(_args):
 def show_result(folder, pid):
     """Print a job's summary and final message; exit 0 when it finished,
     1 when it ended otherwise, 3 while it runs."""
-    state = job_state(folder, pid)
-    if not state.startswith('done'):
-        print(f'{folder}: {state}')
+    ended = ended_files(folder)  # read once: what is shown is what was checked
+    if ended is None:
+        print(f'{folder}: {job_state(folder, pid)}')
         return 3
+    summary, result = (part.decode('utf-8', errors='replace') if part is not None else ''
+                       for part in ended)
     print(f'Job folder: {folder}')
-    print(read_answer(folder / 'summary.json').rstrip())
+    print(summary.rstrip())
     print('\n--- result.md ---')
-    print(read_answer(folder / 'result.md').rstrip() or '(empty)')
+    print(result.rstrip() or '(empty)')
     try:
-        return 0 if json.loads(read_answer(folder / 'summary.json')).get('ok') else 1
+        return 0 if json.loads(summary).get('ok') else 1
     except ValueError:
         return 1
 
