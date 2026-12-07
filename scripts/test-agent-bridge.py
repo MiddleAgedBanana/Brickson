@@ -333,7 +333,10 @@ if entry['tool'] == 'codex':
                      'model': 'gpt-other' if 'wrongmodel' in mode else opt('-m'),
                      'effort': setting('model_reasoning_effort'),
                      'approval_policy': setting('approval_policy'),
-                     'sandbox_policy': {'type': sandbox}}},
+                     'sandbox_policy': {'type': sandbox} if sandbox != 'workspace-write' else {
+                         # as codex-cli 0.174.0 records a write sandbox
+                         'type': sandbox, 'network_access': 'network' in mode or setting(
+                             'sandbox_workspace_write.network_access') != 'false'}}},
                  {'type': 'response_item', 'payload': {'type': 'custom_tool_call', 'name': 'exec'}}]
         if 'blocked' in mode:  # as codex-cli 0.174.0 records a refused command
             lines.append({'type': 'response_item', 'payload': {
@@ -544,7 +547,8 @@ class BridgeTests(unittest.TestCase):
     def codex_switches(self, effort='medium', servers=('xcode', 'playwright')):
         """The switches a Codex job passes for the stand-in's model: its
         effort, everything CODEX_OFF names off, and each server off."""
-        switches = ['-m', 'gpt-stub', '-c', f'model_reasoning_effort="{effort}"']
+        switches = ['-m', 'gpt-stub', '-c', f'model_reasoning_effort="{effort}"',
+                    '-c', 'sandbox_workspace_write.network_access=false']
         for feature in ('apps', 'plugins', 'computer_use', 'browser_use', 'in_app_browser',
                         'image_generation', 'memories'):
             switches += ['--disable', feature]
@@ -756,6 +760,32 @@ class BridgeTests(unittest.TestCase):
         branch = subprocess.run(['git', '-C', str(folder), 'branch', '--show-current'],
                                 capture_output=True, text=True).stdout.strip()
         self.assertEqual(branch, 'codex/tests')
+
+    def test_a_codex_write_job_keeps_commands_off_the_network(self):
+        # Codex's own settings may let a write sandbox reach the network
+        # (the owner's do): the job turns it off, and Codex's record must
+        # say it was off, or the work is left uncommitted.
+        self.install_codex_hook()
+        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'tests',
+                             env={'STUB_MODE': 'work'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = self.calls()
+        self.assertIn('sandbox_workspace_write.network_access=false', call['argv'])
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'finished', summary['status'])
+        self.assertTrue(summary['bridge_commit'].startswith('committed '), summary['bridge_commit'])
+        folder = self.home / 'code' / 'brickson-codex-online'
+        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'online',
+                             env={'STUB_MODE': 'work network'})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'unsafe-settings', summary['status'])
+        self.assertIn("Codex's write sandbox let commands reach the network", summary['status'])
+        self.assertIn('not committed', summary['bridge_commit'])
+        self.assertEqual(summary['commits'], [])
+        status = subprocess.run(['git', '-C', str(folder), 'status', '--porcelain'],
+                                capture_output=True, text=True).stdout
+        self.assertNotEqual(status.strip(), '', 'the work is left uncommitted, for a thread to read')
 
     def test_write_needs_a_branch_and_a_branch_needs_write(self):
         self.assertEqual(self.bridge('codex', '--brief', str(self.brief), '--write').returncode, 2)

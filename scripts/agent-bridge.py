@@ -22,9 +22,9 @@ matter); the brief is at most 64 KiB, never cut; and the agent's guard
 hook refuses `git add -A` when asked directly. Nothing is inherited from
 the agent's own settings that a job did not choose: Codex runs with its
 connectors, plugins, browser, computer use, memories and every MCP server
-off (unless the brief names a server), and agy with its terminal sandbox,
-its read-only or write permissions given for the job alone, and no AI
-credits.
+off (unless the brief names a server) and its commands off the network,
+and agy with its terminal sandbox, its read-only or write permissions
+given for the job alone, and no AI credits.
 
 Every job gets a folder, build/agent-bridge/<time>-<agent>-<kind>/, in the
 checkout it ran in: brief.md (the whole prompt sent), command.json, the
@@ -48,18 +48,27 @@ bridge, once Codex has exited 0, commits every changed file outside build/
 in one commit, after the privacy check beside this script has passed the
 commit itself (files, message, author and committer), made before the
 branch moves to it; it commits nothing if the job left a repository, or a
-folder git lists as one entry, or if the bridge is told to stop first
+folder git lists as one entry, if Codex's record shows settings the
+bridge did not give it, or if the bridge is told to stop first
 (docs/log/2026-11-12-bridge-commits-and-guard-code.md). agy works only in
 its own clone, ~/code/brickson-agy (a clone of the public repository, not
 a worktree, whose git folder agy's sandbox could not reach), through an
 agy project of its own with no standing permission grants, refreshed to
-origin/main before every job; it commits by itself on antigravity/<topic>.
-Every agy job needs agy's hook exactly as installed; the bridge keeps the
-hook and the guard's own code in agy's folder before the job, puts back
-whatever the job changed, however the job ended, and says so; before and
-after the job it also removes the bytecode caches beside that code, which
-Python's loader could run instead of it. Never the owner's own checkout,
-never a danger or skip-permissions mode.
+origin/main before every job, on antigravity/<topic> for a write job.
+agy's sandbox keeps git's folder read-only too (2026-12-07), so the bridge
+commits agy's work the same way, never after a job that changed the
+guard's code or ran a command outside its sandbox, then runs the privacy
+check on every commit on the branch. Every agy job needs agy's hook
+exactly as installed; the bridge keeps the hook and the guard's own code
+in agy's folder before the job, puts back whatever the job changed,
+however the job ended, and says so; before and after the job it also
+removes the bytecode caches beside that code, which Python's loader could
+run instead of it. When a job ends, however it
+ends, the bridge stops every command the agent started that still runs
+(Codex runs each in a session of its own, which outlives Codex), found by
+looking at what runs below the agent while it runs; summary.json's
+`left_running` names them. Never the owner's own checkout, never a
+danger or skip-permissions mode.
 
 Standard library only; Python 3.9. Its tests are scripts/test-agent-bridge.py.
 """
@@ -346,7 +355,7 @@ def brickson_checkout(folder, agy=False):
         problem = agy_clone_problem(top, common)
         if problem:
             raise Stop(f'agy works only in its own clone, {AGY_FOLDER}: {problem} '
-                       '(docs/AGENT-BRIDGE.md, "Setting up agy\'s folder")')
+                       '(docs/AGENT-BRIDGE.md, "Setting up the agy folder")')
     elif common.parent == top:
         raise Stop(f'{top} is the owner\'s own checkout, which may hold their '
                    'uncommitted work; use a worktree (AGENTS.md, "Build and test")')
@@ -1419,10 +1428,12 @@ def codex_preflight(args, checkout):
 
 
 def codex_switches(args, model, effort, servers):
-    """Codex's settings for one job: the model and effort chosen, and
-    everything in CODEX_OFF and every MCP server the brief did not name
-    turned off."""
-    switches = ['-m', model, '-c', f'model_reasoning_effort="{effort}"']
+    """Codex's settings for one job: the model and effort chosen, a write
+    sandbox whose commands cannot reach the network (Codex's own settings
+    may let them), and everything in CODEX_OFF and every MCP server the
+    brief did not name turned off."""
+    switches = ['-m', model, '-c', f'model_reasoning_effort="{effort}"',
+                '-c', 'sandbox_workspace_write.network_access=false']
     for feature in CODEX_OFF:
         switches += ['--disable', feature]
     for name in servers:
@@ -1474,7 +1485,7 @@ def read_codex_record(path):
     those inside code mode's `exec`, which the --json events leave out;
     the MCP and connector tool groups it was offered; the calls the guard
     refused, from their outputs; and its last usage limits."""
-    found = {'model': None, 'effort': None, 'sandbox': None, 'approval': None,
+    found = {'model': None, 'effort': None, 'sandbox': None, 'network': None, 'approval': None,
              'tool_calls': 0, 'tool_groups': [], 'refusals': [], 'limits': None}
     if path is None or not path.is_file():
         return None
@@ -1490,6 +1501,8 @@ def read_codex_record(path):
             found['model'], found['effort'] = payload.get('model'), payload.get('effort')
             sandbox = payload.get('sandbox_policy')
             found['sandbox'] = sandbox.get('type') if isinstance(sandbox, dict) else sandbox
+            if isinstance(sandbox, dict):
+                found['network'] = sandbox.get('network_access')
             found['approval'] = payload.get('approval_policy')
         elif kind == 'response_item':
             if payload.get('type') in ('function_call', 'custom_tool_call', 'local_shell_call'):
@@ -1548,6 +1561,10 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
         if record['sandbox'] != sandbox or record['approval'] != 'never':
             problems.append(('unsafe-settings', f'Codex ran with sandbox {record["sandbox"]} and '
                                                 f'approvals {record["approval"]}, not {sandbox} and never'))
+        elif sandbox == 'workspace-write' and record['network'] is not False:
+            problems.append(('unsafe-settings', 'Codex\'s write sandbox let commands reach the '
+                                                'network (its record says network_access '
+                                                f'{record["network"]})'))
         allowed = {f'mcp__{name}' for name in args.mcp}
         extra_groups = [name for name in record['tool_groups'] if name not in allowed]
         if extra_groups:
@@ -1761,6 +1778,17 @@ def answer_folder(checkout):
                                  dir=git(checkout, 'rev-parse', '--absolute-git-dir')))
 
 
+def held_work(problems):
+    """Why the bridge leaves a write job's work uncommitted, or None: never
+    after a job that changed the guard or ran with settings the bridge does
+    not allow (a command outside agy's sandbox, Codex's network on), so
+    work nothing confined is never made to look like a clean commit."""
+    held = sorted({kind for kind, _text in filter(None, problems)
+                   if kind in ('guard-changed', 'unsafe-settings')})
+    return (f'not committed: the job ended {" and ".join(held)}, so its work is left as it '
+            'is, uncommitted, for a thread to read') if held else None
+
+
 def codex_results(args, out, model, effort, sandbox, final, code):
     """Codex's run read back: its --json events, its own record of the
     session, and the guard's refusals, as summary.json's fields and the
@@ -1867,11 +1895,15 @@ def codex_job(args):
         extra = {'agent': 'codex', 'kind': 'write' if args.write else 'read',
                  'read_only': not args.write, **extra}
         if args.write:  # before finish(), so the summary reads the commit
-            extra['bridge_commit'], problem = commit_work(checkout, out, branch, final, result,
-                                                          privacy_kept)
-            if problem:
-                problems.append(('stopped' if problem.startswith('stopped') else 'not-committed',
-                                 problem))
+            held = held_work(problems)
+            if held:
+                extra['bridge_commit'] = held
+            else:
+                extra['bridge_commit'], problem = commit_work(checkout, out, branch, final, result,
+                                                              privacy_kept)
+                if problem:
+                    problems.append(('stopped' if problem.startswith('stopped')
+                                     else 'not-committed', problem))
         return out, finish(out, checkout, before, result, extra, problems)
     finally:
         for sig, handler in previous.items():
@@ -2216,7 +2248,7 @@ def agy_job(args):
     folder = Path(os.path.expanduser(AGY_FOLDER))
     if not folder.is_dir():
         raise Stop(f'agy\'s folder, {AGY_FOLDER}, is missing: set it up as docs/AGENT-BRIDGE.md, '
-                   '"Setting up agy\'s folder", shows')
+                   '"Setting up the agy folder", shows')
     checkout = brickson_checkout(folder, agy=True)
     slug, level, display = agy_preflight(args, checkout)
     project = agy_project(checkout)
@@ -2284,12 +2316,9 @@ def agy_job(args):
             # the next job is refused until a thread has read it) or ran
             # with settings the bridge does not allow, such as a command
             # outside its sandbox: work nothing confined is left as it is.
-            held = sorted({kind for kind, _text in filter(None, problems)
-                           if kind in ('guard-changed', 'unsafe-settings')})
+            held = held_work(problems)
             if held:
-                extra['bridge_commit'] = (f'not committed: the job ended {" and ".join(held)}, '
-                                          'so its work is left as it is, uncommitted, for a '
-                                          'thread to read')
+                extra['bridge_commit'] = held
             else:
                 extra['bridge_commit'], problem = commit_work(
                     checkout, out, branch, str((stream['result'] or {}).get('response') or ''),
