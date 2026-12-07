@@ -1693,8 +1693,27 @@ def codex_switches(args, model, effort, servers):
     return switches
 
 
-REFUSED_CALL = re.compile(r'(?:\A|^Script error:\n)(Command blocked by PreToolUse hook:[^\n]*)',
-                          re.M)
+REFUSED_WORDS = 'Command blocked by PreToolUse hook:'
+
+
+def call_refusal(output):
+    """The guard hook's refusal of one call, from the call's output, or
+    None. Codex's code mode records a refused call as a failed script: its
+    output's first part begins "Script failed" and its last part
+    "Script error:" followed by the hook's words (codex-cli 0.174.0). A
+    plain call's output begins with the words. Anywhere else they are what
+    a command printed (a file, a test's expected output), not a refusal."""
+    if isinstance(output, str):
+        text = output if output.startswith(REFUSED_WORDS) else None
+    elif isinstance(output, list):
+        parts = [part.get('text', '') for part in output
+                 if isinstance(part, dict) and isinstance(part.get('text'), str)]
+        last = parts[-1] if len(parts) >= 2 else ''
+        text = (last[len('Script error:\n'):] if parts and parts[0].startswith('Script failed')
+                and last.startswith('Script error:\n' + REFUSED_WORDS) else None)
+    else:
+        text = None
+    return text.split('\n', 1)[0].strip()[:400] if text else None
 
 
 def read_codex_stream(path):
@@ -1825,19 +1844,9 @@ def read_codex_record(path):
             if payload.get('type') in ('function_call', 'custom_tool_call', 'local_shell_call'):
                 found['tool_calls'] += 1
             if payload.get('type') in ('function_call_output', 'custom_tool_call_output'):
-                # A refused call's output begins with the hook's words, or
-                # holds them right after code mode's "Script error:" line;
-                # the same words inside a command's output (a file it
-                # printed) are not a refusal.
-                output = payload.get('output')
-                parts = [output] if isinstance(output, str) else [
-                    part.get('text', '') for part in output
-                    if isinstance(part, dict) and isinstance(part.get('text'), str)
-                ] if isinstance(output, list) else []
-                for text in parts:
-                    refused = REFUSED_CALL.search(text)
-                    if refused:
-                        found['refusals'].append(refused.group(1).strip()[:400])
+                refused = call_refusal(payload.get('output'))
+                if refused:
+                    found['refusals'].append(refused)
             if payload.get('type') == 'message' and payload.get('role') == 'developer':
                 for part in payload.get('content') or []:
                     text = part.get('text', '') if isinstance(part, dict) else ''

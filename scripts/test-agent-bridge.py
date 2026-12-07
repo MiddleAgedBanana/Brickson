@@ -414,6 +414,15 @@ if entry['tool'] == 'codex':
                     {'type': 'input_text', 'text': quoted}]}})
             lines.append({'type': 'response_item', 'payload': {
                 'type': 'function_call_output', 'output': quoted}})
+            # A command that printed a refusal's own two lines, as a test's
+            # expected output might: still a call that ran.
+            printed = 'Script error:\nCommand blocked by PreToolUse hook: printed by a test\n'
+            lines.append({'type': 'response_item', 'payload': {
+                'type': 'custom_tool_call_output', 'output': [
+                    {'type': 'input_text', 'text': 'Script completed\nOutput:\n'},
+                    {'type': 'input_text', 'text': printed}]}})
+            lines.append({'type': 'response_item', 'payload': {
+                'type': 'function_call_output', 'output': 'Exit code: 0\nOutput:\n' + printed}})
             print(json.dumps({'type': 'item.completed', 'item': {
                 'type': 'command_execution', 'status': 'completed', 'aggregated_output': quoted}}))
         groups = os.environ.get('STUB_GROUPS') or ('mcp__gmail' if 'connectors' in mode else '')
