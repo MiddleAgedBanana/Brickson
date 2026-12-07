@@ -25,7 +25,8 @@ each agent's guard hook, and agy's folder and project. A line that starts
 `NOT READY` says what to do. Run it before handing off a job: a job that
 would fail on one of these is refused before it starts anyway (exit 2),
 with the same reason, before any folder or branch exists (a Codex write
-job checks its new worktree again, and takes it away if refused).
+job asks its guard and has Codex run its hook only in its own checkout,
+once that is at `origin/main`, and takes away what it made if refused).
 
 The checks before every job:
 
@@ -50,8 +51,11 @@ The checks before every job:
   so it is asked only once that folder is clean, at the latest
   `origin/main`, with no bytecode cache beside the guard; `status` asks
   it only in that state, and otherwise says the next job will. Codex's
-  hook runs the guard code of the checkout a job runs in, so a write job
-  asks it again there, once its branch starts from `origin/main`.
+  hook runs the guard code of the checkout a job runs in, outside its
+  sandbox, so a read job asks it there, and a write job only in its own
+  checkout once its branch starts from `origin/main`, never in the
+  checkout it was started from: asked directly, the guard runs that
+  code, which the job itself never runs.
 - **Codex runs the hook.** Codex runs a hook only once the owner has
   trusted it, and stops trusting it when `hooks.json` changes; `codex
   exec` then runs without the guard and says nothing. So whenever the
@@ -63,9 +67,10 @@ The checks before every job:
   with everything off, at the job's model's lowest effort: one small
   model call. Codex's own record must show the guard's refusal. A pass is
   kept until those change; `status` says which. A write job given a
-  worktree of yours is checked again once its branch starts from
-  `origin/main`, whose settings and guard code may differ; if a check
-  refuses it there, the worktree goes back to what it held. If Codex ran the
+  worktree of yours is checked only once its branch starts from
+  `origin/main`, whose settings and guard code may differ from what it
+  held; if a check refuses it there, the worktree goes back to what it
+  held. If Codex ran the
   command, the owner runs `codex` in Terminal on the Mac and trusts the
   hook under `/hooks`.
 
@@ -141,11 +146,11 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
 
 - `--timeout` is in minutes (default 30); agy's is at least 1. Past it
   the agent is stopped and the job ends `timed-out`.
-- A Codex write job makes its worktree, then checks there the MCP
-  servers (those the brief names must be there), the guard asked
-  directly, and that Codex runs its hook, since Codex reads that
-  checkout's own settings and its hook runs that checkout's guard. If
-  one refuses, the worktree and branch are taken away again, so the
+- A Codex write job makes its worktree, then checks there, and only
+  there, the MCP servers (those the brief names must be there), the
+  guard asked directly, and that Codex runs its hook, since Codex reads
+  that checkout's own settings and its hook runs that checkout's guard.
+  If one refuses, the worktree and branch are taken away again, so the
   same `--branch` can be used once it is fixed.
 - For anything longer than a few minutes, add `--background`: it prints
   the job folder at once and the job runs detached, so it keeps going if

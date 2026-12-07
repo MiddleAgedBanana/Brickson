@@ -225,6 +225,20 @@ test that failed first:
   decisions file said more about the start-time check than the code does
   (CodeRabbit). Each is corrected.
 
+The third review round found one, from Codex's security review, part of
+it fixed with a test that failed first:
+
+- A write job asked the guard, and could have Codex run its hook check,
+  in the checkout it was started from, or in a worktree it was given
+  before that left its branch: each runs that checkout's guard code
+  outside any sandbox, code the job itself never runs. A write job now
+  makes both checks only in its own checkout once that is at the latest
+  `origin/main`. The rest is a known gap, for the owner: Codex's hook
+  runs the guard code of whatever checkout a read job is pointed at, and
+  of a write job's own edit to it, outside Codex's sandbox, which keeps
+  `.git`, `.agents` and `.codex` read-only but not `.claude/` (Codex's
+  documentation; docs/HANDOFF.md, "Repository, CI and website").
+
 ### What it does now
 
 - **The model is chosen per job**, by flag or in the brief's front matter,
@@ -235,7 +249,9 @@ test that failed first:
   effort valid, the brief at most 64 KiB (never cut), and the agent's
   guard hook, asked directly, refusing `git add -A` with the guard's rule
   and letting `git status` through; agy's only once its folder is at
-  `origin/main`. agy's sign-in is read only through `agy usage --json`,
+  `origin/main`, and a Codex write job's only in its own checkout once
+  that is at `origin/main`, taking away what it made if refused. agy's
+  sign-in is read only through `agy usage --json`,
   which never opens a sign-in page.
 - **Codex is seen running its guard.** Whenever the hook's settings
   may have changed (any change to Codex's `config.toml` counts), Codex
@@ -304,7 +320,9 @@ test that failed first:
 - The first review round on the pull request: `423e524` (the six
   fixes) and `b92207d` (these documents).
 - The second review round: `aaf992f` (the fixes and their tests), and
-  the commit that adds this line (these documents).
+  `1166362` (these documents).
+- The third review round: `1991a5b` (the fix and its test), and the
+  commit that adds this line (these documents).
 
 ## Verified
 
@@ -445,6 +463,30 @@ job on `68b8b1e`.
   `finished`; the bridge committed its work, and
   `result` by the full path showed it, exit 0. The worktree and branch
   were removed after.
+
+### After the third review round
+
+- **CI on `1166362`**: the unit job passed in 49 of its 60 minutes, with
+  the bridge suite (118 tests) taking 324 seconds; five of the six UI
+  jobs passed, and GitHub cancelled the sixth (iPad, part 2) with no
+  steps run, no runner having taken it ("The job was not acquired by
+  Runner of type hosted even after multiple attempts").
+- The new test failed in both of its cases before the fix and passes
+  with it, and a copy of the fix that still ran the hook check in the
+  starting checkout failed it. `scripts/test-agent-bridge.py` (119
+  tests) passes under `/usr/bin/python3` in 263 seconds on the Mac, and
+  under the newest Python; the other seven suites pass.
+- **On the fix commit, the same Mac**, with a throwaway worktree at
+  `origin/main` whose guard also noted each time it ran, and real Codex
+  jobs (`gpt-5.6-luna` at low): a read job there `finished`, and the
+  guard noted five runs there (the bridge's direct asks and Codex's
+  hook). A write job started from there `finished` in its new worktree
+  and was committed, and the starting worktree's guard noted no run.
+  Given that worktree with the noting guard uncommitted, a write job was
+  refused for its uncommitted change, with no run noted and no branch
+  made; with it committed on the worktree's branch, a write job started
+  its branch from `origin/main`, `finished` and was committed, with no
+  run noted. The worktrees and branches were removed after.
 
 ## Not verified
 

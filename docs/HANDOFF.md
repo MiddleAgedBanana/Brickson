@@ -1894,7 +1894,17 @@ settings, date) and summarise it here.
   removed), however the job ended, even after a stop once agy has
   exited, and a write job
   whose commits change that code leaves the folder unclean, so the next
-  agy job is refused until a thread has dealt with them. Codex keeps a
+  agy job is refused until a thread has dealt with them. A Codex job's
+  change to that code is neither caught nor put back: Codex's sandbox
+  keeps `.git`, `.agents` and `.codex` read-only but not `.claude/`, and
+  Codex's hook runs the guard code of the checkout a job works in outside
+  that sandbox, so a write job's edit there would run unguarded on its
+  next call and could be committed with its work (Codex's documentation;
+  not shown with a real job). The bridge itself runs that code only where
+  Codex's hook would (docs/DECISIONS.md, "The agent bridge"); a guard the
+  hook takes from a trusted place, or a Codex job refused when it changes
+  that code, is the owner's to decide (Codex's security review, on #140).
+  Codex keeps a
   worktree's git folder read-only in its sandbox on purpose, so a Codex
   write job leaves its work uncommitted and the bridge commits it, in one
   commit, once Codex has exited 0 and the privacy check beside the bridge

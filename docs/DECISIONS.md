@@ -8231,7 +8231,8 @@ it.
 - **Checks before anything starts.** Signed in, quota left, the model
   valid, the brief at most 64 KiB, the guard hook refusing `git add -A`
   when asked; a failure is exit 2 with the reason, before any folder or
-  branch exists. Chose refusing a long brief over cutting it, because a
+  branch exists, except for the checks a write job makes where it runs
+  (below), which take away what they made. Chose refusing a long brief over cutting it, because a
   cut brief is a different job; 64 KiB leaves a wide margin under every
   model's context, and long material goes in a file the agent reads.
   agy's sign-in is read only through `agy usage --json`, because a job
@@ -8245,9 +8246,10 @@ it.
   through, because a hook that cannot run the guard refuses every call.
   agy's guard is asked only once agy's folder is clean and at the latest
   `origin/main`, because asked directly it runs that folder's code
-  outside agy's sandbox; Codex's is asked in the checkout the bridge
-  itself runs from, the guard Codex's hook runs outside its sandbox on
-  every call anyway, so that half of the review's finding was declined.
+  outside agy's sandbox. Codex's is asked in the checkout a read job or a
+  review runs in, whose guard code Codex's hook runs outside its sandbox
+  on every call anyway, so that half of the review's finding was
+  declined; a write job's only where it runs (below).
 - **Codex itself is seen running the guard.** Whenever the hook's
   settings may have changed (any `hooks.json`, `config.toml` or
   `requirements.toml` Codex reads, the system's, the owner's and the
@@ -8356,13 +8358,22 @@ it.
   refusal there puts the worktree back on what it held and takes the new
   branch away, never the worktree, which the bridge did not make
   (Greptile, on #140).
-- **The guard is asked again where a write job runs**, once its branch
+- **A write job's guard is asked where the job runs**, once its branch
   starts from `origin/main`, over trusting the kept pass of the hook
   check, because Codex's hook runs the guard code of the checkout the job
   runs in, and the kept pass covers Codex's settings, not that code
   (cubic, on #140). The MCP servers a write job's brief names are looked
   for there too, not in the checkout it was started from (CodeRabbit, on
-  #140).
+  #140). A write job asks the guard, and has Codex run its hook check,
+  there alone, never before in the checkout it was started from or in a
+  worktree it is given while that holds other work, over refusing
+  before anything is made, because both run that checkout's guard code
+  outside any sandbox and the job never runs that code (Codex's security
+  review, on #140); a refusal there takes away the new worktree or
+  branch. This trusts the tracked guard code at the latest `origin/main`,
+  which only the owner merges; Codex's hook still runs the guard code of
+  whatever checkout a read job is pointed at, and a write job's own edit
+  to it (docs/HANDOFF.md, "Repository, CI and website").
 - **What the bridge says of a job is what it saw**, from #140's second
   review round (CodeRabbit): `left_running` calls a command stopped only
   once a reading of `ps` shows it gone, and a failed reading is tried
