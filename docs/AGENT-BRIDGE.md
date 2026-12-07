@@ -24,7 +24,8 @@ left, the models it offers now with their efforts, Codex's MCP servers,
 each agent's guard hook, and agy's folder and project. A line that starts
 `NOT READY` says what to do. Run it before handing off a job: a job that
 would fail on one of these is refused before it starts anyway (exit 2),
-with the same reason, before any folder or branch exists.
+with the same reason, before any folder or branch exists (a Codex write
+job checks its new worktree again, and takes it away if refused).
 
 The checks before every job:
 

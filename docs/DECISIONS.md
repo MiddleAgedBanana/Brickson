@@ -8239,8 +8239,8 @@ it.
   screen. Codex's quota is read from its newest session record, because
   Codex reports its limits only inside a session; a full window refuses
   the job even with paid credits left (a review's finding, declined),
-  because a job never spends the owner's money, as agy's jobs run with AI
-  credits off. The guard, asked
+  because a job runs only within the plan's usage limits, never on
+  credits, as agy's jobs run with AI credits off. The guard, asked
   directly, must name its rule when it refuses and let `git status`
   through, because a hook that cannot run the guard refuses every call.
   agy's guard is asked only once agy's folder is clean and at the latest
@@ -8285,14 +8285,16 @@ it.
   agy as a whole, that grants any, and refreshes the clone to
   `origin/main` before every job, because the old folder had fallen weeks
   behind, with an old guard.
-- **agy's permissions are given per job, in agy's default mode.** Each
-  job passes its own settings (read-only denies writes in the folder; MCP
-  servers, running URLs and downloads are denied; reading
+- **agy's permissions and agent mode are given per job, never Auto.**
+  Each job passes its own settings (read-only denies writes in the
+  folder; MCP servers, running URLs and downloads are denied; reading
   developer.apple.com is allowed; AI credits are off), over agy's own,
-  and runs in agy's default mode, where a step that needs approval ends
-  the job (`ended-by-permission`), over Auto mode, which ran a command
-  outside the sandbox without asking in a control run. A command that ran
-  outside the sandbox anyway is `unsafe-settings`.
+  and names its agent mode, agy's Default mode for a read-only job and
+  accept-edits for a write job, where a step that needs approval ends the
+  job (`ended-by-permission`), over leaving the mode unnamed, which since
+  agy 1.5.4 means Auto mode and ran a command outside the sandbox without
+  asking in a control run. A command that ran outside the sandbox anyway
+  is `unsafe-settings`.
 - **The bridge commits both agents' work.** agy's sandbox keeps git's
   folder read-only, as Codex's does, so chose committing agy's work the
   way Codex's already was over opening git's folder to the sandbox,
@@ -8337,4 +8339,4 @@ it.
   a second pull request for the late fixes would have left the first
   shipping a fault real runs had found (a command left running after a
   stopped job), with tests that pin the code they arrive with. It
-  changes about 4,650 lines, most of them the bridge and its tests.
+  changes about 4,700 lines, most of them the bridge and its tests.

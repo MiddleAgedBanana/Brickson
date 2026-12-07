@@ -30,8 +30,9 @@ tightens when agents ask each reviewer and says what happens when the
 decision index reaches its limit
 ([`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md)),
 have merged since. Open pull requests: #137, which marks the word being
-spoken in Home's message; and #139, which rebuilds the agent bridge and
-proves it with real Codex and agy jobs
+spoken in Home's message; #139, which follows held-look chains through
+setup's later steps; and #140, which rebuilds the agent bridge and proves
+it with real Codex and agy jobs
 ([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)).
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
@@ -1933,16 +1934,18 @@ settings, date) and summarise it here.
   found that it had stopped refusing a start whose environment sets a
   push URL (`GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS`), which a job's
   push would have reached; the bridge refuses such a start again (same
-  record, *After it was marked ready*). On 2026-12-07, #139 rebuilt the
-  bridge's job layer and ran every command and failure case through real
-  Codex and agy jobs on the Mac: each job now names its model, confirmed
-  from the agent's own record; the bridge commits agy's work as it does
+  record, *After it was marked ready*). On 2026-12-07, #140 rebuilt the
+  bridge's job layer and ran each command, and the failures it could
+  safely cause (a refused command, a stop at an approval, a timeout, no
+  sign-in, a server that gave no tools, Codex running without its hook),
+  through real Codex and agy jobs on the Mac: each job now names its
+  model, confirmed from the agent's own record; the bridge commits agy's work as it does
   Codex's, and either agent's only from a job whose own record was read
   and that ended confined and to its end; a Codex write job's commands
   stay off the network; Codex itself is seen running its guard whenever
   the hook's settings change; and commands an agent leaves running are
-  stopped. A real 60-minute idle stop and a real usage limit were not
-  shown
+  stopped. The other failures, a real 60-minute idle stop and a real
+  usage limit among them, are shown by tests alone
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
   Jules, Google's cloud coding agent, is no longer one of Brickson's
   agents: Google made it read-only after 2026-11-11 and shuts it down on

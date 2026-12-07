@@ -26,9 +26,10 @@ each choice and its reason.
   agent's own settings named, and nothing recorded which one ran.
 - **agy could leave its sandbox.** agy worked in its old folder, three
   weeks behind `main` with an old guard, through agy's default project,
-  whose standing permission grants applied to every job, and in agy's
-  default mode, which since agy 1.5.4 runs commands outside the sandbox
-  without asking. A control run on 2026-12-07 showed it doing so.
+  whose standing permission grants applied to every job, and with no
+  agent mode named, which since agy 1.5.4 means Auto mode, where agy runs
+  commands outside the sandbox without asking. A control run on
+  2026-12-07 showed it doing so.
 - **A refused agy step read as success.** agy 1.5.25 marks a refused step
   `ERROR`, which the old bridge did not read, and `agy -p` still exits 0
   with status `SUCCESS`; a job that stopped at an approval it could not
@@ -142,8 +143,22 @@ Codex's review of the fixes (`gpt-6.2-sol`, medium) then found five:
   `result.md`, which a later agy job's agent can write. Both are now
   read once, checked, and shown as checked.
 - **P2, declined.** A full usage window refuses a Codex job even when the
-  account has paid credits left. Kept: a job never spends the owner's
-  money (docs/DECISIONS.md, "The agent bridge").
+  account has paid credits left. Kept: a job runs only within the plan's
+  usage limits, never on credits (docs/DECISIONS.md, "The agent
+  bridge").
+
+The report-only verifier then found two gaps in the tests and four
+places where these records said more than was shown:
+
+- The hook check did not count a checkout's own `requirements.toml`,
+  though the guide said it did. It now does.
+- No test showed that work from a job that only fell short of its brief
+  (a refused command, a model or thinking not as asked, a server it ran
+  without) is still committed: the suite passed with that list empty.
+  A test now covers each.
+- HANDOFF named another pull request's number for this one and said
+  every failure ran for real; agy's agent mode was named loosely; and
+  a declined finding was worded about money rather than usage limits.
 
 ### What it does now
 
@@ -172,9 +187,10 @@ Codex's review of the fixes (`gpt-6.2-sol`, medium) then found five:
   permission. Each job gets its permissions for that job alone (a
   read-only job cannot write in the folder; MCP servers, running URLs and
   downloads are denied; reading developer.apple.com is allowed; AI credits
-  are off) in agy's default mode, where a step that needs approval ends
-  the job. A command that ran outside the sandbox anyway ends it as
-  `unsafe-settings`.
+  are off) and names its agent mode, never Auto: a read-only job runs in
+  agy's Default mode and a write job in accept-edits, where a step that
+  needs approval ends the job. A command that ran outside the sandbox
+  anyway ends it as `unsafe-settings`.
 - **One word for how it ended**: `summary.json`'s `outcome`, with `ok`
   true only for `finished`, and the bridge's exit code from it.
 - **Work is committed** only from a job whose own record was read and
@@ -216,6 +232,9 @@ Codex's review of the fixes (`gpt-6.2-sol`, medium) then found five:
   transcript that names no model), `7675bb1` (a result shown as
   checked), `8d6421f` (the hook check in the job's own checkout, and a
   refused new worktree taken away).
+- The verifier's: `bb40a5c` (a checkout's own `requirements.toml`),
+  `68b8b1e` (a test for work that is still committed), and these
+  documents.
 
 ## Verified
 
@@ -274,7 +293,8 @@ git-ignored work folder.
 ### Again, on the final code
 
 The same Mac, later that day: the Codex read, refusal and write jobs on
-`ac8221c`, the rest on `02bbd0b`, and the last two after `8d6421f`.
+`ac8221c`, the rest on `02bbd0b`, two after `8d6421f`, and an agy write
+job on `68b8b1e`.
 
 - **Codex's hook check, for real**: a Codex read job first ran the check
   (8 seconds, `gpt-5.6-luna` at low) and Codex's record showed the guard
@@ -292,12 +312,18 @@ The same Mac, later that day: the Codex read, refusal and write jobs on
   every commit passed the privacy check; a write job that asked to run a
   command outside its sandbox ended `ended-by-permission`, exit 1, though
   agy exited 0, and its work was left uncommitted, nothing made outside.
-  After `8d6421f`, a read job `finished` and `result` showed it.
+  After `8d6421f`, a read job `finished` and `result` showed it. On
+  `68b8b1e`, a write job `finished` in 27 seconds, its model confirmed,
+  and the bridge committed its work after the privacy check passed it;
+  `result` showed it, exit 0.
 - **Background**: a job started with `--background`; `wait` by its full
   path returned `running` (exit 3) at once, then `finished` (exit 0).
 - **`jobs`** named a write job whose worktree had been removed as gone,
   and jobs finished before `7675bb1` as not confirmed, since the bridge's
   record of them holds no `result.md`.
+- **Codex's reviews through the bridge** (`codex-review`) on this
+  branch: the full one (`gpt-6.2-sol`, xhigh) and one of the fixes
+  (medium); their findings are above.
 - All eight Python check suites pass; `scripts/test-agent-bridge.py`
   passes under the Mac's `/usr/bin/python3` (3.9) and the newest Python.
   Taking each new fix out made its test fail.
@@ -312,12 +338,12 @@ The same Mac, later that day: the Codex read, refusal and write jobs on
   the stand-ins show it, with real git taking the worktree and branch
   away.
 - Why the `xcode` MCP server gave Codex no tools while Xcode was open.
+- Whether Codex reads a checkout's own `.codex/requirements.toml`: the
+  hook check counts a change to one anyway.
+- A Codex review of the fixes after the second review (from `41619b2`).
 - A command the agent started that moved to a group of its own between
   two of the bridge's looks, after its parent ended, can still be missed
   (docs/AGENT-BRIDGE.md, *Known limits*).
-- Codex's reviews through the bridge (`codex-review`) on this branch
-  ran: the full one (`gpt-6.2-sol`, xhigh) and one of the fixes
-  (medium); their findings are above.
 
 ## Follow-ups
 
