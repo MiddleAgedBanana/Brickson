@@ -3493,9 +3493,9 @@ engine, not five scripts".
     Up Step by Step's later steps are screens of the surface, with a
     fourth kind of hazard (`actsOnALaterStep`). CI's run 47797760510,
     on `5be1c1d`, found three hazards through the bar's Next and Done,
-    recorded as open until the new design places the steps and named
-    so that nothing else is let through (*The later setup steps,
-    reached with a held look*). `SettingsOnHomeTests` reports them and
+    open, not accepted, until a placement removes them or the owner
+    accepts them, and named so that nothing else is let through (*The
+    later setup steps, reached with a held look*). `SettingsOnHomeTests` reports them and
     fails on any other.
 
 - **What it costs.** *2026-10-30:* the unit tests run the engine
@@ -5571,11 +5571,11 @@ invariant 10). So the screen is placed from the row:
 
 ## The later setup steps, reached with a held look
 
-*Default, adopted 2026-12-07 by the thread that built it: reversible if
-the owner objects. It follows "One chain engine for dwell safety" and
-"Voice Settings, reached with a held look". Recording these hazards as
-open, rather than removing them by placement, is the exception Q2 in
-docs/ROADMAP.md lists for the owner.*
+*Default for the chains, adopted 2026-12-07 by the thread that built
+them: reversible if the owner objects. It follows "One chain engine for
+dwell safety" and "Voice Settings, reached with a held look". The three
+hazards it finds are open, not accepted: invariant 10's exceptions are
+the owner's to accept, and this entry accepts none.*
 
 Set Up Step by Step has six steps, and Next sits in the same place on
 every one. Until now the chains followed the first two: a look held on
@@ -5617,13 +5617,23 @@ through the bar:
   the iPhone at the default size and the iPad at AX5. A look held on
   Next from any step after the voice walks on to the same place.
 
-**Recorded, not placed.** Each fix moves controls on these steps: the
-voice step's speeds and voices, and the link, below where a look on
-Next rests, and Done against the card's rows. Where each control sits
-on these screens waits for the new design, so nothing moves here.
-Instead the three are named as open (`SettingsChains.OpenHazard`), each
-by the activation that leads into it, Next or Done on the step before,
-and by what it meets, so the same control met any other way, and every
+**Open, not accepted.** The three were on `main` before this change,
+unscored; following the steps finds them, it does not add them. Each fix
+moves controls on these steps: the voice step's speeds and voices, and
+the link, below where a look on Next rests, and Done against the card's
+rows. Where each control sits on these screens waits for the new
+design, so nothing moves here. Like *Open hazard, not accepted: Yes and
+No border the message*, each is not an exception: it stays on Q2's open
+list in docs/ROADMAP.md until a placement removes it or the owner
+accepts it. The report below keeps the UI tests green while measuring
+them; it is not an exception to invariant 10. The owner decides, by
+merging this or asking otherwise, whether they wait for the new design
+to place the steps or are moved now (Codex's, cubic's and CodeRabbit's
+reviews of pull request #139), as with the six edges in *Colour tokens
+in four appearances*. The three are named as open
+(`SettingsChains.OpenHazard`), each by the activation that leads into
+it, Next or Done on the step before, and by what it meets, so the same
+control met any other way, and every
 other hazard, still fails. `SettingsOnHomeTests` attaches them to its
 report and does not fail on them. On the frames CI measured on the
 iPhone at the default size, `LaterSetupStepsChainsTests` pins them as a

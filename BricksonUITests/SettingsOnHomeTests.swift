@@ -32,8 +32,9 @@ import XCTest
 ///   be resting on the way in, Next only moves on, and the second step's
 ///   choices lie where a look resting on Next meets Next again
 ///   (`SetupChoicesPlace`; docs/DECISIONS.md, "The late-stage profile").
-///   Three hazards on the later steps are recorded as open until the new
-///   design places the steps, and reported rather than failed on: a look
+///   Three hazards on the later steps are open, not accepted, until a
+///   placement removes them or the owner accepts them, and reported
+///   rather than failed on: a look
 ///   held on the second step's Next meets a speed or a voice on the voice
 ///   step, one held on the voice step's Next meets Open Dwell Control
 ///   Settings, and one held on the summary's Done meets the check-in
@@ -702,10 +703,10 @@ final class SettingsOnHomeTests: XCTestCase {
         XCTAssertEqual(findings(.actsOnALaterStep), [], "a held look acts on a later step of Set Up Step by Step (\(context))")
     }
 
-    /// `hazards` parted into the findings recorded as open until the new
-    /// design places the later steps (docs/DECISIONS.md, "The later setup
-    /// steps, reached with a held look"), each named, which are reported,
-    /// and the rest, which fail.
+    /// `hazards` parted into the findings open on the later steps, not
+    /// accepted, until a placement removes them or the owner accepts them
+    /// (docs/DECISIONS.md, "The later setup steps, reached with a held
+    /// look"), each named, which are reported, and the rest, which fail.
     private static func recordedAsOpen(_ hazards: [Chain]) -> (open: [String], rest: [Chain]) {
         let open = SettingsChains.OpenHazard.allCases.flatMap { name in
             ChainFinding.findings(in: hazards.filter { SettingsChains.openHazard(of: $0) == name }).map { "open, \(name.rawValue): \($0)" }

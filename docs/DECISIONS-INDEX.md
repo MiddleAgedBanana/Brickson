@@ -94,7 +94,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Settings is a cover with a fixed safety bar": A full-screen cover under one fixed bar; the root holds one row that only navigates.
 - "Settings' first row, placed from Home's frames": So a held look from Home meets a row that only navigates.
 - "The first step's own rows": Learn About Each Way sits in the frame just activated; answers start below where a look rests.
-- "The later setup steps, reached with a held look": Chose recording three hazards through Next and Done as open over moving controls the new design will place.
+- "The later setup steps, reached with a held look": Chose recording three hazards through Next and Done as open, not accepted, over moving controls the new design will place.
 - "Speed is a set of fixed choices": Chose seven fixed speeds over Slower and Faster buttons a held look could walk.
 - "Settings resets when idle and never closes": Only after use: it returns to its root once, 90 seconds after its last use, and stays open.
 - "Setup answers are kept as offered, never as completed": Each answer is kept when chosen; an unreadable record is moved aside, not deleted.

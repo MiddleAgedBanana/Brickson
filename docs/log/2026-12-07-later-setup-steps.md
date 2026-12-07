@@ -23,11 +23,18 @@ held on the second step's Next meets a speed or a voice on the voice
 step; one held on the voice step's Next meets Open Dwell Control
 Settings; and one held on the summary's Done meets the check-in card's
 rows in Family Setup. Each fix moves controls on screens whose places
-wait for the new design, so they are recorded as open, not placed
-(docs/DECISIONS.md, "The later setup steps, reached with a held look"):
-named narrowly (`SettingsChains.OpenHazard`), reported by the UI tests
-without failing, and pinned as a strict known issue on the frames CI
-measured. Every other hazard still fails. ROADMAP Q2 lists them.
+wait for the new design, so they are recorded as open, not accepted
+and not placed: each stays on ROADMAP Q2 until a placement removes it
+or the owner accepts it (docs/DECISIONS.md, "The later setup steps,
+reached with a held look"). They are named narrowly
+(`SettingsChains.OpenHazard`), reported by the UI tests without
+failing, and pinned as a strict known issue on the frames CI measured
+on the iPhone at the default size (the iPad's are reported, not
+pinned). Every other hazard still fails. The owner decides, by merging
+or asking otherwise, whether they wait for the new design or are moved
+now; the release gate (ROADMAP, *Release gate*, and Q2) now counts ten
+open hazards, and docs/ACCESSIBILITY.md's Eye Tracking and Dwell row
+says which screens are scored.
 
 The same run showed a false alarm in the model: once the check-in was
 answered, Back from Family Setup led to a first screen whose row showed
@@ -41,6 +48,9 @@ without the card, as the app does, and chains end there.
 - `b4f4ba7` Record the later steps' three held-look hazards as open
 - `d9ab0d2` Record the later setup steps' held-look chains (this record and the documents it changes)
 - `ec6b3d7` Name only the speeds and voices met under Next as open
+- `2901c9e` Say what the Linux runs covered in the record
+- `32723a9` Read the named open hazards without nested closures
+- Say the three hazards are open, not accepted (this commit: review round 1)
 
 ## Verified
 

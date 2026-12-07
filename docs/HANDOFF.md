@@ -1033,9 +1033,9 @@ release in docs/ROADMAP.md when no thread has it yet.
   iPhone; docs/DECISIONS.md, "One chain engine for dwell safety"). The
   steps after the second (the voice, turning on what was chosen,
   keeping Brickson open, the summary) are followed since 2026-12-07,
-  and three hazards are open there, recorded until the new design
-  places the steps and reported by `SettingsOnHomeTests` without
-  failing: a look held on the second step's Next meets a speed or a
+  and three hazards are open there, not accepted, until a placement
+  removes them or the owner accepts them, and reported by
+  `SettingsOnHomeTests` without failing: a look held on the second step's Next meets a speed or a
   voice on the voice step (CI's iPad at both text sizes and in
   landscape, the iPhone at the default size), one held on the voice
   step's Next meets Open Dwell Control Settings, which leaves Brickson
@@ -1345,7 +1345,7 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    identifier), the price, how the name is said, and your EU trader
    status (needed before the App Store release in the EU). Before any
    build goes to the external TestFlight pilot or App Review, every
-   dwell hazard in docs/ROADMAP.md, *The quality bar*, Q2 (seven today,
+   dwell hazard in docs/ROADMAP.md, *The quality bar*, Q2 (ten today,
    plus iPhone Duo's changed-window finding) must be gone, or accepted
    by you. Six wait on your answer, once the
    Snap to Item device check (Q12) has measured them: whether Yes and No
@@ -1355,8 +1355,11 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    damaged or hand-made store can still show: an Emergency or a rest
    board already short of four phrases, and fewer than three everyday
    categories. The other
-   one, iPhone Duo's chain from Family Setup at the largest text size,
-   comes to you only if a thread cannot remove it by placement. So does
+   four, iPhone Duo's chain from Family Setup at the largest text size
+   and the three on Set Up Step by Step's later steps (a look held on
+   Next meeting a speed, a voice or Open Dwell Control Settings, and one
+   held on the summary's Done answering the check-in), come to you only
+   if a thread cannot remove them by placement. So does
    the changed-window finding (a look resting
    on iPhone Duo before the window changes meets Get Attention, Speak,
    No or Clear after it), once a device has shown how the pointer really

@@ -41,8 +41,9 @@ import Foundation
 ///   Open Dwell Control Settings leaves Brickson for the Settings app; the
 ///   last two show words alone. A held look on Next can walk through them
 ///   (`GuidedSetupView`), so they are followed for each way the steps open.
-///   Three hazards a held look meets through them are recorded as open
-///   until the new design places the steps (`OpenHazard`).
+///   Three hazards a held look meets through them are open, not
+///   accepted, until a placement removes them or the owner accepts them
+///   (`OpenHazard`).
 /// - The first step opened from the check-in card, read on its own since
 ///   its Learn About Each Way takes Go Through Setup Again's place, and the
 ///   first step Set Up Step by Step opens once the card is answered, read
@@ -369,9 +370,9 @@ nonisolated enum SettingsChains {
         }
     }
 
-    /// The hazards recorded as open on the later steps until the new
-    /// design places them (docs/DECISIONS.md, "The later setup steps,
-    /// reached with a held look"), each named by the activation that
+    /// The hazards open on the later steps, not accepted, until a
+    /// placement removes them or the owner accepts them (docs/DECISIONS.md,
+    /// "The later setup steps, reached with a held look"), each named by the activation that
     /// leads into it and what it meets there, so that the same control
     /// met any other way, and anything else, still fails.
     enum OpenHazard: String, CaseIterable, Sendable {
