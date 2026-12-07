@@ -2624,7 +2624,7 @@ def agy_job(args):
         writes='only inside it, outside its git folder' if args.write else 'nothing'))
     write_in(out, 'brief.md', prompt)
     settings = agy_settings(checkout, args.write)
-    seconds = max(60, int(args.timeout * 60))
+    seconds = int(args.timeout * 60)  # at least 60: parse_args refuses less
     command = ['agy', '-p', prompt, *(['--project', project] if project else ['--new-project']),
                '--model', slug, '--settings', json.dumps(settings, separators=(',', ':')),
                '--output-format', 'stream-json', '--print-timeout', f'{seconds}s']
@@ -2959,6 +2959,10 @@ def parse(argv):
         parser.error('--branch is only for --write')
     if getattr(args, 'timeout', 1) <= 0:
         parser.error('--timeout must be more than 0 minutes')
+    if args.kind == 'agy' and args.timeout < 1:
+        # agy gets the limit itself (--print-timeout), and the bridge once
+        # raised a shorter one to a minute without saying so.
+        parser.error('--timeout for agy must be at least 1 minute')
     if not 0 < getattr(args, 'minutes', 1) <= 45:
         parser.error('--minutes must be more than 0 and at most 45: a Remote Control session '
                      'stops after about 60 idle minutes')

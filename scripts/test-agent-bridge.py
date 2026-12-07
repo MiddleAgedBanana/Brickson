@@ -2980,6 +2980,19 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(self.summary(result)['settings'], settings)
                 self.assertEqual(argv[argv.index('--print-timeout') + 1], '1800s')
                 self.assertEqual(argv[argv.index('--output-format') + 1], 'stream-json')
+        with self.subTest('a time limit agy keeps as asked'):
+            result = self.bridge('agy', '--brief', str(self.brief), '--timeout', '1.5')
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            argv = self.calls()[-1]['argv']
+            self.assertEqual(argv[argv.index('--print-timeout') + 1], '90s')
+        with self.subTest('a time limit under a minute'):
+            # agy's own limit was held to a minute, so a shorter one was
+            # not kept; it is refused before anything starts.
+            self.log.unlink()
+            shutil.rmtree(self.agy_folder / 'build' / 'agent-bridge')
+            self.refused_before_anything(
+                self.bridge('agy', '--brief', str(self.brief), '--timeout', '0.5'),
+                '--timeout for agy must be at least 1 minute')
 
     def test_a_read_only_agy_job_runs_at_the_latest_main(self):
         self.point_agy_at(self.agy_folder)
