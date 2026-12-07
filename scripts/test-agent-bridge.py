@@ -434,7 +434,8 @@ if entry['tool'] == 'codex':
         lines.append({'type': 'event_msg', 'payload': {'type': 'token_count', 'rate_limits': {
             'limit_id': 'codex', 'primary': {'used_percent': 100.0 if 'codexquota' in mode else 12.0,
                                              'window_minutes': 300, 'resets_at': 1900000000},
-            'rate_limit_reached_type': 'primary' if 'codexquota' in mode else None}}})
+            'rate_limit_reached_type': 'primary' if 'codexquota' in mode else None,
+            'plan_type': 'stubplan', 'credits': {'balance': '7'}}}})
         records = {thread: lines}
         if args[:2] == ['exec', 'review'] or 'subagent' in mode:
             # As codex-cli 0.174.0 records `exec review`: the session the
@@ -827,6 +828,12 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(summary['sandbox_ran'], 'read-only')
         self.assertEqual(summary['tool_groups'], [])
         self.assertTrue(summary['record'].startswith('~/.codex/sessions/'))
+        # The limits, never the account's plan or credits: a thread may
+        # quote a summary in a pull request.
+        self.assertEqual(summary['usage_limits'], {
+            'primary': {'used_percent': 12.0, 'window_minutes': 300, 'resets_at': 1900000000},
+            'rate_limit_reached_type': None})
+        self.assertNotIn('stubplan', (out / 'summary.json').read_text())
         self.assertEqual(json.loads(result.stdout[result.stdout.index('{'):]), summary)
         self.assertTrue((out / 'done').exists())
 

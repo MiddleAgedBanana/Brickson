@@ -1863,6 +1863,22 @@ def read_codex_record(path):
     return found
 
 
+def limits_shown(limits):
+    """Codex's limit windows and whether one was reached, for
+    summary.json: never the account's plan or credits, which Codex's
+    record holds beside them and a thread might quote."""
+    if not limits:
+        return None
+    shown = {}
+    for name in ('primary', 'secondary'):
+        window = limits.get(name)
+        if isinstance(window, dict):
+            shown[name] = {key: window.get(key)
+                           for key in ('used_percent', 'window_minutes', 'resets_at')}
+    shown['rate_limit_reached_type'] = limits.get('rate_limit_reached_type')
+    return shown
+
+
 def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, refusals, code):
     """summary.json's fields from Codex's own records, and the problems
     they show, as (outcome, words) pairs. A run that did not exit 0 is
@@ -1889,7 +1905,7 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
     elif record is not None:
         extra.update({'record': home_path(path), 'subagent_records': record['subagent_records'],
                       'tool_calls': record['tool_calls'], 'tool_groups': record['tool_groups'],
-                      'sandbox_ran': record['sandbox'], 'usage_limits': limits or None})
+                      'sandbox_ran': record['sandbox'], 'usage_limits': limits_shown(limits)})
         if (record['model'], record['effort']) != (model, effort):
             problems.append(('model-not-confirmed', f'Codex\'s record says {record["model"]} at '
                                                     f'{record["effort"]} ran, not {model} at {effort}'))
