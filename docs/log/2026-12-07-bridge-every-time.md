@@ -240,6 +240,34 @@ it fixed with a test that failed first:
   `.git`, `.agents` and `.codex` read-only but not `.claude/` (Codex's
   documentation; docs/HANDOFF.md, "Repository, CI and website").
 
+CodeRabbit's review of that round's push found five more, each answered
+in the final push with a test that failed first (for the weak test, on a
+copy of the bridge it had let through):
+
+- A write job whose hook check could not make its files (a file where
+  their folder goes, a full disk) ended in a Python error and left its
+  new worktree, or a given worktree's new branch, behind, so the same
+  topic could not be handed off again. It is refused plainly, and what
+  was made for it is taken back; so is one whose job folder cannot be
+  made.
+- A helper that a command started while handling TERM, and that
+  outlived it, was never seen, so it was neither stopped nor reported.
+  The looks made while TERM works keep what they find, and KILL reaches
+  it.
+- A background job printed its folder before listing itself, so a
+  `result` asked at once could call a running job ended. It is listed
+  first. Declined: other words than *ended without done* for a job whose
+  bridge is not in the list, which now happens only when the list cannot
+  be written (docs/DECISIONS.md, "The agent bridge").
+- `status`, and an agy job, still read agy's guard hook files before
+  holding its folder (the second round held it first for everything
+  else), so a running job's agent changing them read as a hook to
+  reinstall. Both hold the folder before reading anything in it.
+- The test that a write job checks only at `origin/main` could reuse the
+  first case's kept pass of the hook check, so a check made in a given
+  worktree before its branch started went unseen. Each case checks
+  afresh, and a check made on the thread's own branch fails it.
+
 ### What it does now
 
 - **The model is chosen per job**, by flag or in the brief's front matter,
@@ -324,11 +352,13 @@ it fixed with a test that failed first:
   `1166362` (these documents).
 - The third review round: `1991a5b` (the fix and its test), and
   `45de0c8` (these documents).
-- The final push: the commit that adds this line, correcting two
-  sentences found untrue after the third round (the guide's on a write
-  job's MCP check, cubic; this record's on where Codex's guard was
-  asked). Chose one final push of records over leaving two known-wrong
-  sentences, because the records are what the next reader trusts.
+- The final push: `5cf25ca` (two sentences found untrue after the third
+  round: the guide's on a write job's MCP check, cubic; this record's on
+  where Codex's guard was asked), `575b178` (CodeRabbit's five findings
+  on the third round's push, with their tests), and the commit that adds
+  this line. Chose one final push over leaving known-wrong sentences and
+  real faults, because the records are what the next reader trusts and
+  the code is what the next job runs.
 
 ## Verified
 
@@ -493,6 +523,34 @@ job on `68b8b1e`.
   made; with it committed on the worktree's branch, a write job started
   its branch from `origin/main`, `finished` and was committed, with no
   run noted. The worktrees and branches were removed after.
+
+### After the final push
+
+- **CI on `45de0c8` never ran.** GitHub created no "Tests" or "Verify
+  lockfile" run for it, and "Dependency review" failed to start, during
+  GitHub's Actions disruption (19:29 to 20:09 UTC by GitHub's status
+  page), so the final push's run is the first CI on `1991a5b` as well.
+  Codex's code review and security review of `45de0c8` found nothing new.
+- Each new test failed before its fix (six failures across four tests).
+  The fifth, the strengthened test, passes with the bridge as it is; a
+  copy of the bridge that checks a given worktree before its branch
+  starts fails it, and the old test let that copy through.
+  `scripts/test-agent-bridge.py` (122 tests) passes under
+  `/usr/bin/python3` in 272 seconds on the Mac, and under the newest
+  Python; the other seven suites pass.
+- **On `575b178`, the same Mac**, with real Codex (`gpt-5.6-luna` at
+  low): with a file put where the hook check's folder goes and no kept
+  pass, a write job was refused with exit 2 ("the job could not be set
+  up"), and its new worktree and branch were gone. With both put back, a
+  write job started with `--background` was in the list of jobs as soon
+  as it returned, and `result` asked at once said it was running (exit
+  3). Codex
+  checked its hook afresh in the job's new worktree at `origin/main`
+  (read-only, the guard refusing `git add -A --dry-run`, by Codex's own
+  record), and the job `finished`; the bridge committed its work, and
+  `wait` returned it, exit 0. `status` held agy's folder and found the
+  hook installed and refusing. The worktree and branch were removed
+  after.
 
 ## Not verified
 

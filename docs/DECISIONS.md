@@ -8373,7 +8373,10 @@ it.
   branch. This trusts the tracked guard code at the latest `origin/main`,
   which only the owner merges; Codex's hook still runs the guard code of
   whatever checkout a read job is pointed at, and a write job's own edit
-  to it (docs/HANDOFF.md, "Repository, CI and website").
+  to it (docs/HANDOFF.md, "Repository, CI and website"). A file those
+  checks cannot make, or a job folder, ends the job the same way, with
+  what was made for it taken back, never in a Python error that leaves
+  the branch behind (CodeRabbit, on #140).
 - **What the bridge says of a job is what it saw**, from #140's second
   review round (CodeRabbit): `left_running` calls a command stopped only
   once a reading of `ps` shows it gone, and a failed reading is tried
@@ -8382,7 +8385,11 @@ it.
   `result` prints and exits from one reading of the job; a job name two
   jobs share is refused, over showing the newer; a stop while Codex's
   hook check ends starts no job; and agy's folder is held before
-  `status` or a job looks at it.
+  `status` or a job looks at anything in it, the guard hook's files
+  included, since a running job's agent may change them. From the last
+  push's review (CodeRabbit): a job is listed before its folder is
+  printed, so `result` finds its process at once, and a helper a command
+  starts while TERM works is kept and stopped with the next signal.
 - **Files an agent can replace are read as plain files only**, never
   through a link and never from a named pipe, over reading whatever is
   there, because a pipe left in a job's folder or a checkout's `.codex`
@@ -8414,3 +8421,10 @@ it.
     bridge's record. 40's reader now reads plain files only, and on
     `b92207d` SonarQube Cloud marked 40 fixed and raised 44, the same
     finding at that reader. Dismissing 41 to 44 is the owner's.
+- **Declined in #140's last review** (CodeRabbit): saying a job's state
+  is not known, over *ended without done*, when its bridge is not in the
+  list of jobs. The job is listed before its folder is printed, so that
+  happens only when the list cannot be written, which the bridge then
+  says on the job's error output (its log, for a background job); `wait`
+  already waits on such a job, and `wait`, its tests and the guide key on
+  those words.
