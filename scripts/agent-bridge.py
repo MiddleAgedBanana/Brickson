@@ -1926,8 +1926,11 @@ def read_agy_stream(path):
 
 def agy_transcript(conversation):
     """agy's own record of the conversation: the models its steps ran on,
-    in order, how many steps carry thinking, how many were cancelled, and
-    how many commands ran outside the terminal sandbox; with its path. None
+    in order, how many steps carry thinking, how many were cancelled, how
+    many commands ran outside the terminal sandbox, and the largest context
+    one model call held (its new and cached input tokens), so a job cut
+    short near a context limit can be told from one that ended early; with
+    its path. None
     when there is none. A step that calls tools is followed by one step
     for each call's result, in order (agy 1.5.25). A command agy asks to
     run outside the sandbox (BypassSandbox) asks for an approval nobody
@@ -1941,7 +1944,7 @@ def agy_transcript(conversation):
     if not path.is_file():
         return None
     found = {'path': home_path(path), 'models': [], 'thinking_steps': 0, 'canceled_steps': 0,
-             'unsandboxed': 0}
+             'unsandboxed': 0, 'largest_context': 0}
     asked = []  # for each call of the last step that called tools: whether it bypassed
     for line in read_answer(path).splitlines():
         try:
@@ -1957,6 +1960,9 @@ def agy_transcript(conversation):
         if step.get('status') == 'CANCELED':
             found['canceled_steps'] += 1
         if step.get('type') == 'PLANNER_RESPONSE':
+            held = sum(step.get(key) for key in ('input_tokens', 'cache_read_tokens')
+                       if isinstance(step.get(key), int))
+            found['largest_context'] = max(found['largest_context'], held)
             calls = step.get('tool_calls') if isinstance(step.get('tool_calls'), list) else []
             asked = [str(((call.get('args') if isinstance(call, dict) else None) or {})
                          .get('BypassSandbox')).lower() == 'true' for call in calls]
@@ -1991,6 +1997,7 @@ def agy_outcome(checkout, slug, level, stream, transcript, stderr, code):
              'thinking_tokens': thinking,
              'thinking_steps': transcript['thinking_steps'] if transcript else None,
              'unsandboxed_commands': transcript['unsandboxed'] if transcript else None,
+             'largest_context': transcript['largest_context'] if transcript else None,
              'conversation': stream['conversation'],
              'transcript': transcript['path'] if transcript else None,
              'usage': usage or None, 'agy_status': result.get('status'),

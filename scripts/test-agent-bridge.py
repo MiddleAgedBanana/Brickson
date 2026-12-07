@@ -428,7 +428,9 @@ if 'notranscript' not in mode:  # agy's own record, with the model each step ran
            if model.startswith('gemini-pro-orchestrator')
            else ['gemini-4-neon-low' if 'othermodel' in mode else model])
     steps = [{'step_index': 0, 'type': 'USER_INPUT', 'status': 'DONE'}]
-    steps += [{'step_index': number, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': name}
+    # Each model call's own context: what it read anew and from cache.
+    steps += [{'step_index': number, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': name,
+               'input_tokens': 1000 * number, 'cache_read_tokens': 30000 * number}
               for number, name in enumerate(ran, 1)]
     if 'bypass' in mode or 'denied' in mode:
         # As agy 1.5.25 writes it: the call's arguments as text, then one
@@ -2433,6 +2435,10 @@ class BridgeTests(unittest.TestCase):
                     self.assertIn(words, summary['status'])
                 self.assertEqual(summary['unsandboxed_commands'], None if mode == 'notranscript'
                                  else 1 if mode == 'bypass' else 0)
+                # The most one call held, so a job cut short near a context
+                # limit can be told from one that finished early.
+                self.assertEqual(summary['largest_context'], None if mode == 'notranscript'
+                                 else 31000 * len(set(summary['models_ran'])))
                 if mode == 'agyerror':  # a failure says nothing more about thinking or answers
                     self.assertNotIn('thinking', summary['status'])
                     self.assertNotIn('final message', summary['status'])
