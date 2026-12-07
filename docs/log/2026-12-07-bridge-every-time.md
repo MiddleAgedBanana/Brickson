@@ -187,6 +187,44 @@ Four findings were declined after checking them, and SonarQube Cloud's
 four alerts answered (docs/DECISIONS.md, "The agent bridge"); cubic's
 six on these records are fixed.
 
+The second review round found sixteen, all fixed, each code fix with a
+test that failed first:
+
+- A write job's checkout, once at `origin/main`, runs that branch's guard
+  code through Codex's hook, but only the starting checkout's guard was
+  asked, and a kept pass of the hook check does not cover that code
+  (cubic). The guard is asked again there.
+- The MCP servers a write job's brief names were looked for in the
+  starting checkout, so one only the job's own checkout had was refused
+  (CodeRabbit). They are looked for where the job runs.
+- A stop that arrived while Codex's hook check was being cleaned up was
+  noted and then ignored: the job started anyway (CodeRabbit). No job
+  starts after it.
+- A failed reading of `ps` after TERM skipped KILL, and `left_running`
+  called a command stopped once it had been sent a signal (CodeRabbit).
+  The reading is tried again, and a command is called stopped only once
+  a reading shows it gone.
+- The record of a job's end hashed a later reading of `result.md`, which
+  a command the bridge missed could have replaced (CodeRabbit). It holds
+  the hash of what the bridge wrote.
+- `result` could print *done* and exit 3, from two readings
+  (CodeRabbit). It prints and exits from one.
+- Two jobs of one kind started in the same second in two checkouts share
+  a folder name, and `result` or `wait` showed the newer (CodeRabbit). A
+  shared name is refused, asking for the full path.
+- A brief saved with Windows line breaks had its front matter sent as
+  part of the job (CodeRabbit). It is read as with plain ones.
+- `status` and an agy job looked at agy's folder before holding it
+  (CodeRabbit). Both hold it first.
+- The tests inherited a `CODEX_HOME` from the shell and failed under one
+  (Codex, cubic); one test could pass on a stop meant for the hook check;
+  another relied on a stand-in sleeping longer than the test took
+  (CodeRabbit). Each is fixed.
+- The guide's agy examples used a brief naming a Codex model, and its
+  `wait` example was not one a shell could run (CodeRabbit); the
+  decisions file said more about the start-time check than the code does
+  (CodeRabbit). Each is corrected.
+
 ### What it does now
 
 - **The model is chosen per job**, by flag or in the brief's front matter,
@@ -264,7 +302,9 @@ six on these records are fixed.
   `68b8b1e` (a test for work that is still committed), and `a49826d`,
   `6e22b59` and `e66c301` (these documents).
 - The first review round on the pull request: `423e524` (the six
-  fixes), and the commit that adds this line (these documents).
+  fixes) and `b92207d` (these documents).
+- The second review round: `aaf992f` (the fixes and their tests), and
+  the commit that adds this line (these documents).
 
 ## Verified
 
@@ -379,6 +419,32 @@ job on `68b8b1e`.
 - `scripts/test-agent-bridge.py` (109 tests) passes under
   `/usr/bin/python3` in 252 seconds on the Mac. Taking each of the six
   fixes out made its test fail.
+
+### After the second review round
+
+- **CI on `b92207d`**: the unit job and the "part 1" and "part 3" UI jobs
+  on both families never got a runner: GitHub cancelled each with no
+  steps run ("The job was not acquired by Runner of type hosted even after
+  multiple attempts"), so none of this change's code ran in them. Both
+  "part 2" UI jobs passed. Nothing else ran in the repository then.
+- **The bridge suite and the simulator's start check**: the check counts
+  only the simulator's own `launchd_sim` and what runs under it
+  (`scripts/simulator-load.py`), and the Python suites run before the
+  build, so the bridge suite's processes are never counted. A run of the
+  suite on the Mac, with the process list read before and after, left
+  nothing of its own running.
+- Each new test failed before its fix (twelve failures across nine
+  tests) and passes with it. `scripts/test-agent-bridge.py` (118 tests)
+  passes under `/usr/bin/python3` in 275 seconds on the Mac, and under
+  the newest Python.
+- **On `aaf992f`, the same Mac**: a real Codex write job, from a brief
+  saved with Windows line breaks that named its model only in its front
+  matter, ran `gpt-5.6-luna` at low as the brief asked; the guard,
+  asked again in its new worktree at `origin/main`, refused `git add -A`
+  and let `git status` through (the job starts only then), and the job
+  `finished`; the bridge committed its work, and
+  `result` by the full path showed it, exit 0. The worktree and branch
+  were removed after.
 
 ## Not verified
 

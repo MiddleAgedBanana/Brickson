@@ -8356,6 +8356,22 @@ it.
   refusal there puts the worktree back on what it held and takes the new
   branch away, never the worktree, which the bridge did not make
   (Greptile, on #140).
+- **The guard is asked again where a write job runs**, once its branch
+  starts from `origin/main`, over trusting the kept pass of the hook
+  check, because Codex's hook runs the guard code of the checkout the job
+  runs in, and the kept pass covers Codex's settings, not that code
+  (cubic, on #140). The MCP servers a write job's brief names are looked
+  for there too, not in the checkout it was started from (CodeRabbit, on
+  #140).
+- **What the bridge says of a job is what it saw**, from #140's second
+  review round (CodeRabbit): `left_running` calls a command stopped only
+  once a reading of `ps` shows it gone, and a failed reading is tried
+  again before KILL is given up; the record of a job's end holds the
+  hash of the final message the bridge wrote, never of a later reading;
+  `result` prints and exits from one reading of the job; a job name two
+  jobs share is refused, over showing the newer; a stop while Codex's
+  hook check ends starts no job; and agy's folder is held before
+  `status` or a job looks at it.
 - **Files an agent can replace are read as plain files only**, never
   through a link and never from a named pipe, over reading whatever is
   there, because a pipe left in a job's folder or a checkout's `.codex`
@@ -8373,7 +8389,10 @@ it.
     bridge recorded, the limit above; a real agent makes a model call
     before it runs any command.
   - A process number reused before the bridge stops it (Graphify): each
-    signal goes only to a process whose start time matches the one seen.
+    signal goes only to a process whose start time, in a reading of `ps`
+    taken just before the signal, matches the one seen. The moment
+    between that reading and the signal is left open, since macOS gives
+    no handle that holds a process to its number (CodeRabbit, on #140).
   - Line breaks in a test's stand-in hook (Graphify): its text is an
     ordinary string, so the hook it writes has real ones.
   - SonarQube Cloud's alerts 40 to 43 on `scripts/agent-bridge.py`
@@ -8381,5 +8400,6 @@ it.
     itself for `--background`, at a new line; 40, 42 and 43 are paths the
     bridge reads from its own record of jobs or from the thread's own
     arguments, and a job's files are shown only when they match the
-    bridge's record. 40's reader now reads plain files only. Dismissing
-    them is the owner's.
+    bridge's record. 40's reader now reads plain files only, and on
+    `b92207d` SonarQube Cloud marked 40 fixed and raised 44, the same
+    finding at that reader. Dismissing 41 to 44 is the owner's.

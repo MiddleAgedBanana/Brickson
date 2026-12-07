@@ -49,7 +49,9 @@ The checks before every job:
   refusal alone shows nothing. agy's guard runs the code in agy's folder,
   so it is asked only once that folder is clean, at the latest
   `origin/main`, with no bytecode cache beside the guard; `status` asks
-  it only in that state, and otherwise says the next job will.
+  it only in that state, and otherwise says the next job will. Codex's
+  hook runs the guard code of the checkout a job runs in, so a write job
+  asks it again there, once its branch starts from `origin/main`.
 - **Codex runs the hook.** Codex runs a hook only once the owner has
   trusted it, and stops trusting it when `hooks.json` changes; `codex
   exec` then runs without the guard and says nothing. So whenever the
@@ -62,8 +64,8 @@ The checks before every job:
   model call. Codex's own record must show the guard's refusal. A pass is
   kept until those change; `status` says which. A write job given a
   worktree of yours is checked again once its branch starts from
-  `origin/main`, whose settings may differ; if a check refuses it there,
-  the worktree goes back to what it held. If Codex ran the
+  `origin/main`, whose settings and guard code may differ; if a check
+  refuses it there, the worktree goes back to what it held. If Codex ran the
   command, the owner runs `codex` in Terminal on the Mac and trusts the
   hook under `/hooks`.
 
@@ -129,24 +131,30 @@ your home folder written `~`.
 ```sh
 python3 scripts/agent-bridge.py codex --brief build/brief.md
 python3 scripts/agent-bridge.py codex --brief build/brief.md --write --branch fix-the-thing
-python3 scripts/agent-bridge.py agy --brief build/brief.md
-python3 scripts/agent-bridge.py agy --brief build/brief.md --write --branch fix-the-thing
+python3 scripts/agent-bridge.py agy --brief build/agy-brief.md
+python3 scripts/agent-bridge.py agy --brief build/agy-brief.md --write --branch fix-the-thing
 python3 scripts/agent-bridge.py codex-review --model gpt-6.2-sol --effort high --base origin/main
 ```
 
+The sample brief above names a Codex model, so an agy job takes a brief
+of its own naming one of agy's (`model: gemini-4-neon-high`).
+
 - `--timeout` is in minutes (default 30); agy's is at least 1. Past it
   the agent is stopped and the job ends `timed-out`.
-- A Codex write job makes its worktree, then checks the MCP servers and
-  that Codex runs its hook again there, since Codex reads that
-  checkout's own settings. If one refuses, the worktree and branch are
-  taken away again, so the same `--branch` can be used once it is fixed.
+- A Codex write job makes its worktree, then checks there the MCP
+  servers (those the brief names must be there), the guard asked
+  directly, and that Codex runs its hook, since Codex reads that
+  checkout's own settings and its hook runs that checkout's guard. If
+  one refuses, the worktree and branch are taken away again, so the
+  same `--branch` can be used once it is fixed.
 - For anything longer than a few minutes, add `--background`: it prints
   the job folder at once and the job runs detached, so it keeps going if
   the thread's session stops (a Remote Control session stops after about
   60 idle minutes). Then wait for it, a tool call at a time:
 
 ```sh
-python3 scripts/agent-bridge.py wait <job folder> --minutes 9
+job_folder='<the path --background printed>'
+python3 scripts/agent-bridge.py wait "$job_folder" --minutes 9
 ```
 
 `wait` returns when the job is done (exit 0 or 1, as the job), or after
@@ -157,7 +165,9 @@ folder instead. If it says *not confirmed*, a `done` or `summary.json` is
 in the folder but the bridge has no record of writing it: an agent can
 write in its job folder, so read the folder by hand before trusting it.
 `jobs` lists the jobs on this Mac and how each stands; `result <job>`
-prints one job's summary and final message.
+prints one job's summary and final message. A job's folder name alone
+is enough unless two jobs share it (jobs of one kind started in the
+same second in two checkouts): then give the full path.
 
 Only one job runs in a checkout at a time, and agy has one folder, so one
 agy job at a time.
@@ -181,8 +191,9 @@ and show what they checked. Read `summary.json` first:
   call held, in tokens).
 - **What it did**: `commits` and `changed_files` from git, `refusals`
   (steps the guard refused), `denied_actions`, `unsandboxed_commands`,
-  `left_running` (commands the agent left running when it ended, which
-  the bridge stopped), and for a write job `bridge_commit`,
+  `left_running` (commands the agent left running when it ended: those
+  the bridge stopped, and any it sent a stop but did not see end), and
+  for a write job `bridge_commit`,
   `privacy_check` and, for agy, `fetch`.
 
 The bridge exits 0 for `finished`, 1 for any other outcome, 2 when the
