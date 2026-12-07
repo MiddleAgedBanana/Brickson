@@ -1387,12 +1387,16 @@ def brief_settings(args):
         if flag and given and flag != given:
             raise Stop(f'--{key} {flag} and the brief\'s "{key}: {given}" disagree')
         setattr(args, key, flag or given)
-    named = list(getattr(args, 'mcp', None) or [])
+    named = sorted(set(getattr(args, 'mcp', None) or []))
     if 'mcp' in front:
         if args.kind != 'codex':
             raise Stop('only a Codex job can name MCP servers ("mcp:" in the brief)')
-        named += [name.strip() for name in front['mcp'].split(',') if name.strip()]
-    args.mcp = sorted(set(named))
+        given = sorted({name.strip() for name in front['mcp'].split(',') if name.strip()})
+        if named and named != given:
+            raise Stop(f'--mcp {", ".join(named)} and the brief\'s "mcp: {front["mcp"]}" '
+                       'disagree')
+        named = given
+    args.mcp = named
 
 
 def brief_text(args, folder, branch, write=WRITE, place=''):

@@ -2741,12 +2741,24 @@ class BridgeTests(unittest.TestCase):
             ('an effort the model does not take', b'Job.\n', ['--model', 'gpt-stub', '--effort',
                                                              'max'], 'does not take effort'),
             ('a server Codex does not have', b'---\nmcp: gmail\n---\nJob.\n',
-             ['--model', 'gpt-stub'], 'MCP servers Codex does not have (gmail)')]
+             ['--model', 'gpt-stub'], 'MCP servers Codex does not have (gmail)'),
+            ('servers named both ways that disagree', b'---\nmcp: xcode\n---\nJob.\n',
+             ['--model', 'gpt-stub', '--mcp', 'playwright'],
+             '--mcp playwright and the brief\'s "mcp: xcode" disagree')]
         for case, text, flags, words in cases:
             with self.subTest(case):
                 self.brief.write_bytes(text)
                 self.refused_before_anything(
                     self.bridge('codex', '--brief', str(self.brief), *flags, model=False), words)
+        with self.subTest('servers named both ways that agree'):
+            self.brief.write_text('---\nmcp: playwright, xcode\n---\nJob.\n')
+            result = self.bridge('codex', '--brief', str(self.brief), '--mcp', 'xcode', '--mcp',
+                                 'playwright', env={'STUB_GROUPS': 'mcp__playwright,mcp__xcode'})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            [call] = self.calls()
+            self.assertNotIn('mcp_servers.xcode.enabled=false', call['argv'])
+            self.log.unlink()  # the cases below check that nothing ran or was made
+            shutil.rmtree(self.worktree / 'build' / 'agent-bridge')
         with self.subTest('MCP servers in an agy brief'):
             self.brief.write_text('---\nmcp: xcode\n---\nJob.\n')
             self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
