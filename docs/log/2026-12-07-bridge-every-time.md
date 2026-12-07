@@ -86,9 +86,10 @@ first, except one half, declined:
   agy's folder, so code an earlier job left there (uncommitted, committed
   on its branch, or a bytecode cache) would have run outside agy's
   sandbox. It is now asked only once the folder is clean, at the latest
-  `origin/main`, with no cache. Declined for Codex: its guard is asked in
-  the checkout the bridge itself runs from, the guard Codex's own hook
-  runs outside its sandbox on every call of the job.
+  `origin/main`, with no cache. Declined for Codex then: its guard was
+  asked in the checkout a job starts from, whose guard code Codex's own
+  hook runs outside its sandbox on every call of a read job. For a write
+  job that was untrue, and the third review round fixed it (below).
 - **P1.** Codex skips a hook it no longer trusts, and `codex exec` says
   nothing, so asking the adapter directly could pass while every job ran
   unguarded. Codex itself now shows it (*What it does now*).
@@ -321,8 +322,13 @@ it fixed with a test that failed first:
   fixes) and `b92207d` (these documents).
 - The second review round: `aaf992f` (the fixes and their tests), and
   `1166362` (these documents).
-- The third review round: `1991a5b` (the fix and its test), and the
-  commit that adds this line (these documents).
+- The third review round: `1991a5b` (the fix and its test), and
+  `45de0c8` (these documents).
+- The final push: the commit that adds this line, correcting two
+  sentences found untrue after the third round (the guide's on a write
+  job's MCP check, cubic; this record's on where Codex's guard was
+  asked). Chose one final push of records over leaving two known-wrong
+  sentences, because the records are what the next reader trusts.
 
 ## Verified
 

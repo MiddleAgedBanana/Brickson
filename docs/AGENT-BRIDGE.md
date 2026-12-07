@@ -147,9 +147,11 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
 - `--timeout` is in minutes (default 30); agy's is at least 1. Past it
   the agent is stopped and the job ends `timed-out`.
 - A Codex write job makes its worktree, then checks there, and only
-  there, the MCP servers (those the brief names must be there), the
-  guard asked directly, and that Codex runs its hook, since Codex reads
-  that checkout's own settings and its hook runs that checkout's guard.
+  there, that the MCP servers the brief names are present, the guard
+  asked directly, and that Codex runs its hook, since Codex reads that
+  checkout's own settings and its hook runs that checkout's guard. (The
+  starting checkout's server list is still read first, to refuse a list
+  that fails or a server whose name the bridge cannot turn off safely.)
   If one refuses, the worktree and branch are taken away again, so the
   same `--branch` can be used once it is fixed.
 - For anything longer than a few minutes, add `--background`: it prints
