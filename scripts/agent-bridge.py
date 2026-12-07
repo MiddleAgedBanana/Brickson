@@ -2363,6 +2363,10 @@ def start_background(args, argv):
                                  start_new_session=True, cwd=os.getcwd())
     deadline = time.monotonic() + 300
     while True:
+        # Asked before the log is read, so a job that has ended has written
+        # all of it: one that ends between the two is never taken as having
+        # made no folder.
+        code = child.poll()
         text = Path(path).read_text(errors='replace')
         found = re.search(r'^Job folder: (.+)$', text, re.M)
         if found:
@@ -2371,7 +2375,6 @@ def start_background(args, argv):
                   f'wait {found.group(1)}` waits for it; summary.json, then done, appear when it '
                   'ends.')
             return 0
-        code = child.poll()
         if code is not None:
             sys.stderr.write(text)
             return code or 2

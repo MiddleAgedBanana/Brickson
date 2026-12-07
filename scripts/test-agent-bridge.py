@@ -4,8 +4,9 @@
 Run with python3 scripts/test-agent-bridge.py; standard library only.
 scripts/test.sh runs it with the other Python checks, so CI runs it too.
 The stand-ins record how they were called (arguments, folder, whether
-stdin was closed) and answer the way the real tools did on 2026-11-08, so
-no test reaches OpenAI or Google. Each test uses a made-up home folder and
+stdin was closed) and answer the way the real tools did on 2026-11-08 and
+2026-12-07 (codex-cli 0.174.0, agy 1.5.25), so no test reaches OpenAI or
+Google. Each test uses a made-up home folder and
 throwaway repositories, never the machine's own settings.
 """
 import importlib.util
@@ -35,17 +36,46 @@ for key in ('BRICKSON_PRIVATE_WORDS', 'XDG_CONFIG_HOME'):
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / 'scripts' / 'agent-bridge.py'
+AGY_ORIGIN = 'https://github.com/MiddleAgedBanana/Brickson.git'  # agy's folder's origin
+# A stand-in for the guard's adapter, which refuses every call, as the real
+# one refuses the bridge's canary (`git add -A`) in both forms.
+ADAPTER = '''import json, sys
+json.load(sys.stdin)
+if sys.argv[sys.argv.index('--format') + 1] == 'codex':
+    print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',
+                      'permissionDecision': 'deny', 'permissionDecisionReason': 'stand-in'}}))
+else:
+    print(json.dumps({'decision': 'deny', 'reason': 'stand-in'}))
+'''
+MODELS = {'codex': 'gpt-stub', 'codex-review': 'gpt-stub', 'agy': 'gemini-4-neon-high'}
 
 STUB = r'''#!/usr/bin/env python3
-import json, os, stat, sys, time
+import json, os, stat, sys, time, uuid
 entry = {'tool': os.path.basename(sys.argv[0]), 'argv': sys.argv[1:], 'cwd': os.getcwd(),
          'stdin_closed': stat.S_ISCHR(os.fstat(0).st_mode),
          'git_env': {key: value for key, value in os.environ.items() if key.startswith('GIT_')},
          'pycache_prefix': os.environ.get('PYTHONPYCACHEPREFIX')}
 with open(os.environ['STUB_LOG'], 'a') as log:
     log.write(json.dumps(entry) + '\n')
-mode = os.environ.get('STUB_MODE', '')
 args = sys.argv[1:]
+# A job is `codex exec` or `agy -p`; the bridge's checks before a job
+# (sign-in, models, usage, servers) only ask, so a mode's work happens in
+# a job alone. The checks read every_mode.
+job = args[:1] == (['exec'] if entry['tool'] == 'codex' else ['-p'])
+every_mode = os.environ.get('STUB_MODE', '')
+mode = every_mode if job else ''
+home = os.environ['HOME']
+
+
+def opt(name):
+    return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else None
+
+
+def setting(key):
+    for number, part in enumerate(args[:-1]):
+        if part == '-c' and args[number + 1].startswith(key + '='):
+            return args[number + 1].split('=', 1)[1].strip('"')
+    return None
 if 'work' in mode:
     # A Codex write job's work, left uncommitted: a changed, a deleted and
     # new files, names git escapes or would read as a pathspec, and
@@ -63,7 +93,7 @@ if 'work' in mode:
 if 'selfcommit' in mode:  # a later Codex that may commit by itself
     import subprocess
     with open('self.md', 'w') as own:
-        own.write('committed by the agent\n')
+        own.write('committed by the agent: ' + os.environ.get('STUB_WORDS', 'plain words') + '\n')
     subprocess.run(['git', 'add', 'self.md'], check=True, capture_output=True)
     subprocess.run(['git', 'commit', '-q', '-m', 'Commit made by the agent'], check=True,
                    capture_output=True)
@@ -115,7 +145,7 @@ if 'badoutput' in mode:  # output the bridge cannot read as text
     sys.stdout.buffer.write(b'\xff\xfe not text\n')
     sys.stdout.flush()
 if 'sleep' in mode:
-    time.sleep(20)
+    time.sleep(float(os.environ.get('STUB_SLEEP', '20')))
 if 'touch' in mode:
     with open('stray.txt', 'w') as stray:
         stray.write('x\n')
@@ -251,31 +281,152 @@ if 'badindex' in mode:  # an index git cannot read, so `git status` fails
     with open(os.path.join(folder, 'index'), 'wb') as index:
         index.write(b'not an index\n')
 if entry['tool'] == 'codex':
-    if args and args[0] == 'review':
-        print('No P0 or P1 findings.')
+    if args == ['--version']:
+        print('codex-cli stub')
         sys.exit(0)
+    if args[:2] == ['login', 'status']:
+        if 'codexout' in every_mode:
+            print('Not logged in')
+            sys.exit(1)
+        print('Logged in using ChatGPT')
+        sys.exit(0)
+    if args[:2] == ['debug', 'models']:
+        def levels(*names):
+            return [{'effort': name, 'description': name} for name in names]
+        print(json.dumps({'models': [
+            {'slug': 'gpt-stub', 'visibility': 'list',
+             'supported_reasoning_levels': levels('low', 'medium', 'high'),
+             'default_reasoning_level': 'medium'},
+            {'slug': 'gpt-hidden', 'visibility': 'hide', 'supported_reasoning_levels': levels('low'),
+             'default_reasoning_level': 'low'}]}))
+        sys.exit(0)
+    if 'mcp' in args and 'list' in args:
+        print(json.dumps([{'name': 'xcode', 'enabled': True}, {'name': 'playwright', 'enabled': True}]))
+        sys.exit(0)
+    thread = str(uuid.uuid4())
+    print(json.dumps({'type': 'thread.started', 'thread_id': thread}))
+    if '401' in mode:  # as codex exec did with no sign-in, 2026-12-07
+        for _ in range(2):
+            print(json.dumps({'type': 'error', 'message': 'unexpected status 401 Unauthorized: '
+                                                          'Missing bearer authentication'}))
+        print(json.dumps({'type': 'turn.failed', 'error': {'message': '401 Unauthorized'}}))
+        sys.exit(1)
     if '-o' in args:
-        with open(args[args.index('-o') + 1], 'w') as out:
-            out.write(os.environ['STUB_ANSWER'] if 'STUB_ANSWER' in os.environ
-                      else 'codex final answer\n')
-    print(json.dumps({'type': 'thread.started'}))
+        review = args[:2] == ['exec', 'review']
+        with open(opt('-o'), 'w') as out:
+            out.write('' if 'empty' in mode else os.environ['STUB_ANSWER'] if 'STUB_ANSWER' in os.environ
+                      else 'No P0 or P1 findings.\n' if review else 'codex final answer\n')
+    if 'norecord' not in mode:  # Codex's own record of the session
+        folder = os.path.join(home, '.codex', 'sessions', '2026', '12', '07')
+        os.makedirs(folder, exist_ok=True)
+        sandbox = 'workspace-write' if 'unsafe' in mode else opt('--sandbox') or setting('sandbox_mode')
+        lines = [{'type': 'session_meta', 'payload': {'id': thread}},
+                 {'type': 'turn_context', 'payload': {
+                     'model': 'gpt-other' if 'wrongmodel' in mode else opt('-m'),
+                     'effort': setting('model_reasoning_effort'),
+                     'approval_policy': setting('approval_policy'),
+                     'sandbox_policy': {'type': sandbox}}},
+                 {'type': 'response_item', 'payload': {'type': 'custom_tool_call', 'name': 'exec'}}]
+        groups = os.environ.get('STUB_GROUPS') or ('mcp__gmail' if 'connectors' in mode else '')
+        if groups:
+            lines.append({'type': 'response_item', 'payload': {
+                'type': 'message', 'role': 'developer', 'content': [{
+                    'type': 'input_text', 'text': '<tools>\nDeferred tool namespaces:\n'
+                    + ''.join(f'- {group}: its tools\n' for group in groups.split(','))}]}})
+        lines.append({'type': 'event_msg', 'payload': {'type': 'token_count', 'rate_limits': {
+            'limit_id': 'codex', 'primary': {'used_percent': 100.0 if 'codexquota' in mode else 12.0,
+                                             'window_minutes': 300, 'resets_at': 1900000000},
+            'rate_limit_reached_type': 'primary' if 'codexquota' in mode else None}}})
+        with open(os.path.join(folder, f'rollout-2026-12-07T10-00-00-{thread}.jsonl'), 'w') as record:
+            record.write(''.join(json.dumps(line) + '\n' for line in lines))
+    if 'codexquota' in mode:
+        print(json.dumps({'type': 'error', 'message': "You've hit your usage limit."}))
+        print(json.dumps({'type': 'turn.failed', 'error': {'message': "You've hit your usage limit."}}))
+        sys.exit(1)
     if 'blocked' in mode:
         print('ERROR codex_core::tools::router: error=Command blocked by PreToolUse hook: '
               'Stage only your own changes', file=sys.stderr)
+    print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 10, 'output_tokens': 2}}))
     sys.exit(3 if 'fail' in mode else 0)
 if args and args[0] == '--version':
     print('stub 1.0')
     sys.exit(0)
+if args[:2] == ['usage', '--json']:  # as agy 1.5.25 answers, never starting a sign-in
+    if 'agyout' in every_mode:
+        print('Error: Please sign in to view account usage.', file=sys.stderr)
+        sys.exit(1)
+    weekly = {'id': 'gemini-weekly', 'name': 'Weekly Limit Remaining', 'window': 'weekly',
+              'reset_time': '2026-12-14T09:08:59Z'}
+    if 'agyquota' not in every_mode:  # agy leaves a zero out
+        weekly['remaining_fraction'] = 0.5
+    groups = [{'name': 'Gemini Models',
+               'description': 'Models within this group: Gemini 4 Neon, Orchestrator (Neon)',
+               'buckets': [weekly, {'id': 'gemini-5h', 'name': 'Five Hour Limit Remaining',
+                                    'window': '5h', 'remaining_fraction': 0.9,
+                                    'reset_time': '2026-12-07T14:08:59Z'}]},
+              {'name': 'Claude and GPT models',
+               'description': 'Models within this group: Claude Sonnet 5.5',
+               'buckets': [{'id': '3p-weekly', 'window': 'weekly', 'remaining_fraction': 1,
+                            'reset_time': '1970-01-01T00:00:00Z'}]}]
+    print(json.dumps({'status': 'SUCCESS', 'command': {'name': 'usage', 'data': {'groups': groups}}}))
+    sys.exit(0)
+if args == ['models']:
+    print('Fetching available models...')
+    for slug, name in (('gemini-4-neon-high', 'Gemini 4 Neon (High)'),
+                       ('gemini-4-neon-low', 'Gemini 4 Neon (Low)'),
+                       ('gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'),
+                       ('claude-sonnet-5-5-high', 'Claude Sonnet 5.5 (High)')):
+        print(f'{slug}\t{name}')
+    sys.exit(0)
+settings = json.loads(opt('--settings') or '{}')
+model = opt('--model') or ''
+conversation = str(uuid.uuid4())
+if '--new-project' in args:  # agy makes a project for the folder, with no grants
+    projects = os.path.join(home, '.gemini', 'config', 'projects')
+    os.makedirs(projects, exist_ok=True)
+    made = str(uuid.uuid4())
+    with open(os.path.join(projects, f'{made}.json'), 'w') as project:
+        json.dump({'id': made, 'name': os.path.basename(os.getcwd()), 'projectResources': {
+            'resources': [{'gitFolder': {'folderUri': 'file://' + os.getcwd()}}]}}, project)
 cwd = os.environ.get('STUB_AGY_CWD') or os.getcwd()
-for event in [{'event': 'init', 'init': {'cwd': cwd}},
-              {'event': 'step_update', 'step_update': {'step_type': 'tool', 'state': 'DONE',
-               'tool_info': {'name': 'run_command', 'output': 'allowed'}}},
-              {'event': 'step_update', 'step_update': {'step_type': 'tool', 'state': 'DONE',
-               'tool_info': {'name': 'run_command', 'error': {'message':
-               'tool call denied by pre-tool hook: Stage only your own changes'}}}},
-              {'event': 'result', 'result': {'status': 'SUCCESS', 'response': 'agy final answer'}}]:
+events = [{'event': 'init', 'conversation_id': conversation, 'init': {
+              'cwd': cwd, 'model': model, 'tools': ['run_command', 'call_mcp_tool'],
+              'permission_mode': 'request-review' if 'unsafe' in mode
+              else settings.get('toolPermission')}},
+          {'event': 'step_update', 'step_update': {'step_index': 1, 'step_type': 'tool',
+           'state': 'DONE', 'tool_info': {'name': 'run_command', 'output': 'allowed'}}}]
+if 'blocked' in mode:  # agy 1.5.25 marks a refused step ERROR, and goes on
+    events.append({'event': 'step_update', 'step_update': {'step_index': 2, 'step_type': 'tool',
+                   'state': 'ERROR', 'tool_info': {'name': 'run_command', 'error': {
+                       'type': 'TOOL_ERROR', 'message':
+                       'tool call denied by pre-tool hook: Stage only your own changes'}}}})
+if 'mcp' in mode:
+    events.append({'event': 'step_update', 'step_update': {'step_index': 3, 'step_type': 'tool',
+                   'state': 'DONE', 'tool_info': {'name': 'call_mcp_tool', 'output': 'done'}}})
+result = {'conversation_id': conversation, 'status': 'SUCCESS', 'response': 'agy final answer',
+          'usage': {'thinking_tokens': 0 if 'nothink' in mode else 40}}
+if 'denied' in mode:  # an ask nobody can answer ends the run, with exit 0
+    result.update(response='', denied_actions=[{'action': 'command'}])
+if 'agyerror' in mode:
+    result.update(status='ERROR', error='RESOURCE_EXHAUSTED: quota exceeded', response='')
+if 'empty' in mode:
+    result['response'] = ''
+events.append({'event': 'result', 'result': result})
+for event in events:
     print(json.dumps(event))
-sys.exit(3 if 'fail' in mode else 0)
+if 'notranscript' not in mode:  # agy's own record, with the model each step ran on
+    logs = os.path.join(home, '.gemini', 'antigravity-cli', 'brain', conversation,
+                        '.system_generated', 'logs')
+    os.makedirs(logs, exist_ok=True)
+    ran = (['gemini-4-neon-high', 'gemini-4-hydrogen-high']
+           if model.startswith('gemini-pro-orchestrator')
+           else ['gemini-4-neon-low' if 'othermodel' in mode else model])
+    steps = [{'step_index': 0, 'type': 'USER_INPUT', 'status': 'DONE'}]
+    steps += [{'step_index': number, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': name}
+              for number, name in enumerate(ran, 1)]
+    with open(os.path.join(logs, 'transcript.jsonl'), 'w') as transcript:
+        transcript.write(''.join(json.dumps(step) + '\n' for step in steps))
+sys.exit(1 if 'agyerror' in mode else 3 if 'fail' in mode else 0)
 '''
 
 
@@ -287,8 +438,12 @@ class BridgeTests(unittest.TestCase):
         (self.home / '.codex').mkdir(parents=True)
         (self.home / '.gemini' / 'config' / 'projects').mkdir(parents=True)
         gitconfig = base / 'gitconfig'
+        origin, seed = base / 'origin.git', base / 'seed'
+        # agy's folder names the public repository as its origin, as on the
+        # Mac; git fetches this made-up one in its place.
         gitconfig.write_text('[user]\n\tname = t\n\temail = t@example.com\n'
-                             '[commit]\n\tgpgsign = false\n')
+                             '[commit]\n\tgpgsign = false\n'
+                             f'[url "{origin}"]\n\tinsteadOf = {AGY_ORIGIN}\n')
         self.bin = base / 'bin'
         self.bin.mkdir()
         for tool in ('codex', 'agy'):
@@ -305,9 +460,8 @@ class BridgeTests(unittest.TestCase):
         # it on the bridge's PATH.
         self.git_env = {**os.environ, 'GIT_CONFIG_GLOBAL': str(gitconfig),
                         'GIT_CONFIG_NOSYSTEM': '1'}
-        # An origin with a Brickson-shaped main, the owner's checkout, and
-        # worktrees beside it, as on the Mac.
-        origin, seed = base / 'origin.git', base / 'seed'
+        # An origin with a Brickson-shaped main, the owner's checkout, a
+        # worktree beside it, and agy's own clone, as on the Mac.
         subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(origin)], check=True)
         subprocess.run(['git', 'init', '-q', '-b', 'main', str(seed)], check=True)
         for part in ('.claude/hooks/guard.py', 'scripts/privacy-check.py', 'AGENTS.md',
@@ -323,23 +477,31 @@ class BridgeTests(unittest.TestCase):
         self.owner = self.home / 'code' / 'brickson'
         subprocess.run(['git', 'clone', '-q', str(origin), str(self.owner)], check=True, env=env)
         self.worktree = self.home / 'code' / 'brickson-thread'
-        self.agy_folder = self.home / 'code' / 'brickson-antigravity'
-        for folder, branch in ((self.worktree, 'claude/thread'), (self.agy_folder, 'antigravity/setup')):
-            subprocess.run(['git', '-C', str(self.owner), 'worktree', 'add', '-q', '-b', branch,
-                            str(folder), 'origin/main'], check=True, env=env, capture_output=True)
+        subprocess.run(['git', '-C', str(self.owner), 'worktree', 'add', '-q', '-b', 'claude/thread',
+                        str(self.worktree), 'origin/main'], check=True, env=env, capture_output=True)
+        self.agy_folder = self.home / 'code' / 'brickson-agy'
+        subprocess.run(['git', 'clone', '-q', str(origin), str(self.agy_folder)], check=True, env=env)
+        self.git(self.agy_folder, 'remote', 'set-url', 'origin', AGY_ORIGIN)
         self.brief = base / 'brief.md'
         self.brief.write_text('List the files in docs/log/.\n')
         self.give_list()
+        self.install_codex_hook()
 
     def tearDown(self):
         self.temp.cleanup()
 
-    def bridge(self, *args, env=None, cwd=None, script=BRIDGE):
+    def bridge(self, *args, env=None, cwd=None, script=BRIDGE, model=True):
+        """Run the bridge; a job names the stand-in's model unless it names
+        one itself, or model is False."""
+        if model and args and args[0] in MODELS and '--model' not in args:
+            args = (args[0], '--model', MODELS[args[0]], *args[1:])
         return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True,
                               env={**os.environ, **self.env, **(env or {})},
                               cwd=str(cwd or self.worktree), timeout=120)
 
-    def calls(self):
+    def calls(self, every=False):
+        """The agents' jobs (`codex exec`, `agy -p`) the stand-ins ran; with
+        every, the bridge's questions before a job too."""
         if not self.log.exists():
             return []
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -347,21 +509,51 @@ class BridgeTests(unittest.TestCase):
             for word in call['argv']:
                 for banned in ('danger', 'skip-permissions', 'bypass'):
                     self.assertNotIn(banned, word, call['argv'])
-        return calls
+        return calls if every else [call for call in calls
+                                    if call['argv'][:1] == (['exec'] if call['tool'] == 'codex'
+                                                            else ['-p'])]
+
+    def codex_switches(self, effort='medium', servers=('xcode', 'playwright')):
+        """The switches a Codex job passes for the stand-in's model: its
+        effort, everything CODEX_OFF names off, and each server off."""
+        switches = ['-m', 'gpt-stub', '-c', f'model_reasoning_effort="{effort}"']
+        for feature in ('apps', 'plugins', 'computer_use', 'browser_use', 'in_app_browser',
+                        'image_generation', 'memories'):
+            switches += ['--disable', feature]
+        for name in servers:
+            switches += ['-c', f'mcp_servers.{name}.enabled=false']
+        return switches
+
+    def summary(self, result):
+        return json.loads((self.job_folder(result) / 'summary.json').read_text())
+
+    def wait_for_job_call(self):
+        """Until a stand-in has started a job (not only answered a check)."""
+        for _ in range(200):
+            if self.calls():
+                return
+            time.sleep(0.1)
+        self.fail('no job started')
 
     def job_folder(self, result):
         line = next(l for l in result.stdout.splitlines() if l.startswith('Job folder: '))
         return Path(line[len('Job folder: '):])
 
-    def install_codex_hook(self):
+    def install_codex_hook(self, adapter=ADAPTER):
+        (self.home / '.codex' / 'hooks').mkdir(parents=True, exist_ok=True)
+        (self.home / '.codex' / 'hooks' / 'brickson_guard_adapter.py').write_text(adapter)
         (self.home / '.codex' / 'hooks.json').write_text(json.dumps({'hooks': {'PreToolUse': [
             {'matcher': '*', 'hooks': [{'type': 'command', 'command':
              "python3 '~/.codex/hooks/brickson_guard_adapter.py' --format codex"}]}]}}))
 
-    def point_agy_at(self, folder):
-        (self.home / '.gemini' / 'config' / 'projects' / 'default-cli-project.json').write_text(
-            json.dumps({'projectResources': {'resources': [
-                {'gitFolder': {'folderUri': f'file://{folder}'}}]}}))
+    def point_agy_at(self, *folders, name='bridge', grants=None, project_id='stub-project'):
+        """An agy project naming folders, as agy keeps one."""
+        project = {'id': project_id, 'name': name, 'projectResources': {'resources': [
+            {'gitFolder': {'folderUri': f'file://{folder}'}} for folder in folders]}}
+        if grants:
+            project['permissionGrants'] = {'permissionGrants': {'allow': grants}}
+        (self.home / '.gemini' / 'config' / 'projects' / f'{name}.json').write_text(
+            json.dumps(project))
 
     def agy_hook(self):
         """agy's .agents/hooks.json as installed on the Mac
@@ -378,7 +570,7 @@ class BridgeTests(unittest.TestCase):
         for path in (hooks / 'brickson_guard_adapter.py', hooks.parent / 'hooks.json'):
             if path.is_symlink() or path.exists():
                 path.unlink()  # never write through a link an earlier case left
-        (hooks / 'brickson_guard_adapter.py').write_text('# the guard adapter, as a stand-in\n')
+        (hooks / 'brickson_guard_adapter.py').write_text(ADAPTER)
         (self.agy_folder / '.agents' / 'hooks.json').write_text(
             text if text is not None else json.dumps(self.agy_hook(), indent=2) + '\n')
 
@@ -396,7 +588,6 @@ class BridgeTests(unittest.TestCase):
         (config / 'private-words.txt').chmod(0o600)
 
     def codex_write(self, topic, *extra, mode='work', script=BRIDGE, **env):
-        self.install_codex_hook()
         result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', topic,
                              *extra, env={'STUB_MODE': mode, **env}, script=script)
         out = self.job_folder(result)
@@ -471,13 +662,19 @@ class BridgeTests(unittest.TestCase):
         result = self.bridge('codex', '--brief', str(self.brief))
         self.assertEqual(result.returncode, 0, result.stderr)
         [call] = self.calls()
-        self.assertEqual(call['argv'][:8], ['exec', '--sandbox', 'read-only', '-c',
-                                            'approval_policy="never"', '-C', str(self.worktree),
-                                            '--json'])
+        argv = call['argv']
+        answer = argv[argv.index('-o') + 1]
+        self.assertEqual(argv[:-1], ['exec', '--sandbox', 'read-only', '-c',
+                                     'approval_policy="never"', *self.codex_switches(),
+                                     '-C', str(self.worktree), '--json', '-o', answer])
+        # Codex writes its answer where its sandbox lets the agent write
+        # nothing: in the checkout's git folder, in a folder made for it.
+        self.assertIn(f'{os.sep}.git{os.sep}', answer)
         self.assertTrue(call['stdin_closed'])
-        prompt = call['argv'][-1]
+        prompt = argv[-1]
         self.assertIn('cat AGENTS.md', prompt)
         self.assertIn('This job is read-only', prompt)
+        self.assertIn('and no MCP servers', prompt)
         self.assertIn('List the files in docs/log/.', prompt)
         out = self.job_folder(result)
         self.assertEqual(out.parent, self.worktree / 'build' / 'agent-bridge')
@@ -485,6 +682,13 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual((out / 'brief.md').read_text(), prompt)
         summary = json.loads((out / 'summary.json').read_text())
         self.assertEqual(summary['status'], 'finished')
+        self.assertEqual((summary['outcome'], summary['ok']), ('finished', True))
+        self.assertEqual((summary['model_asked'], summary['effort_asked']), ('gpt-stub', 'medium'))
+        self.assertEqual((summary['model_ran'], summary['effort_ran']), ('gpt-stub', 'medium'))
+        self.assertEqual(summary['sandbox_ran'], 'read-only')
+        self.assertEqual(summary['tool_groups'], [])
+        self.assertTrue(summary['record'].startswith('~/.codex/sessions/'))
+        self.assertEqual(json.loads(result.stdout[result.stdout.index('{'):]), summary)
         self.assertTrue((out / 'done').exists())
 
     def test_the_owners_own_checkout_is_refused(self):
@@ -501,10 +705,12 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
     def test_a_codex_write_job_needs_the_hook_and_starts_its_own_branch(self):
+        (self.home / '.codex' / 'hooks.json').unlink()
         refused = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'tests')
         self.assertEqual(refused.returncode, 2)
         self.assertIn('hook', refused.stderr)
         self.assertEqual(self.calls(), [])
+        self.assertFalse((self.home / 'code' / 'brickson-codex-tests').exists())
         self.install_codex_hook()
         result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'tests')
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -540,32 +746,93 @@ class BridgeTests(unittest.TestCase):
         result = self.bridge('codex-review')
         self.assertEqual(result.returncode, 0, result.stderr)
         [call] = self.calls()
-        self.assertEqual(call['argv'], ['review', '-c', 'sandbox_mode="read-only"',
-                                        '--base', 'origin/main'])
+        argv = call['argv']
+        self.assertEqual(argv, ['exec', 'review', '--base', 'origin/main', *self.codex_switches(),
+                                '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"',
+                                '--json', '-o', argv[-1]])
         self.assertTrue(call['stdin_closed'])
+        self.assertEqual(self.summary(result)['outcome'], 'finished')
         self.assertEqual((self.job_folder(result) / 'result.md').read_text(),
                          'No P0 or P1 findings.\n')
 
     # agy -----------------------------------------------------------------------
 
     def test_agy_runs_only_where_its_project_and_hook_are(self):
-        self.point_agy_at(self.owner)
         self.install_agy_hook()
+        projects = self.home / '.gemini' / 'config' / 'projects'
+        config = self.home / '.gemini' / 'config' / 'config.json'
+        for case, words in (
+                ('other folders', 'also names other folders'),
+                ('grants', 'standing permissions'),
+                ('two projects', 'a bridge job needs exactly one'),
+                ('global grants', 'global permission grants')):
+            with self.subTest(case):
+                for path in projects.glob('*.json'):
+                    path.unlink()
+                config.unlink(missing_ok=True)
+                if case == 'other folders':
+                    self.point_agy_at(self.agy_folder, self.owner)
+                elif case == 'grants':
+                    self.point_agy_at(self.agy_folder, grants=['command(git push)'])
+                elif case == 'two projects':
+                    self.point_agy_at(self.agy_folder)
+                    self.point_agy_at(self.agy_folder, name='again', project_id='another-project')
+                else:
+                    self.point_agy_at(self.agy_folder)
+                    config.write_text(json.dumps({'userSettings': {'globalPermissionGrants': {
+                        'allow': ['command(git commit)']}}}))
+                refused = self.bridge('agy', '--brief', str(self.brief))
+                self.assertEqual(refused.returncode, 2, refused.stdout)
+                self.assertIn(words, refused.stderr)
+                self.assertNotIn('Job folder', refused.stdout)
+        for path in projects.glob('*.json'):
+            path.unlink()
+        config.unlink()
+        # The owner's own checkout, or one that is not agy's own clone.
+        self.git(self.agy_folder, 'remote', 'set-url', 'origin', 'https://example.com/other.git')
         refused = self.bridge('agy', '--brief', str(self.brief))
         self.assertEqual(refused.returncode, 2)
-        self.assertIn('default project', refused.stderr)
-        self.point_agy_at(self.agy_folder)
+        self.assertIn('its origin is https://example.com/other.git', refused.stderr)
+        self.git(self.agy_folder, 'remote', 'set-url', 'origin', AGY_ORIGIN)
         (self.agy_folder / '.agents' / 'hooks.json').unlink()
         refused = self.bridge('agy', '--brief', str(self.brief))
         self.assertEqual(refused.returncode, 2)
         self.assertIn('hook', refused.stderr)
         self.assertEqual(self.calls(), [])
+        # With no project yet, the first job makes one; the next uses it.
+        self.install_agy_hook()
+        first = self.bridge('agy', '--brief', str(self.brief))
+        self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
+        made = self.summary(first)['project']
+        self.assertTrue(made)
+        second = self.bridge('agy', '--brief', str(self.brief))
+        self.assertEqual(second.returncode, 0, second.stderr + second.stdout)
+        [one, two] = self.calls()
+        self.assertIn('--new-project', one['argv'])
+        self.assertNotIn('--project', one['argv'])
+        self.assertEqual(two['argv'][two['argv'].index('--project') + 1], made)
+        # A worktree of the owner's checkout in agy's place is refused.
+        self.log.unlink()
+        import shutil
+        shutil.rmtree(self.agy_folder)
+        self.git(self.owner, 'worktree', 'add', '-q', '--detach', str(self.agy_folder),
+                 'origin/main')
+        refused = self.bridge('agy', '--brief', str(self.brief))
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn('a worktree of another checkout', refused.stderr)
+        self.git(self.owner, 'worktree', 'remove', '--force', str(self.agy_folder))
+        refused = self.bridge('agy', '--brief', str(self.brief))
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("agy's folder, ~/code/brickson-agy, is missing", refused.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_agy_job_reads_refusals_from_the_stream_not_the_exit(self):
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook()
-        result = self.bridge('agy', '--brief', str(self.brief))
-        self.assertEqual(result.returncode, 0, result.stderr)
+        # agy 1.5.25 exits 0 after the guard refuses a step: only the stream
+        # says so, and the job is not ok.
+        result = self.bridge('agy', '--brief', str(self.brief), env={'STUB_MODE': 'blocked'})
+        self.assertEqual(result.returncode, 1, result.stderr)
         [call] = self.calls()
         self.assertEqual(Path(call['cwd']).resolve(), self.agy_folder.resolve())
         self.assertTrue(call['stdin_closed'])
@@ -574,6 +841,8 @@ class BridgeTests(unittest.TestCase):
         out = self.job_folder(result)
         summary = json.loads((out / 'summary.json').read_text())
         self.assertEqual(summary['agy_status'], 'SUCCESS')
+        self.assertEqual(summary['exit_code'], 0)
+        self.assertEqual((summary['outcome'], summary['ok']), ('refused', False))
         self.assertEqual(summary['tool_steps'], 2)
         self.assertEqual(len(summary['refusals']), 1)
         self.assertIn('denied by pre-tool hook', summary['refusals'][0])
@@ -770,8 +1039,7 @@ class BridgeTests(unittest.TestCase):
         self.git(self.owner, 'worktree', 'add', '-q', '-b', 'claude/other', str(other), 'origin/main')
         first = self.bridge('codex', '--brief', str(self.brief), '--background')
         second = self.bridge('codex', '--brief', str(self.brief), '--background', '--worktree', str(other))
-        logs = [line.split(' printed in ')[1].split('. Read')[0]
-                for line in (first.stdout, second.stdout)]
+        logs = [line.split('(its log: ')[1].split(')')[0] for line in (first.stdout, second.stdout)]
         self.assertEqual(len(set(logs)), 2, logs)
         jobs = [self.worktree / 'build' / 'agent-bridge', other / 'build' / 'agent-bridge']
         for _ in range(60):
@@ -861,13 +1129,35 @@ class BridgeTests(unittest.TestCase):
         self.assertTrue(env['BRICKSON_BRIDGE_JOB'])
 
     def test_an_agent_that_cannot_start_still_ends_with_done(self):
-        (self.bin / 'codex').unlink()
-        result = self.bridge('codex', '--brief', str(self.brief),
-                             env={'PATH': f'{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin'})
+        # Gone before the job: its checks find it, and nothing is made.
+        os.rename(self.bin / 'codex', self.bin / 'codex-away')
+        refused = self.bridge('codex', '--brief', str(self.brief),
+                              env={'PATH': f'{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin'})
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn('codex is not installed', refused.stderr)
+        self.assertFalse((self.worktree / 'build' / 'agent-bridge').exists())
+        os.rename(self.bin / 'codex-away', self.bin / 'codex')
+        # Gone between the checks and the job: the job still ends with done.
+        driver = Path(self.temp.name) / 'driver-gone.py'
+        driver.write_text(
+            'import importlib.util, sys\n'
+            'spec = importlib.util.spec_from_file_location("bridge", sys.argv[1])\n'
+            'bridge = importlib.util.module_from_spec(spec)\n'
+            'spec.loader.exec_module(bridge)\n'
+            'original = bridge.run\n'
+            'def gone(command, *rest):\n'
+            '    return original(["codex-not-here", *command[1:]], *rest)\n'
+            'bridge.run = gone\n'
+            'sys.exit(bridge.main(sys.argv[2:]))\n')
+        result = subprocess.run([sys.executable, str(driver), str(BRIDGE), 'codex', '--model',
+                                 'gpt-stub', '--brief', str(self.brief)], capture_output=True,
+                                text=True, cwd=str(self.worktree), timeout=120,
+                                env={**os.environ, **self.env})
         self.assertEqual(result.returncode, 1, result.stderr)
         out = self.job_folder(result)
         self.assertEqual((out / 'done').read_text(), 'failed (exit 127)\n')
-        self.assertIn('could not start codex', (out / 'stderr.txt').read_text())
+        self.assertIn('could not start codex-not-here', (out / 'stderr.txt').read_text())
+        self.assertEqual(self.summary(result)['outcome'], 'failed')
 
     def test_a_missing_brief_changes_nothing(self):
         self.install_codex_hook()
@@ -1048,14 +1338,12 @@ class BridgeTests(unittest.TestCase):
 
     def test_a_bridge_told_to_stop_stops_its_agent_first(self):
         import signal
-        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--brief', str(self.brief)],
+        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
+                                   '--brief', str(self.brief)],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                   env={**os.environ, **self.env, 'STUB_MODE': 'spawn'},
                                   cwd=str(self.worktree))
-        for _ in range(100):  # until the stand-in has started
-            if self.log.exists():
-                break
-            time.sleep(0.1)
+        self.wait_for_job_call()
         time.sleep(0.5)
         bridge.send_signal(signal.SIGTERM)
         stdout, _ = bridge.communicate(timeout=60)
@@ -1102,7 +1390,11 @@ class BridgeTests(unittest.TestCase):
             with self.subTest(case):
                 result, folder, out, summary = self.codex_write(f'message-{number}',
                                                                 STUB_ANSWER=answer)
-                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertEqual(result.returncode, 1 if case == 'nothing' else 0,
+                                 result.stderr + result.stdout)
+                self.assertEqual(summary['outcome'],
+                                 'empty-answer' if case == 'nothing' else 'finished')
+                self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
                 message = self.git_out(folder, 'log', '-1', '--format=%B').decode().strip()
                 lines = message.splitlines()
                 self.assertLessEqual(len(lines[0]), 72)
@@ -1229,7 +1521,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(git_env['GIT_CONFIG_KEY_0'], 'brickson.inherited')
         self.assertEqual(git_env['GIT_CONFIG_VALUE_0'], 'kept')
         self.assertEqual(git_env['GIT_CONFIG_KEY_1'], 'remote.origin.pushurl')
-        self.assertEqual(git_env['GIT_CONFIG_COUNT'], '6')
+        self.assertEqual(git_env['GIT_CONFIG_COUNT'], '8')
 
     def test_nothing_is_committed_without_a_private_list(self):
         (self.home / '.config' / 'brickson' / 'private-words.txt').unlink()
@@ -1310,7 +1602,8 @@ class BridgeTests(unittest.TestCase):
         self.install_codex_hook()
         began = time.monotonic()
         bridge = subprocess.Popen([sys.executable, str(copy / 'agent-bridge.py'), 'codex',
-                                   '--brief', str(self.brief), '--write', '--branch', 'stop'],
+                                   '--model', 'gpt-stub', '--brief', str(self.brief), '--write',
+                                   '--branch', 'stop'],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                   env={**os.environ, **self.env, 'STUB_MODE': 'work',
                                        'CHECK_STARTED': str(started)},
@@ -1407,15 +1700,13 @@ class BridgeTests(unittest.TestCase):
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook()
         installed = self.guard_code()
-        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'agy', '--brief', str(self.brief)],
+        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'agy', '--model',
+                                   'gemini-4-neon-high', '--brief', str(self.brief)],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                   env={**os.environ, **self.env, 'STUB_MODE': 'guardcode spawn',
                                        'STUB_GUARD': 'edit'},
                                   cwd=str(self.worktree))
-        for _ in range(100):  # until the stand-in has started
-            if self.log.exists():
-                break
-            time.sleep(0.1)
+        self.wait_for_job_call()
         time.sleep(0.5)
         bridge.send_signal(signal.SIGTERM)
         stdout, _ = bridge.communicate(timeout=60)
@@ -1440,8 +1731,8 @@ class BridgeTests(unittest.TestCase):
                 outside = Path(self.temp.name) / f'outside-stop-{number}'
                 outside.mkdir()
                 result = subprocess.run(
-                    [sys.executable, str(driver), str(BRIDGE), str(int(sig)), 'agy', '--brief',
-                     str(self.brief)], capture_output=True, text=True, cwd=str(self.worktree),
+                    [sys.executable, str(driver), str(BRIDGE), str(int(sig)), 'agy', '--model',
+                     'gemini-4-neon-high', '--brief', str(self.brief)], capture_output=True, text=True, cwd=str(self.worktree),
                     timeout=120, env={**os.environ, **self.env,
                                       'STUB_MODE': 'guardcode plantpyc unhook',
                                       'STUB_GUARD': 'edit', 'STUB_UNHOOK': 'matcher',
@@ -1550,8 +1841,8 @@ class BridgeTests(unittest.TestCase):
             with self.subTest(sig.name):
                 self.install_codex_hook()
                 result = subprocess.run(
-                    [sys.executable, str(driver), str(BRIDGE), str(int(sig)), 'codex', '--brief',
-                     str(self.brief), '--write', '--branch', f'late-{number}'],
+                    [sys.executable, str(driver), str(BRIDGE), str(int(sig)), 'codex', '--model',
+                     'gpt-stub', '--brief', str(self.brief), '--write', '--branch', f'late-{number}'],
                     capture_output=True, text=True, cwd=str(self.worktree), timeout=120,
                     env={**os.environ, **self.env, 'STUB_MODE': 'work'})
                 self.assertEqual(result.returncode, 1, result.stderr)
@@ -1592,8 +1883,8 @@ class BridgeTests(unittest.TestCase):
             self.install_codex_hook()
             result = subprocess.run(
                 [sys.executable, str(self.stop_inside('privacy_check')), str(BRIDGE),
-                 str(int(signal.SIGTERM)), 'codex', '--brief', str(self.brief), '--write',
-                 '--branch', 'noreset-stop'],
+                 str(int(signal.SIGTERM)), 'codex', '--model', 'gpt-stub', '--brief',
+                 str(self.brief), '--write', '--branch', 'noreset-stop'],
                 capture_output=True, text=True, cwd=str(self.worktree), timeout=120,
                 env={**os.environ, **self.env, 'STUB_MODE': 'work'})
             out = self.job_folder(result)
@@ -1747,8 +2038,8 @@ class BridgeTests(unittest.TestCase):
         # vouch for (CodeRabbit, on #108).
         result, folder, out, summary = self.codex_write('unreadable', mode='work badindex')
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
-        self.assertTrue(summary['status'].startswith('finished, but its work is not committed'),
-                        summary['status'])
+        self.assertEqual(summary['outcome'], 'unreadable')
+        self.assertIn('finished, but its work is not committed', summary['status'])
         self.assertTrue(summary['bridge_commit'].startswith('not committed: '), summary)
         self.assertIn('index', summary['status'])
         self.assertIn('could not read the checkout after the job', summary['status'])
@@ -1795,15 +2086,15 @@ class BridgeTests(unittest.TestCase):
         # a caller waiting for done waited for ever (CodeRabbit, on #108).
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook()
-        shared = Path(self.git_out(self.owner, 'rev-parse', '--path-format=absolute',
-                                   '--git-common-dir').decode().strip()) / 'config'
-        good = shared.read_bytes()
         installed = self.guard_code()
         for agent, args, mode in (('agy', [], 'badconfig'),
                                   ('agy', [], 'badconfig fail'),
                                   ('codex', ['--write', '--branch', 'broken'], 'work badconfig')):
             with self.subTest(agent=agent, mode=mode):
-                self.install_codex_hook()
+                shared = Path(self.git_out(self.agy_folder if agent == 'agy' else self.owner,
+                                           'rev-parse', '--path-format=absolute',
+                                           '--git-common-dir').decode().strip()) / 'config'
+                good = shared.read_bytes()
                 result = self.bridge(agent, '--brief', str(self.brief), *args,
                                      env={'STUB_MODE': mode})
                 broken = shared.read_bytes()
@@ -1821,13 +2112,13 @@ class BridgeTests(unittest.TestCase):
                     # How the agent ended comes first, then what went wrong.
                     self.assertEqual(summary['status'].startswith('failed (exit 3); '),
                                      'fail' in mode, summary['status'])
+                    self.assertEqual(summary['outcome'], 'guard-changed')
                     self.assertIn("could not check whether the job's commits change the guard's "
                                   'code', summary['status'])
                     self.assertIn('could not be read', summary['guard_code'])
                     self.assertEqual(self.guard_code(), installed)
                 else:
-                    self.assertTrue(summary['status'].startswith(
-                        'finished, but its work is not committed'), summary['status'])
+                    self.assertIn('finished, but its work is not committed', summary['status'])
                     self.assertTrue(summary['bridge_commit'].startswith('not committed: '),
                                     summary)
                     folder = self.home / 'code' / 'brickson-codex-broken'
@@ -1836,12 +2127,344 @@ class BridgeTests(unittest.TestCase):
                                      self.git_out(folder, 'rev-parse', 'origin/main'))
 
     def test_status_names_what_is_installed(self):
-        self.point_agy_at(self.agy_folder)
         result = self.bridge('status')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('codex guard hook: missing', result.stdout)
-        self.assertIn('agy project folders: ~/code/brickson-antigravity', result.stdout)
+        for line in ('codex: codex-cli stub',
+                     'codex sign-in: signed in',
+                     'codex models: gpt-stub (low, medium, high; default medium)',
+                     'codex MCP servers (off in every job unless its brief names them): '
+                     'xcode, playwright',
+                     'codex guard hook: ~/.codex/hooks/brickson_guard_adapter.py; refuses '
+                     '`git add -A` when asked',
+                     'agy: stub 1.0',
+                     'agy sign-in and quota: signed in; Gemini Models: weekly 50% left',
+                     'agy models: gemini-4-neon-high, gemini-4-neon-low, '
+                     'gemini-pro-orchestrator-neon, claude-sonnet-5-5-high',
+                     'agy folder: ~/code/brickson-agy, main, clean',
+                     'agy guard hook: NOT READY:',
+                     'agy project: none yet',
+                     'recent jobs: none'):
+            self.assertIn(line, result.stdout)
+        # Not signed in, a hook that lets the canary through, a project:
+        # each line says so, and the rest still run.
+        self.install_agy_hook()
+        self.point_agy_at(self.agy_folder)
+        self.install_codex_hook(adapter='import sys\nsys.stdin.read()\n')
+        result = self.bridge('status', env={'STUB_MODE': 'codexout agyout'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for line in ('codex sign-in: NOT READY: Codex is not signed in (Not logged in)',
+                     'codex guard hook: NOT READY: the guard hook did not refuse `git add -A`',
+                     'agy sign-in and quota: NOT READY: agy is not signed in',
+                     'agy guard hook: installed exactly; refuses `git add -A` when asked',
+                     'agy project: stub-project'):
+            self.assertIn(line, result.stdout)
+        # Asked about sign-in, agy is never run in a way that signs in.
+        self.assertNotIn('-p', [part for call in self.calls(every=True) for part in call['argv']])
 
+
+    # Briefs, models and checks before a job ----------------------------------
+
+    def refused_before_anything(self, result, words):
+        """A job the bridge refused before it made anything or ran an agent."""
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(words, result.stderr)
+        self.assertNotIn('Job folder', result.stdout)
+        self.assertEqual(self.calls(), [])
+        for folder in (self.worktree, self.agy_folder):
+            self.assertFalse((folder / 'build' / 'agent-bridge').exists())
+
+    def test_a_brief_can_name_its_model_and_effort(self):
+        self.brief.write_text('---\nmodel: gpt-stub\neffort: high\n---\nList the files.\n')
+        result = self.bridge('codex', '--brief', str(self.brief), model=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [call] = self.calls()
+        self.assertIn('model_reasoning_effort="high"', call['argv'])
+        self.assertEqual(call['argv'][call['argv'].index('-m') + 1], 'gpt-stub')
+        prompt = call['argv'][-1]
+        self.assertIn('List the files.', prompt)
+        self.assertNotIn('model: gpt-stub', prompt)  # the front matter is the bridge's
+        summary = self.summary(result)
+        self.assertEqual((summary['effort_asked'], summary['effort_ran']), ('high', 'high'))
+
+    def test_a_brief_the_bridge_cannot_follow_exactly_is_refused(self):
+        cases = [
+            ('flag and brief disagree', '---\nmodel: gpt-other\n---\nJob.\n'.encode(),
+             ['--model', 'gpt-stub'], 'disagree'),
+            ('an unknown key', b'---\nmodle: gpt-stub\n---\nJob.\n', [],
+             'a line the bridge does not know'),
+            ('a key twice', b'---\neffort: low\neffort: high\n---\nJob.\n', [], 'names effort twice'),
+            ('never closed', b'---\nmodel: gpt-stub\nJob.\n', [], 'never closes it'),
+            ('no job', b'---\nmodel: gpt-stub\n---\n\n', [], 'holds no job'),
+            ('not UTF-8', b'Job \xff\xfe.\n', [], 'not UTF-8'),
+            ('too long', b'x' * (64 * 1024 + 1), [], 'over the bridge\'s 65,536: it is never cut'),
+            ('no model', b'Job.\n', [], 'name the model for this Codex job'),
+            ('a model Codex does not offer', b'Job.\n', ['--model', 'gpt-nope'],
+             "Codex does not offer 'gpt-nope' now; it offers gpt-stub"),
+            ('a hidden model', b'Job.\n', ['--model', 'gpt-hidden'], 'does not offer'),
+            ('an effort the model does not take', b'Job.\n', ['--model', 'gpt-stub', '--effort',
+                                                             'max'], 'does not take effort'),
+            ('a server Codex does not have', b'---\nmcp: gmail\n---\nJob.\n',
+             ['--model', 'gpt-stub'], 'MCP servers Codex does not have (gmail)')]
+        for case, text, flags, words in cases:
+            with self.subTest(case):
+                self.brief.write_bytes(text)
+                self.refused_before_anything(
+                    self.bridge('codex', '--brief', str(self.brief), *flags, model=False), words)
+        with self.subTest('MCP servers in an agy brief'):
+            self.brief.write_text('---\nmcp: xcode\n---\nJob.\n')
+            self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
+                                         'only a Codex job can name MCP servers')
+        with self.subTest('a server name -c cannot carry'):
+            self.brief.write_text('Job.\n')
+            result = self.bridge('codex', '--brief', str(self.brief), '--mcp', 'a.b')
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('is not a server name', result.stderr)
+            self.assertEqual(self.calls(), [])
+
+    def test_agy_takes_its_effort_in_the_models_name(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        for case, flags, words in (
+                ('no model', [], 'name the model for this agy job'),
+                ('an Orchestrator effort', ['--model', 'gemini-pro-orchestrator-neon', '--effort',
+                                            'high'], 'takes no effort'),
+                ('an effort that disagrees', ['--model', 'gemini-4-neon-high', '--effort', 'low'],
+                 'runs at effort high, not low'),
+                ('a model agy does not offer', ['--model', 'gemini-4-neon', '--effort', 'xhigh'],
+                 "agy does not offer 'gemini-4-neon' now")):
+            with self.subTest(case):
+                self.refused_before_anything(
+                    self.bridge('agy', '--brief', str(self.brief), *flags, model=False), words)
+        # A family and an effort pick the model that names both.
+        result = self.bridge('agy', '--brief', str(self.brief), '--model', 'gemini-4-neon',
+                             '--effort', 'low', model=False)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = self.calls()
+        self.assertEqual(call['argv'][call['argv'].index('--model') + 1], 'gemini-4-neon-low')
+        self.assertNotIn('--effort', call['argv'])
+        summary = self.summary(result)
+        self.assertEqual((summary['model_asked'], summary['effort_asked']),
+                         ('gemini-4-neon-low', 'low'))
+        self.assertEqual(summary['models_ran'], ['gemini-4-neon-low'])
+        self.assertEqual(summary['model_name'], 'Gemini 4 Neon (Low)')
+
+    def test_the_orchestrator_records_the_models_it_ran(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        result = self.bridge('agy', '--brief', str(self.brief), '--model',
+                             'gemini-pro-orchestrator-neon', model=False)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'finished')
+        self.assertIsNone(summary['effort_asked'])
+        self.assertEqual(summary['models_ran'], ['gemini-4-neon-high', 'gemini-4-hydrogen-high'])
+
+    def test_codex_needs_its_sign_in_and_a_guard_that_refuses(self):
+        with self.subTest('not signed in'):
+            self.refused_before_anything(
+                self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': 'codexout'}),
+                'Codex is not signed in (Not logged in): sign in with `codex login`')
+        with self.subTest('a guard that lets the canary through'):
+            self.install_codex_hook(adapter='import sys\nsys.stdin.read()\n')
+            self.refused_before_anything(
+                self.bridge('codex', '--brief', str(self.brief)),
+                'did not refuse `git add -A` when asked directly')
+        with self.subTest('a guard that cannot run'):
+            self.install_codex_hook(adapter='this is not python\n')
+            self.refused_before_anything(self.bridge('codex-review'), 'did not refuse')
+
+    def test_agy_is_asked_about_its_sign_in_without_starting_one(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        result = self.bridge('agy', '--brief', str(self.brief), env={'STUB_MODE': 'agyout'})
+        self.refused_before_anything(result, 'agy is not signed in: on the Mac, run `agy`')
+        # Only `agy usage --json`, which never opens a browser, was run.
+        self.assertEqual([call['argv'] for call in self.calls(every=True)], [['usage', '--json']])
+        self.log.unlink()
+        self.refused_before_anything(
+            self.bridge('agy', '--brief', str(self.brief), env={'STUB_MODE': 'agyquota'}),
+            "agy's Weekly Limit Remaining for Gemini Models is used up (it resets "
+            '2026-12-14T09:08:59Z)')
+
+    def test_what_codex_reports_decides_the_outcome(self):
+        cases = [('', 'finished', 0, None),
+                 ('401', 'not-signed-in', 1, 'Codex was not signed in (401 Unauthorized)'),
+                 ('codexquota', 'quota-exhausted', 1, "Codex's usage limit was reached (resets "
+                                                      '2030-03-17 17:46 UTC)'),
+                 ('connectors', 'connectors-on', 1, 'offered tools the job turned off (mcp__gmail)'),
+                 ('norecord', 'model-not-confirmed', 1, 'which model ran is not confirmed'),
+                 ('wrongmodel', 'model-not-confirmed', 1,
+                  "Codex's record says gpt-other at medium ran, not gpt-stub at medium"),
+                 ('unsafe', 'unsafe-settings', 1, 'Codex ran with sandbox workspace-write'),
+                 ('empty', 'empty-answer', 1, 'Codex ended without a final message'),
+                 ('blocked', 'refused', 1, "the guard refused 1 of Codex's steps"),
+                 ('fail', 'failed', 1, 'failed (exit 3)')]
+        for mode, outcome, code, words in cases:
+            with self.subTest(mode or 'finished'):
+                result = self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': mode})
+                self.assertEqual(result.returncode, code, result.stderr + result.stdout)
+                summary = self.summary(result)
+                self.assertEqual((summary['outcome'], summary['ok']), (outcome, code == 0),
+                                 summary['status'])
+                if words:
+                    self.assertIn(words, summary['status'])
+                self.assertEqual((self.job_folder(result) / 'done').read_text(),
+                                 summary['status'] + '\n')
+
+    def test_a_codex_job_keeps_only_the_servers_its_brief_names(self):
+        self.brief.write_text('---\nmcp: xcode\n---\nBuild it.\n')
+        result = self.bridge('codex', '--brief', str(self.brief),
+                             env={'STUB_GROUPS': 'mcp__xcode'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = self.calls()
+        self.assertEqual(call['argv'][1:-1].count('mcp_servers.xcode.enabled=false'), 0)
+        self.assertIn('mcp_servers.playwright.enabled=false', call['argv'])
+        self.assertIn('and only these MCP servers: xcode', call['argv'][-1])
+        summary = self.summary(result)
+        self.assertEqual((summary['mcp_servers'], summary['tool_groups']), (['xcode'], ['mcp__xcode']))
+        # A server it did not name is a problem.
+        result = self.bridge('codex', '--brief', str(self.brief),
+                             env={'STUB_GROUPS': 'mcp__xcode,mcp__playwright'})
+        self.assertEqual(self.summary(result)['outcome'], 'connectors-on')
+
+    def test_what_agy_reports_decides_the_outcome(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        cases = [('', 'finished', 0, None),
+                 ('denied', 'ended-by-permission', 1, 'asked for a permission nobody can give'),
+                 ('nothink', 'no-thinking', 1, 'gemini-4-neon-high used no thinking tokens'),
+                 ('agyerror', 'quota-exhausted', 1, 'RESOURCE_EXHAUSTED: quota exceeded'),
+                 ('mcp', 'connectors-on', 1, 'agy ran 1 MCP tool calls'),
+                 ('unsafe', 'unsafe-settings', 1, 'permission mode request-review'),
+                 ('notranscript', 'model-not-confirmed', 1, "agy's transcript of the conversation "
+                                                            'was not found'),
+                 ('othermodel', 'model-not-confirmed', 1, 'gemini-4-neon-low ran, not '
+                                                          'gemini-4-neon-high alone'),
+                 ('empty', 'empty-answer', 1, 'agy ended without a final message'),
+                 ('blocked', 'refused', 1, 'the guard or a permission refused 1')]
+        for mode, outcome, code, words in cases:
+            with self.subTest(mode or 'finished'):
+                result = self.bridge('agy', '--brief', str(self.brief), env={'STUB_MODE': mode})
+                self.assertEqual(result.returncode, code, result.stderr + result.stdout)
+                summary = self.summary(result)
+                self.assertEqual((summary['outcome'], summary['ok']), (outcome, code == 0),
+                                 summary['status'])
+                if words:
+                    self.assertIn(words, summary['status'])
+                if mode == 'agyerror':  # a failure says nothing more about thinking or answers
+                    self.assertNotIn('thinking', summary['status'])
+                    self.assertNotIn('final message', summary['status'])
+
+    def test_agy_gets_this_jobs_permissions_and_never_credits(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        folder = str(self.agy_folder.resolve())
+        for write in (False, True):
+            with self.subTest(write=write):
+                result = self.bridge('agy', '--brief', str(self.brief),
+                                     *(['--write', '--branch', 'perms'] if write else []))
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                argv = self.calls()[-1]['argv']
+                settings = json.loads(argv[argv.index('--settings') + 1])
+                deny = ['mcp(*)', 'execute_url(*)', 'download_url(*)']
+                self.assertEqual(settings, {
+                    'agentMode': 'accept-edits' if write else '',
+                    'toolPermission': 'proceed-in-sandbox', 'enableTerminalSandbox': True,
+                    'useG1Credits': False, 'permissions': {
+                        'allow': ['read_url(developer.apple.com)'], 'ask': [],
+                        'deny': deny if write else deny + [f'write_file({folder})']}})
+                self.assertEqual(self.summary(result)['settings'], settings)
+                self.assertEqual(argv[argv.index('--print-timeout') + 1], '1800s')
+                self.assertEqual(argv[argv.index('--output-format') + 1], 'stream-json')
+
+    def test_a_read_only_agy_job_runs_at_the_latest_main(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        seed = Path(self.temp.name).resolve() / 'seed'
+        (seed / 'docs' / 'later.md').write_text('later\n')
+        env = {**os.environ, **self.env}
+        for args in (['add', 'docs/later.md'], ['commit', '-q', '-m', 'later'],
+                     ['push', '-q', 'origin', 'main']):
+            subprocess.run(['git', '-C', str(seed), *args], check=True, env=env, capture_output=True)
+        latest = self.git_out(seed, 'rev-parse', 'HEAD')
+        result = self.bridge('agy', '--brief', str(self.brief))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(self.git_out(self.agy_folder, 'rev-parse', 'HEAD'), latest)
+        self.assertEqual(self.git_out(self.agy_folder, 'branch', '--show-current'), b'')  # detached
+
+    def test_agys_commits_get_the_privacy_check(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'plain',
+                             env={'STUB_MODE': 'selfcommit'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        summary = self.summary(result)
+        self.assertEqual(summary['privacy_check'], 'passed')
+        self.assertEqual(summary['fetch'], 'git fetch ~/code/brickson-agy antigravity/plain')
+        self.assertEqual(len(summary['commits']), 1)
+        result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'private',
+                             env={'STUB_MODE': 'selfcommit', 'STUB_WORDS': 'Zorblatt'})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        summary = self.summary(result)
+        self.assertEqual((summary['outcome'], summary['privacy_check']), ('privacy-check', 'failed'))
+        self.assertIn('never push them as they are', summary['status'])
+        report = (self.job_folder(result) / 'privacy-check.txt').read_text()
+        self.assertNotIn('Zorblatt', report)  # it says where and what kind, never the words
+
+    def test_jobs_result_and_wait_read_a_jobs_folder(self):
+        finished = self.bridge('codex', '--brief', str(self.brief))
+        failed = self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': 'empty'})
+        good, bad = self.job_folder(finished), self.job_folder(failed)
+        listed = self.bridge('jobs')
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertIn(f'{good} (done: finished)', listed.stdout)
+        self.assertIn(f'{bad} (done: empty-answer)', listed.stdout)
+        for name, code in ((good.name, 0), (str(bad), 1)):
+            with self.subTest(name):
+                shown = self.bridge('result', name)
+                self.assertEqual(shown.returncode, code, shown.stderr)
+                self.assertIn('--- result.md ---', shown.stdout)
+                waited = self.bridge('wait', name, '--minutes', '0.05')
+                self.assertEqual(waited.returncode, code, waited.stderr)
+        self.assertIn('codex final answer', self.bridge('result', good.name).stdout)
+        missing = self.bridge('result', 'no-such-job')
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn('no job named no-such-job', missing.stderr)
+        too_long = self.bridge('wait', good.name, '--minutes', '50')
+        self.assertEqual(too_long.returncode, 2)
+        self.assertIn('at most 45', too_long.stderr)
+        # A job still running: result and wait say so, with exit 3.
+        started = self.bridge('codex', '--brief', str(self.brief), '--background',
+                              env={'STUB_MODE': 'sleep', 'STUB_SLEEP': '8'})
+        self.assertEqual(started.returncode, 0, started.stderr)
+        running = self.job_folder(started)
+        shown = self.bridge('result', running.name)
+        self.assertEqual(shown.returncode, 3, shown.stdout)
+        self.assertIn('running', shown.stdout)
+        began = time.monotonic()
+        waited = self.bridge('wait', running.name, '--minutes', '0.05')
+        self.assertEqual(waited.returncode, 3, waited.stdout)
+        self.assertLess(time.monotonic() - began, 15)
+        waited = self.bridge('wait', running.name, '--minutes', '1')
+        self.assertEqual(waited.returncode, 0, waited.stdout)
+        self.assertIn('"outcome": "finished"', waited.stdout)
+
+    def test_a_background_job_refused_by_its_checks_says_why_at_once(self):
+        result = self.bridge('codex', '--brief', str(self.brief), '--background',
+                             env={'STUB_MODE': 'codexout'})
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn('Codex is not signed in', result.stderr)
+        self.assertNotIn('Job folder', result.stdout)
+        self.assertEqual(self.calls(), [])
+        # One that starts prints its job folder before it ends.
+        result = self.bridge('codex', '--brief', str(self.brief), '--background',
+                             env={'STUB_MODE': 'sleep', 'STUB_SLEEP': '4'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = self.job_folder(result)
+        self.assertTrue(out.is_dir())
+        self.assertFalse((out / 'done').exists())
+        self.assertIn(f'wait {out}', result.stdout)
+        self.assertEqual(self.bridge('wait', str(out), '--minutes', '1').returncode, 0)
 
 if __name__ == '__main__':
     unittest.main()
