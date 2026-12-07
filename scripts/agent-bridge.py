@@ -1479,6 +1479,70 @@ def codex_record(thread):
     return found[-1] if found else None
 
 
+def codex_subagent_records(path, thread, most=20):
+    """The records of the subagent sessions a session started, and theirs
+    in turn, found in the same date's folder and the next by the parent's
+    id in their first line. Codex 0.174.0 runs `exec review` in a review
+    subagent's session: the turn, its tools and its refusals are there, not
+    in the session the events name."""
+    folders = [path.parent]
+    try:  # a session that crossed midnight goes on in the next day's folder
+        day = datetime.date(int(path.parent.parent.parent.name), int(path.parent.parent.name),
+                            int(path.parent.name)) + datetime.timedelta(days=1)
+        folders.append(path.parent.parent.parent.parent / f'{day:%Y}' / f'{day:%m}' / f'{day:%d}')
+    except ValueError:
+        pass
+    firsts = {}
+    for folder in folders:
+        for candidate in sorted(folder.glob('rollout-*.jsonl')) if folder.is_dir() else []:
+            try:
+                with open(candidate, errors='replace') as record:
+                    first = json.loads(record.readline() or 'null')
+            except (OSError, ValueError):
+                continue
+            meta = first.get('payload') if isinstance(first, dict) else None
+            if isinstance(meta, dict) and isinstance(meta.get('parent_thread_id'), str):
+                firsts[candidate] = (meta['parent_thread_id'], meta.get('id'))
+    found, parents = [], [thread]
+    while parents and len(found) < most:
+        parent = parents.pop(0)
+        for candidate, (named, child) in sorted(firsts.items()):
+            if named == parent and candidate not in found and len(found) < most:
+                found.append(candidate)
+                if isinstance(child, str):
+                    parents.append(child)
+    return found
+
+
+def read_codex_records(path, thread):
+    """read_codex_record for a session and every subagent session it
+    started, as one record: tool calls, tool groups and refusals from all
+    of them, and the model, effort, sandbox, network and approvals their
+    turns agree on; where two turns disagree, the field names every value
+    (`several (a, b)`), which no job asked for."""
+    children = codex_subagent_records(path, thread)
+    records = [record for record in [read_codex_record(path)] + [read_codex_record(child)
+                                                                 for child in children]
+               if record is not None]
+    if not records:
+        return None
+    merged = dict(records[0])
+    turns = [record for record in records if record['turn']]
+    for key in ('model', 'effort', 'sandbox', 'network', 'approval'):
+        values = list(dict.fromkeys(record[key] for record in turns))
+        merged[key] = (values[0] if len(values) == 1 else None if not values
+                       else f'several ({", ".join(map(str, values))})')
+    merged['turn'] = bool(turns)
+    merged['tool_calls'] = sum(record['tool_calls'] for record in records)
+    merged['tool_groups'] = list(dict.fromkeys(group for record in records
+                                               for group in record['tool_groups']))
+    merged['refusals'] = [refusal for record in records for refusal in record['refusals']]
+    merged['limits'] = next((record['limits'] for record in reversed(records)
+                             if record['limits']), None)
+    merged['subagent_records'] = [home_path(child) for child in children]
+    return merged
+
+
 def read_codex_record(path):
     """What Codex's own record (path, from codex_record) says ran: the model, effort, sandbox and
     approval policy of its first turn; how many tools it called, counting
@@ -1486,7 +1550,7 @@ def read_codex_record(path):
     the MCP and connector tool groups it was offered; the calls the guard
     refused, from their outputs; and its last usage limits."""
     found = {'model': None, 'effort': None, 'sandbox': None, 'network': None, 'approval': None,
-             'tool_calls': 0, 'tool_groups': [], 'refusals': [], 'limits': None}
+             'turn': False, 'tool_calls': 0, 'tool_groups': [], 'refusals': [], 'limits': None}
     if path is None or not path.is_file():
         return None
     for line in read_answer(path).splitlines():
@@ -1497,7 +1561,8 @@ def read_codex_record(path):
         if not isinstance(entry, dict) or not isinstance(entry.get('payload'), dict):
             continue
         kind, payload = entry.get('type'), entry['payload']
-        if kind == 'turn_context' and found['model'] is None:
+        if kind == 'turn_context' and not found['turn']:
+            found['turn'] = True
             found['model'], found['effort'] = payload.get('model'), payload.get('effort')
             sandbox = payload.get('sandbox_policy')
             found['sandbox'] = sandbox.get('type') if isinstance(sandbox, dict) else sandbox
@@ -1552,7 +1617,7 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
         problems.append(('model-not-confirmed', 'Codex\'s own record of the session was not found, '
                                                 'so which model ran is not confirmed'))
     elif record is not None:
-        extra.update({'record': home_path(path),
+        extra.update({'record': home_path(path), 'subagent_records': record['subagent_records'],
                       'tool_calls': record['tool_calls'], 'tool_groups': record['tool_groups'],
                       'sandbox_ran': record['sandbox'], 'usage_limits': limits or None})
         if (record['model'], record['effort']) != (model, effort):
@@ -1795,7 +1860,7 @@ def codex_results(args, out, model, effort, sandbox, final, code):
     job's problems."""
     stream = read_codex_stream(out / 'output.txt')
     path = codex_record(stream['thread'])
-    record = read_codex_record(path) if path else None
+    record = read_codex_records(path, stream['thread']) if path else None
     # Codex's record holds each refused call's output, once. Codex's own log
     # line on stderr, whose form is its internal business, counts only when
     # the record has none.

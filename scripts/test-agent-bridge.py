@@ -354,8 +354,28 @@ if entry['tool'] == 'codex':
             'limit_id': 'codex', 'primary': {'used_percent': 100.0 if 'codexquota' in mode else 12.0,
                                              'window_minutes': 300, 'resets_at': 1900000000},
             'rate_limit_reached_type': 'primary' if 'codexquota' in mode else None}}})
-        with open(os.path.join(folder, f'rollout-2026-12-07T10-00-00-{thread}.jsonl'), 'w') as record:
-            record.write(''.join(json.dumps(line) + '\n' for line in lines))
+        records = {thread: lines}
+        if args[:2] == ['exec', 'review'] or 'subagent' in mode:
+            # As codex-cli 0.174.0 records `exec review`: the session the
+            # events name holds no turn, and a review subagent's session,
+            # naming it as its parent, holds the turn, its tools and its
+            # refusals. In 'subagent' mode an exec job has both, and the
+            # subagent ran another model.
+            child = lines[0:1] + lines[1:]
+            child[0] = {'type': 'session_meta', 'payload': {
+                'id': thread[:-4] + 'beef', 'parent_thread_id': thread,
+                'source': {'subagent': 'review'}}}
+            if 'subagent' in mode:
+                child[1] = {'type': 'turn_context', 'payload': {
+                    **child[1]['payload'], 'model': 'gpt-subagent'}}
+            else:
+                lines = [lines[0], {'type': 'event_msg', 'payload': {
+                    'type': 'thread_settings_applied', 'thread_settings': {'model': opt('-m')}}},
+                    lines[-1]]
+            records = {thread: lines, child[0]['payload']['id']: child}
+        for name, entries in records.items():
+            with open(os.path.join(folder, f'rollout-2026-12-07T10-00-00-{name}.jsonl'), 'w') as record:
+                record.write(''.join(json.dumps(line) + '\n' for line in entries))
     if 'codexquota' in mode:
         print(json.dumps({'type': 'error', 'message': "You've hit your usage limit."}))
         print(json.dumps({'type': 'turn.failed', 'error': {'message': "You've hit your usage limit."}}))
@@ -819,9 +839,20 @@ class BridgeTests(unittest.TestCase):
                                 '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"',
                                 '--json', '-o', argv[-1]])
         self.assertTrue(call['stdin_closed'])
-        self.assertEqual(self.summary(result)['outcome'], 'finished')
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'finished', summary['status'])
+        # Codex records a review in a subagent's session: what ran is read there.
+        self.assertEqual((summary['model_ran'], summary['effort_ran'], summary['sandbox_ran']),
+                         ('gpt-stub', 'medium', 'read-only'))
+        self.assertEqual(len(summary['subagent_records']), 1)
         self.assertEqual((self.job_folder(result) / 'result.md').read_text(),
                          'No P0 or P1 findings.\n')
+        # A refusal in the subagent's session counts.
+        result = self.bridge('codex-review', env={'STUB_MODE': 'blocked quiet'})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'refused', summary['status'])
+        self.assertEqual(len(summary['refusals']), 1, summary['refusals'])
 
     # agy -----------------------------------------------------------------------
 
@@ -2516,6 +2547,8 @@ class BridgeTests(unittest.TestCase):
                  ('wrongmodel', 'model-not-confirmed', 1,
                   "Codex's record says gpt-other at medium ran, not gpt-stub at medium"),
                  ('unsafe', 'unsafe-settings', 1, 'Codex ran with sandbox workspace-write'),
+                 ('subagent', 'model-not-confirmed', 1,
+                  "Codex's record says several (gpt-stub, gpt-subagent) at medium ran"),
                  ('empty', 'empty-answer', 1, 'Codex ended without a final message'),
                  ('blocked', 'refused', 1, "the guard refused 1 of Codex's steps"),
                  ('fail', 'failed', 1, 'failed (exit 3)')]
