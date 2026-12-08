@@ -8505,7 +8505,12 @@ it.
   be printed (its output closed) is listed already, and `jobs` lists it
   as one whose folder is gone (removed after the job, or taken back),
   over a mark in the list for this case alone, since the job's own
-  refusal already said it could not start. From the
+  refusal already said it could not start. Taking it back frees its
+  folder's name, so a job of its kind started in the same second gets
+  the same folder: `jobs` lists each folder once, as the latest job
+  started there (as `result` and `wait` already read it), over listing
+  every entry, which showed the earlier one as killed beside the job
+  running there. From the
   review before the last push: a new
   worktree's branch is made first and the worktree then, each taken back
   on its own, over `git worktree add -b`, which keeps the branch it made

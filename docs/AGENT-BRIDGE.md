@@ -193,7 +193,9 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   closed, is listed already; it is taken back too, ends with exit 2 even
   when its errors cannot be shown either, and `jobs` lists it as one
   whose folder is gone, as it lists a job whose folder was removed after
-  it ended. With `--background` the job's own output is its log, so a
+  it ended. A job of its kind started in the same second gets that
+  folder's name again, and `jobs` then lists the folder once, as that
+  later job. With `--background` the job's own output is its log, so a
   job set up runs on: the command that started it exits 0 and, where
   it can, says the folder could not be printed and that `jobs` lists
   it.)

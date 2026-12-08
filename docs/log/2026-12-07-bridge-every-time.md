@@ -506,7 +506,9 @@ agent starts.
 - The owner's extra push, for the reviews of the final push: `232d4f5`
   (main, after #139), `59e842f` (the fixes and their tests), `e5dbff6`
   (what the review made before the push, and the two checks of it,
-  found, with their tests), and the commit that adds this line.
+  found, with their tests), `95e71a5` (these documents), `2146296` (a
+  job folder made again in the same second, listed once, found from
+  the real runs' list of jobs), and the commit that adds this line.
 
 ## Verified
 
@@ -706,17 +708,20 @@ job on `68b8b1e`.
   with the bridge suite (122 tests) taking 273 seconds. Two iPhone UI
   jobs got no runner the first time ("not acquired by Runner of type
   hosted") and passed when run once more.
-- Each new test failed before its fix. Where the code was already right,
-  a copy of the bridge that breaks it fails the test: 29 such copies,
-  each caught. `scripts/test-agent-bridge.py` (142 tests) passes under
-  `/usr/bin/python3` in 331 seconds on the Mac, and under the newest
-  Python in 286; the other seven suites pass.
+- 19 of the 21 new tests failed before their fix. Of the other two,
+  one passed before it and one has no run kept from before it; copies
+  of the bridge that break what they check fail both. 29 such copies,
+  each with one of these fixes taken out or one of their rules broken,
+  each failed a test. `scripts/test-agent-bridge.py` (143 tests) passes
+  under `/usr/bin/python3` in 340 seconds on the Mac, and under the
+  newest Python in 292; the other seven suites pass.
 - **On `e5dbff6`, the same Mac**, with real Codex (`gpt-5.6-luna` at
-  low) and agy 1.5.26 (which had updated itself since the runs above):
+  low) and agy 1.5.26 (the runs above used 1.5.25):
   - A write job started with `--background`: `result` asked at once said
     it was running (exit 3). While it ran, a write job asking for the
-    same branch was refused (exit 2), naming the running job and nothing
-    to remove, and the checkout it was started from was unchanged. The
+    same branch was refused (exit 2), naming the worktree that job was
+    using and nothing to remove, and the checkout that job was given
+    still held its commit. The
     first job `finished`, was committed, and `wait` returned it, exit 0.
   - The same branch asked for again was refused (exit 2) with the two
     commands that remove its worktree and then the branch. Run word for
@@ -724,16 +729,17 @@ job on `68b8b1e`.
   - Given a worktree with a file where its job folders go, a write job
     was refused (exit 2, "the job could not be set up", "File exists"),
     with the worktree put back where it was and no branch made. With the
-    file gone, the same job `finished` and was committed. Asking for that
-    branch again gave the two commands that remove it, and run word for
-    word, both succeeded.
+    file gone, the same job `finished` and was committed. That worktree
+    had the bridge's own name for the topic, so asking for its branch
+    again gave the same two commands, and run word for word, both
+    succeeded.
   - A read job whose output was a pipe nobody read ended with exit 2
     ("the job could not be set up", the pipe being closed) and printed
     no Python error, and one whose errors went to the same closed pipe
-    also ended with exit 2; no job folder was left, and `jobs` lists
-    both as gone. With
-    `--background`, the command exited 0, said on its errors that the
-    job runs and `jobs` lists it, and the job `finished`.
+    also ended with exit 2; no job folder was left, and `jobs` listed
+    both as gone. With `--background`, the command exited 0, said on
+    its errors that the job runs and `jobs` lists it, and the job
+    `finished`.
   - A second Codex job in the checkout a background job was using was
     refused (exit 2) with "another bridge job is using", naming no
     `status`.
@@ -742,6 +748,31 @@ job on `68b8b1e`.
     was using the folder; a second agy job was refused (exit 2) with
     "another agy job or `status` is using". The job `finished` in 23
     seconds, changing nothing.
+- The list of jobs after those runs showed the two read jobs whose
+  output was closed, started in the same second, under one folder name
+  twice. `2146296` lists each folder once, as its latest job; its test
+  failed before the fix, with the earlier job shown as killed beside the
+  one running there. **On `2146296`, the same Mac**, with the same
+  agents:
+  - `jobs` listed that folder once.
+  - An agy write job started with `--background` `finished`, and the
+    bridge committed its work after the privacy check; `wait` returned
+    it, exit 0. Asked for the same branch again, an agy job left agy's
+    folder detached with no changes, as every agy job does first, made
+    no job folder, and was refused (exit 2) with the one command that
+    removes the branch; run word for word, it succeeded, and agy's
+    folder was left clean at `origin/main`.
+  - A Codex write job given a worktree of a thread's own (not the
+    bridge's name for the topic) `finished` and was committed there.
+    Asked for that branch again, a job was refused (exit 2), told to
+    switch that worktree off the branch and then remove the branch,
+    with the command for the second step. Switched to `origin/main`,
+    the branch was removed with that command; the worktree was removed
+    after.
+  - A Codex review of the branch against `origin/main`, at low effort
+    (`gpt-5.6-luna`, 54 seconds), `finished` read-only and named no
+    defect. It is a quick pass, not the deep review the next list
+    names.
 
 ## Not verified
 
@@ -758,7 +789,8 @@ job on `68b8b1e`.
 - Why the `xcode` MCP server gave Codex no tools while Xcode was open.
 - Whether Codex reads a checkout's own `.codex/requirements.toml`: the
   hook check counts a change to one anyway.
-- A Codex review of the fixes after the second review (from `41619b2`).
+- A Codex review of the fixes after the second review (from `41619b2`)
+  at the depth of the earlier ones: only the quick review above ran.
 - A command the agent started that moved to a group of its own between
   two of the bridge's looks, after its parent ended, can still be missed
   (docs/AGENT-BRIDGE.md, *Known limits*).
