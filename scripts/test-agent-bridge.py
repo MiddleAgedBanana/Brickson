@@ -1634,7 +1634,16 @@ class BridgeTests(unittest.TestCase):
             # A group is followed for one reading after the last process seen
             # in it ends, never longer: by then its number can belong to
             # someone else's new group.
+            # The test's look, then the stop's TERM, KILL and late-KILL
+            # readings: group 600 is seen running at the TERM reading, its
+            # last process is gone at the KILL reading, and at the next one
+            # its number is someone else's (review of 8048d42: before, 600
+            # was never seen running, so the case passed whatever the
+            # window).
             'group number reused': [{500: entry(1, 500, 'T0', 'codex'),
+                                     600: entry(500, 600, 'T1', 'sleep'),
+                                     650: entry(500, 650, 'T1', 'stubborn')},
+                                    {500: entry(1, 500, 'T0', 'codex'),
                                      600: entry(500, 600, 'T1', 'sleep'),
                                      650: entry(500, 650, 'T1', 'stubborn')},
                                     {500: entry(1, 500, 'T0', 'codex'),
@@ -1644,7 +1653,7 @@ class BridgeTests(unittest.TestCase):
                                      700: entry(1, 600, 'T7', 'theirs')}],
         }
         expected = {'reused': [], 'last look': [650], 'its group': [600, 610, 611],
-                    'group number reused': [650]}
+                    'group number reused': [600, 650]}
         killed, kill = [], os.kill
         os.kill = lambda pid, sig: killed.append(pid)
         try:
@@ -1667,6 +1676,30 @@ class BridgeTests(unittest.TestCase):
                     self.assertEqual(processes.may_still_run, bool(expected[case]))
         finally:
             os.kill = kill
+
+    def test_a_question_with_a_time_limit_ends_with_all_it_started(self):
+        # A question with a time limit (to an agent, or to the guard) ends at
+        # the limit together with what its command started, even a helper
+        # that holds the command's output open, as subprocess.run's limit
+        # did (review of 8048d42).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        helper = Path(self.temp.name) / 'helper.pid'
+        began = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            bridge.child_run(['sh', '-c', f"sleep 30 & echo $! > '{helper}'; exec sleep 30"],
+                             timeout=1)
+        self.assertLess(time.monotonic() - began, 10)
+        pid = int(helper.read_text())
+        try:
+            self.assertTrue(self.ended(pid), 'what the question started still runs')
+        finally:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
 
     def test_a_command_is_called_stopped_only_once_it_is_seen_to_end(self):
         # A command still there after TERM gets KILL even when one reading of
@@ -3101,6 +3134,17 @@ class BridgeTests(unittest.TestCase):
             env={**os.environ, **self.env})
         self.refused_before_anything(result, 'the bridge was told to stop while Codex checked '
                                              'its guard hook')
+        # When ps cannot be read either, what the check started may still
+        # run: the refusal says so, stop or no stop (review of 8048d42).
+        (self.bin / 'ps').write_text('#!/bin/sh\necho "ps: a stand-in that fails" >&2\nexit 1\n')
+        (self.bin / 'ps').chmod(0o755)
+        result = subprocess.run(
+            [sys.executable, str(driver), str(BRIDGE), str(int(signal.SIGTERM)), 'codex',
+             '--model', 'gpt-stub', '--brief', str(self.brief)],
+            capture_output=True, text=True, cwd=str(self.worktree), timeout=120,
+            env={**os.environ, **self.env})
+        self.refused_before_anything(result, 'the bridge was told to stop, and Codex\'s guard '
+                                             'hook check may have left something running')
 
     def test_a_stop_while_a_job_is_set_up_takes_back_what_was_made(self):
         # A stop (TERM, HUP or Ctrl-C) before the agent starts is noted, and
@@ -3139,13 +3183,19 @@ class BridgeTests(unittest.TestCase):
     def test_a_stop_while_git_fetches_ends_the_fetch_and_the_job(self):
         # A fetch can wait on the network for a long time. A stop noted
         # meanwhile ends the fetch at once, not when the fetch ends, and the
-        # job is taken back like any other stopped in its set-up.
+        # job is taken back like any other stopped in its set-up. git's
+        # https remote is a helper that shares git's output: the stop ends
+        # it too, and never waits for it to let go of that output (review
+        # of 8048d42).
         import signal
         started = Path(self.temp.name) / 'fetch-started'
+        helper = Path(self.temp.name) / 'fetch-helper.pid'
         (self.bin / 'git').write_text(
             '#!/bin/sh\n'
             'for word in "$@"; do\n'
             '    if [ "$word" = fetch ]; then\n'
+            '        sleep 100 &\n'
+            f'        echo $! > \'{helper}\'\n'
             f'        : > \'{started}\'\n'
             '        exec sleep 100\n'
             '    fi\n'
@@ -3170,32 +3220,49 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('told to stop before the job started', stderr)
         self.assertNotIn('Traceback', stderr)
         self.taken_back('codex', 'fetching')
+        pid = int(helper.read_text())
+        try:
+            self.assertTrue(self.ended(pid), 'the fetch\'s helper still runs')
+        finally:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
 
     def test_a_stop_while_the_guard_is_asked_ends_the_job_at_once(self):
         # Asking the guard may take up to 25 s each time; a stop noted
-        # meanwhile ends the question and the job at once.
+        # meanwhile ends the question and the job at once. A terminal's
+        # Ctrl-C reaches the bridge's whole process group: the question runs
+        # in a session of its own, so the bridge alone ends it, and says it
+        # was told to stop, never that the guard may be broken (review of
+        # 8048d42).
         import signal
         started = Path(self.temp.name) / 'guard-asked'
         self.install_codex_hook(adapter=f'import pathlib, time\npathlib.Path({str(started)!r}).touch()\n'
                                         'time.sleep(100)\n' + ADAPTER)
-        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
-                                   '--brief', str(self.brief)],
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                  env={**os.environ, **self.env, 'STUB_MODE': 'work'},
-                                  cwd=str(self.worktree))
-        deadline = time.monotonic() + 60
-        while not started.exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        self.assertTrue(started.exists(), 'the bridge never asked the guard')
-        stopped = time.monotonic()
-        bridge.send_signal(signal.SIGTERM)
-        _stdout, stderr = bridge.communicate(timeout=60)
-        # The guard is given 25 s before the bridge gives up on it.
-        self.assertLess(time.monotonic() - stopped, 15)
-        self.assertEqual(bridge.returncode, 2, stderr)
-        self.assertIn('told to stop before the job started', stderr)
-        self.assertNotIn('Traceback', stderr)
-        self.assertEqual(self.calls(), [])
+        for case, stop in (('TERM to the bridge', lambda pid: os.kill(pid, signal.SIGTERM)),
+                           ('Ctrl-C at its terminal', lambda pid: os.killpg(pid, signal.SIGINT))):
+            with self.subTest(case):
+                started.unlink(missing_ok=True)
+                bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model',
+                                           'gpt-stub', '--brief', str(self.brief)],
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                          text=True, start_new_session=True,
+                                          env={**os.environ, **self.env, 'STUB_MODE': 'work'},
+                                          cwd=str(self.worktree))
+                deadline = time.monotonic() + 60
+                while not started.exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(started.exists(), 'the bridge never asked the guard')
+                stopped = time.monotonic()
+                stop(bridge.pid)
+                _stdout, stderr = bridge.communicate(timeout=60)
+                # The guard is given 25 s before the bridge gives up on it.
+                self.assertLess(time.monotonic() - stopped, 15)
+                self.assertEqual(bridge.returncode, 2, stderr)
+                self.assertIn('told to stop before the job started', stderr)
+                self.assertNotIn('Traceback', stderr)
+                self.assertEqual(self.calls(), [])
 
     def test_a_stop_as_the_agent_starts_ends_the_job_stopped_with_done(self):
         # Once a job is announced it ends with done, whenever a stop comes.

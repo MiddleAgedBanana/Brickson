@@ -1509,19 +1509,49 @@ def stop_point():
         raise Stopped('the bridge was told to stop before the job started')
 
 
+def end_group(child, grace=0):
+    """End child_run's child and everything in its process group (its
+    own): TERM, then KILL once grace seconds pass (KILL alone with no
+    grace), then reap the child. It never waits on the child's output,
+    which a helper the child started can hold open (git's https remote,
+    say): waiting on it waited for the helper (review of 8048d42). The
+    group is sent KILL even after the child has ended, for a helper that
+    outlived it: while any of the group runs, its number stays the group's
+    own."""
+    if grace:
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except OSError:  # the whole group has ended
+            pass
+        try:
+            child.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    child.wait()
+
+
 def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
     """subprocess.run with the output kept and stdin closed (or given
     input), for a step of a job's checks or set-up that can wait (on the
-    network, on an agent's own command, or on the guard): waited on in
-    slices of STOP_SLICE seconds, so a stop ends the child (TERM, then KILL
-    after 5 seconds) and the job (Stopped) at once, rather than once the
-    child ends. Past timeout the child is killed and
-    subprocess.TimeoutExpired raised, as subprocess.run does."""
+    network, on an agent's own command, or on the guard). The child runs
+    in a session of its own, so a terminal's Ctrl-C or hangup reaches the
+    bridge alone, which notes it (note_stop) and ends the child itself,
+    and says it was told to stop (review of 8048d42). The child is waited
+    on in slices of STOP_SLICE seconds: a stop noted meanwhile ends it and
+    its group (end_group: TERM, then KILL after 5 seconds) and the job
+    (Stopped) at once, even when the child ended in the same slice. Past
+    timeout the group is killed and subprocess.TimeoutExpired raised, as
+    subprocess.run does."""
     stop_point()
     deadline = None if timeout is None else time.monotonic() + timeout
     stdin = subprocess.DEVNULL if input is None else subprocess.PIPE
     with subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=text, env=env, cwd=cwd) as child:
+                          stderr=subprocess.PIPE, text=text, env=env, cwd=cwd,
+                          start_new_session=True) as child:
         try:
             pending = input
             while True:
@@ -1529,25 +1559,19 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
                 try:
                     out, err = child.communicate(pending,
                                                  timeout=max(0.0, min(STOP_SLICE, left)))
+                    stop_point()  # a stop noted as the child ended
                     return subprocess.CompletedProcess(command, child.returncode, out, err)
                 except subprocess.TimeoutExpired:
                     pending = None  # sent once; communicate keeps sending it
                 if STOPS:
-                    child.terminate()
-                    try:
-                        child.communicate(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        child.kill()
-                        child.communicate()
+                    end_group(child, grace=5)
                     stop_point()
                 if deadline is not None and time.monotonic() >= deadline:
-                    child.kill()
-                    child.communicate()
+                    end_group(child)
                     raise subprocess.TimeoutExpired(command, timeout)
         except BaseException:
-            if child.poll() is None:  # never left running, whatever ended the wait
-                child.kill()
-                child.wait()
+            if child.returncode is None:  # never left running, whatever ended the wait
+                end_group(child)
             raise
 
 
@@ -2185,16 +2209,18 @@ def codex_runs_its_hook(checkout, model, effort, servers):
     finally:
         shutil.rmtree(answer, ignore_errors=True)
     where = home_path(out)
+    if str(out) in MAY_STILL_RUN:
+        # What the check's Codex started may still run, outside any job
+        # (CodeRabbit, on #140's last push), stop or no stop (review of
+        # 8048d42).
+        told = 'the bridge was told to stop, and ' if interrupted or STOPS else ''
+        raise Stop(f'{told}Codex\'s guard hook check may have left something running '
+                   f'({LEFT_RUNNING.get(str(out))}); find it with `ps` and end it, then hand the '
+                   f'job off again ({where})')
     # A stop before, during or after the check is noted (note_stop), and no
     # job starts after it (CodeRabbit, on #140).
     if interrupted or STOPS:
         raise Stop('the bridge was told to stop while Codex checked its guard hook')
-    if str(out) in MAY_STILL_RUN:
-        # What the check's Codex started may still run, outside any job
-        # (CodeRabbit, on #140's last push).
-        raise Stop(f'Codex\'s guard hook check may have left something running '
-                   f'({LEFT_RUNNING.get(str(out))}); find it with `ps` and end it, then hand the '
-                   f'job off again ({where})')
     thread = read_codex_stream(out / 'output.txt')['thread']
     path = codex_record(thread)
     record = read_codex_records(path, thread) if path else None
