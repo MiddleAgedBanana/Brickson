@@ -1631,6 +1631,13 @@ class BridgeTests(unittest.TestCase):
                           {600: entry(1, 600, 'T1', 'zsh'), 610: entry(1, 600, 'T4', 'sleep'),
                            611: entry(610, 611, 'T5', 'node'),
                            620: entry(1, 620, 'T6', 'zombie', 'Z')}],
+            # A command seen at one reading only, which ends before the next
+            # and leaves a helper in its group: the helper is found by the
+            # group all the same (Codex, on this pull request).
+            'its group, seen once': [{500: entry(1, 500, 'T0', 'codex'),
+                                      600: entry(500, 600, 'T1', 'zsh')},
+                                     {500: entry(1, 500, 'T0', 'codex'),
+                                      610: entry(1, 600, 'T4', 'sleep')}],
             # A group is followed for one reading after the last process seen
             # in it ends, never longer: by then its number can belong to
             # someone else's new group.
@@ -1653,7 +1660,7 @@ class BridgeTests(unittest.TestCase):
                                      700: entry(1, 600, 'T7', 'theirs')}],
         }
         expected = {'reused': [], 'last look': [650], 'its group': [600, 610, 611],
-                    'group number reused': [600, 650]}
+                    'its group, seen once': [610], 'group number reused': [600, 650]}
         killed, kill = [], os.kill
         os.kill = lambda pid, sig: killed.append(pid)
         try:
@@ -1661,7 +1668,7 @@ class BridgeTests(unittest.TestCase):
                 with self.subTest(case):
                     looks = []  # the last table stands for every later look
 
-                    def table(tables=tables):
+                    def table(_give_way=False, tables=tables):
                         looks.append(None)
                         return tables[min(len(looks), len(tables)) - 1]
 
@@ -1727,7 +1734,7 @@ class BridgeTests(unittest.TestCase):
             for case, (tables, signals, words) in cases.items():
                 with self.subTest(case):
                     readings = iter(tables)
-                    bridge.process_table = lambda: next(readings, None)
+                    bridge.process_table = lambda _give_way=False: next(readings, None)
                     processes = bridge.AgentProcesses(500)
                     processes.look()
                     sent.clear()
@@ -1758,7 +1765,7 @@ class BridgeTests(unittest.TestCase):
         # works, which sees sleep gone; then ps fails for good.
         tables, readings = [running, running, {500: root}], []
 
-        def table():
+        def table(_give_way=False):
             readings.append(None)
             return tables[len(readings) - 1] if len(readings) <= len(tables) else None
 
@@ -1794,7 +1801,7 @@ class BridgeTests(unittest.TestCase):
         running = {500: (1, 500, 'S', 'T0', 'codex'), 600: (500, 600, 'S', 'T1', 'sleep')}
         readings = []
 
-        def table():
+        def table(_give_way=False):
             readings.append(None)
             return dict(running) if len(readings) == 1 else None
 
@@ -1830,7 +1837,7 @@ class BridgeTests(unittest.TestCase):
         os.kill = lambda pid, sig: sent.append((pid, sig))
         bridge.time.sleep = lambda seconds: None
         bridge.time.monotonic = lambda: next(clock)
-        bridge.process_table = lambda: dict(running)
+        bridge.process_table = lambda _give_way=False: dict(running)
         try:
             processes = bridge.AgentProcesses(500)
             processes.look()
@@ -1862,7 +1869,7 @@ class BridgeTests(unittest.TestCase):
         # works, the look before KILL, then the helper is gone.
         tables, readings = [running, running, helping, left, left, gone], []
 
-        def table():
+        def table(_give_way=False):
             readings.append(None)
             return tables[min(len(readings), len(tables)) - 1]
 
@@ -1904,7 +1911,7 @@ class BridgeTests(unittest.TestCase):
         # is gone and the helper is left, until it is sent KILL itself.
         tables, readings = [running, running, running, running, helping, left], []
 
-        def table():
+        def table(_give_way=False):
             readings.append(None)
             if len(readings) <= len(tables):
                 return tables[len(readings) - 1]
@@ -1944,7 +1951,7 @@ class BridgeTests(unittest.TestCase):
         alive = {500: (1, 500, 'S', 'T0', 'codex'), 600: (500, 600, 'S', 'T1', 'sleep')}
         dying = set()
 
-        def table():
+        def table(_give_way=False):
             # A process sent KILL is still there in the next reading, beside
             # the helper it started, and gone from the one after.
             reading = dict(alive)
@@ -2012,7 +2019,7 @@ class BridgeTests(unittest.TestCase):
                 with self.subTest(case):
                     readings, sent = [], []
 
-                    def table(tables=tables):
+                    def table(_give_way=False, tables=tables):
                         readings.append(None)
                         return tables[min(len(readings), len(tables)) - 1]
 
@@ -2069,7 +2076,7 @@ class BridgeTests(unittest.TestCase):
 
                     # The look in run() and the look TERM is sent from; then
                     # what TERM left, until the helper is sent KILL.
-                    def table(after=after):
+                    def table(_give_way=False, after=after):
                         readings.append(None)
                         if len(readings) <= 2:
                             return running
@@ -2787,6 +2794,44 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('before it committed', done)
         self.assertIn('not committed', summary['bridge_commit'])
         folder = self.home / 'code' / 'brickson-codex-stop'
+        self.assertEqual(summary['commits'], [])
+        self.assertEqual(self.staged(folder), b'')
+        self.assertIn('?? docs/new.md', summary['changed_files'])
+
+    def test_a_stop_after_the_privacy_check_passed_still_commits_nothing(self):
+        # The bridge looks for a stop one last time once git's environment
+        # for moving the branch is made (filters_off runs `git config`).
+        # Before, a stop noted while it was made still moved the branch
+        # (Codex, on this pull request). The driver sends the stop as that
+        # environment is made, after the privacy check has passed.
+        import signal
+        patch = ('checked = []\n'
+                 'check = bridge.privacy_check\n'
+                 'def privacy_check(*args, **named):\n'
+                 '    said = check(*args, **named)\n'
+                 '    checked.append(said[1])\n'
+                 '    return said\n'
+                 'bridge.privacy_check = privacy_check\n'
+                 'make = bridge.own_environment\n'
+                 'def own_environment(*args, **named):\n'
+                 '    if checked == [0]:\n'
+                 '        checked.append("stopped")\n'
+                 f'        os.kill(os.getpid(), {int(signal.SIGTERM)})\n'
+                 '    return make(*args, **named)\n'
+                 'bridge.own_environment = own_environment\n')
+        self.install_codex_hook()
+        result = self.drive(self.driver('stop-before-the-branch-moves', patch), 'codex',
+                            '--brief', str(self.brief), '--write', '--branch', 'late-stop',
+                            env={'STUB_MODE': 'work'})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        out = self.job_folder(result)
+        summary = json.loads((out / 'summary.json').read_text())
+        done = (out / 'done').read_text()
+        self.assertEqual(done, summary['status'] + '\n')
+        self.assertTrue(done.startswith('stopped'), done)
+        self.assertIn('before it committed', done)
+        self.assertIn('not committed', summary['bridge_commit'])
+        folder = self.home / 'code' / 'brickson-codex-late-stop'
         self.assertEqual(summary['commits'], [])
         self.assertEqual(self.staged(folder), b'')
         self.assertIn('?? docs/new.md', summary['changed_files'])
@@ -3575,9 +3620,9 @@ class BridgeTests(unittest.TestCase):
             '            stops.append("first")\n'
             '        return handler(signum, frame)\n'
             '    return real_signal(sig, first)\n'
-            'def looking(self):\n'
+            'def looking(self, *args, **named):\n'
             '    second()\n'
-            '    return real_look(self)\n'
+            '    return real_look(self, *args, **named)\n'
             'signal.signal, bridge.AgentProcesses.look = installing, looking\n'))
         bridge = subprocess.Popen([sys.executable, str(driver), str(BRIDGE), 'codex', '--model',
                                    'gpt-stub', '--brief', str(self.brief)],
@@ -3620,6 +3665,30 @@ class BridgeTests(unittest.TestCase):
                 if '--write' in args:
                     self.assertIn('not committed', summary['bridge_commit'])
                     self.assertEqual(summary['commits'], [])
+        with self.subTest('stopped as well'):
+            # Told to stop too, the job ends stopped, which comes first; the
+            # list of jobs still says something may be running, so whoever
+            # reads it checks before using the checkout again (Codex, on
+            # this pull request).
+            import signal
+            self.log.unlink()
+            bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
+                                       *brief], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      text=True, cwd=str(self.worktree),
+                                      env={**os.environ, **self.env, 'STUB_MODE': 'sleep',
+                                           'STUB_SLEEP': '100'})
+            self.wait_for_job_call()
+            bridge.send_signal(signal.SIGTERM)
+            stdout, stderr = bridge.communicate(timeout=60)
+            self.assertEqual(bridge.returncode, 1, stderr)
+            out = next(l for l in stdout.splitlines() if l.startswith('Job folder: '))[12:]
+            summary = json.loads((Path(out) / 'summary.json').read_text())
+            self.assertEqual(summary['outcome'], 'stopped', summary['status'])
+            self.assertIs(summary['may_still_run'], True)
+            listed = [line for line in self.bridge('jobs').stdout.splitlines()
+                      if line.startswith(f'{out} (')]
+            self.assertEqual(len(listed), 1, listed)
+            self.assertIn('done: stopped; something it started may still be running', listed[0])
         (self.home / '.cache' / 'brickson-agent-bridge' / 'codex-hook-check.json').unlink()
         self.log.unlink()
         result = self.bridge('codex', *brief)
@@ -4608,6 +4677,39 @@ class BridgeTests(unittest.TestCase):
                             'undoclosed', env={'STUB_MODE': 'work'}, closed_output='errors')
         self.assertEqual(result.returncode, 2, result.stdout)
         self.taken_back('codex', 'undoclosed')
+
+    def test_an_answer_folder_that_cannot_be_taken_back_is_named(self):
+        # Codex's answer folder, in the checkout's git folder, is taken back
+        # like the rest of a job that cannot be set up, and one that cannot
+        # be removed is named, never left without a word (Codex, on this
+        # pull request). The stand-in rmtree fails on it as the real one
+        # does: silently when told to ignore errors.
+        driver = self.driver('answer-stays', (
+            'import errno, shutil\n'
+            'original_write_in, original_rmtree = bridge.write_in, shutil.rmtree\n'
+            'def write_in(out, name, text):\n'
+            '    if name == "command.json":\n'
+            '        raise OSError(errno.ENOSPC, "No space left on device (a stand-in)")\n'
+            '    return original_write_in(out, name, text)\n'
+            'bridge.write_in = write_in\n'
+            'def rmtree(path, ignore_errors=False, *args, **named):\n'
+            '    if "agent-bridge-answer-" in str(path):\n'
+            '        if ignore_errors:\n'
+            '            return None\n'
+            '        raise PermissionError(errno.EACCES, "Permission denied (a stand-in)",\n'
+            '                              str(path))\n'
+            '    return original_rmtree(path, ignore_errors, *args, **named)\n'
+            'shutil.rmtree = rmtree\n'))
+        for case, args in (('a Codex job', ('codex', '--brief', str(self.brief))),
+                           ('a Codex review', ('codex-review',))):
+            with self.subTest(case):
+                result = self.drive(driver, *args, env={'STUB_MODE': 'work'})
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                self.assertIn('No space left on device (a stand-in)', result.stderr)
+                self.assertIn('could not take back part of what was made', result.stderr)
+                self.assertIn('Permission denied (a stand-in)', result.stderr)
+                self.assertIn('agent-bridge-answer-', result.stderr)
 
     def test_a_message_nobody_reads_never_ends_a_job(self):
         # The bridge's notes on its errors go through say(): with its errors

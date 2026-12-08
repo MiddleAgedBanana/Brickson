@@ -326,7 +326,8 @@ def own_environment(folder):
     return env
 
 
-def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=False):
+def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=False,
+        environment=None):
     """The bridge's own git, without the thread's GitHub tokens and with
     core.fsmonitor, git hooks and every filter off (own_environment): an
     agent can change the checkout's git settings, and a command it names
@@ -339,15 +340,19 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=
     (child_run). Nothing else is ever cut short: git runs in a session of
     its own, so a terminal's Ctrl-C reaches the bridge alone, which notes
     it, and never git as it makes a job's branch or worktree or takes them
-    back (Codex, on this pull request)."""
+    back (Codex, on this pull request). environment, when given, is what
+    own_environment(folder) made for this very call, for a caller that
+    looks for a stop once it is made."""
     command = ['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
                '-C', str(folder), *args]
+    if environment is None:
+        environment = own_environment(folder)
     if stoppable:
-        result = child_run(command, text=not raw, env=own_environment(folder))
+        result = child_run(command, text=not raw, env=environment)
     else:
         stdin = {'input': input} if input is not None else {'stdin': subprocess.DEVNULL}
         result = subprocess.run(command, capture_output=True, text=not raw,
-                                env=own_environment(folder), start_new_session=True, **stdin)
+                                env=environment, start_new_session=True, **stdin)
     if check and result.returncode != 0:
         error = result.stderr.decode('utf-8', 'replace') if raw else result.stderr
         raise Stop(f'git {" ".join(args)} failed in {folder}: {error.strip()}')
@@ -1359,32 +1364,42 @@ class AgentProcesses:
         self.last = table
         if not self.seen and self.root in table:  # the agent itself, the first time
             self.seen[self.root] = table[self.root][3]
-        live = self.live(table)
-        for pid in live:
-            group = table[pid][1]
-            if group not in self.own_groups and group not in (0, 1):
-                leader = self.groups.get(group, (table[group][3] if group in table else None,))[0]
-                self.groups[group] = (leader, self.readings)
-        # A group whose leader is gone, or still the one seen, and whose
-        # processes were seen running at this reading or the one before.
-        groups = {group for group, (leader, last) in self.groups.items()
-                  if last >= self.readings - 1
-                  and (group not in table if leader is None
-                       else group not in table or table[group][3] == leader)}
         children = {}
         for pid, entry in table.items():
             children.setdefault(entry[0], []).append(pid)
-        found = {pid for pid, entry in table.items() if entry[1] in groups}
-        todo = list(live | found)
-        while todo:
-            for child in children.get(todo.pop(), ()):
-                if child not in found:
-                    found.add(child)
-                    todo.append(child)
-        for pid in found - live:
-            if pid > 1 and pid != os.getpid() and table[pid][1] not in self.own_groups:
+        # Again until a pass finds nothing new, so the group of a process
+        # first seen at this reading is followed from this reading on: a
+        # command seen once that ends before the next reading, leaving a
+        # helper in its group, still leads to the helper (Codex, on this
+        # pull request).
+        while True:
+            live = self.live(table)
+            for pid in live:
+                group = table[pid][1]
+                if group not in self.own_groups and group not in (0, 1):
+                    leader = self.groups.get(group,
+                                             (table[group][3] if group in table else None,))[0]
+                    self.groups[group] = (leader, self.readings)
+            # A group whose leader is gone, or still the one seen, and whose
+            # processes were seen running at this reading or the one before.
+            groups = {group for group, (leader, last) in self.groups.items()
+                      if last >= self.readings - 1
+                      and (group not in table if leader is None
+                           else group not in table or table[group][3] == leader)}
+            found = {pid for pid, entry in table.items() if entry[1] in groups}
+            todo = list(live | found)
+            while todo:
+                for child in children.get(todo.pop(), ()):
+                    if child not in found:
+                        found.add(child)
+                        todo.append(child)
+            new = {pid for pid in found - live
+                   if pid > 1 and pid != os.getpid() and table[pid][1] not in self.own_groups
+                   and self.seen.get(pid) != table[pid][3]}
+            if not new:
+                return table
+            for pid in new:
                 self.seen[pid] = table[pid][3]
-        return table
 
     def look_again(self, tries=3):
         """look(), tried again when ps cannot be read: a reading that fails
@@ -1727,7 +1742,8 @@ def finish(out, checkout, before, run_result, extra, problems=()):
     summary = {'status': status, 'exit_code': code, 'seconds': seconds,
                'branch': after['branch'], 'commits': commits,
                'changed_files': after['changed'], **extra,
-               'left_running': LEFT_RUNNING.get(str(out))}
+               'left_running': LEFT_RUNNING.get(str(out)),
+               'may_still_run': str(out) in MAY_STILL_RUN}
     # A checkout moved to another commit or branch changes files without
     # leaving a changed file or a new commit behind.
     moved = before['head'] != after['head'] or before['branch'] != after['branch']
@@ -2718,12 +2734,17 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
         if returncode != 0:
             return refused('the privacy check could not run, or has no private list '
                            '(privacy-check.txt says why)')
+        # The last look for a stop comes after git's environment is made
+        # (filters_off runs `git config`), right before git moves the
+        # branch: a stop noted while it was made still moved the branch
+        # (Codex, on this pull request).
+        environment = own_environment(checkout)
         if STOPS:
             return stopped()
         # Only if the branch is still where it was; the index already holds
         # the commit's tree, so the folder shows nothing left to commit.
         git(checkout, 'update-ref', '-m', f'agent-bridge: commit for job {out.name}', ref, new,
-            old)
+            old, environment=environment)
     except (Stop, OSError) as error:
         # A file the bridge cannot write (a full disk) or a git it cannot
         # start is refused like any failed step: the work unstaged, the
@@ -2803,7 +2824,9 @@ def codex_review(args):
         out = make_job_folder(checkout, 'codex', 'review')
         setup.made(functools.partial(drop_job_folder, out))
         answer = answer_folder(checkout)
-        setup.made(functools.partial(shutil.rmtree, answer, ignore_errors=True))
+        # Without ignore_errors: a folder that cannot be taken back is named,
+        # like every other (Codex, on this pull request).
+        setup.made(functools.partial(shutil.rmtree, answer))
         command = ['codex', 'exec', 'review', '--base', args.base,
                    *codex_switches(args, model, effort, servers),
                    '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"',
@@ -3003,7 +3026,9 @@ def codex_job(args):
         write_in(out, 'brief.md', prompt)
         sandbox = 'workspace-write' if args.write else 'read-only'
         answer = answer_folder(checkout)
-        setup.made(functools.partial(shutil.rmtree, answer, ignore_errors=True))
+        # Without ignore_errors: a folder that cannot be taken back is named,
+        # like every other (Codex, on this pull request).
+        setup.made(functools.partial(shutil.rmtree, answer))
         command = ['codex', 'exec', '--sandbox', sandbox, '-c', 'approval_policy="never"',
                    *codex_switches(args, model, effort, servers), '-C', str(checkout),
                    '--json', '-o', str(answer / 'result.md'), prompt]
@@ -3684,10 +3709,20 @@ def ended_files(folder):
 
 
 def outcome_of(summary):
+    """A job's outcome as `jobs` and `status` list it. Something that may
+    still run is said even when another outcome came first (`stopped`), so
+    whoever reads the list checks before using the checkout again (Codex,
+    on this pull request)."""
     try:
-        return f'done: {json.loads(summary).get("outcome")}'
+        read = json.loads(summary)
     except ValueError:
         return 'done, but summary.json cannot be read'
+    outcome = read.get('outcome') if isinstance(read, dict) else None
+    if isinstance(read, dict) and read.get('may_still_run') is True \
+            and outcome != 'left-running':
+        return (f'done: {outcome}; something it started may still be running (left_running '
+                'says what)')
+    return f'done: {outcome}'
 
 
 def job_state(folder, pid=None):

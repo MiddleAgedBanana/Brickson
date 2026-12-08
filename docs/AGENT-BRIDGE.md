@@ -263,7 +263,9 @@ and show what they checked. Read `summary.json` first:
   says when the process list could not be read, so a command may still
   run). When something may still run, the job ends `left-running` and
   nothing is committed: find it with `ps` on the Mac, stop it before the
-  next job there, and read the job's changes with that in mind. And for
+  next job there, and read the job's changes with that in mind.
+  `may_still_run` is then true even when an outcome that comes first
+  wins (`stopped`), and `jobs` and `status` say so beside it. And for
   a write job `bridge_commit`,
   `privacy_check` and, for agy, `fetch`.
 

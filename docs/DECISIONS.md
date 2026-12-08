@@ -8499,9 +8499,8 @@ it.
   in the checkout, only the empty, git-ignored `build/agent-bridge`
   folder (and `build/`, if it made that too) and the lock file in its git
   folder can stay, unless a take-back fails: each says what it could not
-  take back, to be removed by hand, and the rest still run (an empty
-  answer folder in the git folder that cannot be removed is left without
-  a word); a newer `origin/main` fetched for it, and the bridge's
+  take back, to be removed by hand, and the rest still run; a newer
+  `origin/main` fetched for it, and the bridge's
   own records outside the checkout, stay too. The job is listed, and its
   folder printed, only as the last step of the set-up, so a job refused
   by a check or an earlier step is never listed; one whose folder cannot
@@ -8660,7 +8659,11 @@ it.
   stop, one sent a stop but not seen to end, one seen that no stop
   reached, or the agent itself), or any reading of `ps` that failed,
   ends the job `left-running`, with `ok` false and nothing committed,
-  and Codex's hook check refuses in the same case. Chose this over
+  and Codex's hook check refuses in the same case. A job told to stop
+  ends `stopped`, which comes first, but its summary's `may_still_run`
+  is true and `jobs` and `status` say so beside its outcome, so whoever
+  reads the list checks before using the checkout again (Codex, on this
+  pull request). Chose this over
   committing with a note in `left_running`, because what still runs can
   change the checkout after the commit; a failed reading counts even
   when every later one was clean, because what ran between readings is
@@ -8669,11 +8672,13 @@ it.
   number and start time; `left_running` calls stopped only those a
   signal reached and a later reading showed gone, and names apart those
   gone before any signal reached them and those it could not send one.
-  A process group the bridge saw is followed for one more reading after
-  its last member it saw, as long as its leader is the one seen or no
-  leader runs, so a helper a command starts as it is stopped (in a TERM
-  trap) is found by its group, and a group number given to something
-  else later is not followed.
+  A process group the bridge saw is followed from the reading that
+  first sees a member of it until one more reading after its last member
+  it saw, as long as its leader is the one seen or no leader runs, so a
+  helper a command starts as it is stopped (in a TERM trap) is found by
+  its group, even when the command was seen at one reading only (Codex,
+  on this pull request), and a group number given to something else
+  later is not followed.
 - **agy's adapter is the one Codex's hook runs.** Before an agy job asks
   the adapter in agy's folder anything, and in `status`, its bytes must
   be those of `~/.codex/hooks/brickson_guard_adapter.py`, as the setup
