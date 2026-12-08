@@ -8631,7 +8631,11 @@ it.
   made a job's branch or worktree, or put a checkout back, left them
   behind (Codex, on this pull request). A fetch can then never ask for
   a password at the terminal, which the bridge already turns off for
-  https. A stop
+  https. The fetch is the bridge's only git that may wait on the
+  network: every other runs with `GIT_NO_LAZY_FETCH`, so in a partial
+  clone a step no stop cuts short fails at once for an object it lacks,
+  and the job is taken back, over fetching it on demand from a remote
+  that can stall (Codex, on #142). A stop
   noted as such a step's command ends still ends what it left in its
   group, and one noted before the bridge's last look for a stop, right
   before the agent is started, means it never starts. A job once listed
@@ -8696,8 +8700,18 @@ it.
   on this pull request), or only once it had ended and was not yet
   reaped, which still holds its group's number (Codex, on #142), and a
   group number given to something else later is not followed. Once a
-  stopped check's command is reaped and its group is seen gone, that
-  number is never asked about or signalled again (Codex, on #142).
+  stopped check's command is reaped and its group is seen gone, or a
+  signal finds it gone, that number is never asked about or signalled
+  again (Codex, on #142). Two instants remain, as after every look: a
+  group can end, and its number go to a new group, between the question
+  whether it is left and the signal after it; and a number given out
+  again within the one reading a group is followed past its last
+  member, to a new group whose leader has already ended, is taken for
+  the group seen, whose members are then stopped. Codex asked, on #142,
+  for proof that such a group is the one seen before its members are
+  stopped; no reading of `ps` can always give it, since a helper started
+  in a TERM trap looks the same, and following the group for that
+  reading is what finds the helper, so the instant is named instead.
 - **agy's adapter is the one Codex's hook runs.** Before an agy job asks
   the adapter in agy's folder anything, and in `status`, its bytes must
   be those of `~/.codex/hooks/brickson_guard_adapter.py`, as the setup

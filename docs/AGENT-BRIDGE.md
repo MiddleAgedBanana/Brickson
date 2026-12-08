@@ -170,7 +170,8 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   bridge is told to stop (INT, TERM or HUP; a fetch or a question to the
   guard still waiting is ended at once, with whatever it started, and
   the bridge's own git, which a terminal's Ctrl-C never reaches, always
-  finishes its step), the
+  finishes its step and never waits on the network: in a partial clone
+  it fails for an object it lacks rather than fetch it), the
   job is refused (exit 2) and what was made for it is taken back: its
   job folder; a new worktree and its branch; a worktree it was given
   back on what it held, losing only the new branch; agy's folder left at
@@ -385,7 +386,9 @@ origin/main` after removing the job's files, and delete its
   reading past their last member it saw, so a helper a command starts as
   it is stopped (in a TERM trap, say) is found by its group. A command
   seen only once it has ended, before its parent reaps it, still leads
-  to its group, and is never signalled itself. A command
+  to its group, and is never signalled itself. A group number given out
+  again within that one reading, to a new group whose leader has already
+  ended, would be taken for the group seen. A command
   started and moved to a group of its own between two looks, after its
   parent ended, can still be missed: `left_running` then calls
   everything stopped. After TERM and KILL, KILL is sent at most three

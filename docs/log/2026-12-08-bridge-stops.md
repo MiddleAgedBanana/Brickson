@@ -125,6 +125,20 @@ last round that were left for a pull request of their own
   back (the stop now outranks the closed output, and the job ends
   `stopped` with `done`).
 
+  Its review of those found three more. Two are fixed, each with a test
+  that failed first: in a partial clone, the bridge's own git (a reset or
+  a switch as it makes a job's checkout, which no stop cuts short) could
+  fetch a missing object from a stalled remote and hold the bridge there
+  (every git but the fetch now runs with `GIT_NO_LAZY_FETCH` and fails at
+  once); and a TERM that found a stopped check's group already gone did
+  not count as seeing it gone. The third asked for proof that a group
+  followed for one reading past its last member is still the one seen;
+  no reading of `ps` can always give it, since a helper started in a TERM
+  trap looks the same, so that instant is named in the guide and
+  docs/DECISIONS.md, beside the one between asking whether a group is
+  left and signalling it. This ends the local reviews: the push goes to
+  the reviewers on GitHub.
+
   Its notes on the records are answered there: the guide and
   docs/DECISIONS.md name the instant that always remains after each
   look for a stop (as the job is listed, as the agent is started, as git
@@ -193,8 +207,10 @@ In the order they were made:
 - `bee2ff9` Read a git that cannot start like one that fails, and pin the stop instants
 - `8edafdc` Read an agent's exit after a slow look, and give a stopped check's helpers their grace
 - `6308943` Follow a group from a command that ended unseen, and let a hangup's stop outrank a closed output
-- The commit that adds this line: the records of Codex's reviews of
-  `bee2ff9` and `8edafdc` (this file, docs/DECISIONS.md and
+- `4535654` Record Codex's reviews of bee2ff9 and 8edafdc and what they changed
+- `cf93310` Keep the bridge's own git off the network, and count a signal that finds a group gone
+- The commit that adds this line: the records of Codex's review of
+  `4535654` and the last runs (this file, docs/DECISIONS.md and
   docs/AGENT-BRIDGE.md)
 
 ## Verified
@@ -202,7 +218,7 @@ In the order they were made:
 On the owner's Mac, with the Python CI uses for the bridge's tests
 (`/usr/bin/python3`, 3.9):
 
-- `scripts/test-agent-bridge.py`: 184 tests pass, 375.6 s for the whole
+- `scripts/test-agent-bridge.py`: 186 tests pass, 373.0 s for the whole
   file on the last code, against 372.5 s for the 143 tests before this
   change; whole runs of the file on this Mac during this work took
   between 365.6 s and 426.9 s, some with other work beside them (a Codex
@@ -251,14 +267,18 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   command first seen ended was never seen, a group seen gone during the
   grace was sent KILL once asked about again, and a hangup as the job was
   listed took it back with exit 2, with one output closed and with both.
+  On `4535654`, a reset in a partial clone whose remote waits 30 s before
+  it answers was still waiting after 20 s, and a group a TERM found gone
+  was sent KILL after its grace.
   The adapter test fails with its stand-in's put-back failure removed. With the
   second review's fixes undone one at a time (git sharing the bridge's
   group, a look that never gives way, one whose giving way counts as an
   unreadable list, `status` with no look for a stop after its last
   line), the test for each fails.
 - `codex review` of the branch against `origin/main`, through the
-  bridge, on `fb23e29`, `7ada7d4`, `673428a`, `bee2ff9` and `8edafdc`:
-  the four, three, six, three and three findings above, all fixed.
+  bridge, on `fb23e29`, `7ada7d4`, `673428a`, `bee2ff9`, `8edafdc` and
+  `4535654`: the four, three, six, three, three and three findings
+  above, all fixed but the last review's third, which is named instead.
 - Real runs from a worktree of this branch at `d973298`:
   - `status`: every line ready.
   - Ctrl-C to the bridge's process group, and TERM to the bridge, the
@@ -310,6 +330,20 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
     made; and a real Codex write job committed one scratch file and
     nothing else, ending `finished` in 14.1 s with `left_running` none
     and `may_still_run` false; its branch was removed after.
+  - On `cf93310`, the last code: `status` answered every line with
+    nothing not ready; TERM to the bridge the moment a real fetch's https
+    helper ran in a Codex write job's set-up (0.27 s in): exit 2 within
+    0.11 s, "told to stop before the job started", nothing it started
+    still running, no worktree or branch made; five real Codex write
+    jobs sent Ctrl-C to the bridge's process group 1.5, 2, 2.5, 3 and 4 s
+    in, after they were listed (among them while Codex ran a shell, and
+    while the bridge's own git ran): each ended `stopped` (exit 1) with
+    `may_still_run` false and nothing it started still running a second
+    later, their worktrees and branches kept as designed and removed
+    after; and a real Codex write job committed one scratch file and
+    nothing else, ending `finished` in 18.2 s with `left_running` none
+    and `may_still_run` false, listed by `jobs` as `done: finished`; its
+    branch was removed after.
 
 ## Not verified
 
@@ -317,12 +351,13 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   the bridge begins to clean up, a real job ending `left-running`, and
   one ending `stopped` with something that may still run: each only
   through the tests' stand-ins.
-- The fixes for Codex's third and fourth reviews, and for this pull
-  request's first review round, were run for real only in the runs
-  above: each other stop they change only through the tests, and a look
-  cut short by a job's time limit, an agent that ends during a slow
-  look, and a helper that outlives its command when told to stop, only
-  through the tests' stand-ins.
+- The fixes for Codex's last four reviews, and for this pull request's
+  first review round, were run for real only in the runs above: each
+  other stop they change only through the tests, and a look cut short by
+  a job's time limit, an agent that ends during a slow look, a helper
+  that outlives its command when told to stop, a helper left by a
+  command first seen once it had ended, a hangup as a job is listed, and
+  a partial clone, only through the tests' stand-ins.
 - Whether agy's own file tools, rather than a terminal command, can
   write to `~/.codex/hooks`.
 - A fetch from a remote that asks for an ssh passphrase: in a session of
