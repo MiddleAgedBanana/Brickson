@@ -71,6 +71,43 @@ last round that were left for a pull request of their own
     forbid: that edit is undone. What it said belongs here: of the four
     gaps, the helper one is a helper a command starts as it is stopped,
     when the command then ends at once.
+- **The first review round on this pull request** (Copilot, CodeRabbit
+  and cubic) found five more in the bridge's code, each fixed with a test
+  that failed first:
+  - the report of the privacy check on agy's commits that could not be
+    written (a full disk) ended the bridge in a Python error with no
+    `done`: it is now a `privacy-check` problem, and the summary says
+    the commits must not be pushed until the check runs on them again;
+  - a time limit too large to be a number of seconds (`1e308` minutes)
+    ran Codex with no limit and ended agy's set-up in a Python error: it
+    is refused like `inf`;
+  - told to stop, a fetch, a question or a check gave its group TERM's
+    5 s only while its own command lasted, so a helper still cleaning up
+    when the command had ended got KILL at once: the rest of the group
+    now gets the rest of the 5 s;
+  - a look at what the agent runs could start after the job's time limit
+    had passed, and hold the time-out up for as long as `ps` took (up to
+    10 s): while the agent runs the bridge now reads a stop, then the
+    time limit, and only then looks (`due`), and a look still going at
+    the limit gives way and counts as never taken;
+  - when git could not even start to unstage a refused commit's files,
+    the bridge ended in a Python error with no `done`: the refusal is
+    recorded, saying the files may still be staged.
+
+  Its notes on the records are answered there: the guide and
+  docs/DECISIONS.md name the instant that always remains after each
+  look for a stop (as the job is listed, as the agent is started, as git
+  moves a write job's branch) and what each leads to; the 5 s grace
+  stands beside the fifth of a second; the guide's stop timing names
+  the last reading of `ps` before the agent is signalled; the
+  `guard-changed` row says how to repair each of `guard_hook`,
+  `guard_code` and `guard_cache`; and the `stopped` row points to
+  `may_still_run`. The adapter test's put-back now fails through a
+  stand-in, not a folder's mode, so it holds for any user, root
+  included. Two findings asked to make a look for a stop and the step
+  after it one step (starting the agent; moving the branch); no look can
+  be, since a stop can always come just after it, so each instant is
+  named instead, with what it leads to.
 - **A helper a command starts as it is stopped is found.** The bridge
   follows each process group it saw one reading past its last member it
   saw, so a helper started in a TERM trap is found by its group even when
@@ -101,6 +138,8 @@ last round that were left for a pull request of their own
 
 ## Commits
 
+In the order they were made:
+
 - `5e0dec2` Hold the checkout first and answer the last small review findings
 - `8048d42` Close the four ways a stop could go wrong
 - `74cb42a` Refuse an agy guard adapter that is not Codex's own
@@ -108,23 +147,29 @@ last round that were left for a pull request of their own
 - `77e8053` Break Codex's hook settings, not its adapter, in status's test
 - `d973298` End a stopped or timed-out check with all it started
 - `c674b27` Keep a cited log's path on one line in the bridge's comments
+- `fb23e29` Record how the bridge stops now, and what was run
 - `26ae08e` Act on a stop wherever Codex's review found one slip by
 - `c0aff4f` Ask status's test again about an adapter that lets the canary through
+- `7ada7d4` Record Codex's and the verifier's findings and the last runs
+- `76f7c5b` Say the owner chose to close the guard question
 - `673428a` Keep Ctrl-C from the bridge's own git, and let status and looks give way
 - `976202f` Answer Codex's last review of how the bridge stops
-- `fb23e29`, `7ada7d4`, `76f7c5b`, `b55d128`, `c93af9a` and the last
-  commit: the records (this file, docs/HANDOFF.md, docs/DECISIONS.md and
-  its index, docs/AGENT-BRIDGE.md)
+- `b55d128` Record the last reviews and runs, and leave the earlier log as it was
+- `c93af9a` Record the real write job run on this pull request's code
+- `df98f5b` Answer the verifier: timings, which findings had tests, and the next step
+- `2a854b9` Answer the first review round on this pull request
+- The commit that adds this line: the records of that round (this file,
+  docs/DECISIONS.md and docs/AGENT-BRIDGE.md)
 
 ## Verified
 
 On the owner's Mac, with the Python CI uses for the bridge's tests
 (`/usr/bin/python3`, 3.9):
 
-- `scripts/test-agent-bridge.py`: 168 tests pass, 393.7 s for the whole
+- `scripts/test-agent-bridge.py`: 173 tests pass, 399.5 s for the whole
   file on the last code, against 372.5 s for the 143 tests before this
   change; whole runs of the file on this Mac during this work took
-  between 365.6 s and 393.7 s with nothing heavy beside them, and up to
+  between 365.6 s and 399.5 s with nothing heavy beside them, and up to
   409.0 s with other work beside them (a Codex review, for one).
 - Each new or changed test fails on the code before its fix: the stop
   tests on `5e0dec2`; the guard question took 25 s to give way to a stop;
@@ -147,7 +192,16 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   was about to move still committed, `jobs` said `done: stopped` alone,
   and a failed take-back of the answer folder was not named; the
   listing test also fails on the new code with only its change to the
-  listing removed. With the
+  listing removed. On `df98f5b`, each test for this pull request's
+  first review round failed: an unwritable report on agy's commits, and
+  git unable to start to unstage, each ended the bridge in a Python
+  error with no `done`; a `1e308`-minute limit ran the Codex job and
+  review with no limit and ended agy's set-up in a Python error; a
+  helper whose TERM trap takes a second got KILL at once, without
+  finishing, and one that ignores TERM got KILL at once instead of after
+  its grace; and the tests of the wait's order and the bounded look
+  failed for want of `due` and `within`. The adapter test fails with its
+  stand-in's put-back failure removed. With the
   second review's fixes undone one at a time (git sharing the bridge's
   group, a look that never gives way, one whose giving way counts as an
   unreadable list, `status` with no look for a stop after its last
@@ -199,6 +253,14 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
     job committed one scratch file and nothing else, ending `finished`
     with `left_running` none and `may_still_run` false, listed by `jobs`
     as `done: finished`; its branch was removed after.
+  - On `2a854b9`, after the first review round's fixes: `status`
+    answered every line with nothing not ready; TERM to the bridge the
+    moment a real fetch's https helper ran in a Codex write job's set-up
+    (0.78 s in): exit 2 within 0.21 s, "told to stop before the job
+    started", nothing it started still running, no worktree or branch
+    made; and a real Codex write job committed one scratch file and
+    nothing else, ending `finished` in 14.1 s with `left_running` none
+    and `may_still_run` false; its branch was removed after.
 
 ## Not verified
 
@@ -206,9 +268,12 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   the bridge begins to clean up, a real job ending `left-running`, and
   one ending `stopped` with something that may still run: each only
   through the tests' stand-ins.
-- The fixes for Codex's third review were run with a real agent only
-  in the one write job above, where nothing was stopped: each stop they
-  change only through the tests.
+- The fixes for Codex's third review, and for this pull request's first
+  review round, were run with a real agent only in the write jobs above,
+  where nothing was stopped: each stop they change only through the
+  tests, and a look cut short by a job's time limit, and a helper that
+  outlives its command when told to stop, only through the tests'
+  stand-ins.
 - Whether agy's own file tools, rather than a terminal command, can
   write to `~/.codex/hooks`.
 - A fetch from a remote that asks for an ssh passphrase: in a session of

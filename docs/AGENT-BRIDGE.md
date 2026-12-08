@@ -205,11 +205,21 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   job set up runs on: the command that started it exits 0 and, where
   it can, says the folder could not be printed and that `jobs` lists
   it.)
-- From then on, a stop ends the job `stopped`, with `done`, however
-  many stops come: a stop before the agent starts means it never starts
-  (`bridge_commit` says so); one while it runs stops the agent and what
-  it started; one after it ended, until the bridge chooses the job's
-  verdict, still ends the job `stopped`, and nothing more is committed.
+- From then on, a stop ends the job `stopped`, with `done` (exit 1),
+  however many stops come. The cutoff is the bridge's last look for a
+  stop before it lists the job: one noted after that look, as the job is
+  listed, counts here too, and the job is not taken back. A stop noted
+  before the bridge's last look for one, right before it starts the
+  agent, means the agent never starts (`bridge_commit` says so); one
+  noted in the instant after that look is read at the first wait on the
+  agent, within a fifth of a second, and stops it with whatever it
+  started. One while the agent runs stops it and what it started. One
+  after it ended, until the bridge chooses the job's verdict, still ends
+  the job `stopped`, and nothing more is committed, except that a stop
+  noted in the instant after the bridge's last look for one, right
+  before git moves the branch, still commits, and `bridge_commit` names
+  the commit. There is always such a last instant: no look for a stop
+  can be made at the same moment as the step after it.
 - For anything longer than a few minutes, add `--background`: it prints
   the job folder once the job is set up (or why it was refused) and the
   job runs detached, so it keeps going if the thread's session stops (a
@@ -261,11 +271,12 @@ and show what they checked. Read `summary.json` first:
   sent a stop but did not see end, any it could not send a stop, and any
   it saw still running that no stop reached, "were not stopped"; it also
   says when the process list could not be read, so a command may still
-  run). When something may still run, the job ends `left-running` and
-  nothing is committed: find it with `ps` on the Mac, stop it before the
-  next job there, and read the job's changes with that in mind.
-  `may_still_run` is then true even when an outcome that comes first
-  wins (`stopped`), and `jobs` and `status` say so beside it. And for
+  run). When something may still run, nothing is committed and
+  `may_still_run` is true: find it with `ps` on the Mac, stop it before
+  the next job there, and read the job's changes with that in mind. The
+  job then ends `left-running`, unless an outcome that comes first wins
+  (`stopped`, when the bridge was told to stop); `jobs` and `status` say
+  so beside any outcome. And for
   a write job `bridge_commit`,
   `privacy_check` and, for agy, `fetch`.
 
@@ -276,8 +287,8 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | Outcome | What happened | What to do |
 |---|---|---|
 | `finished` | The agent ended normally and every check passed. | Read `result.md`, then the commits. |
-| `stopped` | The bridge was told to stop; work is left as it is. | Read the folder before another job. |
-| `guard-changed` | The job changed the guard hook or the guard's own code. The bridge put it back; commits that change it stay, unpushed, and nothing more is committed. | Read those commits and the job's `status`. If the bridge could not put it back (`guard_hook` or `guard_code` says so), the next agy job is refused until the hook is reinstalled; work left uncommitted in agy's folder refuses it too, until a thread deals with it (*Setting up the agy folder*). |
+| `stopped` | The bridge was told to stop; work is left as it is. | Read the folder before another job. If `may_still_run` is true, something the agent started may still run: find it with `ps` on the Mac and stop it first. |
+| `guard-changed` | The job changed the guard hook or the guard's own code, or the bridge could not remove a bytecode cache beside that code. The bridge puts back what it can; commits that change the code stay, unpushed, and nothing more is committed. | Read those commits and the job's `status`, then each of `guard_hook`, `guard_code` and `guard_cache`, and repair what one says was not put back: a hook is reinstalled (*Setting up the agy folder*), and the next agy job is refused until it is; the guard's code is restored from `origin/main`, and until a thread has done so the work it shows as uncommitted in agy's folder refuses the next agy job; a cache is removed by hand, and the next agy job tries first and is refused if it cannot. Until then, never run agy in that folder yourself: its guard may be the one the job left. |
 | `wrong-folder` | agy ran somewhere other than its folder. | Read what it did; check agy's project. |
 | `changed-read-only` | A read-only job changed files. | Read the change; nothing is committed. |
 | `privacy-check` | The privacy check found personal details in agy's commits, or could not run. | Read `privacy-check-branch.txt` (place and kind only), fix before any push. |
@@ -376,9 +387,15 @@ origin/main` after removing the job's files, and delete its
   more times, each to what no signal has reached yet, so a command that
   keeps starting helpers can leave the last one running; the job then
   ends `left-running`.
-- A stop is acted on within about a fifth of a second while the bridge
-  waits on an agent, a fetch or the guard, plus up to 5 s for one that
-  ignores TERM; every other step it finishes first is short.
+- A stop is read within about a fifth of a second while the bridge waits
+  on an agent, a fetch or the guard; a look at what the agent runs gives
+  way to it at once, and to the job's time limit. Once it is read, the
+  bridge takes one last reading of what the agent runs, which nothing
+  cuts short (at most 10 s, normally a few hundredths), before it
+  signals anything; then what it stops gets TERM and up to 5 s more
+  before KILL, and a helper still ending after its command has ended
+  is given that time too. Every other step the bridge finishes
+  first is short.
 - The check that agy's adapter is Codex's rests on no job being able to
   write `~/.codex/hooks`, outside every job's folder. agy's sandbox
   refused a terminal command that tried, in a real write job; whether

@@ -8633,11 +8633,22 @@ it.
   a password at the terminal, which the bridge already turns off for
   https. A stop
   noted as such a step's command ends still ends what it left in its
-  group, and one noted up to the moment the agent is started means it
-  never starts. A job once listed ends `stopped` with `done` however
-  many stops come, including one after its agent ended, up to the
-  moment its verdict is chosen, which now ends Codex jobs `stopped` as
-  it did agy's. `status`, which makes nothing, notes a stop the same
+  group, and one noted before the bridge's last look for a stop, right
+  before the agent is started, means it never starts. A job once listed
+  ends `stopped` with `done` however many stops come, including one
+  after its agent ended, up to the moment its verdict is chosen, which
+  now ends Codex jobs `stopped` as it did agy's. Each look for a stop
+  has a last instant after it, since no look can be made at the same
+  moment as the step after it, and each is named (CodeRabbit and cubic,
+  on #142): the last look before the job is listed is the cutoff for
+  taking a job back, so a stop noted as it is listed ends the listed job
+  `stopped` (exit 1), never taken back; one noted between the last look
+  and the agent's start is read at the first wait on the agent, within a
+  fifth of a second, which stops it with whatever it started; and one
+  noted between the last look and git moving a write job's branch still
+  commits, with the job ending `stopped` and `bridge_commit` naming the
+  commit, which the privacy check has already passed and nothing has
+  pushed. `status`, which makes nothing, notes a stop the same
   way and ends at the line under way, with the question it was asking
   ended, never with a line that reads the stop as a failed check.
   Chose this over raising an exception from
@@ -8646,10 +8657,13 @@ it.
   being started, which left a branch behind, a Python error with no
   `done`, or the agent running (the four gaps docs/HANDOFF.md recorded
   after #140), or as `status` had just started a question, which it
-  left running. A stop waits at most a fifth of a second while the
-  bridge waits on a child, including a look at what the agent runs,
-  which gives way to it and counts as never taken; every other step it
-  lets finish is short (git on the Mac's own disk, the bridge's own
+  left running. A stop waits at most a fifth of a second to be read
+  while the bridge waits on a child, including a look at what the agent
+  runs, which gives way to it and counts as never taken, as it does to
+  the job's time limit (CodeRabbit, on #142); what it then stops gets
+  TERM and up to 5 s before KILL, and a helper still ending after its
+  command has ended is given that time too (CodeRabbit, on #142). Every
+  other step it lets finish is short (git on the Mac's own disk, the bridge's own
   files). The one reading of `ps` a stop takes before it signals the
   agent's group is let finish, at most 10 seconds and normally a few
   hundredths, over signalling first, because it finds what the agent
