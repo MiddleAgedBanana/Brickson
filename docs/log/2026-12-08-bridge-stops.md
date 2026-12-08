@@ -40,6 +40,35 @@ last round that were left for a pull request of their own
   the job ended `finished`; and a stopped `status` left the question it
   was asking running, with no time limit, now that questions run in
   sessions of their own.
+- **Codex's second and third reviews**, on `7ada7d4` and `673428a`, found
+  nine more, each fixed with a test that failed first:
+  - a terminal's Ctrl-C reached the bridge's own git too, so it could end
+    a `git switch` after it made a job's branch but before the bridge
+    noted how to take it back, or end a take-back half way: every process
+    the bridge starts now runs in a session of its own;
+  - a stop as `status` started a question left the question running with
+    nothing to end it: `status` now notes a stop, as a job does, and acts
+    on it once the question can be ended;
+  - a stop during a look at what the agent runs waited for `ps` (up to
+    10 s) before the agent was signalled: a look now gives way to a stop;
+  - the tests' stand-ins for the process list did not take the look's new
+    argument (found before any push);
+  - a command seen at one reading only, which ended before the next,
+    left a helper in its group unfound: a group is now followed from the
+    reading that first sees it;
+  - a stop noted while git's environment was made for moving a write
+    job's branch still moved it: the bridge looks for a stop once more
+    after that;
+  - a job that ended `stopped` with something that may still run showed
+    only `done: stopped` in `jobs` and `status`: they now say something
+    may still be running, from the summary's new `may_still_run`;
+  - an answer folder the set-up could not take back was left without a
+    word, which the decisions had come to allow: it is now named like the
+    rest;
+  - this pull request had edited an earlier log, which the log's rules
+    forbid: that edit is undone. What it said belongs here: of the four
+    gaps, the helper one is a helper a command starts as it is stopped,
+    when the command then ends at once.
 - **A helper a command starts as it is stopped is found.** The bridge
   follows each process group it saw one reading past its last member it
   saw, so a helper started in a TERM trap is found by its group even when
@@ -66,7 +95,7 @@ last round that were left for a pull request of their own
   name, is a refusal or a commit, never a Python error.
 - **The suite's waits.** Tests that slept a fixed time now wait for what
   they wait on, so the bridge's tests take about as long as before
-  with nineteen new tests in.
+  with twenty-five new tests in.
 
 ## Commits
 
@@ -79,21 +108,21 @@ last round that were left for a pull request of their own
 - `c674b27` Keep a cited log's path on one line in the bridge's comments
 - `26ae08e` Act on a stop wherever Codex's review found one slip by
 - `c0aff4f` Ask status's test again about an adapter that lets the canary through
-- `fb23e29`, `7ada7d4` and the last commit: the records (this file, docs/HANDOFF.md,
-  docs/DECISIONS.md and its index, docs/AGENT-BRIDGE.md), and a
-  correction to one sentence of
-  [`2026-12-07-bridge-every-time.md`](2026-12-07-bridge-every-time.md),
-  which described one of the four gaps loosely
+- `673428a` Keep Ctrl-C from the bridge's own git, and let status and looks give way
+- `976202f` Answer Codex's last review of how the bridge stops
+- `fb23e29`, `7ada7d4`, `76f7c5b` and the last commit: the records (this
+  file, docs/HANDOFF.md, docs/DECISIONS.md and its index,
+  docs/AGENT-BRIDGE.md)
 
 ## Verified
 
 On the owner's Mac, with the Python CI uses for the bridge's tests
 (`/usr/bin/python3`, 3.9):
 
-- `scripts/test-agent-bridge.py`: 162 tests pass, 376.7 s for the whole
-  file on the last code with nothing else running, against 372.5 s for
-  the 143 tests before this change; whole runs of the file on this Mac
-  during this work took between 365.6 s and 387.8 s.
+- `scripts/test-agent-bridge.py`: 168 tests pass, 393.7 s for the whole
+  file on the last code, against 372.5 s for the 143 tests before this
+  change; whole runs of the file on this Mac during this work took
+  between 365.6 s and 393.7 s.
 - Each new or changed test fails on the code before its fix: the stop
   tests on `5e0dec2`; the guard question took 25 s to give way to a stop;
   the next agy job ran after an adapter rewrite whose put-back failed;
@@ -105,9 +134,25 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   `fb23e29`, each test for Codex's four findings failed: the helper
   outlived the stop, agy started, the job ended `finished` (exit 0), and
   `status` died from the hangup and from TERM (exit -1 and -15) with
-  its question still running.
+  its question still running. On `7ada7d4`, each test for Codex's second
+  review failed: Ctrl-C to the bridge's process group ended `git switch`
+  and `git worktree add` half way (one left a branch the take-back could
+  not remove) and stopped agy's folder being put back; `status` left its
+  question running; a look held a stop for over 10 s; and a stop during
+  the privacy check waited on its helper past the test's 60 s. On `673428a`, each test for the third failed: the
+  helper of a command seen once was not stopped, a stop as the branch
+  was about to move still committed, `jobs` said `done: stopped` alone,
+  and a failed take-back of the answer folder was not named; the
+  listing test also fails on the new code with only its change to the
+  listing removed. With the
+  second review's fixes undone one at a time (git sharing the bridge's
+  group, a look that never gives way, one whose giving way counts as an
+  unreadable list, `status` with no look for a stop after its last
+  line), the test for each fails.
 - `codex review` of the branch against `origin/main`, through the
-  bridge, on `fb23e29`: the four findings above, all fixed.
+  bridge, on `fb23e29`, `7ada7d4` and `673428a`: the four, three and six
+  findings above, all fixed. No further review was run on the last
+  code.
 - Real runs from a worktree of this branch at `d973298`:
   - `status`: every line ready.
   - Ctrl-C to the bridge's process group, and TERM to the bridge, the
@@ -134,12 +179,27 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   - On `26ae08e`, `status` and the fetch and guard stops again, and TERM
     to `status` while it asked the guard: exit 2, "status was told to
     stop", within 0.01 s, with the question ended.
+  - On `673428a`: `status` answered every line with nothing not ready;
+    TERM and Ctrl-C to `status` the moment its question to the guard
+    started: exit 2, "status was told to stop", within 0.07 s, with
+    nothing it started still running; and twenty real Codex write jobs,
+    each sent Ctrl-C to the bridge's process group, as a terminal does,
+    at a different moment from half a second to six seconds in (among
+    them while a fetch's https helper ran, while the bridge's own git
+    ran, and while Codex ran). Six came before the job was listed: exit 2,
+    "told to stop before the job started", and no worktree or branch
+    left. Fourteen came after: exit 1, `stopped`, with their worktrees
+    and branches kept as designed, and removed after. In all twenty,
+    nothing the job started still ran a second later.
 
 ## Not verified
 
 - A stop in the moment a real agent is being started, a second stop as
-  the bridge begins to clean up, and a real job ending `left-running`:
-  each only through the tests' stand-ins.
+  the bridge begins to clean up, a real job ending `left-running`, and
+  one ending `stopped` with something that may still run: each only
+  through the tests' stand-ins.
+- The fixes for Codex's third review (`976202f`) were not run with the
+  real agents: only through the tests.
 - Whether agy's own file tools, rather than a terminal command, can
   write to `~/.codex/hooks`.
 - A fetch from a remote that asks for an ssh passphrase: in a session of
@@ -148,9 +208,11 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
 - Python versions other than 3.9 for the bridge's tests.
 - A stop in the instant between the bridge's last check and the call
   that starts the agent: the agent then starts and is stopped within a
-  fifth of a second (the tests stop it one step later). A stop after
-  the job's verdict is chosen, as `summary.json` and `done` are
-  written, leaves the verdict as it was.
+  fifth of a second (the tests stop it one step later). The same holds
+  for the instant between the bridge's last look for a stop and git
+  moving a write job's branch: the branch moves, and the job still ends
+  `stopped`. A stop after the job's verdict is chosen, as `summary.json`
+  and `done` are written, leaves the verdict as it was.
 
 ## Follow-ups
 

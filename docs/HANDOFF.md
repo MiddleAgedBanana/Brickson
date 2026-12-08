@@ -1980,7 +1980,9 @@ settings, date) and summarise it here.
   committed; a stop is acted on only where the bridge can do so cleanly,
   so one during set-up takes the job back, and one once the job is
   listed ends it `stopped` with `done`, whenever it comes before the
-  job's verdict is chosen ([record](log/2026-12-08-bridge-stops.md)).
+  job's verdict is chosen; every process the bridge starts runs in a
+  session of its own, so a terminal's Ctrl-C reaches the bridge alone
+  ([record](log/2026-12-08-bridge-stops.md)).
   The other
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
