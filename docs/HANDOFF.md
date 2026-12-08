@@ -1620,6 +1620,11 @@ switched on the same day, [`log/2026-10-30-sizes-switched-on.md`](log/2026-10-30
 App Review build (owner, 2026-10-30); the phone on its side waits until
 that build has gone to App Review. The earlier order is in
 [`log/2026-10-21-phone-layout.md`](log/2026-10-21-phone-layout.md).
+The agent bridge's next pull request takes the guard that Codex's hook
+and `status` run from a clean copy no job can write to, and refuses a
+Codex job that changes the guard's code, the owner's choice of
+2026-12-08 ([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md),
+*Follow-ups*).
 
 ## Checks that need a real device
 

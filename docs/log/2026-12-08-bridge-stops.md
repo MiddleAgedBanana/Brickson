@@ -41,7 +41,9 @@ last round that were left for a pull request of their own
   was asking running, with no time limit, now that questions run in
   sessions of their own.
 - **Codex's second and third reviews**, on `7ada7d4` and `673428a`, found
-  nine more, each fixed with a test that failed first:
+  nine more. Each of the seven in the bridge's code was fixed with a
+  test that failed first; the other two were in the tests and in this
+  pull request's records:
   - a terminal's Ctrl-C reached the bridge's own git too, so it could end
     a `git switch` after it made a job's branch but before the bridge
     noted how to take it back, or end a take-back half way: every process
@@ -110,9 +112,9 @@ last round that were left for a pull request of their own
 - `c0aff4f` Ask status's test again about an adapter that lets the canary through
 - `673428a` Keep Ctrl-C from the bridge's own git, and let status and looks give way
 - `976202f` Answer Codex's last review of how the bridge stops
-- `fb23e29`, `7ada7d4`, `76f7c5b`, `b55d128` and the last commit: the
-  records (this file, docs/HANDOFF.md, docs/DECISIONS.md and its index,
-  docs/AGENT-BRIDGE.md)
+- `fb23e29`, `7ada7d4`, `76f7c5b`, `b55d128`, `c93af9a` and the last
+  commit: the records (this file, docs/HANDOFF.md, docs/DECISIONS.md and
+  its index, docs/AGENT-BRIDGE.md)
 
 ## Verified
 
@@ -122,7 +124,8 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
 - `scripts/test-agent-bridge.py`: 168 tests pass, 393.7 s for the whole
   file on the last code, against 372.5 s for the 143 tests before this
   change; whole runs of the file on this Mac during this work took
-  between 365.6 s and 393.7 s.
+  between 365.6 s and 393.7 s with nothing heavy beside them, and up to
+  409.0 s with other work beside them (a Codex review, for one).
 - Each new or changed test fails on the code before its fix: the stop
   tests on `5e0dec2`; the guard question took 25 s to give way to a stop;
   the next agy job ran after an adapter rewrite whose put-back failed;
