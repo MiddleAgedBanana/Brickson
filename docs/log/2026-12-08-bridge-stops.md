@@ -174,6 +174,31 @@ last round that were left for a pull request of their own
   runs, so the window in which a group's number given out again would
   lead the bridge to someone else's processes is new here. That
   decision is the owner's, and this pull request waits for it.
+- **The reviews of the push (`8e18050`).** CodeRabbit found that
+  `status` still printed its check lines and its list of recent jobs
+  with a plain `print`, so a terminal closed under it ended `status` in
+  a Python error; they now go through the bridge's own printing, and a
+  stop noted while a line is printed still ends `status` stopped (both
+  cases failed before the fix). Three tests were made stronger: one now
+  counts how often the group is asked about, a new one drives the case
+  where a stop is read in the same slice as a check ends, and the test
+  of a group seen gone during the grace now checks that the bridge then
+  waits out no more of it. That last check moved there from the
+  real-process test, which needed the system to reap the orphaned
+  helper at once; on a system that leaves it unreaped, the group still
+  looks left. Three lines of the guide were corrected: a job's
+  `status` says the agent never started (only write jobs have
+  `bridge_commit`); `left-running` means the bridge commits nothing more,
+  not that nothing was committed; and a `privacy_check` of `not kept`
+  means running the check again whatever file is there. Two findings
+  were declined: the wait after KILL has no limit, because a process
+  held inside the system ends only when the system lets it, and ending
+  the wait sooner would let the take-back run while that process may
+  still hold the checkout (named in the guide's Known limits); and
+  `look()` going over the whole process table again for each process
+  group it finds is not rewritten, since that would only make it
+  faster, in code that decides what to stop, and nothing it finds is
+  wrong. Both are recorded in docs/DECISIONS.md, "The agent bridge".
 - **A helper a command starts as it is stopped is found.** The bridge
   follows each process group it saw one reading past its last member it
   saw, so a helper started in a TERM trap is found by its group even when
@@ -200,7 +225,7 @@ last round that were left for a pull request of their own
   name, is a refusal or a commit, never a Python error.
 - **The suite's waits.** Tests that slept a fixed time now wait for what
   they wait on, so the bridge's tests take about as long as before
-  with forty-three new tests in.
+  with forty-five new tests in.
 
 ## Commits
 
@@ -232,17 +257,18 @@ In the order they were made:
 - `cf93310` Keep the bridge's own git off the network, and count a signal that finds a group gone
 - `9f59476` Record Codex's review of 4535654, the named instants and the last runs
 - `ddf19ac` Correct the records the verifier found untrue or wider than the code
-- The commit that adds this line: the answers to the reviews of
-  `9f59476` (a test that now ends its own helper, the time-limit
-  instant named, and the gits that may still fetch named more
-  narrowly)
+- `8e18050` Answer the reviews of 9f59476
+- The commit that adds this line: the answers to CodeRabbit's review
+  of `8e18050` (`status`'s last lines through the bridge's own
+  printing, three tests made stronger, three lines of the guide
+  corrected and the wait after KILL named)
 
 ## Verified
 
 On the owner's Mac, with the Python CI uses for the bridge's tests
 (`/usr/bin/python3`, 3.9):
 
-- `scripts/test-agent-bridge.py`: 186 tests pass, 372.1 s for the whole
+- `scripts/test-agent-bridge.py`: 188 tests pass, 378.1 s for the whole
   file on the last code, against 372.5 s for the 143 tests before this
   change; whole runs of the file on this Mac during this work took
   between 365.6 s and 426.9 s, some with other work beside them (a Codex
@@ -250,6 +276,15 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
 - The test that now ends its own helper, run against a bridge that
   never signals a check's group: it fails, and no helper loop is left
   running after it.
+- The tests changed for CodeRabbit's review of `8e18050`, each run
+  against a bridge with one fix taken back: the probe count fails when
+  the bridge asks again after seeing a group gone; the same-slice test
+  fails when that branch sends KILL at once; and the test of a group
+  seen gone during the grace fails when the grace loop no longer asks
+  whether the group is gone (it then waited out the whole second). Both
+  cases of the closed-output `status` test failed on `8e18050`: each
+  ended `status` in a Python error (a broken pipe) at its first check
+  line.
 - Each new or changed test fails on the code before its fix: the stop
   tests on `5e0dec2`; the guard question took 25 s to give way to a stop;
   the next agy job ran after an adapter rewrite whose put-back failed;

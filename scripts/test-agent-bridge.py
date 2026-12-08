@@ -1930,9 +1930,13 @@ class BridgeTests(unittest.TestCase):
                     took = time.monotonic() - began
                     self.assertEqual(marker.exists(), cleaned)
                     self.assertTrue(self.ended(pid, within=2), 'the helper still runs')
-                    if cleaned:
-                        self.assertLess(took, grace)
-                    else:
+                    # That end_group returns once the group is gone, before
+                    # the grace is over, is checked with a stand-in group
+                    # (test_a_group_seen_gone_during_the_grace_is_sent_nothing_more):
+                    # here the helper's new parent must reap it first, which
+                    # a system that leaves it unreaped never does (CodeRabbit,
+                    # on #142).
+                    if not cleaned:
                         self.assertGreaterEqual(took, grace - 0.1)
                 finally:
                     try:
@@ -1977,16 +1981,28 @@ class BridgeTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
         bridge = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bridge)
-        answers, sent, killpg = iter([True, False, True, True, True]), [], os.killpg
-        bridge.group_left = lambda _group: next(answers)
+        answers, asked, sent, killpg = iter([True, False, True, True, True]), [], [], os.killpg
+
+        def group_left(group):
+            asked.append(group)
+            return next(answers)
+
+        bridge.group_left = group_left
         bridge.os.killpg = lambda _group, sig: sent.append(sig)
         try:
             child = subprocess.Popen(['true'], start_new_session=True)
             child.wait()
+            began = time.monotonic()
             bridge.end_group(child, grace=1)
+            took = time.monotonic() - began
         finally:
             bridge.os.killpg = killpg
         self.assertEqual(sent, [signal.SIGTERM])
+        # Seen gone, it waits out no more of the grace (CodeRabbit, on #142).
+        self.assertLess(took, 0.5)
+        # Asked before TERM, and once more, where it was seen gone: never
+        # again (CodeRabbit, on #142).
+        self.assertEqual(asked, [child.pid, child.pid])
 
     def test_a_group_a_signal_finds_gone_is_sent_nothing_more(self):
         # A group can end between the question whether it is left and the
@@ -3945,6 +3961,45 @@ class BridgeTests(unittest.TestCase):
             except (OSError, ValueError):
                 pass
 
+    def test_a_stop_read_as_a_check_ends_gives_its_group_the_grace(self):
+        # The test above can read its stop after the slice ends, where the
+        # grace was already given. Here the check ends in the same call that
+        # notes the stop, so only the branch for a check that has ended can
+        # read it: what the check left still gets TERM and the grace, never
+        # KILL at once (CodeRabbit, on #142).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        ended = []
+
+        class Check:  # a check that ends as the stop comes
+            pid, returncode = 0, None
+
+            def __init__(self, *_args, **_named):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            def communicate(self, _input=None, timeout=None):
+                bridge.note_stop(signal.SIGTERM, None)
+                self.returncode = 0
+                return '', ''
+
+        popen = bridge.subprocess.Popen
+        bridge.subprocess.Popen = Check
+        bridge.end_group = lambda _child, grace=0: ended.append(grace)
+        try:
+            with self.assertRaises(bridge.Stopped):
+                bridge.child_run(['true'])
+        finally:
+            bridge.subprocess.Popen = popen
+        self.assertEqual(ended, [5])
+
     def test_a_stopped_status_ends_what_it_was_asking(self):
         # status asks the guard and each agent in a session of its own. A
         # hangup or TERM ends what it was asking with it, never leaving it
@@ -4026,6 +4081,30 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn('status was told to stop', result.stderr)
         self.assertNotIn('Traceback', result.stderr)
+
+    def test_a_status_whose_output_is_closed_never_ends_in_a_python_error(self):
+        # A hangup closes the terminal: status's next line then cannot be
+        # printed. A stop noted as that line is printed still ends status
+        # stopped (exit 2), and an output nobody reads any more ends no
+        # line in a Python error (CodeRabbit, on #142).
+        import signal
+        patch = ('import builtins\n'
+                 'hung_up = []\n'
+                 'def print(*args, **named):\n'
+                 '    if not hung_up:\n'
+                 '        hung_up.append(True)\n'
+                 f'        os.kill(os.getpid(), {int(signal.SIGHUP)})\n'
+                 '    return builtins.print(*args, **named)\n'
+                 'bridge.print = print\n')
+        for case, driver, code in (
+                ('a hangup as a line is printed', self.driver('status-hangup', patch), 2),
+                ('an output nobody reads', self.driver('status-unread', ''), 0)):
+            with self.subTest(case):
+                result = self.drive(driver, 'status', closed_output=True)
+                self.assertNotIn('Traceback', result.stderr)
+                self.assertEqual(result.returncode, code, result.stderr)
+                if code == 2:
+                    self.assertIn('status was told to stop', result.stderr)
 
     def asking(self, adapter):
         """The processes running adapter."""

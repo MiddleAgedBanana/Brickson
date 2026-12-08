@@ -3629,7 +3629,13 @@ def status(_args):
             text = f'NOT READY: {error}'
         if STOPS:  # noted during the check, which then ended at once: never a NOT READY line
             raise StatusStopped()
-        print(f'{label}: {text}', flush=True)
+        # An output nobody reads any more (a hangup closes the terminal)
+        # takes the line and ends nothing in a Python error (say); a stop
+        # noted as it is printed still ends status stopped (CodeRabbit, on
+        # #142).
+        say(f'{label}: {text}')
+        if STOPS:
+            raise StatusStopped()
 
     def version(tool):
         said = run_quiet([tool, '--version'])
@@ -3760,7 +3766,7 @@ def status(_args):
     show('agy folder', agy_folder)
     show('agy guard hook', agy_guard)
     show('agy project', agy_project_line)
-    print('recent jobs:' + (''.join(f'\n  {line}' for line in recent_jobs()) or ' none'))
+    say('recent jobs:' + (''.join(f'\n  {line}' for line in recent_jobs()) or ' none'))
     if STOPS:  # noted after the last check: a stopped status never ends as if it had not been
         raise StatusStopped()
     return 0

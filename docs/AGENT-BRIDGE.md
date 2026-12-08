@@ -214,7 +214,8 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   listed, counts here too, and the job is not taken back, even when its
   folder can then not be printed. A stop noted
   before the bridge's last look for one, right before it starts the
-  agent, means the agent never starts (`bridge_commit` says so); one
+  agent, means the agent never starts (the job's `status` says so, and
+  a write job's `bridge_commit`); one
   noted in the instant after that look is read at the first wait on the
   agent, within a fifth of a second, and stops it with whatever it
   started. One while the agent runs stops it and what it started. One
@@ -275,8 +276,8 @@ and show what they checked. Read `summary.json` first:
   sent a stop but did not see end, any it could not send a stop, and any
   it saw still running that no stop reached, "were not stopped"; it also
   says when the process list could not be read, so a command may still
-  run). When something may still run, nothing is committed and
-  `may_still_run` is true: find it with `ps` on the Mac, stop it before
+  run). When something may still run, the bridge commits nothing (any
+  commits `commits` lists stay as they are) and `may_still_run` is true: find it with `ps` on the Mac, stop it before
   the next job there, and read the job's changes with that in mind. The
   job then ends `left-running`, unless an outcome that comes first wins
   (`stopped`, when the bridge was told to stop); `jobs` and `status` say
@@ -295,9 +296,9 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `guard-changed` | The job changed the guard hook or the guard's own code, or the bridge could not remove a bytecode cache beside that code. The bridge puts back what it can; commits that change the code stay, unpushed, and nothing more is committed. | Read those commits and the job's `status`, then each of `guard_hook`, `guard_code` and `guard_cache`, and repair what one says was not put back: a hook is reinstalled (*Setting up the agy folder*), and the next agy job is refused until it is; the guard's code is restored from `origin/main`, and until a thread has done so the work it shows as uncommitted in agy's folder refuses the next agy job; a cache is removed by hand, and the next agy job tries first and is refused if it cannot. Until then, never run agy in that folder yourself: its guard may be the one the job left. |
 | `wrong-folder` | agy ran somewhere other than its folder. | Read what it did; check agy's project. |
 | `changed-read-only` | A read-only job changed files. | Read the change; nothing is committed. |
-| `privacy-check` | The privacy check found personal details in agy's commits, could not run, or ran but its report could not be kept (`privacy_check` is then `not kept`, and the status says why). | Read `privacy-check-branch.txt` (place and kind only), fix before any push; where there is none, run the check on the commits again before any push. |
+| `privacy-check` | The privacy check found personal details in agy's commits, could not run, or ran but its report could not be kept (`privacy_check` is then `not kept`, and the status says why). | Read `privacy-check-branch.txt` (place and kind only), fix before any push; where there is none, or `privacy_check` is `not kept`, run the check on the commits again before any push, whatever file is there. |
 | `unsafe-settings` | The agent ran with settings the bridge does not allow: another sandbox or permission mode, or an agy command outside its sandbox. Nothing is committed. | Read what ran; check the agent's settings. |
-| `left-running` | Something the agent started may still be running: `left_running` names it, or says the process list could not be read. Nothing is committed. | Find it with `ps` on the Mac and stop it before another job there; read the job's changes with that in mind. |
+| `left-running` | Something the agent started may still be running: `left_running` names it, or says the process list could not be read. The bridge commits nothing; any commits `commits` lists stay as they are. | Find it with `ps` on the Mac and stop it before another job there; read the job's changes with that in mind. |
 | `not-signed-in` | The agent lost its sign-in. | The owner signs in on the Mac; a thread never does. |
 | `quota-exhausted` | The agent's usage limit was reached. | Wait for the reset `status` shows, or use the other agent. |
 | `timed-out` | It ran past `--timeout`, or agy's own time limit. | Read what it did; give it more time or less work. |
@@ -410,6 +411,12 @@ origin/main` after removing the job's files, and delete its
   before KILL, and a helper still ending after its command has ended
   is given that time too. Every other step the bridge finishes
   first is short.
+- After KILL, the bridge waits for the command it started to end, with
+  no limit. KILL cannot be refused, but a process held inside the system
+  (a disk or network read that cannot be interrupted) ends only when
+  that read returns. Ending the wait sooner would let the take-back run,
+  or the checkout be given up, while that command may still hold it
+  (CodeRabbit, on #142).
 - The check that agy's adapter is Codex's rests on no job being able to
   write `~/.codex/hooks`, outside every job's folder. agy's sandbox
   refused a terminal command that tried, in a real write job; whether

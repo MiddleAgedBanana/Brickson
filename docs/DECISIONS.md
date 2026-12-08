@@ -8676,7 +8676,12 @@ it.
   call an agent that ended during the look timed out (cubic and Codex,
   on #142). What a stop then stops gets TERM and up to 5 s before KILL,
   and a helper still ending after its command has ended is given that
-  time too (CodeRabbit, on #142). Every other step a stop lets finish is
+  time too (CodeRabbit, on #142). After KILL the bridge waits for that
+  command to end with no limit, over giving up the wait, because a
+  process held inside the system (a read that cannot be interrupted)
+  ends only when that read returns, and a take-back, or the checkout
+  given up, while it may still hold the checkout is what stopping it
+  is for (CodeRabbit, on #142). Every other step a stop lets finish is
   short (git on the Mac's own disk, the bridge's own files). The one reading of `ps` a stop takes before it signals the
   agent's group is let finish, at most 10 seconds and normally a few
   hundredths, over signalling first, because it finds what the agent
@@ -8719,6 +8724,10 @@ it.
   stopped; no reading of `ps` can always give it, since a helper started
   in a TERM trap looks the same, and following the group for that
   reading is what finds the helper, so the instant is named instead.
+  A look goes over the whole process table again for each group it
+  finds, over indexing the table by group first (CodeRabbit, on #142),
+  because the change would only make the look faster, in code that
+  decides what to stop, and nothing the look finds is wrong.
 - **agy's adapter is the one Codex's hook runs.** Before an agy job asks
   the adapter in agy's folder anything, and in `status`, its bytes must
   be those of `~/.codex/hooks/brickson_guard_adapter.py`, as the setup
