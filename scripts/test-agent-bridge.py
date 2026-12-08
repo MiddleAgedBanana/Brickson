@@ -4744,6 +4744,17 @@ class BridgeTests(unittest.TestCase):
             self.assertIn(line, result.stdout)
         # Asked about sign-in, agy is never run in a way that signs in.
         self.assertNotIn('-p', [part for call in self.calls(every=True) for part in call['argv']])
+        # An adapter that lets `git add -A` through, installed for both, as
+        # the setup installs one file in both places: both lines say so
+        # (the case this test held before agy's adapter had to be Codex's).
+        through = 'import sys\nsys.stdin.read()\n'
+        self.install_codex_hook(adapter=through)
+        self.install_agy_hook(adapter=through)
+        result = self.bridge('status')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for line in ('codex guard hook: NOT READY: the guard hook did not refuse `git add -A`',
+                     'agy guard hook: NOT READY: the guard hook did not refuse `git add -A`'):
+            self.assertIn(line, result.stdout)
 
 
     # Briefs, models and checks before a job ----------------------------------
