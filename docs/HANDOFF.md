@@ -1920,9 +1920,10 @@ settings, date) and summarise it here.
   not shown with a real job). The bridge itself runs that code only where
   Codex's hook would, and in `status`, which asks the guard of the
   checkout it is run from with no job (docs/DECISIONS.md, "The agent
-  bridge"); a guard the hook and `status` take from a trusted place, or a
-  Codex job refused when it changes that code, is the owner's to decide
-  (Codex's security review, on #140).
+  bridge"). The owner has chosen to close this (2026-12-08): the hook
+  and `status` are to take the guard from a clean copy no job can write
+  to, and a Codex job that changes that code is to be refused, in a pull
+  request of its own (Codex's security review, on #140).
   Codex keeps a
   worktree's git folder read-only in its sandbox on purpose, so a Codex
   write job leaves its work uncommitted and the bridge commits it, in one

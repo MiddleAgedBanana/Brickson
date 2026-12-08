@@ -78,7 +78,8 @@ last round that were left for a pull request of their own
 - `d973298` End a stopped or timed-out check with all it started
 - `c674b27` Keep a cited log's path on one line in the bridge's comments
 - `26ae08e` Act on a stop wherever Codex's review found one slip by
-- `fb23e29` and the last commit: the records (this file, docs/HANDOFF.md,
+- `c0aff4f` Ask status's test again about an adapter that lets the canary through
+- `fb23e29`, `7ada7d4` and the last commit: the records (this file, docs/HANDOFF.md,
   docs/DECISIONS.md and its index, docs/AGENT-BRIDGE.md), and a
   correction to one sentence of
   [`2026-12-07-bridge-every-time.md`](2026-12-07-bridge-every-time.md),
@@ -153,7 +154,8 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
 
 ## Follow-ups
 
-- Whether the guard Codex's hook and `status` run should come from a
-  trusted place, or a Codex job that changes the guard's code be
-  refused, is the owner's to decide (docs/HANDOFF.md, the bridge's
-  paragraph); this pull request does not touch the guard.
+- The guard Codex's hook and `status` run is to come from a clean copy
+  no job can write to, and a Codex job that changes the guard's code is
+  to be refused: the owner chose this on 2026-12-08, for a pull request
+  of its own (docs/HANDOFF.md, the bridge's paragraph). This pull
+  request does not touch the guard.
