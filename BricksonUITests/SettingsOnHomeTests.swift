@@ -15,10 +15,13 @@ import XCTest
 ///   was nearest Emergency, and before that Again, which speaks.
 /// - Chains: on the way in, it also reads Family Setup and, where its row
 ///   shows, Set Up Step by Step's first step, the guide that step's Learn
-///   About Each Way opens, and the second step, which the first step's
-///   Next opens, and has the chain engine follow every chain of held
-///   activations from Home's Settings and from each control of those
-///   screens, out to Home and back (`SettingsChains`, `ChainEngine`). No
+///   About Each Way opens, the second step, which the first step's Next
+///   opens, and the later steps (the voice, turning on what was chosen,
+///   keeping Brickson open and the summary), each opened by Next on the
+///   step before it, with Done on the summary going back to Family Setup,
+///   and has the chain engine follow every chain of held activations from
+///   Home's Settings and from each control of those screens, out to Home
+///   and back (`SettingsChains`, `ChainEngine`). No
 ///   chain closes Settings under the look: the first screen's Family Setup
 ///   row sits where Home's frames say it is safe, Set Up Step by Step takes
 ///   its place on Family Setup, Learn About Each Way takes that place on
@@ -29,12 +32,21 @@ import XCTest
 ///   be resting on the way in, Next only moves on, and the second step's
 ///   choices lie where a look resting on Next meets Next again
 ///   (`SetupChoicesPlace`; docs/DECISIONS.md, "The late-stage profile").
+///   Three hazards on the later steps are open, not accepted, until a
+///   placement removes them or the owner accepts them, and reported
+///   rather than failed on: a look
+///   held on the second step's Next meets a speed or a voice on the voice
+///   step, one held on the voice step's Next meets Open Dwell Control
+///   Settings, and one held on the summary's Done meets the check-in
+///   card's rows (`SettingsChains.OpenHazard`; docs/DECISIONS.md, "The
+///   later setup steps, reached with a held look"). The same controls met
+///   any other way still fail.
 ///   With a check-in due (`--check-in-due`), it also reads the first step
 ///   the card's Go Through Setup Again opens, with Learn About Each Way in
 ///   that button's place, and the one Set Up Step by Step opens once the
 ///   card is answered, with the answers clear of where the card's rows
 ///   were, and follows chains through the card's rows into both. Any
-///   hazard fails, a check-in answered unasked among them. Where Family
+///   other hazard fails, a check-in answered unasked among them. Where Family
 ///   Setup's Voice Settings row shows, it also reads Voice Settings, with
 ///   Back to Family Setup in the row's place and the speeds and voices
 ///   below it, and goes back with it to check that the row is back under
@@ -192,6 +204,77 @@ final class SettingsOnHomeTests: XCTestCase {
         try readAndScore("row-whole")
     }
 
+    /// The step that turns on what was chosen shows only the ways chosen on
+    /// the first step, so where its Open Dwell Control Settings sits, which
+    /// leaves Brickson for the Settings app, depends on the answers: with
+    /// Eye Tracking alone, or Head Tracking alone, it comes soon after the
+    /// step's first words, which a look held on Next walks into. Chooses
+    /// each alone in turn, at the default text size, reads the second step
+    /// and the later steps, and fails on any hazard a held look meets
+    /// there but those recorded as open (`SettingsChains.OpenHazard`),
+    /// which it reports. Home is left out: an answer changes Home's sizes as Settings
+    /// closes, which `ProfileChoiceTests` scores.
+    @MainActor
+    func testTheLaterStepsWithEyeOrHeadTrackingChosen() throws {
+        let app = launchedApp(shortTimeouts: false)
+        let window = app.windows.firstMatch.frame
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        app.buttons["settings"].tap()
+        waitToAppear(app.buttons["familySetup"], "Settings did not open from Home (\(device))")
+        let cover = try Self.onCover(screenControls(in: app))
+        open("familySetup", leaving: "familySetup", in: app, context: device)
+        let familySetup = try Self.onCover(screenControls(in: app))
+        open("guidedSetup", leaving: "guidedSetup", in: app, context: device)
+        var chosen: String?
+        for way in ["Eye Tracking", "Head Tracking"] {
+            let context = "default text, portrait, \(device), \(way) chosen, window \(window.size)"
+            // One way alone. A choice only ever adds, so the way chosen
+            // before goes with Clear My Choices.
+            if let before = chosen {
+                let cleared = app.buttons[before]
+                app.buttons["Clear My Choices"].tap()
+                waitUntil("Clear My Choices did not clear \(before) on the first step (\(context))") { !cleared.isSelected }
+            }
+            let answer = app.buttons[way]
+            waitToAppear(answer, "the first step has no \(way) (\(context))")
+            answer.tap()
+            waitUntil("\(way) is not chosen on the first step (\(context))") { answer.isSelected }
+            chosen = way
+            open(SettingsChains.firstStepNext, leaving: SettingsChains.learnAboutEachWay, in: app, context: context)
+            waitToAppear(app.navigationBars[SettingsChains.secondStep], "Next did not open the second step (\(context))")
+            let secondStep = try Self.onCover(screenControls(in: app))
+            let later = try readTheLaterSteps(in: app, context: context)
+            open(SettingsChains.back, leaving: "restBoardEveryCategory", in: app, context: context)
+            waitToAppear(app.navigationBars[SettingsChains.firstStep], "Back did not return to the first step (\(context))")
+
+            let shown = { (controls: [ScreenControl]) in Self.named(Self.onScreen(controls, in: window)) }
+            let screens = SettingsChains.Screens(
+                root: shown(cover), familySetup: shown(familySetup), firstStep: nil, secondStep: shown(secondStep),
+                voiceStep: later.first.map(shown), turnOnStep: later.dropFirst().first.map(shown),
+                keepOpenStep: later.dropFirst(2).first.map(shown), readyStep: later.dropFirst(3).first.map(shown)
+            )
+            XCTAssertEqual(later.count, 4, "the later steps were not all read (\(context))")
+            XCTAssertTrue(
+                later.dropFirst().first?.contains { $0.name == SettingsChains.openDwellControlSettings } ?? false,
+                "the step that turns on what was chosen has no Open Dwell Control Settings (\(context))"
+            )
+            // Back to Talking closes onto a Home this map does not hold, so
+            // chains end there.
+            let settings = SettingsChains.map(screens, closingOnto: "Home, not scored here")
+            XCTAssertEqual(settings.unknown, [], "the chains do not know what these controls do (\(context))")
+            let hazards = settings.map.hazards(from: SettingsChains.starts(in: settings.map, home: "Home, not scored here"))
+            let (open, rest) = Self.recordedAsOpen(hazards)
+            let found = ChainFinding.findings(in: rest).map { finding in
+                "\(SettingsChains.kind(of: finding.example)?.rawValue ?? "none"): \(finding)"
+            }
+            let report = XCTAttachment(string: (found + open).joined(separator: "\n"))
+            report.name = "later-steps-chains-\(context)".replacingOccurrences(of: ", ", with: "-")
+            report.lifetime = .keepAlways
+            add(report)
+            XCTAssertEqual(found, [], "a held look meets a hazard on the steps (\(context))")
+        }
+    }
+
     /// The iPhone keeps portrait (docs/DECISIONS.md, "Orientations"), so
     /// this checks the iPad's other arrangement only.
     @MainActor
@@ -279,6 +362,7 @@ final class SettingsOnHomeTests: XCTestCase {
         var firstStep: [ScreenControl]?
         var eachWay: [ScreenControl]?
         var secondStep: [ScreenControl]?
+        var laterSteps: [[ScreenControl]] = []
         if Self.onScreen(familySetup, in: window).contains(where: { $0.name == SettingsChains.guidedSetupRow }) {
             open("guidedSetup", leaving: "guidedSetup", in: app, context: context)
             let step = try Self.onCover(screenControls(in: app))
@@ -296,6 +380,7 @@ final class SettingsOnHomeTests: XCTestCase {
             )
             secondStep = try Self.onCover(screenControls(in: app))
             attachCapture(app, name: "second-step-opened-\(context)".replacingOccurrences(of: ", ", with: "-"))
+            laterSteps = try readTheLaterSteps(in: app, context: context)
         }
         var fromCheckIn: [ScreenControl]?
         var afterCheckIn: [ScreenControl]?
@@ -328,7 +413,11 @@ final class SettingsOnHomeTests: XCTestCase {
                 firstStepFromCheckIn: fromCheckIn.map { Self.named(Self.onScreen($0, in: window)) },
                 firstStepAfterCheckIn: afterCheckIn.map { Self.named(Self.onScreen($0, in: window)) },
                 secondStepAfterCheckIn: secondAfterCheckIn.map { Self.named(Self.onScreen($0, in: window)) },
-                voiceSettings: voiceSettings.map { Self.named(Self.onScreen($0, in: window)) }
+                voiceSettings: voiceSettings.map { Self.named(Self.onScreen($0, in: window)) },
+                voiceStep: laterSteps.first.map { Self.named(Self.onScreen($0, in: window)) },
+                turnOnStep: laterSteps.dropFirst().first.map { Self.named(Self.onScreen($0, in: window)) },
+                keepOpenStep: laterSteps.dropFirst(2).first.map { Self.named(Self.onScreen($0, in: window)) },
+                readyStep: laterSteps.dropFirst(3).first.map { Self.named(Self.onScreen($0, in: window)) }
             ),
             window: window, context: context
         )
@@ -379,6 +468,33 @@ final class SettingsOnHomeTests: XCTestCase {
             app.buttons[name].tap()
         }
         waitToDisappear(app.buttons[leaving], "\(name) did not open its screen (\(context))")
+    }
+
+    /// From the second step, walks Next through the later steps (the voice,
+    /// turning on what was chosen, keeping Brickson open, and the summary),
+    /// reading each where it rests once the step before it has gone, then
+    /// comes back with Back, step by step, to the second step, where the
+    /// check-in's reads start. Their frames do not depend on what opened
+    /// the steps, so they are read on this way in alone.
+    @MainActor
+    private func readTheLaterSteps(in app: XCUIApplication, context: String) throws -> [[ScreenControl]] {
+        let titles = [SettingsChains.secondStep] + SettingsChains.laterSteps
+        var read: [[ScreenControl]] = []
+        for (from, to) in zip(titles, titles.dropFirst()) {
+            app.buttons[SettingsChains.firstStepNext].tap()
+            waitToAppear(app.navigationBars[to], "Next on \(from) did not open \(to) (\(context))")
+            waitToDisappear(app.navigationBars[from], "\(from) did not go once Next opened \(to) (\(context))")
+            let controls = try Self.onCover(screenControls(in: app))
+            read.append(controls)
+            let name = to.lowercased().replacingOccurrences(of: " ", with: "-")
+            attachCapture(app, name: "\(name)-opened-\(context)".replacingOccurrences(of: ", ", with: "-"))
+        }
+        for (from, to) in zip(titles.reversed(), titles.reversed().dropFirst()) {
+            app.buttons[SettingsChains.back].tap()
+            waitToAppear(app.navigationBars[to], "Back on \(from) did not return to \(to) (\(context))")
+            waitToDisappear(app.navigationBars[from], "\(from) did not go once Back returned to \(to) (\(context))")
+        }
+        return read
     }
 
     /// Opens the guide with the first step's Learn About Each Way, reads its
@@ -544,10 +660,11 @@ final class SettingsOnHomeTests: XCTestCase {
     }
 
     /// Follows every chain from Home's Settings and from each control of
-    /// Settings' first screens, the guide's cover, the second step and Voice
-    /// Settings (`SettingsChains`), and attaches what it finds. Fails on any
-    /// hazard, of the three kinds the chains sort or any other, and on a
-    /// control the chains do not know.
+    /// Settings' first screens, the guide's cover, the steps of Set Up Step
+    /// by Step and Voice Settings (`SettingsChains`), and attaches what it
+    /// finds. Fails on any hazard, of the kinds the chains sort or any
+    /// other, but those recorded as open (`SettingsChains.OpenHazard`),
+    /// which it reports, and on a control the chains do not know.
     @MainActor
     private func checkChains(
         home: [ScreenControl], screens: SettingsChains.Screens, window: CGRect, context: String
@@ -568,12 +685,13 @@ final class SettingsOnHomeTests: XCTestCase {
         XCTAssertEqual(settings.unknown, [], "the chains do not know what these controls do (\(context))")
         let map = HomeChains.map(frames).merging(settings.map)
         let hazards = map.hazards(from: SettingsChains.starts(in: map, home: atRest))
+        let (open, rest) = Self.recordedAsOpen(hazards)
         func findings(_ kind: SettingsChains.Kind) -> [String] {
-            ChainFinding.findings(in: hazards.filter { SettingsChains.kind(of: $0) == kind }).map(\.description)
+            ChainFinding.findings(in: rest.filter { SettingsChains.kind(of: $0) == kind }).map(\.description)
         }
-        let report = XCTAttachment(string: SettingsChains.Kind.allCases.map { kind in
+        let report = XCTAttachment(string: (SettingsChains.Kind.allCases.map { kind in
             ([kind.rawValue] + findings(kind)).joined(separator: "\n")
-        }.joined(separator: "\n\n"))
+        } + [(["recordedAsOpen"] + open).joined(separator: "\n")]).joined(separator: "\n\n"))
         report.name = "settings-chains-\(context)".replacingOccurrences(of: ", ", with: "-")
         report.lifetime = .keepAlways
         add(report)
@@ -582,6 +700,18 @@ final class SettingsOnHomeTests: XCTestCase {
         XCTAssertEqual(findings(.closesUnderTheLook), [], "a held look closes Settings under the look (\(context))")
         XCTAssertEqual(findings(.savesAnAnswer), [], "a held look saves an answer in Set Up Step by Step (\(context))")
         XCTAssertEqual(findings(.actsOnTheVoice), [], "a held look acts on the voice in Voice Settings (\(context))")
+        XCTAssertEqual(findings(.actsOnALaterStep), [], "a held look acts on a later step of Set Up Step by Step (\(context))")
+    }
+
+    /// `hazards` parted into the findings open on the later steps, not
+    /// accepted, until a placement removes them or the owner accepts them
+    /// (docs/DECISIONS.md, "The later setup steps, reached with a held
+    /// look"), each named, which are reported, and the rest, which fail.
+    private static func recordedAsOpen(_ hazards: [Chain]) -> (open: [String], rest: [Chain]) {
+        let open = SettingsChains.OpenHazard.allCases.flatMap { name in
+            ChainFinding.findings(in: hazards.filter { SettingsChains.openHazard(of: $0) == name }).map { "open, \(name.rawValue): \($0)" }
+        }
+        return (open, hazards.filter { SettingsChains.openHazard(of: $0) == nil })
     }
 
     // MARK: Reading the screen

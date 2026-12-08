@@ -1028,14 +1028,23 @@ release in docs/ROADMAP.md when no thread has it yet.
   neither comes with Get Attention's, if it comes. *(the owner, then a
   new thread)*
 - Chains of activations through Settings' screens are scored on its
-  first screens, on Set Up Step by Step's first two steps and on Voice
+  first screens, on every step of Set Up Step by Step and on Voice
   Settings (`SettingsOnHomeTests` with the chain engine, on CI's iPad and
   iPhone; docs/DECISIONS.md, "One chain engine for dwell safety"). The
   steps after the second (the voice, turning on what was chosen,
-  keeping Brickson open, the summary) are not followed: a look held on
-  Next walks into them unscored, as it did into every step after the
-  first before 2026-11-01. Since 2026-10-30 no hazard is open on the
-  scored screens in the models: a held look no longer saves a setup
+  keeping Brickson open, the summary) are followed since 2026-12-07,
+  and three hazards are open there, not accepted, until a placement
+  removes them or the owner accepts them, and reported by
+  `SettingsOnHomeTests` without failing: a look held on the second step's Next meets a speed or a
+  voice on the voice step (CI's iPad at both text sizes and in
+  landscape, the iPhone at the default size), one held on the voice
+  step's Next meets Open Dwell Control Settings, which leaves Brickson
+  (the iPhone at the default size with Eye Tracking alone chosen), and
+  one held on the summary's Done meets the check-in card's rows and
+  answers the check-in (the iPhone at the default size, the iPad at
+  AX5) (docs/DECISIONS.md, "The later setup steps, reached with a held
+  look"). *(the new design's build)* Since 2026-10-30 no other hazard
+  is open on the scored screens in the models: a held look no longer saves a setup
   answer or closes Settings under the look, on CI's windows or on 630
   swept ones, and `SettingsOnHomeTests` fails on any (docs/DECISIONS.md,
   "The first step's own rows"); each of the second step's choices lies
@@ -1107,7 +1116,10 @@ release in docs/ROADMAP.md when no thread has it yet.
   scrolled before a row other than Go Through Setup Again or Voice
   Settings is chosen, the card's other rows on the phone at the largest
   text size included, where the card lies below the first screenful;
-  the first step's guide scrolled; and Settings' other screens.
+  the first step's guide scrolled; the later steps scrolled, and the
+  step that turns on what was chosen with other ways chosen; Family
+  Setup reopened once the check-in was answered; and Settings' other
+  screens.
   Since 2026-10-30, answers change Home's sizes as Settings closes;
   Settings' first screens over a larger Home are scored
   (`ProfileChoiceTests`), and `HomeSizesTests` audits them over the
@@ -1333,7 +1345,7 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    identifier), the price, how the name is said, and your EU trader
    status (needed before the App Store release in the EU). Before any
    build goes to the external TestFlight pilot or App Review, every
-   dwell hazard in docs/ROADMAP.md, *The quality bar*, Q2 (seven today,
+   dwell hazard in docs/ROADMAP.md, *The quality bar*, Q2 (ten today,
    plus iPhone Duo's changed-window finding) must be gone, or accepted
    by you. Six wait on your answer, once the
    Snap to Item device check (Q12) has measured them: whether Yes and No
@@ -1343,8 +1355,11 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    damaged or hand-made store can still show: an Emergency or a rest
    board already short of four phrases, and fewer than three everyday
    categories. The other
-   one, iPhone Duo's chain from Family Setup at the largest text size,
-   comes to you only if a thread cannot remove it by placement. So does
+   four, iPhone Duo's chain from Family Setup at the largest text size
+   and the three on Set Up Step by Step's later steps (a look held on
+   Next meeting a speed, a voice or Open Dwell Control Settings, and one
+   held on the summary's Done answering the check-in), come to you only
+   if a thread cannot remove them by placement. So does
    the changed-window finding (a look resting
    on iPhone Duo before the window changes meets Get Attention, Speak,
    No or Clear after it), once a device has shown how the pointer really
@@ -1622,7 +1637,7 @@ settings, date) and summarise it here.
 | Restart the device, then open Brickson at once: Home appears without waiting; a phrase chosen straight away speaks at once (in the system's voice if the voice list has not arrived); how long the list takes; the first phrase after it is in the chosen voice or Personal Voice; whether that first phrase itself waits, and how long phrases take to begin against the 15-second start limit | "The voice list never holds up launch", "A phrase that does not start" |
 | D5: with two Personal Voices, the order the system lists them in, and whether each keeps its identifier across a relaunch, a restore and Share Across Devices | "Automatic keeps the person's Personal Voice" |
 | Personal Voice appears and is chosen once permission is given, and keeps speaking after the screen locks | Voice choice and when to ask |
-| Opening Settings by a stray dwell, and leaving it by Back to Talking, lands on nothing that speaks or alarms (`SettingsOnHomeTests` scores it on the simulator's frames); Voice Settings opened by a stray dwell, from Family Setup scrolled or not, lands on Back to Family Setup and changes nothing; the idle reset under real dwell. Physical iPad and iPhone checks remain unverified; use the [2026-10-26 mounted-device procedure](log/2026-10-26-settings-simulator-checks.md#environment-and-settings-for-the-physical-run), including the phone at AX5. | Settings' safety bar and root (docs/DECISIONS.md, "Settings is a cover with a fixed safety bar") |
+| Opening Settings by a stray dwell, and leaving it by Back to Talking, lands on nothing that speaks or alarms (`SettingsOnHomeTests` scores it on the simulator's frames); Voice Settings opened by a stray dwell, from Family Setup scrolled or not, lands on Back to Family Setup and changes nothing; a look held on Next or Done through Set Up Step by Step's later steps, where three hazards are open (docs/DECISIONS.md, "The later setup steps, reached with a held look"; docs/DEVICE-CHECKS.md, F4, step 4); the idle reset under real dwell. Physical iPad and iPhone checks remain unverified; use the [2026-10-26 mounted-device procedure](log/2026-10-26-settings-simulator-checks.md#environment-and-settings-for-the-physical-run), including the phone at AX5. | Settings' safety bar and root (docs/DECISIONS.md, "Settings is a cover with a fixed safety bar") |
 | Each Family Setup guide's steps match the device, on iOS 26 and iOS 27, iPhone, iPad and (Live Speech) Apple Watch, and Brickson works inside Guided Access and Assistive Access | Family Setup's guides ([`log/2026-10-23-apples-doors-in-family-setup.md`](log/2026-10-23-apples-doors-in-family-setup.md)) |
 | Open Personal Voice Settings and Open Dwell Control Settings open the right page | `AccessibilitySettings.openSettings(for:)` |
 | Each input method reaches every control: touch, Voice Control, Switch Control, Full Keyboard Access, AssistiveTouch Dwell, head tracking, Eye Tracking | That standard buttons are the whole integration (invariant 1) |
