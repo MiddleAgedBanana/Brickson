@@ -253,7 +253,10 @@ if 'hookspath' in mode:
     subprocess.run(['git', 'config', 'core.hooksPath', hooks], check=True, capture_output=True)
 if 'spawn' in mode:
     import subprocess
-    subprocess.Popen(['/bin/sh', '-c', 'sleep 3; echo late > late.txt'])
+    late = subprocess.Popen(['/bin/sh', '-c', 'sleep 3; echo late > late.txt'])
+    with open(os.environ['STUB_LOG'] + '.spawn.partial', 'w') as note:
+        note.write(str(late.pid))
+    os.replace(os.environ['STUB_LOG'] + '.spawn.partial', os.environ['STUB_LOG'] + '.spawn')
     time.sleep(20)
 if 'onefile' in mode:
     with open(os.environ['STUB_FILE'], 'w') as named:
@@ -734,6 +737,28 @@ class BridgeTests(unittest.TestCase):
                 return
             time.sleep(0.1)
         self.fail('no job started')
+
+    def running(self, pid):
+        said = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True,
+                              text=True)
+        state = said.stdout.strip()
+        return said.returncode == 0 and bool(state) and not state.startswith('Z')
+
+    def ended(self, pid, within=10):
+        """Whether pid has ended, waiting at most within seconds for it."""
+        deadline = time.monotonic() + within
+        while self.running(pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return not self.running(pid)
+
+    def spawned(self, within=60):
+        """The pid of the command the stand-in in spawn mode left running,
+        once it has started it."""
+        note = Path(str(self.log) + '.spawn')
+        deadline = time.monotonic() + within
+        while not note.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return int(note.read_text())
 
     def job_folder(self, result):
         line = next(l for l in result.stdout.splitlines() if l.startswith('Job folder: '))
@@ -1541,12 +1566,6 @@ class BridgeTests(unittest.TestCase):
         # agent's process group left a timed-out job's `sleep 300` running
         # after the summary was written (2026-12-07). So could a command an
         # agent leaves behind when it ends.
-        def running(pid):
-            said = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True,
-                                  text=True)
-            state = said.stdout.strip()
-            return said.returncode == 0 and bool(state) and not state.startswith('Z')
-
         outside = Path(self.temp.name) / 'outside'
         outside.mkdir()
         # A process the agent did not start runs on, whatever the job did.
@@ -1566,10 +1585,11 @@ class BridgeTests(unittest.TestCase):
             'sys.exit(bridge.main(sys.argv[2:]))\n')
         job = ('codex', '--model', MODELS['codex'], '--brief', str(self.brief))
         for case, mode, args, script in (
-                ('timed out', 'orphan sleep', (*job, '--timeout', '0.1'), BRIDGE),
+                # 3 s: the stand-in starts its command long before.
+                ('timed out', 'orphan sleep', (*job, '--timeout', '0.05'), BRIDGE),
                 ('finished', 'orphan', job, BRIDGE),
                 ('timed out, seen at the last look', 'orphan sleep',
-                 (str(BRIDGE), *job, '--timeout', '0.1'), driver)):
+                 (str(BRIDGE), *job, '--timeout', '0.05'), driver)):
             with self.subTest(case):
                 (outside / 'orphan.pid').unlink(missing_ok=True)
                 result = self.bridge(*args, script=script,
@@ -1578,13 +1598,10 @@ class BridgeTests(unittest.TestCase):
                 try:
                     self.assertEqual(self.summary(result)['outcome'],
                                      'finished' if case == 'finished' else 'timed-out')
-                    deadline = time.time() + 10
-                    while running(pid) and time.time() < deadline:
-                        time.sleep(0.1)
-                    self.assertFalse(running(pid), f'{pid} still runs after the job ended')
+                    self.assertTrue(self.ended(pid), f'{pid} still runs after the job ended')
                     self.assertIn('1 process it started still ran when it ended, and were '
                                   'stopped: sleep', self.summary(result)['left_running'])
-                    self.assertTrue(running(unrelated.pid))
+                    self.assertTrue(self.running(unrelated.pid))
                 finally:
                     try:
                         os.kill(pid, signal.SIGKILL)
@@ -2418,7 +2435,8 @@ class BridgeTests(unittest.TestCase):
         result = self.bridge('codex', '--brief', str(self.brief), '--timeout', '0.02',
                              env={'STUB_MODE': 'spawn'})
         self.assertEqual(result.returncode, 1)
-        time.sleep(4)
+        # Left running, it would write late.txt 3 s after it started.
+        self.assertTrue(self.ended(self.spawned()), 'what the agent started still runs')
         self.assertFalse((self.worktree / 'late.txt').exists())
 
     def test_a_bridge_told_to_stop_stops_its_agent_first(self):
@@ -2428,14 +2446,14 @@ class BridgeTests(unittest.TestCase):
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                   env={**os.environ, **self.env, 'STUB_MODE': 'spawn'},
                                   cwd=str(self.worktree))
-        self.wait_for_job_call()
-        time.sleep(0.5)
+        spawned = self.spawned()
         bridge.send_signal(signal.SIGTERM)
         stdout, _ = bridge.communicate(timeout=60)
         self.assertEqual(bridge.returncode, 1)
         out = Path(next(l for l in stdout.splitlines() if l.startswith('Job folder: '))[12:])
         self.assertTrue((out / 'done').read_text().startswith('stopped'))
-        time.sleep(4)
+        # Left running, it would write late.txt 3 s after it started.
+        self.assertTrue(self.ended(spawned), 'what the agent started still runs')
         self.assertFalse((self.worktree / 'late.txt').exists())
 
     # The bridge commits a Codex write job's work -------------------------------
@@ -4954,7 +4972,7 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn('running', shown.stdout)
                 self.assertNotIn('ended without done', shown.stdout)
                 began = time.monotonic()
-                waited = self.bridge('wait', name, '--minutes', '0.05')
+                waited = self.bridge('wait', name, '--minutes', '0.02')
                 self.assertEqual(waited.returncode, 3, waited.stdout)
                 self.assertIn('running', waited.stdout)
                 self.assertLess(time.monotonic() - began, 15)
