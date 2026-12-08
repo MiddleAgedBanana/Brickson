@@ -1281,10 +1281,10 @@ def stop_group(process):
             time.sleep(0.1)
 
 
-GAVE_WAY = 'gave way'  # process_table's answer when it gave way to a stop
+GAVE_WAY = 'gave way'  # process_table's answer when it gave way to a stop or a time limit
 
 
-def process_table(give_way=False):
+def process_table(give_way=False, within=10):
     """Every process ps lists, {pid: (parent, group, state, started,
     name)}, started being its start time, so a pid the system has since
     given to another process is never taken for the one seen. None when
@@ -1292,18 +1292,24 @@ def process_table(give_way=False):
     terminal's Ctrl-C never cuts a reading short. With give_way, a stop
     the bridge is given before or during the reading ends it at once
     (child_run) and GAVE_WAY is returned: a look while the agent runs
-    never holds up the stop that ends it (Codex, on this pull request)."""
+    never holds up the stop that ends it (Codex, on this pull request).
+    within, when less than 10, is the time left before the job's time
+    limit: a reading still going then gives way too, and never holds up
+    the time-out (CodeRabbit, on #142)."""
     command = ['ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,comm=']
     environment = {**plain_environment(), 'LC_ALL': 'C'}
+    limit = min(10, within)
     try:
         if give_way:
-            said = child_run(command, timeout=10, env=environment)
+            said = child_run(command, timeout=limit, env=environment)
         else:
-            said = subprocess.run(command, capture_output=True, text=True, timeout=10,
+            said = subprocess.run(command, capture_output=True, text=True, timeout=limit,
                                   stdin=subprocess.DEVNULL, env=environment,
                                   start_new_session=True)
     except Stopped:
         return GAVE_WAY
+    except subprocess.TimeoutExpired:
+        return GAVE_WAY if limit < 10 else None
     except (OSError, subprocess.SubprocessError):
         return None
     table = {}
@@ -1349,12 +1355,13 @@ class AgentProcesses:
         return {pid for pid, started in self.seen.items() if pid in table
                 and table[pid][3] == started and not table[pid][2].startswith('Z')}
 
-    def look(self, give_way=False):
+    def look(self, give_way=False, within=10):
         """Add what runs below the agent now. Returns ps's table, or None.
         With give_way, a stop ends the look (process_table), which then
         counts as never taken: the look the stop takes next, before
-        anything is stopped, takes its place."""
-        table = process_table(give_way)
+        anything is stopped, takes its place. So does a look still going
+        within seconds from now, when the job's time limit comes."""
+        table = process_table(give_way, within)
         if table == GAVE_WAY:
             return None
         if table is None:
@@ -1553,6 +1560,19 @@ def stop_point():
         raise Stopped('the bridge was told to stop before the job started')
 
 
+def group_left(group):
+    """Whether anything of a process group is left. Sending it signal 0
+    asks the system and sends nothing; a group the bridge may not signal
+    is left too."""
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def end_group(child, grace=0):
     """End child_run's child and everything in its process group (its
     own): TERM, then KILL once grace seconds pass (KILL alone with no
@@ -1561,8 +1581,11 @@ def end_group(child, grace=0):
     say): waiting on it waited for the helper (review of 8048d42). The
     group is sent KILL even after the child has ended, for a helper that
     outlived it: while any of the group runs, its number stays the group's
-    own."""
+    own. A helper still cleaning up after TERM when the child has ended
+    gets the rest of the grace too, never KILL the moment the child is
+    reaped (CodeRabbit, on #142)."""
     if grace:
+        deadline = time.monotonic() + grace
         try:
             os.killpg(child.pid, signal.SIGTERM)
         except OSError:  # the whole group has ended
@@ -1571,6 +1594,9 @@ def end_group(child, grace=0):
             child.wait(timeout=grace)
         except subprocess.TimeoutExpired:
             pass
+        while (child.returncode is not None and group_left(child.pid)
+               and time.monotonic() < deadline):
+            time.sleep(min(STOP_SLICE / 4, max(0, deadline - time.monotonic())))
     try:
         os.killpg(child.pid, signal.SIGKILL)
     except OSError:
@@ -1624,6 +1650,20 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
             raise
 
 
+def due(stopped, now, look_at, deadline):
+    """What run()'s wait for the agent does next, once a wait on it ends
+    with the agent still running: a stop first, then the time limit, and a
+    look at what the agent runs only while there is time left before the
+    limit, never once it has passed (CodeRabbit, on #142)."""
+    if stopped:
+        return 'stop'
+    if now >= deadline:
+        return 'time-out'
+    if now >= look_at:
+        return 'look'
+    return 'wait'
+
+
 def run(command, cwd, out, timeout_minutes):
     """Run command with stdin closed, in a process group of its own,
     writing stdout and stderr to files. A stop the bridge was given before
@@ -1663,13 +1703,18 @@ def run(command, cwd, out, timeout_minutes):
                     break
                 except subprocess.TimeoutExpired:
                     pass
-                if time.monotonic() >= look_at:
-                    processes.look(give_way=True)  # a stop noted meanwhile ends it at once
+                # A stop that came as the agent was started is read here too.
+                step = due(bool(STOPS), time.monotonic(), look_at, deadline)
+                if step == 'look':
+                    # A stop noted meanwhile ends it at once, and so does the
+                    # time limit; either is read right after it.
+                    processes.look(give_way=True, within=deadline - time.monotonic())
                     look_at = time.monotonic() + LOOKS[1]
-                if STOPS:  # one that came as the agent was started is read here too
+                    step = due(bool(STOPS), time.monotonic(), look_at, deadline)
+                if step == 'stop':
                     code, interrupted = None, True
                     break
-                if time.monotonic() >= deadline:
+                if step == 'time-out':
                     code = None
                     break
         finally:
@@ -2649,10 +2694,11 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
     added = False  # whether the bridge has begun to stage the job's files
 
     def unstage():
-        """Clear what is staged; False when git could not."""
+        """Clear what is staged; False when git could not, or could not
+        start (CodeRabbit, on #142)."""
         try:
             git(checkout, 'reset', '-q')
-        except Stop:
+        except (Stop, OSError):
             return False
         return True
 
@@ -3383,7 +3429,12 @@ def agy_commits_checked(checkout, out, start):
     if not start or head == start:
         return 'no commits', None
     report, code = privacy_check(checkout, '', f'{start}..{head}')
-    write_in(out, 'privacy-check-branch.txt', report)
+    try:
+        write_in(out, 'privacy-check-branch.txt', report)
+    except OSError as error:  # a full disk: what the check found is nowhere a reader can see
+        return 'not kept', ('privacy-check', f'the bridge could not keep the privacy check\'s '
+                                             f'report on agy\'s commits ({error}): never push '
+                                             'them until the check has run on them again')
     if code == 0:
         return 'passed', None
     if code == 1:
@@ -3879,8 +3930,10 @@ def parse(argv):
         parser.error('--branch is only for --write')
     # Python reads "nan" and "inf" as numbers too: with either, Codex would
     # run with no limit and agy's set-up would end in a Python error
-    # (CodeRabbit, on #140's last push).
-    if not math.isfinite(getattr(args, 'timeout', 1)) or getattr(args, 'timeout', 1) <= 0:
+    # (CodeRabbit, on #140's last push). So does a number of minutes that is
+    # too large to be a number of seconds (CodeRabbit, on #142).
+    timeout = getattr(args, 'timeout', 1)
+    if not (math.isfinite(timeout) and math.isfinite(timeout * 60)) or timeout <= 0:
         parser.error('--timeout must be a number of minutes more than 0')
     if args.kind == 'agy' and args.timeout < 1:
         # agy gets the limit itself (--print-timeout), and the bridge once
