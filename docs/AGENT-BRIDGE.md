@@ -22,11 +22,16 @@ python3 scripts/agent-bridge.py status
 Each line is checked as it prints: each agent's version, sign-in, quota
 left, the models it offers now with their efforts, Codex's MCP servers,
 each agent's guard hook, and agy's folder and project. A line that starts
-`NOT READY` says what to do. Run it before handing off a job: a job that
-would fail on one of these is refused before it starts anyway (exit 2),
-with the same reason, before any folder or branch exists (a Codex write
-job asks its guard and has Codex run its hook only in its own checkout,
-once that is at `origin/main`, and takes away what it made if refused).
+`NOT READY` says what to do. While an agy job, or another `status`,
+holds agy's folder, the `agy folder` and `agy guard hook` lines say so
+instead of reading it: what a job has changed there is its own until it
+ends. (Only whether the folder is agy's clone is asked of git first; a
+folder that is not is reported, never held, and its guard never run.)
+Run `status` before handing off a job: a job that would fail on
+one of these is refused before it starts anyway (exit 2), with the same
+reason, before any folder or branch exists (a Codex write job asks its
+guard and has Codex run its hook only in its own checkout, once that is
+at `origin/main`, and takes away what it made if refused).
 
 The checks before every job:
 
@@ -48,9 +53,11 @@ The checks before every job:
   guard's rule ("Stage only your own changes") and let `git status`
   through: a hook that cannot run the guard refuses every call, so a
   refusal alone shows nothing. agy's guard runs the code in agy's folder,
-  so it is asked only once that folder is clean, at the latest
-  `origin/main`, with no bytecode cache beside the guard; `status` asks
-  it only in that state, and otherwise says the next job will. Codex's
+  so a job asks it only once that folder is clean, at the latest
+  `origin/main` (the job fetches it first), with no bytecode cache beside
+  the guard. `status` never fetches: it asks only when the folder is
+  clean, at the `origin/main` it last fetched, with no cache, and
+  otherwise says the next job will. Codex's
   hook runs the guard code of the checkout a job runs in, outside its
   sandbox, so a read job asks it there, and a write job only in its own
   checkout once its branch starts from `origin/main`, never in the
@@ -146,19 +153,55 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
 
 - `--timeout` is in minutes (default 30); agy's is at least 1. Past it
   the agent is stopped and the job ends `timed-out`.
-- A Codex write job makes its worktree, then checks there, and only
-  there, that the MCP servers the brief names are present, the guard
-  asked directly, and that Codex runs its hook, since Codex reads that
+- A Codex write job makes its worktree, or with `--worktree` starts its
+  branch in the worktree it is given, then checks there, and only there,
+  that the MCP servers the brief names are present, the guard asked
+  directly, and that Codex runs its hook, since Codex reads that
   checkout's own settings and its hook runs that checkout's guard. (The
   starting checkout's server list is still read first, to refuse a list
   that fails or a server whose name the bridge cannot turn off safely.)
-  If one refuses, or a file it needs or the job's folder cannot be made,
-  the worktree and branch are taken away again, so the same `--branch`
-  can be used once it is fixed.
+- Every job then makes what it needs before its agent starts: its job
+  folder, `brief.md` (not for a Codex review, which reads the diff),
+  `command.json`, the agent's empty output files, the folder that keeps
+  `gh` signed out and, for Codex, the folder Codex writes its final
+  message to. If a check refuses, or one of these cannot be made, the
+  job is refused (exit 2) and what was made for it is taken back: its
+  job folder; a new worktree and its branch; a worktree it was given
+  back on what it held, losing only the new branch; agy's folder left at
+  `origin/main`, without the new branch. The same `--branch` can then be
+  used once it is fixed. Two exceptions: if another job has taken a new
+  worktree by the time the job holds it, the worktree and branch are left
+  to that job, and the refusal says so; and a `--branch` whose branch is
+  already there (an earlier job's) is refused before anything is made,
+  and that branch is left as it is. The refusal says how to remove it,
+  in an order git accepts, since git keeps a branch while a worktree
+  has it: the worktree first, where that is the one the bridge made for
+  the topic or one whose folder is already gone, then the branch; for
+  another worktree (a thread's own), switch it to another branch first.
+  While a job is still running in that worktree, the refusal names
+  nothing to remove and says to wait for that job. By hand, once nothing
+  needs them: `git worktree remove ~/code/brickson-codex-<topic>` and
+  then `git branch -D codex/<topic>`; for agy, `git -C
+  ~/code/brickson-agy switch --detach origin/main` (as the next agy job
+  does) and then `git -C ~/code/brickson-agy branch -D
+  antigravity/<topic>`. (git refuses to remove a worktree that still
+  holds changes, so keep what is needed from it first.) A take-back
+  that fails says what it could not take back, so you can do the same.
+- A job is listed in `jobs`, and its folder printed, only once all of
+  that is made, as the last step before its agent starts. (A job whose
+  folder cannot be printed, because the output it was started with is
+  closed, is listed already; it is taken back too, ends with exit 2 even
+  when its errors cannot be shown either, and `jobs` lists it as one
+  whose folder is gone, as it lists a job whose folder was removed after
+  it ended. With `--background` the job's own output is its log, so a
+  job set up runs on: the command that started it exits 0 and, where
+  it can, says the folder could not be printed and that `jobs` lists
+  it.)
 - For anything longer than a few minutes, add `--background`: it prints
-  the job folder at once and the job runs detached, so it keeps going if
-  the thread's session stops (a Remote Control session stops after about
-  60 idle minutes). Then wait for it, a tool call at a time:
+  the job folder once the job is set up (or why it was refused) and the
+  job runs detached, so it keeps going if the thread's session stops (a
+  Remote Control session stops after about 60 idle minutes). Then wait
+  for it, a tool call at a time:
 
 ```sh
 job_folder='<the path --background printed>'
@@ -183,7 +226,8 @@ agy job at a time.
 ## Reading the result
 
 Every job has a folder, `build/agent-bridge/<time>-<agent>-<kind>/`, in
-the checkout it ran in: `brief.md`, `command.json`, the agent's own output
+the checkout it ran in: `brief.md` (not for a Codex review),
+`command.json`, the agent's own output
 (`output.txt`, `stderr.txt`), `result.md` (its final message),
 `summary.json`, and `done`, written last. The bridge also keeps its own
 record, outside the checkout, of the `summary.json` and `result.md` it
@@ -200,8 +244,14 @@ and show what they checked. Read `summary.json` first:
 - **What it did**: `commits` and `changed_files` from git, `refusals`
   (steps the guard refused), `denied_actions`, `unsandboxed_commands`,
   `left_running` (commands the agent left running when it ended: those
-  the bridge stopped, and any it sent a stop but did not see end), and
-  for a write job `bridge_commit`,
+  the bridge stopped, any it sent a stop but did not see end, and any it
+  saw still running that no stop reached, "were not stopped"; it also
+  says when the process list could not be read, so a command may still
+  run). A process named as not seen to end or not stopped may still
+  change the checkout: find it with `ps` on the Mac, stop it before the
+  next job there, and check the job's commits with that in mind, since
+  the job's outcome does not yet show it (docs/HANDOFF.md, *Known
+  gaps*). And for a write job `bridge_commit`,
   `privacy_check` and, for agy, `fetch`.
 
 The bridge exits 0 for `finished`, 1 for any other outcome, 2 when the
@@ -297,7 +347,18 @@ origin/main` after removing the job's files, and delete its
 - The bridge finds a command the agent left running by looking at what
   runs below the agent while it runs (often, and once more just before it
   stops the agent). A command started and moved to a group of its own
-  between two looks, after its parent ended, can still be missed.
+  between two looks, after its parent ended, can still be missed, and so
+  can a helper a command starts as it is stopped (in a TERM trap, say)
+  when the command then ends at once: `left_running` then calls
+  everything stopped. After TERM and KILL, KILL is sent at most three
+  more times, each to what no signal has reached yet, so a command that
+  keeps starting helpers can leave the last one running; `left_running`
+  names it as not stopped.
+- A stop signal while a job is being set up (outside Codex's hook check)
+  ends the bridge before it takes back what it made, and a stop in the
+  moment the agent is being started can end the bridge with the agent
+  still running (docs/HANDOFF.md, *Known gaps*). Look for the job's
+  worktree and branch before handing the same topic off again.
 - `quota-exhausted`, and a job refused for Codex's quota, are shown only
   by the tests' stand-in agents: a real limit cannot be reached on demand.
   Codex's quota is as of the newest Codex session on the Mac, so a limit

@@ -1335,6 +1335,23 @@ release in docs/ROADMAP.md when no thread has it yet.
   fires. `SettingsPairLabel` draws the icons above Hear and Use at a fixed
   20 points, so they do not grow with the person's text size.
   *(the new design)*
+- The agent bridge (`scripts/agent-bridge.py`) has four gaps that the
+  review of #140 before its last push found and left for a pull request
+  of their own, since each changes how a job stops
+  (docs/AGENT-BRIDGE.md, *Known limits*). A stop signal (TERM or HUP)
+  while a job is being set up, outside Codex's hook check, ends the
+  bridge before it takes back what it made, so the job's worktree or
+  branch stays and the same `--branch` is refused until a thread removes
+  them. A helper a command starts as it is stopped (in a TERM trap, say),
+  when the command then ends at once, is never found, and `left_running`
+  calls everything stopped. A job whose stop left a process running, or
+  that could not read the process list, still ends `finished` with `ok`
+  true, and a write job commits (an outcome of its own, kept out of the
+  commit, is the proposed fix). A stop that arrives in the moment the
+  agent is being started, or a second stop just as the bridge begins to
+  clean up, can end the bridge with a Python error, no `done` file, and
+  the agent still running. *(a bridge thread after #140, proposed to the
+  owner)*
 
 ## Next steps, in order
 
@@ -1916,9 +1933,11 @@ settings, date) and summarise it here.
   that sandbox, so a write job's edit there would run unguarded on its
   next call and could be committed with its work (Codex's documentation;
   not shown with a real job). The bridge itself runs that code only where
-  Codex's hook would (docs/DECISIONS.md, "The agent bridge"); a guard the
-  hook takes from a trusted place, or a Codex job refused when it changes
-  that code, is the owner's to decide (Codex's security review, on #140).
+  Codex's hook would, and in `status`, which asks the guard of the
+  checkout it is run from with no job (docs/DECISIONS.md, "The agent
+  bridge"); a guard the hook and `status` take from a trusted place, or a
+  Codex job refused when it changes that code, is the owner's to decide
+  (Codex's security review, on #140).
   Codex keeps a
   worktree's git folder read-only in its sandbox on purpose, so a Codex
   write job leaves its work uncommitted and the bridge commits it, in one
@@ -1968,7 +1987,10 @@ settings, date) and summarise it here.
   stay off the network; Codex itself is seen running its guard whenever
   the hook's settings change; and commands an agent leaves running are
   stopped, except one that moves to a process group of its own after
-  whatever started it has ended, which the bridge cannot find. The other
+  whatever started it has ended, or that a command starts as it is
+  stopped and then ends at once, which the bridge cannot find, and the
+  last of a chain of helpers that outlasts three more KILLs, which
+  `left_running` names (*Known gaps*). The other
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
