@@ -4570,15 +4570,18 @@ class BridgeTests(unittest.TestCase):
                      'agy project: none yet',
                      'recent jobs: none'):
             self.assertIn(line, result.stdout)
-        # Not signed in, a hook that lets the canary through, a project:
-        # each line says so, and the rest still run.
+        # Not signed in, Codex's hook settings without the guard, a
+        # project: each line says so, and the rest still run. (agy's
+        # adapter must be the file Codex's hook runs, so that file stays.)
         self.install_agy_hook()
         self.point_agy_at(self.agy_folder)
-        self.install_codex_hook(adapter='import sys\nsys.stdin.read()\n')
+        (self.home / '.codex' / 'hooks.json').write_text(json.dumps({'hooks': {'PreToolUse': [
+            {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command':
+             "python3 '~/.codex/hooks/brickson_guard_adapter.py' --format codex"}]}]}}))
         result = self.bridge('status', env={'STUB_MODE': 'codexout agyout'})
         self.assertEqual(result.returncode, 0, result.stderr)
         for line in ('codex sign-in: NOT READY: Codex is not signed in (Not logged in)',
-                     'codex guard hook: NOT READY: the guard hook did not refuse `git add -A`',
+                     'codex guard hook: NOT READY: not in ~/.codex/hooks.json',
                      'agy sign-in and quota: NOT READY: agy is not signed in',
                      'agy guard hook: installed exactly; refuses `git add -A` when asked',
                      'agy project: stub-project'):
