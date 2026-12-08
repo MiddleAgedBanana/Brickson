@@ -350,11 +350,16 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=
     looks for a stop once it is made. A git that cannot even start (the
     system out of processes, say) stops like one that fails, so every
     caller that reads a failed git reads it too, never a Python error
-    (CodeRabbit, on #142)."""
+    (CodeRabbit, on #142). Only the fetch goes to the network: every other
+    git runs with GIT_NO_LAZY_FETCH, so in a partial clone a step no stop
+    cuts short never waits on a remote for an object it lacks; it fails
+    at once instead (Codex, on #142)."""
     command = ['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
                '-C', str(folder), *args]
     if environment is None:
         environment = own_environment(folder)
+    if not stoppable:
+        environment = {**environment, 'GIT_NO_LAZY_FETCH': '1'}
     try:
         if stoppable:
             result = child_run(command, text=not raw, env=environment)
@@ -1621,11 +1626,14 @@ def end_group(child, grace=0):
         return gone
 
     def send(sig):
+        nonlocal gone
         if seen_gone():
             return  # reaped, and its group gone: the number is no longer its own
         try:
             os.killpg(child.pid, sig)
-        except OSError:  # the whole group has ended
+        except ProcessLookupError:  # the whole group has ended: seen gone too
+            gone = True
+        except OSError:  # a group the bridge may not signal
             pass
 
     if grace:

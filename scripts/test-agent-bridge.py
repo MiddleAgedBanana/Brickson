@@ -1988,6 +1988,66 @@ class BridgeTests(unittest.TestCase):
             bridge.os.killpg = killpg
         self.assertEqual(sent, [signal.SIGTERM])
 
+    def test_a_group_a_signal_finds_gone_is_sent_nothing_more(self):
+        # A group can end between the question whether it is left and the
+        # TERM after it: the signal then finds it gone, and that counts as
+        # seeing it gone, so nothing asks about its number or signals it
+        # again (Codex's third review of this round, on #142). The
+        # stand-in says the group is left whenever asked, as a number given
+        # to a new group would be.
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        sent, killpg = [], os.killpg
+
+        def ended(_group, sig):
+            sent.append(sig)
+            raise ProcessLookupError
+
+        bridge.group_left = lambda _group: True
+        bridge.os.killpg = ended
+        try:
+            child = subprocess.Popen(['true'], start_new_session=True)
+            child.wait()
+            bridge.end_group(child, grace=1)
+        finally:
+            bridge.os.killpg = killpg
+        self.assertEqual(sent, [signal.SIGTERM])
+
+    def test_the_bridges_own_git_never_fetches_on_demand(self):
+        # In a partial clone, git fetches a missing object when a command
+        # needs it, and the bridge's own git (a reset or a switch as it
+        # makes a job's checkout) is never cut short by a stop: a remote
+        # that stalls would hold the bridge there. It never fetches on
+        # demand, so such a step fails at once and the job is taken back
+        # (Codex's third review of this round, on #142). The remote here
+        # waits 30 s before it answers.
+        base = Path(self.temp.name)
+        origin = base / 'origin.git'
+        self.git(origin, 'config', 'uploadpack.allowFilter', 'true')
+        partial = base / 'partial'
+        subprocess.run(['git', 'clone', '-q', '--filter=blob:none', '--no-checkout',
+                        f'file://{origin}', str(partial)], check=True, env=self.git_env,
+                       capture_output=True)
+        slow = base / 'slow-upload-pack'
+        slow.write_text('#!/bin/sh\nsleep 30\nexec git-upload-pack "$@"\n')
+        slow.chmod(0o755)
+        self.git(partial, 'config', 'remote.origin.uploadpack', str(slow))
+        code = ('import importlib.util, sys\n'
+                'from pathlib import Path\n'
+                'spec = importlib.util.spec_from_file_location("bridge", sys.argv[1])\n'
+                'bridge = importlib.util.module_from_spec(spec)\n'
+                'spec.loader.exec_module(bridge)\n'
+                'try:\n'
+                '    bridge.git(Path(sys.argv[2]), "reset", "-q", "--hard", "origin/main")\n'
+                '    print("reset")\n'
+                'except bridge.Stop:\n'
+                '    print("stopped")\n')
+        result = subprocess.run([sys.executable, '-c', code, str(BRIDGE), str(partial)],
+                                capture_output=True, text=True, env=self.git_env, timeout=20)
+        self.assertEqual(result.stdout, 'stopped\n', result.stderr)
+
     def test_an_agent_that_ends_during_a_look_has_ended_not_timed_out(self):
         # An agent that ends while a slow look runs into the time limit has
         # ended: its exit is read before the time-out is (Codex's review of
