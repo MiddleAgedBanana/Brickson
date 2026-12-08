@@ -788,6 +788,46 @@ class BridgeTests(unittest.TestCase):
             'sys.exit(bridge.main(sys.argv[3:]))\n')
         return driver
 
+    def driver(self, name, patch):
+        """A driver that runs the bridge's main() once patch, Python run
+        after the bridge is loaded as `bridge`, has replaced what it names:
+        a failure made exactly where a test needs one."""
+        driver = Path(self.temp.name) / f'driver-{name}.py'
+        driver.write_text('import importlib.util, os, sys\n'
+                          'from pathlib import Path\n'
+                          'spec = importlib.util.spec_from_file_location("bridge", sys.argv[1])\n'
+                          'bridge = importlib.util.module_from_spec(spec)\n'
+                          'spec.loader.exec_module(bridge)\n'
+                          + patch +
+                          'sys.exit(bridge.main(sys.argv[2:]))\n')
+        return driver
+
+    def drive(self, driver, *args, env=None):
+        """Run the bridge through driver, as bridge() runs it."""
+        if args and args[0] in MODELS and '--model' not in args:
+            args = (args[0], '--model', MODELS[args[0]], *args[1:])
+        return subprocess.run([sys.executable, str(driver), str(BRIDGE), *args],
+                              capture_output=True, text=True,
+                              env={**os.environ, **self.env, **(env or {})},
+                              cwd=str(self.worktree), timeout=120)
+
+    def nothing_of_the_job_is_left(self, result, words):
+        """A job refused once its folder was made, with all of it taken
+        back: never listed or printed, no agent run, no job folder and no
+        Codex answer folder left."""
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertIn(words, result.stderr)
+        self.assertNotIn('Job folder', result.stdout)
+        self.assertEqual(self.calls(), [])
+        listed = self.home / '.cache' / 'brickson-agent-bridge' / 'jobs.jsonl'
+        self.assertEqual(listed.read_text() if listed.exists() else '', '')
+        for place in (self.worktree, self.agy_folder):
+            folder = place / 'build' / 'agent-bridge'
+            self.assertEqual(sorted(folder.iterdir()) if folder.is_dir() else [], [])
+        for git_dir in (self.owner / '.git', self.agy_folder / '.git'):
+            self.assertEqual(sorted(git_dir.rglob('agent-bridge-answer-*')), [])
+
     def break_git_for(self, word, unless=None):
         """A stand-in git, first on the bridge's PATH, that fails any
         command holding word (but none that also holds unless) and passes
@@ -1531,11 +1571,113 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(sent, [(600, signal.SIGTERM), (700, signal.SIGKILL)])
         self.assertIn('were stopped: helper, sleep', note)
 
+    def test_a_helper_first_seen_after_kill_is_stopped_and_named(self):
+        # A command can start a helper in the moment between the reading KILL
+        # is sent from and the signal itself, and a look while KILL works can
+        # see it before its parent ends. No signal of those passes reaches
+        # it, so the bridge sends KILL again to whatever it has seen running
+        # that no signal has reached, and names in the note every process it
+        # still sees: none outlives the stop unsignalled and unnamed
+        # (CodeRabbit, on #140).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        root = (1, 500, 'S', 'T0', 'codex')
+        running = {500: root, 600: (500, 600, 'S', 'T1', 'sleep')}
+        helping = {**running, 700: (600, 600, 'S', 'T2', 'helper')}
+        left = {500: root, 700: (1, 600, 'S', 'T2', 'helper')}
+        gone = {500: root}
+        # The look in run(); the look before TERM and one while TERM works
+        # (sleep ignores TERM); the look KILL is sent from; one while KILL
+        # works, which sees the helper sleep started just then; then sleep
+        # is gone and the helper is left, until it is sent KILL itself.
+        tables, readings = [running, running, running, running, helping, left], []
+
+        def table():
+            readings.append(None)
+            if len(readings) <= len(tables):
+                return tables[len(readings) - 1]
+            return gone if (700, signal.SIGKILL) in sent else left
+
+        # Each reading of the clock moves it on by one, so each pass makes
+        # one look before its grace ends.
+        clock = iter(range(10 ** 6))
+        sent, kill, sleep, monotonic = [], os.kill, bridge.time.sleep, bridge.time.monotonic
+        os.kill = lambda pid, sig: sent.append((pid, sig))
+        bridge.time.sleep = lambda seconds: None
+        bridge.time.monotonic = lambda: next(clock)
+        bridge.process_table = table
+        try:
+            processes = bridge.AgentProcesses(500)
+            processes.look()
+            note = processes.stop(grace=2)
+        finally:
+            os.kill = kill
+            bridge.time.sleep = sleep
+            bridge.time.monotonic = monotonic
+        self.assertEqual(sent, [(600, signal.SIGTERM), (600, signal.SIGKILL),
+                                (700, signal.SIGKILL)])
+        self.assertIn('were stopped: helper, sleep', note)
+        self.assertNotIn('not seen to end', note)
+
+    def test_a_helper_that_outlasts_every_pass_is_named_as_not_stopped(self):
+        # A command can start a new helper each time it is sent KILL. The
+        # bridge's KILL passes are bounded, so the stop ends, and the note
+        # names the helper still running that no signal reached, apart
+        # from those that were stopped (CodeRabbit, on #140).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        alive = {500: (1, 500, 'S', 'T0', 'codex'), 600: (500, 600, 'S', 'T1', 'sleep')}
+        dying = set()
+
+        def table():
+            # A process sent KILL is still there in the next reading, beside
+            # the helper it started, and gone from the one after.
+            reading = dict(alive)
+            for pid in dying:
+                alive.pop(pid, None)
+            dying.clear()
+            return reading
+
+        def kill(pid, sig):
+            sent.append((pid, sig))
+            if sig == signal.SIGKILL and pid in alive:  # sleep ignores TERM
+                dying.add(pid)
+                helper = max(alive) + 100
+                alive[helper] = (pid, 600, 'S', f'T{helper}', f'helper{(helper - 600) // 100}')
+
+        clock = iter(range(10 ** 6))  # one look in each pass's grace
+        sent, os_kill, sleep, monotonic = [], os.kill, bridge.time.sleep, bridge.time.monotonic
+        os.kill = kill
+        bridge.time.sleep = lambda seconds: None
+        bridge.time.monotonic = lambda: next(clock)
+        bridge.process_table = table
+        try:
+            processes = bridge.AgentProcesses(500)
+            processes.look()
+            note = processes.stop(grace=2)
+        finally:
+            os.kill = os_kill
+            bridge.time.sleep = sleep
+            bridge.time.monotonic = monotonic
+        self.assertEqual(sent, [(600, signal.SIGTERM), (600, signal.SIGKILL), (700, signal.SIGKILL),
+                                (800, signal.SIGKILL), (900, signal.SIGKILL)])
+        self.assertIn('were stopped: helper1, helper2, helper3, sleep', note)
+        self.assertIn('1 process it started still ran when it ended and were not stopped: '
+                      'helper4', note)
+        self.assertNotIn('not seen to end', note)
+
     def test_a_job_is_listed_before_its_folder_is_printed(self):
         # --background returns once the job's folder is printed, and `result`
         # finds the job's process in the list of jobs: the job is listed
         # first, so a thread that asks at once never reads a running job as
-        # ended (CodeRabbit, on #140).
+        # ended (CodeRabbit, on #140). Neither happens when the folder is
+        # made: a job is listed only once everything it needs before its
+        # agent starts is made, so a job that cannot be set up is never
+        # listed (CodeRabbit, on #140).
         import contextlib
         import io
         spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
@@ -1544,8 +1686,12 @@ class BridgeTests(unittest.TestCase):
         printed, listed = io.StringIO(), []
         bridge.note_job = lambda folder, agent, kind: listed.append(printed.getvalue())
         with contextlib.redirect_stdout(printed):
-            folder = bridge.job_folder(self.worktree, 'codex', 'read')
+            folder = bridge.make_job_folder(self.worktree, 'codex', 'read')
+            made = (list(listed), printed.getvalue())
+            bridge.announce_job(folder, 'codex', 'read')
         os.close(bridge.FOLDERS.pop(folder))
+        self.assertTrue(folder.is_dir())
+        self.assertEqual(made, ([], ''))
         self.assertEqual(listed, [''])
         self.assertEqual(printed.getvalue(), f'Job folder: {folder}\n')
 
@@ -2289,6 +2435,14 @@ class BridgeTests(unittest.TestCase):
         [line] = [line for line in result.stdout.splitlines()
                   if line.startswith('agy guard hook:')]
         self.assertIn('a job is running in the folder', line)
+        self.assertNotIn('NOT READY', line)
+        # The folder's own line is read only while status holds it too: the
+        # changes a running job's agent is making are that job's, never
+        # changes a thread must deal with before the next job (cubic, on
+        # #140).
+        [line] = [line for line in result.stdout.splitlines() if line.startswith('agy folder:')]
+        self.assertIn('a job is running in it', line)
+        self.assertNotIn('uncommitted', line)
         self.assertNotIn('NOT READY', line)
         self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
                                      'another bridge job is running')
@@ -3067,6 +3221,177 @@ class BridgeTests(unittest.TestCase):
         result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch',
                              'unkept-0', env={'STUB_MODE': 'work'})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def taken_back(self, agent, topic, given=None):
+        """A write job's worktree or branch taken back: Codex's new worktree
+        and branch gone, a given worktree back on what it held, or agy's
+        folder back at origin/main with no new branch."""
+        if agent == 'agy':
+            self.assertEqual(self.git_out(self.agy_folder, 'branch', '--list',
+                                          f'antigravity/{topic}'), b'')
+            self.assertEqual(self.git_out(self.agy_folder, 'branch', '--show-current'), b'')
+            self.assertEqual(self.git_out(self.agy_folder, 'rev-parse', 'HEAD'),
+                             self.git_out(self.agy_folder, 'rev-parse', 'origin/main'))
+            return
+        self.assertFalse((self.home / 'code' / f'brickson-codex-{topic}').exists())
+        self.assertEqual(self.git_out(self.owner, 'branch', '--list', f'codex/{topic}'), b'')
+        if given:
+            held, head = given
+            self.assertEqual(self.git_out(self.worktree, 'symbolic-ref', '--short', 'HEAD'), held)
+            self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), head)
+
+    def test_a_job_that_cannot_be_set_up_once_its_folder_is_made_is_taken_back(self):
+        # Everything a job makes before its agent starts is made inside one
+        # take-back: its job folder, brief.md, Codex's answer folder,
+        # command.json and the reading of the checkout. A step that fails
+        # there ends the job plainly (exit 2), never in a Python error, with
+        # nothing of it left: no job in the list, no job folder or answer
+        # folder, and a write job's worktree or branch taken back, so the
+        # same topic can be handed off again. The job is listed, and its
+        # folder printed, only once all of it is made (CodeRabbit, on #140).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        full = self.driver('full', (
+            'import errno\n'
+            'original_write_in = bridge.write_in\n'
+            'def write_in(out, name, text):\n'
+            '    if name == "brief.md":\n'
+            '        raise OSError(errno.ENOSPC, "No space left on device (a stand-in)")\n'
+            '    return original_write_in(out, name, text)\n'
+            'bridge.write_in = write_in\n'))
+        # Codex's hook check makes an answer folder of its own before the
+        # job's folder is made: only the job's own answer folder fails.
+        no_answer = self.driver('no-answer', (
+            'import errno\n'
+            'original_answer_folder = bridge.answer_folder\n'
+            'def answer_folder(checkout):\n'
+            '    if bridge.FOLDERS:\n'
+            '        raise OSError(errno.ENOSPC, "No space left on device (a stand-in)")\n'
+            '    return original_answer_folder(checkout)\n'
+            'bridge.answer_folder = answer_folder\n'))
+        unread = self.driver('unread', (
+            'def git_state(checkout):\n'
+            '    raise bridge.Stop("git could not read the checkout (a stand-in)")\n'
+            'bridge.git_state = git_state\n'))
+        held = self.git_out(self.worktree, 'symbolic-ref', '--short', 'HEAD')
+        head = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        brief = ('--brief', str(self.brief))
+        cases = (
+            ('a Codex write job in a new worktree', full, 'codex', 'setup-0', ()),
+            ('a Codex write job in a worktree it is given', unread, 'codex', 'setup-1',
+             ('--worktree', str(self.worktree))),
+            ('a Codex write job whose answer folder cannot be made', no_answer, 'codex',
+             'setup-2', ()),
+            ('an agy write job', unread, 'agy', 'setup-3', ()),
+            ('an agy write job whose brief cannot be written', full, 'agy', 'setup-4', ()))
+        for case, driver, agent, topic, where in cases:
+            with self.subTest(case):
+                result = self.drive(driver, agent, *brief, '--write', '--branch', topic, *where,
+                                    env={'STUB_MODE': 'work'})
+                self.nothing_of_the_job_is_left(result, '(a stand-in)')
+                self.taken_back(agent, topic, given=(held, head) if where else None)
+        for case, driver, args in (('a Codex read-only job', full, ('codex', *brief)),
+                                   ('a Codex review', no_answer,
+                                    ('codex-review', '--base', 'origin/main')),
+                                   ('an agy read-only job', full, ('agy', *brief))):
+            with self.subTest(case):
+                self.nothing_of_the_job_is_left(self.drive(driver, *args), '(a stand-in)')
+        for _case, _driver, agent, topic, where in cases:
+            with self.subTest(f'{topic} handed off again'):
+                result = self.bridge(agent, *brief, '--write', '--branch', topic, *where,
+                                     env={'STUB_MODE': 'work'})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                if agent == 'agy':
+                    self.git(self.agy_folder, 'checkout', '-q', '--detach', 'origin/main')
+                elif where:
+                    self.git(self.worktree, 'switch', '-q', held.decode().strip())
+
+    def test_a_job_whose_folder_cannot_be_made_is_taken_back(self):
+        # The job's folder is the first thing made once its checks pass.
+        # When it cannot be made (here a file stands where build/agent-bridge
+        # goes), the job is refused plainly and what was made for it is taken
+        # back, so the same topic can be handed off again (CodeRabbit, on
+        # #140): Codex's new worktree, a given worktree's new branch, or
+        # agy's new branch.
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        blocked = self.driver('blocked', (
+            'original_checks = bridge.codex_checks_where_it_runs\n'
+            'def checks(args, checkout, *rest):\n'
+            '    servers = original_checks(args, checkout, *rest)\n'
+            '    (Path(checkout) / "build").mkdir(exist_ok=True)\n'
+            '    (Path(checkout) / "build" / "agent-bridge").write_text("in the way\\n")\n'
+            '    return servers\n'
+            'bridge.codex_checks_where_it_runs = checks\n'))
+        held = self.git_out(self.worktree, 'symbolic-ref', '--short', 'HEAD')
+        head = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        brief = ('--brief', str(self.brief))
+        (self.agy_folder / 'build').mkdir()
+        (self.agy_folder / 'build' / 'agent-bridge').write_text('in the way\n')
+        cases = (('Codex, a new worktree', blocked, 'codex', 'nofolder-0', ()),
+                 ('Codex, a worktree it is given', blocked, 'codex', 'nofolder-1',
+                  ('--worktree', str(self.worktree))),
+                 ('agy', None, 'agy', 'nofolder-2', ()))
+        for case, driver, agent, topic, where in cases:
+            with self.subTest(case):
+                args = (agent, *brief, '--write', '--branch', topic, *where)
+                result = (self.drive(driver, *args, env={'STUB_MODE': 'work'}) if driver
+                          else self.bridge(*args, env={'STUB_MODE': 'work'}))
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                self.assertIn('agent-bridge', result.stderr)
+                self.assertNotIn('Job folder', result.stdout)
+                self.assertEqual(self.calls(), [])
+                self.taken_back(agent, topic, given=(held, head) if where else None)
+        (self.worktree / 'build' / 'agent-bridge').unlink()
+        (self.agy_folder / 'build' / 'agent-bridge').unlink()
+        for _case, _driver, agent, topic, where in cases:
+            with self.subTest(f'{topic} handed off again'):
+                result = self.bridge(agent, *brief, '--write', '--branch', topic, *where,
+                                     env={'STUB_MODE': 'work'})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                if where:
+                    self.git(self.worktree, 'switch', '-q', held.decode().strip())
+
+    def test_a_new_worktree_another_job_holds_is_never_taken_away(self):
+        # Between making a write job's new worktree and holding it, another
+        # job can take it: one handed the same topic, or that folder with
+        # --worktree. The job is then refused as busy, and the worktree and
+        # branch are left to the job that holds them: taking them back would
+        # remove that job's checkout under it (CodeRabbit, on #140).
+        holder = Path(self.temp.name) / 'holder.pid'
+        hold = ('import fcntl, sys, time\n'
+                'lock = open(sys.argv[1], "w")\n'
+                'fcntl.flock(lock, fcntl.LOCK_EX)\n'
+                'print("held", flush=True)\n'
+                'time.sleep(120)\n')
+        driver = self.driver('held-elsewhere', (
+            'import subprocess\n'
+            'original_hold = bridge.hold_checkout\n'
+            'def hold_checkout(checkout):\n'
+            '    if Path(checkout).name == "brickson-codex-held":\n'
+            '        git_dir = bridge.git(checkout, "rev-parse", "--absolute-git-dir")\n'
+            f'        other = subprocess.Popen([sys.executable, "-c", {hold!r},\n'
+            '                                  str(Path(git_dir) / "agent-bridge.lock")],\n'
+            '                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,\n'
+            '                                 stderr=subprocess.DEVNULL, text=True,\n'
+            '                                 start_new_session=True)\n'
+            '        other.stdout.readline()\n'
+            f'        Path({str(holder)!r}).write_text(str(other.pid))\n'
+            '    return original_hold(checkout)\n'
+            'bridge.hold_checkout = hold_checkout\n'))
+        result = self.drive(driver, 'codex', '--brief', str(self.brief), '--write', '--branch',
+                            'held', env={'STUB_MODE': 'work'})
+        if holder.exists():
+            self.addCleanup(os.kill, int(holder.read_text()), signal.SIGKILL)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertIn('another bridge job is running', result.stderr)
+        self.assertIn('are left to the job that holds them', result.stderr)
+        self.assertNotIn('Job folder', result.stdout)
+        self.assertEqual(self.calls(), [])
+        self.assertTrue((self.home / 'code' / 'brickson-codex-held' / 'AGENTS.md').is_file())
+        self.assertNotEqual(self.git_out(self.owner, 'branch', '--list', 'codex/held'), b'')
 
     def test_a_server_only_the_jobs_worktree_has_is_left_on(self):
         # Codex reads the job's own checkout's settings, which can add a

@@ -948,11 +948,12 @@ def require_clean(checkout):
                    'an agent shares nobody\'s uncommitted work, so the job needs it clean')
 
 
-def job_folder(checkout, agent, kind):
+def make_job_folder(checkout, agent, kind):
     """A new folder for the job under the checkout's build/, with a handle
     on it taken before the agent starts (see write_in). An agent can write
     under build/, so a link left there by an earlier job is refused rather
-    than followed."""
+    than followed. The job is listed and its folder printed only once
+    everything it needs before its agent starts is made (announce_job)."""
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     base = checkout / 'build' / 'agent-bridge'
     for part in (base.parent, base):
@@ -966,13 +967,71 @@ def job_folder(checkout, agent, kind):
         except FileExistsError:
             continue
         FOLDERS[folder] = os.open(str(folder), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        # Listed first, so `result` finds the process of a job whose folder
-        # a thread has just been given (CodeRabbit, on #140).
-        note_job(folder, agent, kind)
-        # At once, so a thread waiting on a background job learns where it is.
-        print(f'Job folder: {folder}', flush=True)
         return folder
     raise Stop(f'too many jobs started at once in {base}')
+
+
+def announce_job(folder, agent, kind):
+    """List the job, then print its folder: the last step before its agent
+    starts, so a job that cannot be set up is never listed or printed
+    (CodeRabbit, on #140)."""
+    # Listed first, so `result` finds the process of a job whose folder a
+    # thread has just been given (CodeRabbit, on #140).
+    note_job(folder, agent, kind)
+    # At once, so a thread waiting on a background job learns where it is.
+    print(f'Job folder: {folder}', flush=True)
+
+
+def drop_job_folder(folder):
+    """Take away the folder of a job that never started: only the bridge
+    has written in it, and nothing of it was listed or printed."""
+    handle = FOLDERS.pop(folder, None)
+    if handle is not None:
+        os.close(handle)
+    try:
+        shutil.rmtree(folder)
+    except OSError as error:
+        print(f'agent-bridge: could not take away the job folder {folder} ({error}); remove it '
+              'by hand', file=sys.stderr)
+
+
+def start_output(out):
+    """The agent's output files, made empty before it starts, so that
+    everything a job writes before its agent runs is made while what was
+    made can still be taken back (SetUp)."""
+    for name in ('output.txt', 'stderr.txt'):
+        write_in(out, name, '')
+
+
+class SetUp:
+    """Everything a job makes before its agent starts: its worktree or
+    branch, job folder, brief.md, Codex's answer folder, command.json and
+    the agent's output files. Each step that makes something adds how to
+    take it back, and if a later step raises, what was made is taken back
+    in reverse. A check's refusal, or a file that cannot be made (OSError),
+    then ends the job plainly (Stop, exit 2), never in a Python error that
+    leaves the branch behind, so the same topic can be handed off again
+    (CodeRabbit, on #140). Busy takes nothing back: another job holds what
+    was made, and taking it back would remove that job's checkout under it
+    (CodeRabbit, on #140)."""
+
+    def __init__(self):
+        self.undo = []
+
+    def made(self, take_back):
+        self.undo.append(take_back)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, error, _trace):
+        if error is None or isinstance(error, Busy):
+            return False
+        for take_back in reversed(self.undo):
+            take_back()
+        if isinstance(error, OSError):
+            raise Stop(f'the job could not be set up: {error}') from error
+        return False
 
 
 def note_job(folder, agent, kind):
@@ -1159,14 +1218,22 @@ class AgentProcesses:
 
     def stop(self, grace=5):
         """Stop every process seen that still runs, and anything now below
-        it, TERM then KILL. Returns summary.json's left_running, which calls
-        a command stopped only once a reading of ps shows it gone."""
+        it, TERM then KILL, then KILL again to whatever has been seen
+        running that no signal has reached: a helper a command starts in
+        the moment KILL is sent, seen by a look while KILL works (CodeRabbit,
+        on #140). Returns summary.json's left_running, which calls a command
+        stopped only once a reading of ps shows it gone, and names every
+        process still seen running, signalled or not."""
         names = {}
-        for sig in (signal.SIGTERM, signal.SIGKILL):
+        table = None
+        for number, sig in enumerate((signal.SIGTERM, signal.SIGKILL)
+                                     + (signal.SIGKILL,) * LATE_KILLS):
             table = self.look_again()
             if table is None:
                 break
-            targets = self.live(table) - {self.root}  # the agent's group is stop_group's
+            live = self.live(table) - {self.root}  # the agent's group is stop_group's
+            # After TERM and KILL, only what no signal has reached yet.
+            targets = live if number < 2 else live - set(names)
             if not targets:
                 break
             for pid in sorted(targets):
@@ -1178,14 +1245,23 @@ class AgentProcesses:
             deadline = time.monotonic() + grace
             while time.monotonic() < deadline:
                 # look(), so a helper a command starts as it stops is kept,
-                # and stopped with the next signal even once its parent has
+                # and stopped by the next pass even once its parent has
                 # ended (CodeRabbit, on #140).
                 reading = self.look()
                 if reading is not None and not self.live(reading) & targets:
                     break
                 time.sleep(0.2)
-        table = self.look_again() if names else None
-        unseen = set(names) if table is None else self.live(table) & set(names)
+            table = None  # read before this signal: not a reading after it
+        # A pass that finds nothing left to signal read ps after the last
+        # signal and its grace, so that reading is the one that decides.
+        if table is None and names:
+            table = self.look_again()
+        if table is None:
+            unseen, unsent = set(names), {}
+        else:
+            still = self.live(table) - {self.root}
+            unseen = still & set(names)
+            unsent = {pid: table[pid][4] or '?' for pid in still - set(names)}
         ended = sorted({names[pid] for pid in names if pid not in unseen})
         notes = []
         if ended:
@@ -1196,6 +1272,10 @@ class AgentProcesses:
             notes.append(f'{len(unseen)} process{"es" if len(unseen) > 1 else ""} it started '
                          f'still ran when it ended and were sent a stop, but were not seen to '
                          f'end: {", ".join(sorted({names[pid] for pid in unseen}))}')
+        if unsent:
+            notes.append(f'{len(unsent)} process{"es" if len(unsent) > 1 else ""} it started '
+                         f'still ran when it ended and were not stopped: '
+                         f'{", ".join(sorted(set(unsent.values())))}')
         note = '; '.join(notes) or 'none'
         if self.unread:
             note += ('; the bridge could not read the process list at some point (ps failed), '
@@ -1207,6 +1287,9 @@ class AgentProcesses:
 LEFT_RUNNING = {}
 # Seconds to the first look at what the agent runs, then between looks.
 LOOKS = (0.5, 1.5)
+# KILL passes after TERM and KILL, each for what has been seen running that
+# no signal has reached yet; a pass that finds none ends the stop.
+LATE_KILLS = 3
 
 
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -2359,15 +2442,20 @@ def codex_review(args):
     checkout = brickson_checkout(args.worktree or os.getcwd())
     model, effort, servers, _lowest = codex_preflight(args, checkout)
     hold_checkout(checkout)
-    out = job_folder(checkout, 'codex', 'review')
-    answer = answer_folder(checkout)
-    try:
+    with SetUp() as setup:
+        out = make_job_folder(checkout, 'codex', 'review')
+        setup.made(functools.partial(drop_job_folder, out))
+        answer = answer_folder(checkout)
+        setup.made(functools.partial(shutil.rmtree, answer, ignore_errors=True))
         command = ['codex', 'exec', 'review', '--base', args.base,
                    *codex_switches(args, model, effort, servers),
                    '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"',
                    '--json', '-o', str(answer / 'result.md')]
         write_command(out, command, checkout)
         before = git_state(checkout)
+        start_output(out)
+    announce_job(out, 'codex', 'review')
+    try:
         result = run(command, checkout, out, args.timeout)
         final = read_answer(answer / 'result.md')
         write_in(out, 'result.md', final)
@@ -2391,10 +2479,10 @@ def undo_worktree(here, folder, branch):
 
 
 def undo_branch(checkout, held, branch):
-    """Put a worktree a write job was given back on what it held (git switch
-    arguments) and take away the job's new branch, when a check made on
-    that branch refuses the job. The worktree itself is never removed: the
-    bridge did not make it."""
+    """Put a checkout a write job started its branch in (a worktree it was
+    given, or agy's folder) back on what it held (git switch arguments) and
+    take away the job's new branch, when the job cannot start. The checkout
+    itself is never removed: the bridge did not make it."""
     for command in (('switch', '-q', *held), ('branch', '-D', branch)):
         try:
             git(checkout, *command)
@@ -2414,67 +2502,66 @@ def codex_job(args):
         here = brickson_checkout(args.worktree or os.getcwd())
     model, effort, servers, lowest = codex_preflight(args, here)
     new = args.write and not folder.exists()
-    undo = None  # takes back what was made for a write job that cannot start
-    if new:
-        git(here, 'fetch', '-q', 'origin', 'main')
-        # Made empty, then filled by the bridge's own git from inside it:
-        # settings can turn a filter on for the new branch or worktree
-        # alone (includeIf), which the bridge sees only from there, and
-        # `worktree add` would fill it with that filter on (CodeRabbit, on
-        # #108).
-        git(here, 'worktree', 'add', '-q', '--no-checkout', '-b', branch, '--no-track',
-            str(folder), 'origin/main')
-        checkout = folder
-        undo = functools.partial(undo_worktree, here, folder, branch)
-    else:
-        checkout = here
-        hold_checkout(checkout)
-        if args.write:
-            require_clean(checkout)
-            held = git(checkout, 'symbolic-ref', '-q', '--short', 'HEAD', check=False)
-            held = [held] if held else ['--detach', git(checkout, 'rev-parse', 'HEAD')]
-            start_branch(checkout, branch)
-            undo = functools.partial(undo_branch, checkout, held, branch)
-    # Until the job starts, a check that refuses it, or a file it needs that
-    # cannot be made (OSError), takes back what was made for it, so the same
-    # topic can be handed off again (CodeRabbit, on #140).
-    try:
+    kind = 'write' if args.write else 'read'
+    # Until the job starts, a check that refuses it, or a step that fails,
+    # takes back what was made for it, so the same topic can be handed off
+    # again (CodeRabbit, on #140).
+    with SetUp() as setup:
         if new:
+            git(here, 'fetch', '-q', 'origin', 'main')
+            # Made empty, then filled by the bridge's own git from inside it:
+            # settings can turn a filter on for the new branch or worktree
+            # alone (includeIf), which the bridge sees only from there, and
+            # `worktree add` would fill it with that filter on (CodeRabbit,
+            # on #108).
+            git(here, 'worktree', 'add', '-q', '--no-checkout', '-b', branch, '--no-track',
+                str(folder), 'origin/main')
+            setup.made(functools.partial(undo_worktree, here, folder, branch))
             git(folder, 'reset', '-q', '--hard')
             checkout = brickson_checkout(folder)
+            try:
+                hold_checkout(checkout)
+            except Busy as error:  # another job took it: never removed under that job
+                raise Busy(f'{error}. The new worktree and its branch {branch} are left to the '
+                           'job that holds them (remove both by hand if that job does not use '
+                           'them)') from error
+        else:
+            checkout = here
             hold_checkout(checkout)
+            if args.write:
+                require_clean(checkout)
+                held = git(checkout, 'symbolic-ref', '-q', '--short', 'HEAD', check=False)
+                held = [held] if held else ['--detach', git(checkout, 'rev-parse', 'HEAD')]
+                start_branch(checkout, branch)
+                setup.made(functools.partial(undo_branch, checkout, held, branch))
         if args.write:
             # The job's branch starts from the latest origin/main, whose
             # Codex settings and guard code can differ from those checked
             # before it.
             servers = codex_checks_where_it_runs(args, checkout, model, lowest)
-        out = job_folder(checkout, 'codex', 'write' if args.write else 'read')
-    except Stop:
-        if undo:
-            undo()
-        raise
-    except OSError as error:
-        if undo:
-            undo()
-        raise Stop(f'the job could not be set up: {error}') from error
-    try:  # kept now, to tell whether it changes while the job runs
-        privacy_kept = PRIVACY_CHECK.read_bytes()
-    except OSError:
-        privacy_kept = None
-    servers_text = (f', and only these MCP servers: {", ".join(args.mcp)}' if args.mcp
-                    else ', and no MCP servers')
-    prompt = brief_text(args, checkout, branch, place=CODEX_PLACE.format(servers=servers_text))
-    write_in(out, 'brief.md', prompt)
-    sandbox = 'workspace-write' if args.write else 'read-only'
-    answer = answer_folder(checkout)
+        out = make_job_folder(checkout, 'codex', kind)
+        setup.made(functools.partial(drop_job_folder, out))
+        try:  # kept now, to tell whether it changes while the job runs
+            privacy_kept = PRIVACY_CHECK.read_bytes()
+        except OSError:
+            privacy_kept = None
+        servers_text = (f', and only these MCP servers: {", ".join(args.mcp)}' if args.mcp
+                        else ', and no MCP servers')
+        prompt = brief_text(args, checkout, branch, place=CODEX_PLACE.format(servers=servers_text))
+        write_in(out, 'brief.md', prompt)
+        sandbox = 'workspace-write' if args.write else 'read-only'
+        answer = answer_folder(checkout)
+        setup.made(functools.partial(shutil.rmtree, answer, ignore_errors=True))
+        command = ['codex', 'exec', '--sandbox', sandbox, '-c', 'approval_policy="never"',
+                   *codex_switches(args, model, effort, servers), '-C', str(checkout),
+                   '--json', '-o', str(answer / 'result.md'), prompt]
+        write_command(out, command[:-1] + ['<brief.md>'], checkout)
+        before = git_state(checkout)
+        start_output(out)
+    announce_job(out, 'codex', kind)
     previous = {}
     try:
         try:
-            command = ['codex', 'exec', '--sandbox', sandbox, '-c', 'approval_policy="never"',
-                       *codex_switches(args, model, effort, servers), '-C', str(checkout),
-                       '--json', '-o', str(answer / 'result.md'), prompt]
-            write_command(out, command[:-1] + ['<brief.md>'], checkout)
-            before = git_state(checkout)
             # For a write job, a stop after the agent ends is noted
             # (note_stop) until done is written: run() puts this back when
             # the agent ends.
@@ -2486,7 +2573,7 @@ def codex_job(args):
         finally:
             shutil.rmtree(answer, ignore_errors=True)
         extra, problems = codex_results(args, out, model, effort, sandbox, final, result[0])
-        extra = {'agent': 'codex', 'kind': 'write' if args.write else 'read',
+        extra = {'agent': 'codex', 'kind': kind,
                  'read_only': not args.write, **extra}
         if args.write:  # before finish(), so the summary reads the commit
             held = held_work(problems, confirmed=extra.get('sandbox_ran') is not None)
@@ -2866,23 +2953,35 @@ def agy_job(args):
     problem = guard_refuses(checkout / AGY_GUARD[1], 'antigravity', checkout)
     if problem:
         raise Stop(f'agy\'s guard hook: {problem}')
-    if branch:
-        start_agy_branch(checkout, branch)
-    out = job_folder(checkout, 'agy', 'write' if args.write else 'read')
-    try:  # kept now, to tell whether it changes while the job runs
-        privacy_kept = PRIVACY_CHECK.read_bytes()
-    except OSError:
-        privacy_kept = None
-    prompt = brief_text(args, checkout, branch, place=AGY_PLACE.format(
-        writes='only inside it, outside its git folder' if args.write else 'nothing'))
-    write_in(out, 'brief.md', prompt)
-    settings = agy_settings(checkout, args.write)
-    seconds = int(args.timeout * 60)  # at least 60: parse_args refuses less
-    command = ['agy', '-p', prompt, *(['--project', project] if project else ['--new-project']),
-               '--model', slug, '--settings', json.dumps(settings, separators=(',', ':')),
-               '--output-format', 'stream-json', '--print-timeout', f'{seconds}s']
-    write_command(out, [part if part != prompt else '<brief.md>' for part in command], checkout)
-    before = git_state(checkout)
+    kind = 'write' if args.write else 'read'
+    # Until agy starts, a step that fails takes back what was made for the
+    # job: its folder, and a write job's branch, with agy's folder back at
+    # the origin/main it was refreshed to (CodeRabbit, on #140).
+    with SetUp() as setup:
+        if branch:
+            start = git(checkout, 'rev-parse', 'HEAD')
+            start_agy_branch(checkout, branch)
+            setup.made(functools.partial(undo_branch, checkout, ['--detach', start], branch))
+        out = make_job_folder(checkout, 'agy', kind)
+        setup.made(functools.partial(drop_job_folder, out))
+        try:  # kept now, to tell whether it changes while the job runs
+            privacy_kept = PRIVACY_CHECK.read_bytes()
+        except OSError:
+            privacy_kept = None
+        prompt = brief_text(args, checkout, branch, place=AGY_PLACE.format(
+            writes='only inside it, outside its git folder' if args.write else 'nothing'))
+        write_in(out, 'brief.md', prompt)
+        settings = agy_settings(checkout, args.write)
+        seconds = int(args.timeout * 60)  # at least 60: parse_args refuses less
+        command = ['agy', '-p', prompt,
+                   *(['--project', project] if project else ['--new-project']),
+                   '--model', slug, '--settings', json.dumps(settings, separators=(',', ':')),
+                   '--output-format', 'stream-json', '--print-timeout', f'{seconds}s']
+        write_command(out, [part if part != prompt else '<brief.md>' for part in command],
+                      checkout)
+        before = git_state(checkout)
+        start_output(out)
+    announce_job(out, 'agy', kind)
     # A stop after agy has exited is noted (note_stop), never fatal, until
     # done is written, so the put-backs below always run: run() puts this
     # handler back when the agent ends.
@@ -2903,7 +3002,7 @@ def agy_job(args):
         extra, problems = agy_outcome(checkout, slug, level, stream,
                                       agy_transcript(stream['conversation']),
                                       read_answer(out / 'stderr.txt'), result[0])
-        extra = {'agent': 'agy', 'kind': 'write' if args.write else 'read',
+        extra = {'agent': 'agy', 'kind': kind,
                  'read_only': not args.write, 'model_name': display, 'settings': settings,
                  **extra, 'guard_hook': guard_hook, 'guard_code': guard_code,
                  'guard_cache': guard_cache}
@@ -3007,8 +3106,28 @@ def status(_args):
             lines.append(f'{group.get("name")}: {limits}')
         return 'signed in; ' + '; '.join(lines)
 
+    agy_hold = {}
+
+    def agy_held():
+        """Whether status holds agy's folder, tried once and kept for the
+        rest of the run. Held before the folder's state or its guard hook's
+        files are read: a running job's agent may change them, and the
+        bridge commits or puts them back after that job (CodeRabbit and
+        cubic, on #140). A folder that cannot be held for another reason
+        (a missing one) is a problem, never a running job."""
+        if 'held' not in agy_hold:
+            try:
+                hold_checkout(Path(os.path.expanduser(AGY_FOLDER)).resolve())
+                agy_hold['held'] = True
+            except Busy:
+                agy_hold['held'] = False
+        return agy_hold['held']
+
     def agy_folder():
         checkout = brickson_checkout(Path(os.path.expanduser(AGY_FOLDER)), agy=True)
+        if not agy_held():
+            return (f'{AGY_FOLDER}, a job is running in it: not read now, since what it has '
+                    'changed is that job\'s until it ends')
         changed = changed_files(checkout)
         head = git(checkout, 'rev-parse', '--short', 'HEAD')
         where = git(checkout, 'branch', '--show-current', check=False) or f'detached at {head}'
@@ -3018,13 +3137,9 @@ def status(_args):
 
     def agy_guard():
         checkout = Path(os.path.expanduser(AGY_FOLDER)).resolve()
-        # Held before anything in it is read: a running job's agent may
-        # change the hook's files, which the bridge puts back after the job,
-        # and no job may change them between this look and the guard's run
-        # (CodeRabbit, on #140).
-        try:
-            hold_checkout(checkout)
-        except Busy:
+        # Held before the hook's files are read, and no job may change them
+        # between this look and the guard's run (CodeRabbit, on #140).
+        if not agy_held():
             return ('not checked now: a job is running in the folder; the next job checks it '
                     'before it starts')
         agy_guard_snapshot(checkout)
