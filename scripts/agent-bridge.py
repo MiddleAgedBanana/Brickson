@@ -1500,6 +1500,20 @@ def note_stop(signum, _frame):
     STOPS.append(signum)
 
 
+class StatusStopped(BaseException):
+    """`status` was told to stop (stop_status). Like KeyboardInterrupt,
+    not an Exception, so no check's handler takes it for a failed line."""
+
+
+def stop_status(_signum, _frame):
+    """A stop during `status`, raised where it lands: status makes
+    nothing to take back, and child_run ends what it was asking. Later
+    stops are ignored while it ends; main() puts the handlers back."""
+    for sig in SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
+    raise StatusStopped()
+
+
 def stop_point():
     """End the job here if the bridge has been told to stop: called
     between the steps of a job's checks and set-up, and never once the job
@@ -1543,9 +1557,10 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
     and says it was told to stop (review of 8048d42). The child is waited
     on in slices of STOP_SLICE seconds: a stop noted meanwhile ends it and
     its group (end_group: TERM, then KILL after 5 seconds) and the job
-    (Stopped) at once, even when the child ended in the same slice. Past
-    timeout the group is killed and subprocess.TimeoutExpired raised, as
-    subprocess.run does."""
+    (Stopped) at once, even when the child ended in the same slice, when
+    what it left in its group is ended all the same (Codex, on this pull
+    request). Past timeout the group is killed and
+    subprocess.TimeoutExpired raised, as subprocess.run does."""
     stop_point()
     deadline = None if timeout is None else time.monotonic() + timeout
     stdin = subprocess.DEVNULL if input is None else subprocess.PIPE
@@ -1559,7 +1574,9 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
                 try:
                     out, err = child.communicate(pending,
                                                  timeout=max(0.0, min(STOP_SLICE, left)))
-                    stop_point()  # a stop noted as the child ended
+                    if STOPS:  # noted as the child ended: what it left in its group ends too
+                        end_group(child)
+                        stop_point()
                     return subprocess.CompletedProcess(command, child.returncode, out, err)
                 except subprocess.TimeoutExpired:
                     pending = None  # sent once; communicate keeps sending it
@@ -1578,7 +1595,8 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
 def run(command, cwd, out, timeout_minutes):
     """Run command with stdin closed, in a process group of its own,
     writing stdout and stderr to files. A stop the bridge was given before
-    the agent starts means it never starts; one given while it runs is
+    the agent starts, up to the moment it is started, means it never
+    starts; one given while it runs is
     read within STOP_SLICE seconds, and the agent's group is stopped first,
     so the checkout's lock is never released while the agent still runs.
     Returns the exit code (None if it timed out, was stopped or never
@@ -1591,9 +1609,13 @@ def run(command, cwd, out, timeout_minutes):
     interrupted = False
     with open(out / 'output.txt', 'w') as stdout, open(out / 'stderr.txt', 'w') as stderr:
         try:
+            environment = job_environment(out)
+            if STOPS:  # noted while the environment was made (Codex, on this pull request)
+                LEFT_RUNNING[str(out)] = 'none'
+                return None, 0.0, 'not-started'
             process = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
                                        stdout=stdout, stderr=stderr, start_new_session=True,
-                                       env=job_environment(out))
+                                       env=environment)
         except OSError as error:  # not installed, or not runnable
             stderr.write(f'could not start {command[0]}: {error}\n')
             return 127, round(time.time() - started, 1), False
@@ -1665,12 +1687,6 @@ def finish(out, checkout, before, run_result, extra, problems=()):
     first, then what else went wrong."""
     code, seconds, interrupted = run_result
     problems = [problem for problem in problems if problem]
-    if STOPS and not interrupted and not any(kind == 'stopped' for kind, _text in problems):
-        # Told to stop after the agent ended: the job ends stopped all the
-        # same, so whoever stopped it knows it did not run to its end.
-        agent = 'agy' if extra.get('agent') == 'agy' else 'Codex'
-        problems.insert(0, ('stopped', f'stopped: the bridge was told to stop after {agent} '
-                                       'ended'))
     unread = False
     try:
         after = git_state(checkout)
@@ -1683,6 +1699,13 @@ def finish(out, checkout, before, run_result, extra, problems=()):
         unread = True
         problems.append(('unreadable', f'the bridge could not read the checkout after the job '
                                        f'({error})'))
+    if STOPS and not interrupted and not any(kind == 'stopped' for kind, _text in problems):
+        # Told to stop after the agent ended, up to the reads just above
+        # (Codex, on this pull request): the job ends stopped all the same,
+        # so whoever stopped it knows it did not run to its end.
+        agent = 'agy' if extra.get('agent') == 'agy' else 'Codex'
+        problems.insert(0, ('stopped', f'stopped: the bridge was told to stop after {agent} '
+                                       'ended'))
     status = 'finished' if code == 0 else ('timed out' if code is None else f'failed (exit {code})')
     summary = {'status': status, 'exit_code': code, 'seconds': seconds,
                'branch': after['branch'], 'commits': commits,
@@ -3861,15 +3884,26 @@ def main(argv=None):
     handlers = {'codex-review': codex_review, 'codex': codex_job, 'agy': agy_job,
                 'status': status, 'jobs': jobs, 'result': result_command, 'wait': wait_command}
     # For a job's whole run, from its first check to its done, a stop is
-    # noted, never raised where it lands (note_stop). `status`, `jobs`,
-    # `result`, `wait` and a background job's launcher keep Python's own
-    # handling, so Ctrl-C ends them at once.
-    previous = ({sig: signal.signal(sig, note_stop) for sig in SIGNALS}
-                if args.kind in ('codex-review', 'codex', 'agy') else {})
+    # noted, never raised where it lands (note_stop). `status` makes
+    # nothing, so a stop is raised where it lands and ends it at once,
+    # with what it was asking: each question runs in a session of its own
+    # (child_run), which a stop for the bridge alone never reaches (Codex,
+    # on this pull request). `jobs`, `result`, `wait` and a background
+    # job's launcher keep Python's own handling, so Ctrl-C ends them at
+    # once.
+    if args.kind in ('codex-review', 'codex', 'agy'):
+        previous = {sig: signal.signal(sig, note_stop) for sig in SIGNALS}
+    elif args.kind == 'status':
+        previous = {sig: signal.signal(sig, stop_status) for sig in SIGNALS}
+    else:
+        previous = {}
     try:
         answer = handlers[args.kind](args)
     except Stop as error:
         say(f'agent-bridge: {error}', sys.stderr)
+        return 2
+    except StatusStopped:
+        say('agent-bridge: status was told to stop', sys.stderr)
         return 2
     finally:
         for sig, handler in previous.items():

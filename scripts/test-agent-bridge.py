@@ -3275,9 +3275,13 @@ class BridgeTests(unittest.TestCase):
         self.install_agy_hook()
         self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
         self.log.unlink()  # the hook check passed, and is kept: only the job runs Codex now
+        # A stop noted while the agent's environment is made means it never
+        # starts either (Codex, on this pull request); one noted the moment
+        # after it is started stops it at once.
         for case, function, agent in (('before Codex starts', 'run', 'codex'),
                                       ('before agy starts', 'run', 'agy'),
-                                      ('as agy is started', 'job_environment', 'agy')):
+                                      ('as agy\'s environment is made', 'job_environment', 'agy'),
+                                      ('as agy is started', 'AgentProcesses', 'agy')):
             with self.subTest(case):
                 began = time.monotonic()
                 result = subprocess.run(
@@ -3294,10 +3298,95 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual((self.job_folder(result) / 'done').read_text(),
                                  summary['status'] + '\n')
                 self.assertEqual(summary['outcome'], 'stopped')
-                if function == 'run':
+                if function != 'AgentProcesses':
                     self.assertEqual(self.calls(), [])
                     self.assertEqual(summary['status'], 'stopped: the bridge was told to stop '
                                                         'before the agent started')
+
+    def test_a_stop_as_the_job_ends_is_read_before_its_verdict(self):
+        # A stop noted while the bridge reads the checkout at the end of a
+        # job, after its agent ended, still ends it stopped: the verdict is
+        # chosen only after those reads (Codex, on this pull request).
+        driver = self.driver('stop-at-the-end', (
+            'import signal\n'
+            'original = bridge.git_state\n'
+            'def stopped_at_the_end(*args):\n'
+            '    if sys._getframe(1).f_code.co_name == "finish":\n'
+            '        os.kill(os.getpid(), signal.SIGTERM)\n'
+            '    return original(*args)\n'
+            'bridge.git_state = stopped_at_the_end\n'))
+        result = subprocess.run(
+            [sys.executable, str(driver), str(BRIDGE), 'codex', '--model', 'gpt-stub', '--brief',
+             str(self.brief)],
+            capture_output=True, text=True, cwd=str(self.worktree), timeout=120,
+            env={**os.environ, **self.env})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'stopped')
+        self.assertEqual(summary['status'], 'stopped: the bridge was told to stop after Codex '
+                                            'ended')
+        self.assertEqual((self.job_folder(result) / 'done').read_text(), summary['status'] + '\n')
+
+    def test_a_stop_as_a_check_ends_still_ends_what_it_left(self):
+        # A stop noted just as a check's command ends, in the same wait,
+        # still ends what the command left in its group, even a helper that
+        # let go of the command's output (Codex, on this pull request).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        helper = Path(self.temp.name) / 'helper.pid'
+        previous = signal.signal(signal.SIGTERM, bridge.note_stop)
+        try:
+            with self.assertRaises(bridge.Stopped):
+                bridge.child_run(['sh', '-c', f"(exec >/dev/null 2>&1; sleep 30) & "
+                                              f"echo $! > '{helper}'; kill -TERM $PPID; exit 0"])
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+        pid = int(helper.read_text())
+        try:
+            self.assertTrue(self.ended(pid), 'what the check left still runs')
+        finally:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+    def test_a_stopped_status_ends_what_it_was_asking(self):
+        # status asks the guard and each agent in a session of its own. A
+        # hangup or TERM ends what it was asking with it, never leaving it
+        # running past the time the bridge gives it (Codex, on this pull
+        # request).
+        import signal
+        asking = Path(self.temp.name) / 'adapter.pid'
+        self.install_codex_hook(adapter=f'import os, pathlib, time\n'
+                                        f'pathlib.Path({str(asking)!r}).write_text(str(os.getpid()))\n'
+                                        'time.sleep(100)\n' + ADAPTER)
+        for case, stop in (('a hangup at its terminal', lambda pid: os.killpg(pid, signal.SIGHUP)),
+                           ('TERM to the bridge', lambda pid: os.kill(pid, signal.SIGTERM))):
+            with self.subTest(case):
+                asking.unlink(missing_ok=True)
+                bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'status'],
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                          text=True, start_new_session=True,
+                                          env={**os.environ, **self.env}, cwd=str(self.worktree))
+                deadline = time.monotonic() + 60
+                while not (asking.exists() and asking.read_text()) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(asking.exists(), 'status never asked the guard')
+                pid = int(asking.read_text())
+                try:
+                    stop(bridge.pid)
+                    _stdout, stderr = bridge.communicate(timeout=60)
+                    self.assertEqual(bridge.returncode, 2, stderr)
+                    self.assertIn('status was told to stop', stderr)
+                    self.assertNotIn('Traceback', stderr)
+                    self.assertTrue(self.ended(pid), 'what status was asking still runs')
+                finally:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
 
     def test_a_second_stop_as_the_bridge_begins_to_clean_up_still_ends_with_done(self):
         # A second stop (Ctrl-C pressed twice, say) can come just as the
