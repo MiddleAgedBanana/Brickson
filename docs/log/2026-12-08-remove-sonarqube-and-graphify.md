@@ -44,9 +44,9 @@ left as written: they say what happened then.
 - `da4796a` Record that SonarQube Cloud and Graphify are removed.
 - `506e300` Keep checking what either removed app still posts.
 - `023de6a` Give the ten open alerts a verdict before they go.
-- The commit that adds this line: answer cubic's review (the handoff's
-  state paragraph, the reviewer sentence, this record's search claim
-  and this list).
+- `c7f0dbb` Answer cubic's review of the removal record.
+- The commit that adds this line: record the simulator crash in CI's
+  first run.
 
 ## Verified
 
@@ -75,6 +75,18 @@ left as written: they say what happened then.
   ten alerts unchecked; both are fixed.
 - SonarQube Cloud's public API: the organization `brickson` holds one
   project, `MiddleAgedBanana_Brickson`.
+- CI's first run, on `da4796a`: every job passed except "UI tests on
+  iPhone, part 2 of 3". There the app crashed 8 s after a launch in
+  `LibraryTests.testTheLibrarysScreensPassTheAuditInDark`, before Home
+  appeared: the result bundle's crash report shows `EXC_BAD_ACCESS
+  (SIGBUS)` on the `AXBinaryMonitorQueue` thread, in
+  `-[NSTaggedPointerString hash]` under `AXCoreUtilities`'
+  `-[AXBinaryMonitor _loadedImagePathsMatchingName:]`, the simulator's
+  accessibility support loading its bundles, with no frame of
+  Brickson's on that thread. The next launch, for the light version,
+  took 62.4 s and Home did not appear within 90 s; the runner's three
+  cores were busy throughout (`simulator-load-iphone-part2.txt`). The
+  app's code is `main`'s, whose run on `a40b99f` passed every part.
 - The Python checks in AGENTS.md, *Build and test*, passed in this
   cloud thread; the privacy check ran with `--no-list`.
 
