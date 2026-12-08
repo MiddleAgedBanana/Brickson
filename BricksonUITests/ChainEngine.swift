@@ -35,9 +35,10 @@ nonisolated enum ChainEngine {
     static let tie: CGFloat = 0.5
 
     /// Activations a chain is followed for, the one the person chose
-    /// included. Settings' longest known chain takes four: Home's Settings,
-    /// then Family Setup, Set Up Step by Step and an answer
-    /// (docs/HANDOFF.md, *Known gaps*).
+    /// included. Settings' longest known chain takes six: the second step's
+    /// Next, Next on each later step and Done, then the Family Setup row
+    /// under the bar (`LaterSetupStepsChainsTests`). What a longer chain
+    /// meets after that is followed from that row's own starts.
     static let depth = 6
 
     /// The items nearest `point` by `rule`, with every item within `tie` of

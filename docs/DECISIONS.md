@@ -3489,6 +3489,14 @@ engine, not five scripts".
     any, and found none on CI's iPad and iPhone in pull request #105's
     run 43307160244, on `4729b20`; the arrival from a row that showed
     only in part was added after that run (`192f8db`).
+  - **Open: a held look acts on a later setup step.** *2026-12-07:* Set
+    Up Step by Step's later steps are screens of the surface, with a
+    fourth kind of hazard (`actsOnALaterStep`). CI's run 47797760510,
+    on `5be1c1d`, found three hazards through the bar's Next and Done,
+    open, not accepted, until a placement removes them or the owner
+    accepts them, and named so that nothing else is let through (*The
+    later setup steps, reached with a held look*). `SettingsOnHomeTests` reports them and
+    fails on any other.
 
 - **What it costs.** *2026-10-30:* the unit tests run the engine
   millions of times in a build that is not optimised, and its sweeps
@@ -4546,8 +4554,9 @@ stays unscored.
 - **Not scored:** Family Setup scrolled before Not Now, Stop Asking or
   Set Up Step by Step is chosen, the card on the phone at the largest
   text size included, where it lies below the first screenful; resting
-  over the card's own heading and sentence; the steps after the second;
-  and the guide scrolled. Where a pointer rests after an activation, and how
+  over the card's own heading and sentence; and the guide scrolled. The
+  steps after the second are followed from 2026-12-07 (*The later setup
+  steps, reached with a held look*). Where a pointer rests after an activation, and how
   Snap to Item picks, need a real device (docs/HANDOFF.md, "Checks that
   need a real device").
 
@@ -4919,7 +4928,8 @@ Step by Step. The work file is
   edge met a choice above the bar or under it, and saved it, on 203 of
   the 630 windows (53 at the default text size, 99 at AX3, 51 at AX5);
   Codex's review of pull request #74 found the step unscored. The steps
-  after it are not followed (docs/HANDOFF.md, *Known gaps*).
+  after it are followed from 2026-12-07 (*The later setup steps,
+  reached with a held look*).
 - **After the check-in, clear of the card's place too** (pull request
   #103, 2026-11-12). Once the check-in card is answered with Not Now or
   Stop Asking and Set Up Step by Step is chosen in the same visit, a
@@ -5554,9 +5564,106 @@ invariant 10). So the screen is placed from the row:
   Voice, so where a look rests after answering it is part of device
   check D1 (docs/DEVICE-CHECKS.md); a look resting on the screen's own
   words (Speed and its sentence, Voice), just above controls that change
-  the speed or the voice, as before; and step 3 of Set Up Step by Step,
-  which shows the same content and which the chains do not follow yet
-  (docs/HANDOFF.md, *Known gaps*).
+  the speed or the voice, as before. Step 3 of Set Up Step by Step shows
+  the same content and is followed from 2026-12-07, where a look held on
+  the second step's Next meets it (*The later setup steps, reached with
+  a held look*).
+
+## The later setup steps, reached with a held look
+
+*Default for the chains, adopted 2026-12-07 by the thread that built
+them: reversible if the owner objects. It follows "One chain engine for
+dwell safety" and "Voice Settings, reached with a held look". The three
+hazards it finds are open, not accepted: invariant 10's exceptions are
+the owner's to accept, and this entry accepts none.*
+
+Set Up Step by Step has six steps, and Next sits in the same place on
+every one. Until now the chains followed the first two: a look held on
+the second step's Next walked on into the voice, turning on what was
+chosen, keeping Brickson open and the summary, whose Next reads Done
+and returns to Family Setup, unscored. The chain engine now follows all
+four, for each way the steps open (from Set Up Step by Step, from the
+check-in card's Go Through Setup Again, and after the card was
+answered), on modelled frames (`LaterSetupStepsChainsTests`) and on the
+frames the app draws on CI's iPad and iPhone (`SettingsOnHomeTests`),
+with Eye Tracking alone and Head Tracking alone chosen too, since the
+step that turns on what was chosen shows only the ways chosen. On CI's
+run 47797760510, at `5be1c1d`, a held look meets three hazards, each
+through the bar:
+
+- **The voice under Next** (`theVoiceUnderNext`). A look held on the
+  second step's Next meets the voice step's content, which is Voice
+  Settings' own (`VoiceContent`): a speed, which sets how Brickson
+  speaks from then on and plays a sample, or Hear or Use on a voice. On
+  the iPhone 17 at the default text size, 70% and 80% of normal speed;
+  on the 13-inch iPad at the default size, Hear and Use Automatic; at
+  AX5, 90% and Normal speed; in landscape, 110% and Normal speed. With a
+  check-in due, a chain that starts on the card's Stop Asking and goes
+  on through Set Up Step by Step and Next twice also meets 90% on the
+  iPhone and 110% on the iPad at AX5 (CI's run 47875642116, at
+  `0b25a31`); on the iPhone it starts at the centre of the partly shown
+  Stop Asking row, below the window, where a look may never rest. Mostly
+  with the pointer back where the person looks, by nearest centre and
+  by nearest edge. Not on the iPhone at AX5, where the speeds start
+  below the window. On the iPhone, 80% lies under the bar; whether a
+  pointer can rest on a control drawn there, as the chains assume, is
+  the device check *The late-stage profile* already names.
+- **The Dwell Control link under Next** (`theDwellLinkUnderNext`). With
+  Eye Tracking alone chosen, a look held on the voice step's Next meets
+  Open Dwell Control Settings on the step that Next opens, which leaves
+  Brickson for the Settings app: on the iPhone at the default size.
+  With Head Tracking alone the link sits higher and is not met, but
+  only because a look on that part of the voice step's Next meets a
+  speed first; once the voice step is placed, it may be.
+- **The check-in under Done** (`theCheckInUnderDone`). With a check-in
+  due and the steps opened from Set Up Step by Step, a look held on the
+  summary's Done, which returns to Family Setup as it was, meets the
+  card's Go Through Setup Again or Not Now and answers the check-in: on
+  the iPhone at the default size and the iPad at AX5. A look held on
+  Next from any step after the voice walks on to the same place.
+
+**Open, not accepted.** The three were on `main` before this change,
+unscored; following the steps finds them, it does not add them. Each fix
+moves controls on these steps: the voice step's speeds and voices, and
+the link, below where a look on Next rests, and Done against the card's
+rows. Where each control sits on these screens waits for the new
+design, so nothing moves here. Like *Open hazard, not accepted: Yes and
+No border the message*, each is not an exception: it stays on Q2's open
+list in docs/ROADMAP.md until a placement removes it or the owner
+accepts it. The report below keeps the UI tests green while measuring
+them; it is not an exception to invariant 10. The owner decides, by
+merging this or asking otherwise, whether they wait for the new design
+to place the steps or are moved now (Codex's, cubic's and CodeRabbit's
+reviews of pull request #139), as with the six edges in *Colour tokens
+in four appearances*. The three are named as open
+(`SettingsChains.OpenHazard`), each by the activation that leads into
+it, Next or Done on the step before, and by what it meets, so the same
+control met any other way, and every
+other hazard, still fails. `SettingsOnHomeTests` attaches them to its
+report and does not fail on them. On the frames CI measured on the
+iPhone at the default size, `LaterSetupStepsChainsTests` pins them as a
+strict known issue
+(`theHazardsRecordedAsOpenAreFoundOnTheFramesCIMeasured`) and checks
+that nothing else is named (`noOtherHazardIsNamedAsOpen`). The pull
+request that places the later steps removes `OpenHazard` and that known
+issue, so any of them still there fails. *(the new design's build)*
+
+**A false alarm in the model, fixed.** Once the check-in was answered,
+Family Setup's Back led in the model to Settings' first screen, whose
+row opened Family Setup with the card's rows as if the check-in were
+still due: on the iPad at AX5 a chain went through Done, Back and the
+Family Setup row and met Go Through Setup Again. In the app the card is
+gone once answered. Back there now leads to a first screen of its own
+(`SettingsChains.rootAfterCheckIn`), whose row reopens Family Setup
+without the card; that is not read, so chains end there.
+
+- **Not scored:** Family Setup reopened that way; the later steps
+  scrolled; the step that turns on what was chosen with ways chosen
+  other than Eye Tracking alone, Head Tracking alone or none, and at
+  larger text sizes with either; resting over the steps' own words; and
+  the Settings app once the link has opened it. Where a pointer rests
+  after an activation, and how Snap to Item picks, need a real device
+  (docs/HANDOFF.md, "Checks that need a real device").
 
 ## Personal Voice is never written to a file
 

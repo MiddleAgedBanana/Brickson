@@ -738,7 +738,13 @@ what passes and who checks it:
   bordering the message; the top of Stop's well nearest Again; by
   centre, dimmed phrases bordering Clear and Put Back; on iPhone
   Duo at AX5, the chain that starts at Family Setup's Back and reaches
-  Back to Talking and Get Attention (R0 item 13); and three that no
+  Back to Talking and Get Attention (R0 item 13); on Set Up Step by
+  Step's later steps, a look held on the second step's Next meeting a
+  speed or a voice on the voice step, one held on the voice step's Next
+  meeting Open Dwell Control Settings, and one held on the summary's
+  Done answering the check-in, each open, not accepted, until a
+  placement removes it or the owner accepts it (docs/DECISIONS.md, "The
+  later setup steps, reached with a held look"); and three that no
   edit can make: an Emergency already short
   of four phrases and a rest board already short of four, whose empty
   cells meet Clear or Put Back while typing and a phrase that speaks
@@ -756,11 +762,14 @@ what passes and who checks it:
   release ships, including those not scored yet (iOS's Personal Voice
   question, Voice Settings' own words, Family Setup scrolled before a
   row other than the check-in card's Go Through Setup Again or Voice
-  Settings is chosen, the first step's guide scrolled, and Settings'
-  other screens), and finds nothing new. *Checks:* a thread and CI
+  Settings is chosen, the first step's guide scrolled, the later steps
+  scrolled, the step that turns on what was chosen with other ways
+  chosen, Family Setup reopened once the check-in was answered, and
+  Settings' other screens), and finds nothing beyond this list.
+  *Checks:* a thread and CI
   score; after the Snap to Item device check (Q12), the owner decides
-  each hazard that placement does not remove. *Today:* seven open, plus
-  iPhone Duo's changed-window finding. Three of the seven are the
+  each hazard that placement does not remove. *Today:* ten open, plus
+  iPhone Duo's changed-window finding. Three of the ten are the
   ones above that no edit makes, each scored and pinned as
   strict known issues, waiting for the owner's decision after Q12 (the
   owner's rule of 2026-11-05 keeps three everyday categories in every
@@ -777,7 +786,10 @@ what passes and who checks it:
   held after Family Setup's row met a speed on main's CI frames, is
   placed and scored from 2026-11-12, with nothing found in the model
   (`VoiceSettingsChainsTests`, and in the app on CI's iPad and iPhone,
-  where the row showed whole, by pull request #105's run 43307160244); the Duo chain was scored on
+  where the row showed whole, by pull request #105's run 43307160244); Set
+  Up Step by Step's later steps are followed from 2026-12-07, where CI's
+  iPad and iPhone found the three above, each pinned as a strict known
+  issue on the iPhone's frames (`LaterSetupStepsChainsTests`); the Duo chain was scored on
   2026-10-25's app and not again since Settings changed on 2026-10-30;
   the unscored screens are in docs/HANDOFF.md, *Known gaps*.
 - **Q3. Every floor named.** Every control on every screen meets the
@@ -1224,12 +1236,16 @@ are complete, including item 11's TestFlight pilot; the device checks they
 touch are logged in `docs/log/`; Wave 3 items 8 and 9 are complete,
 with item 8's sizes switched on (the owner chose the largest sizes that
 fit, 2026-10-30); and every dwell hazard still open is gone or
-accepted by the owner, seven today plus iPhone Duo's changed-window
+accepted by the owner, ten today plus iPhone Duo's changed-window
 finding (*The quality bar*, Q2): the three
 the larger sizes left (Yes and No bordering the message, the top of
 Stop's well nearest Again, and dimmed phrases bordering Clear and Put
 Back by centre; DECISIONS.md, "Sizes that follow how the screen is reached"),
-the iPhone Duo chain at AX5 from Family Setup's Back, the three no edit
+the iPhone Duo chain at AX5 from Family Setup's Back, the three on Set
+Up Step by Step's later steps (a look held on Next meeting a speed, a
+voice or Open Dwell Control Settings, and one held on the summary's Done
+answering the check-in; DECISIONS.md, "The later setup steps, reached
+with a held look"), the three no edit
 can make (an Emergency or a rest board already short of four phrases,
 and fewer than three everyday categories), and,
 on iPhone Duo, a look resting before the window changes meeting Get
