@@ -3918,18 +3918,32 @@ class BridgeTests(unittest.TestCase):
         bridge = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bridge)
         folder = Path(tempfile.mkdtemp(dir=self.temp.name))
-        ready, marker = folder / 'ready', folder / 'marker'
+        ready, helper, marker = folder / 'ready', folder / 'helper.pid', folder / 'marker'
         previous = signal.signal(signal.SIGTERM, bridge.note_stop)
         try:
+            # The helper is the subshell; its own pid is the parent of a
+            # command it runs ($$ there is the outer shell's).
             with self.assertRaises(bridge.Stopped):
                 bridge.child_run(['sh', '-c', f"(trap \"sleep 1; touch '{marker}'; exit 0\" TERM; "
+                                              f"echo $(exec sh -c 'echo $PPID') > '{helper}'; "
                                               f"exec >/dev/null 2>&1; touch '{ready}'; "
                                               "while :; do sleep 0.1; done) & "
                                               f"while [ ! -f '{ready}' ]; do sleep 0.01; done; "
                                               "kill -TERM $PPID; exit 0"])
+            self.assertTrue(marker.exists(), 'the helper got KILL before its TERM trap finished')
         finally:
             signal.signal(signal.SIGTERM, previous)
-        self.assertTrue(marker.exists(), 'the helper got KILL before its TERM trap finished')
+            # Never leave the helper's loop running when the bridge did not
+            # end it (cubic, on #142); only while ps still shows this test's
+            # helper there, never a number given out again.
+            try:
+                pid = int(helper.read_text())
+                still = subprocess.run(['ps', '-o', 'command=', '-p', str(pid)],
+                                       capture_output=True, text=True).stdout
+                if str(marker) in still:
+                    os.kill(pid, signal.SIGKILL)
+            except (OSError, ValueError):
+                pass
 
     def test_a_stopped_status_ends_what_it_was_asking(self):
         # status asks the guard and each agent in a session of its own. A

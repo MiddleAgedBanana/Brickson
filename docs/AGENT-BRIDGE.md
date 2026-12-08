@@ -401,7 +401,9 @@ origin/main` after removing the job's files, and delete its
   ends `left-running`.
 - A stop is read within about a fifth of a second while the bridge waits
   on an agent, a fetch or the guard; a look at what the agent runs gives
-  way to it at once, and to the job's time limit. Once it is read, the
+  way to it at once, and to the job's time limit, though an agent that
+  ends in the few milliseconds the bridge takes to end that look at the
+  limit counts as finished, not timed out. Once it is read, the
   bridge takes one last reading of what the agent runs, which nothing
   cuts short (at most 10 s, normally a few hundredths), before it
   signals anything; then what it stops gets TERM and up to 5 s more

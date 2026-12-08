@@ -127,17 +127,18 @@ last round that were left for a pull request of their own
   `stopped` with `done`).
 
   Its review of those found three more. Two are fixed, each with a test
-  that failed first: in a partial clone, the bridge's own git (a reset or
-  a switch as it makes a job's checkout, which no stop cuts short) could
-  fetch a missing object from a stalled remote and hold the bridge there
-  (every git of the bridge's own that no stop cuts short now runs with
-  `GIT_NO_LAZY_FETCH` and fails at once; the fetch and the privacy
-  check, which a stop does cut short, may still fetch); and a TERM that
-  found a stopped check's group already gone did not count as seeing it
-  gone. The third asked for proof that a group followed for one reading
-  past its last member is still the one seen; no reading of `ps` can
-  always give it, since a helper started in a TERM
-  trap looks the same, so that instant is named in the guide and
+  that failed first: in a partial clone, the bridge's own git (a reset
+  or a switch as it makes a job's checkout, which no stop cuts short)
+  could fetch a missing object from a stalled remote and hold the bridge
+  there (every git the bridge runs through `git()` that no stop cuts
+  short now runs with `GIT_NO_LAZY_FETCH` and fails at once; the fetch
+  and the privacy check, which a stop does cut short, may still fetch,
+  and the two reads of git's settings outside `git()` read no objects);
+  and a TERM that found a stopped check's group already gone did not
+  count as seeing it gone. The third asked for proof that a group
+  followed for one reading past its last member is still the one seen;
+  no reading of `ps` can always give it, since a helper started in a
+  TERM trap looks the same, so that instant is named in the guide and
   docs/DECISIONS.md, beside the one between asking whether a group is
   left and signalling it. This ends the local reviews: the push goes to
   the reviewers on GitHub.
@@ -156,6 +157,23 @@ last round that were left for a pull request of their own
   after it one step (starting the agent; moving the branch); no look can
   be, since a stop can always come just after it, so each instant is
   named instead, with what it leads to.
+- **The reviews of the push (`9f59476`).** cubic found three things.
+  The record's count of new tests was already corrected. A test whose
+  helper loops until a signal ends it now ends that helper itself, after
+  checking with `ps` that the number is still the helper's, so a bridge
+  that never signals can no longer leave the loop running (run that
+  way, the test fails and leaves nothing running). And an agent that
+  ends in the few milliseconds the bridge takes to end a look's `ps` at
+  the job's time limit is read as finished: `poll()` gives no time of
+  exit, so no check of the clock there can tell it from an agent that
+  ended during the look, which Codex's review of `8edafdc` asked to be
+  read as finished; the instant is named in the guide and
+  docs/DECISIONS.md instead. Codex's review asked for the owner's
+  decision on following a process group one reading past its last
+  member: `main` follows a group only while a process seen in it still
+  runs, so the window in which a group's number given out again would
+  lead the bridge to someone else's processes is new here. That
+  decision is the owner's, and this pull request waits for it.
 - **A helper a command starts as it is stopped is found.** The bridge
   follows each process group it saw one reading past its last member it
   saw, so a helper started in a TERM trap is found by its group even when
@@ -213,21 +231,25 @@ In the order they were made:
 - `4535654` Record Codex's reviews of bee2ff9 and 8edafdc and what they changed
 - `cf93310` Keep the bridge's own git off the network, and count a signal that finds a group gone
 - `9f59476` Record Codex's review of 4535654, the named instants and the last runs
-- The commit that adds this line: the records corrected where the
-  verifier found them untrue or wider than the code and the saved runs
-  (this file, docs/DECISIONS.md, docs/AGENT-BRIDGE.md and a docstring
-  in `scripts/agent-bridge.py`)
+- `ddf19ac` Correct the records the verifier found untrue or wider than the code
+- The commit that adds this line: the answers to the reviews of
+  `9f59476` (a test that now ends its own helper, the time-limit
+  instant named, and the gits that may still fetch named more
+  narrowly)
 
 ## Verified
 
 On the owner's Mac, with the Python CI uses for the bridge's tests
 (`/usr/bin/python3`, 3.9):
 
-- `scripts/test-agent-bridge.py`: 186 tests pass, 373.0 s for the whole
+- `scripts/test-agent-bridge.py`: 186 tests pass, 372.1 s for the whole
   file on the last code, against 372.5 s for the 143 tests before this
   change; whole runs of the file on this Mac during this work took
   between 365.6 s and 426.9 s, some with other work beside them (a Codex
   review, for one).
+- The test that now ends its own helper, run against a bridge that
+  never signals a check's group: it fails, and no helper loop is left
+  running after it.
 - Each new or changed test fails on the code before its fix: the stop
   tests on `5e0dec2`; the guard question took 25 s to give way to a stop;
   the next agy job ran after an adapter rewrite whose put-back failed;

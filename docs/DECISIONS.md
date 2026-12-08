@@ -8633,10 +8633,11 @@ it.
   a password at the terminal, which the bridge already turns off for
   https. Only steps a stop cuts short may wait on the network (the
   fetch, and the privacy check, which reads git's objects): every other
-  git of the bridge's own runs with `GIT_NO_LAZY_FETCH`, so in a partial
-  clone a step no stop cuts short fails at once for an object it lacks,
-  and the job is taken back, over fetching it on demand from a remote
-  that can stall (Codex, on #142). A stop
+  git the bridge runs through `git()` runs with `GIT_NO_LAZY_FETCH` (its
+  two reads of git's settings run outside it, and read no objects), so
+  in a partial clone a step no stop cuts short fails at once for an
+  object it lacks, and the job is taken back, over fetching it on demand
+  from a remote that can stall (Codex, on #142). A stop
   noted as such a step's command ends still ends what it left in its
   group, and one noted before the bridge's last look for a stop, right
   before the agent is started, means it never starts. A job once listed
@@ -8667,11 +8668,16 @@ it.
   left running. A stop waits at most a fifth of a second to be read
   while the bridge waits on a child, including a look at what the agent
   runs, which gives way to it and counts as never taken, as it does to
-  the job's time limit (CodeRabbit, on #142); what it then stops gets
-  TERM and up to 5 s before KILL, and a helper still ending after its
-  command has ended is given that time too (CodeRabbit, on #142). Every
-  other step it lets finish is short (git on the Mac's own disk, the bridge's own
-  files). The one reading of `ps` a stop takes before it signals the
+  the job's time limit (CodeRabbit, on #142). An agent's exit is read up
+  to that limit, in the wait and after a look alike; one that comes in
+  the few milliseconds the bridge takes to end and reap the look's `ps`
+  at the limit is read as the agent having ended, not timed out, since
+  `poll()` gives no time of exit and a check of the clock there would
+  call an agent that ended during the look timed out (cubic and Codex,
+  on #142). What a stop then stops gets TERM and up to 5 s before KILL,
+  and a helper still ending after its command has ended is given that
+  time too (CodeRabbit, on #142). Every other step a stop lets finish is
+  short (git on the Mac's own disk, the bridge's own files). The one reading of `ps` a stop takes before it signals the
   agent's group is let finish, at most 10 seconds and normally a few
   hundredths, over signalling first, because it finds what the agent
   started while their parents still lead to it.
