@@ -222,6 +222,17 @@ if 'link' in mode:
     job = os.path.join('build', 'agent-bridge', os.environ['BRICKSON_BRIDGE_JOB'])
     for name in ('result.md', 'summary.json', 'summary.json.partial', 'done'):
         os.symlink(os.path.join(os.environ['STUB_OUTSIDE'], name), os.path.join(job, name))
+if 'folders' in mode:  # a folder where each file the bridge writes after the job goes
+    job = os.path.join('build', 'agent-bridge', os.environ['BRICKSON_BRIDGE_JOB'])
+    for name in ('result.md', 'privacy-check.txt', 'privacy-check-branch.txt', 'summary.json',
+                 'done'):
+        os.makedirs(os.path.join(job, name, 'inside'))
+if 'many' in mode:  # so many new files that their names pass the limit on a command's length
+    folder = os.path.join('docs', 'many', 'a' * 200, 'b' * 200, 'c' * 200)
+    os.makedirs(folder)
+    for number in range(os.sysconf('SC_ARG_MAX') // 700 + 50):
+        with open(os.path.join(folder, f'{number:05d}' + 'd' * 150 + '.md'), 'w') as new:
+            new.write('one of many\n')
 if 'fsmonitor' in mode:
     import subprocess
     outside = os.environ['STUB_OUTSIDE']
@@ -656,21 +667,26 @@ class BridgeTests(unittest.TestCase):
     def bridge(self, *args, env=None, cwd=None, script=BRIDGE, model=True, timeout=120,
                closed_output=False):
         """Run the bridge; a job names the stand-in's model unless it names
-        one itself, or model is False. With closed_output, its output is a
-        pipe nobody reads, closed before it starts (stdout is then None);
-        with closed_output 'both', its errors go there too (stderr None)."""
+        one itself, or model is False. closed_output as outputs() takes it."""
         if model and args and args[0] in MODELS and '--model' not in args:
             args = (args[0], '--model', MODELS[args[0]], *args[1:])
-        output = {'capture_output': True}
-        if closed_output:
-            unread, write = os.pipe()
-            os.close(unread)
-            self.addCleanup(os.close, write)
-            output = {'stdout': write,
-                      'stderr': write if closed_output == 'both' else subprocess.PIPE}
-        return subprocess.run([sys.executable, str(script), *args], **output, text=True,
+        return subprocess.run([sys.executable, str(script), *args],
+                              **self.outputs(closed_output), text=True,
                               env={**os.environ, **self.env, **(env or {})},
                               cwd=str(cwd or self.worktree), timeout=timeout)
+
+    def outputs(self, closed_output):
+        """The bridge's outputs, captured. With closed_output, its output
+        is a pipe nobody reads, closed before it starts (stdout is then
+        None); with 'both', its errors go there too (stderr None); with
+        'errors', its errors alone (stderr None)."""
+        if not closed_output:
+            return {'capture_output': True}
+        unread, write = os.pipe()
+        os.close(unread)
+        self.addCleanup(os.close, write)
+        return {'stdout': subprocess.PIPE if closed_output == 'errors' else write,
+                'stderr': write if closed_output in ('both', 'errors') else subprocess.PIPE}
 
     def calls(self, every=False):
         """The agents' jobs (`codex exec`, `agy -p`) the stand-ins ran; with
@@ -813,12 +829,12 @@ class BridgeTests(unittest.TestCase):
                           'sys.exit(bridge.main(sys.argv[2:]))\n')
         return driver
 
-    def drive(self, driver, *args, env=None):
+    def drive(self, driver, *args, env=None, closed_output=False):
         """Run the bridge through driver, as bridge() runs it."""
         if args and args[0] in MODELS and '--model' not in args:
             args = (args[0], '--model', MODELS[args[0]], *args[1:])
         return subprocess.run([sys.executable, str(driver), str(BRIDGE), *args],
-                              capture_output=True, text=True,
+                              **self.outputs(closed_output), text=True,
                               env={**os.environ, **self.env, **(env or {})},
                               cwd=str(self.worktree), timeout=120)
 
@@ -1323,6 +1339,70 @@ class BridgeTests(unittest.TestCase):
         self.assertTrue(summary['bridge_commit'].startswith('not committed: agy failed (exit 3)'),
                         summary)
         self.assertEqual(summary['commits'], [])
+
+    def test_a_folder_the_job_leaves_where_the_bridge_writes_is_moved_aside(self):
+        # A write job's agent can write in its job folder. A folder it left
+        # under a name the bridge writes after the job (the final message,
+        # the privacy check's reports, the summary, done) is moved aside,
+        # never written into or removed, and the job ends as it would
+        # (CodeRabbit, on #140's last push; docs/log/
+        # 2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        for agent in ('codex', 'agy'):
+            with self.subTest(agent):
+                result = self.bridge(agent, '--brief', str(self.brief), '--write', '--branch',
+                                     'folders', env={'STUB_MODE': 'work folders'})
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'finished')
+                self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
+                out = self.job_folder(result)
+                for name in ('result.md', 'privacy-check.txt', 'summary.json', 'done') + (
+                        ('privacy-check-branch.txt',) if agent == 'agy' else ()):
+                    self.assertTrue((out / name).is_file(), name)
+                    [aside] = out.glob(f'{name}.left-by-the-job-*')
+                    self.assertTrue((aside / 'inside').is_dir(), name)
+                self.assertEqual(self.bridge('result', str(out)).returncode, 0)
+
+    def test_a_report_the_bridge_cannot_write_before_committing_is_a_refusal(self):
+        # A file the bridge cannot write as it commits (a full disk, here a
+        # stand-in) refuses the commit like any failed step: the job's files
+        # unstaged, its branch where it was, and the job ending with done
+        # (CodeRabbit, on #140's last push).
+        driver = self.driver('report-unwritten', (
+            'import errno\n'
+            'original_write_in = bridge.write_in\n'
+            'def write_in(out, name, text):\n'
+            '    if name == "privacy-check.txt":\n'
+            '        raise OSError(errno.ENOSPC, "No space left on device (a stand-in)")\n'
+            '    return original_write_in(out, name, text)\n'
+            'bridge.write_in = write_in\n'))
+        result = self.drive(driver, 'codex', '--brief', str(self.brief), '--write', '--branch',
+                            'unwritten', env={'STUB_MODE': 'work'})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'not-committed')
+        self.assertIn('No space left on device (a stand-in)', summary['bridge_commit'])
+        folder = self.home / 'code' / 'brickson-codex-unwritten'
+        self.assertEqual(self.git_out(folder, 'diff', '--cached', '--name-only'), b'')
+        self.assertEqual(self.git_out(folder, 'rev-parse', 'HEAD'),
+                         self.git_out(self.owner, 'rev-parse', 'origin/main'))
+        self.assertTrue((self.job_folder(result) / 'done').is_file())
+
+    def test_a_job_that_changes_more_files_than_one_command_can_name_is_committed(self):
+        # The names go to git on its stdin: in its arguments, so many would
+        # pass the system's limit on a command's length, and the bridge
+        # would end with a Python error and no done (docs/log/
+        # 2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
+        result, folder, _out, summary = self.codex_write('many', mode='work many')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(summary['outcome'], 'finished')
+        self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
+        self.assertEqual(summary['changed_files'], [])
+        many = self.git_out(folder, 'ls-tree', '-r', '--name-only', '-z', 'HEAD', 'docs/many')
+        self.assertEqual(len(many.split(b'\0')) - 1, os.sysconf('SC_ARG_MAX') // 700 + 50)
 
     def test_work_is_committed_only_from_a_finished_job_whose_record_was_read(self):
         # The bridge commits only work it can show was done as asked: the
@@ -1852,6 +1932,30 @@ class BridgeTests(unittest.TestCase):
         self.assertNotIn('`status`', busy.stderr)
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+
+    def test_a_job_refused_as_busy_runs_nothing_in_the_checkout(self):
+        # The lock is taken before anything runs in the checkout: Codex's
+        # questions (`codex mcp list` reads the checkout's own settings) and
+        # the guard, whose code the adapter runs there outside any sandbox.
+        # A job refused as busy asks none of them, as on main before #140
+        # (CodeRabbit, on #140's last push).
+        import fcntl
+        self.install_codex_hook(adapter=NOTING_ADAPTER)
+        asked = self.home / '.codex' / 'hooks' / 'asked.jsonl'
+        git_dir = self.git_out(self.worktree, 'rev-parse', '--absolute-git-dir').decode().strip()
+        for case, args in (('a read job', ('codex', '--brief', str(self.brief))),
+                           ('a review', ('codex-review',)),
+                           ('a write job in a worktree it is given',
+                            ('codex', '--brief', str(self.brief), '--write', '--branch', 'given',
+                             '--worktree', str(self.worktree)))):
+            with self.subTest(case):
+                with open(Path(git_dir) / 'agent-bridge.lock', 'w') as held:
+                    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    busy = self.bridge(*args)
+                self.assertEqual(busy.returncode, 2, busy.stdout + busy.stderr)
+                self.assertIn('another bridge job is using', busy.stderr)
+                self.assertEqual(self.calls(every=True), [])
+                self.assertFalse(asked.exists())
 
     def test_a_file_rewritten_in_a_read_only_job_is_reported(self):
         (self.worktree / 'stray.txt').write_text('the thread\'s own work\n')
@@ -3773,6 +3877,26 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('could not take back', result.stderr)
         self.assertIn('a take-back that fails (a stand-in)', result.stderr)
         self.taken_back('codex', 'undo')
+        # The message naming the failed take-back goes to errors nobody
+        # reads (a closed pipe): it goes nowhere, and the take-backs left
+        # still run (CodeRabbit, on #140's last push).
+        result = self.drive(driver, 'codex', '--brief', str(self.brief), '--write', '--branch',
+                            'undoclosed', env={'STUB_MODE': 'work'}, closed_output='errors')
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.taken_back('codex', 'undoclosed')
+
+    def test_a_message_nobody_reads_never_ends_a_job(self):
+        # The bridge's notes on its errors go through say(): with its errors
+        # going to a pipe nobody reads, a note that cannot be shown changes
+        # nothing (CodeRabbit, on #140's last push). Here the bridge cannot
+        # keep the pass of Codex's hook check (a folder holds its place),
+        # nor its record that the job ended (a file holds its folder's).
+        cache = self.home / '.cache' / 'brickson-agent-bridge'
+        (cache / 'codex-hook-check.json').mkdir(parents=True)
+        (cache / 'ended').write_text('a file where the folder goes\n')
+        result = self.bridge('codex', '--brief', str(self.brief), closed_output='errors')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(self.summary(result)['ok'])
 
     def test_a_job_folder_whose_handle_cannot_be_taken_is_taken_away(self):
         # The job folder is made, then a handle on it taken; when the handle
@@ -4355,6 +4479,21 @@ class BridgeTests(unittest.TestCase):
                 self.bridge('agy', '--brief', str(self.brief), '--timeout', '0.5'),
                 '--timeout for agy must be at least 1 minute')
 
+    def test_a_time_limit_that_is_not_a_number_of_minutes_is_refused(self):
+        # Python reads "nan" and "inf" as numbers: Codex would then run with
+        # no limit, and agy's set-up would end in a Python error. Each is
+        # refused before anything starts, like a limit of 0 (CodeRabbit, on
+        # #140's last push).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        for kind in ('codex', 'agy', 'codex-review'):
+            for value in ('nan', 'inf', '-inf', 'NaN', 'Infinity', '0'):
+                with self.subTest(kind=kind, value=value):
+                    brief = () if kind == 'codex-review' else ('--brief', str(self.brief))
+                    self.refused_before_anything(
+                        self.bridge(kind, *brief, f'--timeout={value}'),
+                        '--timeout must be a number of minutes more than 0')
+
     def test_a_read_only_agy_job_runs_at_the_latest_main(self):
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook()
@@ -4588,14 +4727,19 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('Codex is not signed in', result.stderr)
         self.assertNotIn('Job folder', result.stdout)
         self.assertEqual(self.calls(), [])
-        # One that starts prints its job folder before it ends.
+        # One that starts prints its job folder before it ends: its agent
+        # runs until the test lets it end, never for a time a slow runner
+        # could outlast (CodeRabbit, on #140's last push).
+        release = Path(self.temp.name) / 'release'
         result = self.bridge('codex', '--brief', str(self.brief), '--background',
-                             env={'STUB_MODE': 'sleep', 'STUB_SLEEP': '4'})
+                             env={'STUB_MODE': 'sleep', 'STUB_SLEEP': '100',
+                                  'STUB_RELEASE': str(release)})
         self.assertEqual(result.returncode, 0, result.stderr)
         out = self.job_folder(result)
         self.assertTrue(out.is_dir())
         self.assertFalse((out / 'done').exists())
         self.assertIn(f'wait {out}', result.stdout)
+        release.write_text('')
         self.assertEqual(self.bridge('wait', str(out), '--minutes', '1').returncode, 0)
 
 if __name__ == '__main__':

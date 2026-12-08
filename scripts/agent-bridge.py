@@ -90,6 +90,7 @@ import fcntl
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -1006,8 +1007,8 @@ def make_job_folder(checkout, agent, kind):
             try:
                 folder.rmdir()
             except OSError as error:
-                print(f'agent-bridge: could not take away the job folder {folder} ({error}); '
-                      'remove it by hand', file=sys.stderr)
+                say(f'agent-bridge: could not take away the job folder {folder} ({error}); '
+                    'remove it by hand', sys.stderr)
             raise
         return folder
     raise Stop(f'too many jobs started at once in {base}')
@@ -1060,8 +1061,8 @@ def drop_job_folder(folder):
     try:
         shutil.rmtree(folder)
     except OSError as error:
-        print(f'agent-bridge: could not take away the job folder {folder} ({error}); remove it '
-              'by hand', file=sys.stderr)
+        say(f'agent-bridge: could not take away the job folder {folder} ({error}); remove it '
+            'by hand', sys.stderr)
 
 
 def start_output(out):
@@ -1105,9 +1106,11 @@ class SetUp:
             try:  # each runs, whatever an earlier one met
                 take_back()
             except Exception as failure:  # named below, never silent
-                print(f'agent-bridge: could not take back part of what was made for the job '
-                      f'({failure}); see what is left with `git worktree list` and `git branch`, '
-                      'and remove it by hand', file=sys.stderr)
+                # Through say(): a message nobody reads (a closed pipe) never
+                # stops the take-backs left (CodeRabbit, on #140's last push).
+                say(f'agent-bridge: could not take back part of what was made for the job '
+                    f'({failure}); see what is left with `git worktree list` and `git branch`, '
+                    'and remove it by hand', sys.stderr)
         if isinstance(error, OSError):
             raise Stop(f'the job could not be set up: {error}') from error
         return False
@@ -1123,7 +1126,7 @@ def note_job(folder, agent, kind):
             jobs.write(json.dumps({'folder': str(folder), 'agent': agent, 'kind': kind,
                                    'pid': os.getpid(), 'started': folder.name[:16]}) + '\n')
     except OSError as error:
-        print(f'agent-bridge: the list of jobs could not be written ({error})', file=sys.stderr)
+        say(f'agent-bridge: the list of jobs could not be written ({error})', sys.stderr)
 
 
 # The hash of each file the bridge wrote in a job folder, by (folder, name),
@@ -1135,15 +1138,32 @@ def write_in(out, name, text):
     """Write a whole file into a job folder without following a link the
     agent may have left in its place: the text goes into a new file with a
     fresh name, made through the folder's handle, which is then renamed
-    over the old entry. A rename replaces a link; it never follows one."""
+    over the old entry. A rename replaces a link; it never follows one. A
+    folder in its place, which a rename cannot replace, is moved aside
+    first, under a name that says the job left it, never written into or
+    removed: a write job's agent can write in its job folder, and the
+    bridge would otherwise end with a Python error and no done (CodeRabbit,
+    on #140's last push)."""
     folder = FOLDERS[out]
     temp = f'.{name}.{secrets.token_hex(8)}'
     handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644,
                      dir_fd=folder)
     data = text.encode('utf-8')
-    with os.fdopen(handle, 'wb') as file:
-        file.write(data)
-    os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    try:
+        with os.fdopen(handle, 'wb') as file:
+            file.write(data)
+        try:
+            os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+        except IsADirectoryError:
+            os.rename(name, f'{name}.left-by-the-job-{secrets.token_hex(4)}', src_dir_fd=folder,
+                      dst_dir_fd=folder)
+            os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    except BaseException:
+        try:
+            os.unlink(temp, dir_fd=folder)
+        except OSError:
+            pass
+        raise
     WRITTEN[str(out), name] = digest(data)
 
 
@@ -1578,8 +1598,8 @@ def note_end(out, text):
                                     'summary_sha256': digest(text.encode()),
                                     'result_sha256': WRITTEN.get((str(out), 'result.md'))}))
     except OSError as error:
-        print(f'agent-bridge: the record that this job ended could not be written ({error})',
-              file=sys.stderr)
+        say(f'agent-bridge: the record that this job ended could not be written ({error})',
+            sys.stderr)
 
 
 def write_command(out, command, cwd):
@@ -1970,8 +1990,8 @@ def keep_hook_check(seen):
                 os.unlink(temp)
             except OSError:
                 pass
-        print(f'agent-bridge: Codex passed its hook check, but the bridge could not keep its pass '
-              f'({error}); the next job checks again', file=sys.stderr)
+        say(f'agent-bridge: Codex passed its hook check, but the bridge could not keep its pass '
+            f'({error}); the next job checks again', sys.stderr)
 
 
 def codex_runs_its_hook(checkout, model, effort, servers):
@@ -2436,7 +2456,13 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
     message = commit_message(answer, branch, out.name, agent)
     try:
         added = True  # a git add that fails may have staged some of them
-        git(checkout, '--literal-pathspecs', 'add', '--', *names)
+        # The names on git's stdin, each ended by a NUL, never in its
+        # arguments: a job can change so many files that their names pass
+        # the system's limit on a command's length (docs/log/
+        # 2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
+        git(checkout, '--literal-pathspecs', 'add', '--pathspec-from-file=-',
+            '--pathspec-file-nul', raw=True,
+            input=b''.join(os.fsencode(name) + b'\0' for name in names))
         staged = git(checkout, 'diff', '--cached', '--name-only', '-z', raw=True).split(b'\0')
         if any(os.fsdecode(name).startswith('build/') for name in staged):
             return refused('something under build/ was staged, which is never committed')
@@ -2473,7 +2499,12 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
         # the commit's tree, so the folder shows nothing left to commit.
         git(checkout, 'update-ref', '-m', f'agent-bridge: commit for job {out.name}', ref, new,
             old)
-    except Stop as error:
+    except (Stop, OSError) as error:
+        # A file the bridge cannot write (a full disk) or a git it cannot
+        # start is refused like any failed step: the work unstaged, the
+        # branch where it was, and the job still ending with done
+        # (CodeRabbit, on #140's last push; docs/log/
+        # 2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
         return refused(str(error))
     try:
         name = git(checkout, 'rev-parse', '--short', new)
@@ -2539,8 +2570,10 @@ def codex_results(args, out, model, effort, sandbox, final, code):
 def codex_review(args):
     args.mcp, args.write = [], False
     checkout = brickson_checkout(args.worktree or os.getcwd())
-    model, effort, servers, _lowest = codex_preflight(args, checkout)
+    # Held before anything runs in it, so a review refused as busy runs
+    # nothing there (codex_job).
     hold_checkout(checkout)
+    model, effort, servers, _lowest = codex_preflight(args, checkout)
     with SetUp() as setup:
         out = make_job_folder(checkout, 'codex', 'review')
         setup.made(functools.partial(drop_job_folder, out))
@@ -2572,8 +2605,8 @@ def undo_new_worktree(here, folder):
     try:
         git(here, 'worktree', 'remove', '--force', str(folder))
     except Stop as error:
-        print(f'agent-bridge: could not take away the job\'s new worktree {folder} ({error}); '
-              'remove it by hand', file=sys.stderr)
+        say(f'agent-bridge: could not take away the job\'s new worktree {folder} ({error}); '
+            'remove it by hand', sys.stderr)
 
 
 def undo_new_branch(here, branch):
@@ -2584,8 +2617,8 @@ def undo_new_branch(here, branch):
     try:
         git(here, 'branch', '-D', branch)
     except Stop as error:
-        print(f'agent-bridge: could not take away the job\'s new branch {branch} ({error}); '
-              'remove it by hand', file=sys.stderr)
+        say(f'agent-bridge: could not take away the job\'s new branch {branch} ({error}); '
+            'remove it by hand', sys.stderr)
 
 
 def branch_worktree(checkout, branch):
@@ -2664,8 +2697,8 @@ def undo_branch(checkout, held, branch):
         try:
             git(checkout, *command)
         except Stop as error:
-            print(f'agent-bridge: could not put {checkout} back as it was ({error}); do it by '
-                  'hand', file=sys.stderr)
+            say(f'agent-bridge: could not put {checkout} back as it was ({error}); do it by '
+                'hand', sys.stderr)
 
 
 def codex_job(args):
@@ -2682,6 +2715,13 @@ def codex_job(args):
         here = brickson_checkout(os.getcwd() if new else folder)
     else:
         here = brickson_checkout(args.worktree or os.getcwd())
+    if not new:
+        # A checkout the job works in is held before anything runs in it:
+        # Codex's questions read its settings, and asking the guard runs its
+        # guard code outside any sandbox. A job refused as busy runs none of
+        # them (CodeRabbit, on #140's last push). A new worktree is held once
+        # made.
+        hold_checkout(here)
     model, effort, servers, lowest = codex_preflight(args, here)
     kind = 'write' if args.write else 'read'
     # Until the job starts, a check that refuses it, or a step that fails,
@@ -2712,8 +2752,7 @@ def codex_job(args):
                            'job that holds them (remove both by hand if that job does not use '
                            'them)') from error
         else:
-            checkout = here
-            hold_checkout(checkout)
+            checkout = here  # held above
             if args.write:
                 require_clean(checkout)
                 held = git(checkout, 'symbolic-ref', '-q', '--short', 'HEAD', check=False)
@@ -3579,8 +3618,11 @@ def parse(argv):
         parser.error('--write needs --branch <topic>, lowercase letters, digits and dashes')
     if getattr(args, 'branch', None) and not getattr(args, 'write', False):
         parser.error('--branch is only for --write')
-    if getattr(args, 'timeout', 1) <= 0:
-        parser.error('--timeout must be more than 0 minutes')
+    # Python reads "nan" and "inf" as numbers too: with either, Codex would
+    # run with no limit and agy's set-up would end in a Python error
+    # (CodeRabbit, on #140's last push).
+    if not math.isfinite(getattr(args, 'timeout', 1)) or getattr(args, 'timeout', 1) <= 0:
+        parser.error('--timeout must be a number of minutes more than 0')
     if args.kind == 'agy' and args.timeout < 1:
         # agy gets the limit itself (--print-timeout), and the bridge once
         # raised a shorter one to a minute without saying so.
