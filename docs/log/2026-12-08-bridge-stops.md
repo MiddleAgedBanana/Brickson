@@ -110,8 +110,8 @@ last round that were left for a pull request of their own
 - `c0aff4f` Ask status's test again about an adapter that lets the canary through
 - `673428a` Keep Ctrl-C from the bridge's own git, and let status and looks give way
 - `976202f` Answer Codex's last review of how the bridge stops
-- `fb23e29`, `7ada7d4`, `76f7c5b` and the last commit: the records (this
-  file, docs/HANDOFF.md, docs/DECISIONS.md and its index,
+- `fb23e29`, `7ada7d4`, `76f7c5b`, `b55d128` and the last commit: the
+  records (this file, docs/HANDOFF.md, docs/DECISIONS.md and its index,
   docs/AGENT-BRIDGE.md)
 
 ## Verified
@@ -191,6 +191,11 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
     left. Fourteen came after: exit 1, `stopped`, with their worktrees
     and branches kept as designed, and removed after. In all twenty,
     nothing the job started still ran a second later.
+  - On `b55d128`, after the fixes for Codex's third review: `status`
+    answered every line with nothing not ready, and a real Codex write
+    job committed one scratch file and nothing else, ending `finished`
+    with `left_running` none and `may_still_run` false, listed by `jobs`
+    as `done: finished`; its branch was removed after.
 
 ## Not verified
 
@@ -198,8 +203,9 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   the bridge begins to clean up, a real job ending `left-running`, and
   one ending `stopped` with something that may still run: each only
   through the tests' stand-ins.
-- The fixes for Codex's third review (`976202f`) were not run with the
-  real agents: only through the tests.
+- The fixes for Codex's third review were run with a real agent only
+  in the one write job above, where nothing was stopped: each stop they
+  change only through the tests.
 - Whether agy's own file tools, rather than a terminal command, can
   write to `~/.codex/hooks`.
 - A fetch from a remote that asks for an ssh passphrase: in a session of
