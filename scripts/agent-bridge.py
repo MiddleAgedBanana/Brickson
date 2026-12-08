@@ -2642,8 +2642,8 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
         added = True  # a git add that fails may have staged some of them
         # The names on git's stdin, each ended by a NUL, never in its
         # arguments: a job can change so many files that their names pass
-        # the system's limit on a command's length (docs/log/
-        # 2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
+        # the system's limit on a command's length
+        # (docs/log/2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
         git(checkout, '--literal-pathspecs', 'add', '--pathspec-from-file=-',
             '--pathspec-file-nul', raw=True,
             input=b''.join(os.fsencode(name) + b'\0' for name in names))
@@ -2687,8 +2687,8 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
         # A file the bridge cannot write (a full disk) or a git it cannot
         # start is refused like any failed step: the work unstaged, the
         # branch where it was, and the job still ending with done
-        # (CodeRabbit, on #140's last push; docs/log/
-        # 2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
+        # (CodeRabbit, on #140's last push;
+        # docs/log/2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
         return refused(str(error))
     try:
         name = git(checkout, 'rev-parse', '--short', new)

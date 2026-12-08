@@ -1418,8 +1418,8 @@ class BridgeTests(unittest.TestCase):
         # under a name the bridge writes after the job (the final message,
         # the privacy check's reports, the summary, done) is moved aside,
         # never written into or removed, and the job ends as it would
-        # (CodeRabbit, on #140's last push; docs/log/
-        # 2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
+        # (CodeRabbit, on #140's last push;
+        # docs/log/2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook()
         for agent in ('codex', 'agy'):
@@ -1467,8 +1467,8 @@ class BridgeTests(unittest.TestCase):
     def test_a_job_that_changes_more_files_than_one_command_can_name_is_committed(self):
         # The names go to git on its stdin: in its arguments, so many would
         # pass the system's limit on a command's length, and the bridge
-        # would end with a Python error and no done (docs/log/
-        # 2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
+        # would end with a Python error and no done
+        # (docs/log/2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
         result, folder, _out, summary = self.codex_write('many', mode='work many')
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(summary['outcome'], 'finished')
