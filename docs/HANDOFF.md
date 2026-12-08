@@ -25,11 +25,13 @@ test waits), #123 (a phrase the speech service never begins), #124,
 #127, #128 and #129 (the speech service's pause and carry-on reports),
 #130 (a design review sheet) and #131 (what GitHub's agent logged when a
 Mac job is cancelled) have merged too, and #108, #109's draft twin, was
-closed. Open pull requests: #115, the record of the simulator
-experiments; and #136, which tightens when agents ask each reviewer,
-records what each one does now and says what happens when the decision
-index reaches its limit
-([`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md)).
+closed. #115, the record of the simulator experiments, and #136, which
+tightens when agents ask each reviewer and says what happens when the
+decision index reaches its limit
+([`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md)),
+have merged since. Open pull requests: #137, which marks the word being
+spoken in Home's message; and #139, which follows held-look chains
+through setup's later steps.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -1333,6 +1335,23 @@ release in docs/ROADMAP.md when no thread has it yet.
   fires. `SettingsPairLabel` draws the icons above Hear and Use at a fixed
   20 points, so they do not grow with the person's text size.
   *(the new design)*
+- The agent bridge (`scripts/agent-bridge.py`) has four gaps that the
+  review of #140 before its last push found and left for a pull request
+  of their own, since each changes how a job stops
+  (docs/AGENT-BRIDGE.md, *Known limits*). A stop signal (TERM or HUP)
+  while a job is being set up, outside Codex's hook check, ends the
+  bridge before it takes back what it made, so the job's worktree or
+  branch stays and the same `--branch` is refused until a thread removes
+  them. A helper a command starts as it is stopped (in a TERM trap, say),
+  when the command then ends at once, is never found, and `left_running`
+  calls everything stopped. A job whose stop left a process running, or
+  that could not read the process list, still ends `finished` with `ok`
+  true, and a write job commits (an outcome of its own, kept out of the
+  commit, is the proposed fix). A stop that arrives in the moment the
+  agent is being started, or a second stop just as the bridge begins to
+  clean up, can end the bridge with a Python error, no `done` file, and
+  the agent still running. *(a bridge thread after #140, proposed to the
+  owner)*
 
 ## Next steps, in order
 
@@ -1885,13 +1904,16 @@ settings, date) and summarise it here.
   support page's "in development" lines change at release, and the
   accessibility page changes with every device check and every row of
   `docs/ACCESSIBILITY.md` that changes what it says.
-- On the owner's Mac, Antigravity's only Brickson folder is
-  `~/code/brickson-antigravity`, and since 2026-11-08 local, git-ignored
-  hooks hold Antigravity and Codex to what the guard below refuses
-  (Codex not for input typed into a command already running). Since #91
-  merged (2026-11-08), a thread on the Mac hands them a job and reads the
-  result with `scripts/agent-bridge.py`
-  ([`log/2026-11-08-codex-antigravity-setup.md`](log/2026-11-08-codex-antigravity-setup.md)).
+- On the owner's Mac, since 2026-11-08 local, git-ignored hooks hold
+  Antigravity and Codex to what the guard below refuses (Codex not for
+  input typed into a command already running). Since #91 merged
+  (2026-11-08), a thread on the Mac hands them a job and reads the result
+  with `scripts/agent-bridge.py`
+  ([`log/2026-11-08-codex-antigravity-setup.md`](log/2026-11-08-codex-antigravity-setup.md));
+  [`AGENT-BRIDGE.md`](AGENT-BRIDGE.md) says how. Since 2026-12-07 the
+  bridge runs agy only in `~/code/brickson-agy`, a clone of its own with
+  an agy project of its own and no standing permissions; the older
+  `~/code/brickson-antigravity` is no longer used.
   Its jobs cannot push by mistake, but that is a guard, not a sandbox: an
   agent that unsets the job's no-push settings can still push, and
   isolation outside the agent is not built
@@ -1904,7 +1926,19 @@ settings, date) and summarise it here.
   removed), however the job ended, even after a stop once agy has
   exited, and a write job
   whose commits change that code leaves the folder unclean, so the next
-  agy job is refused until a thread has dealt with them. Codex keeps a
+  agy job is refused until a thread has dealt with them. A Codex job's
+  change to that code is neither caught nor put back: Codex's sandbox
+  keeps `.git`, `.agents` and `.codex` read-only but not `.claude/`, and
+  Codex's hook runs the guard code of the checkout a job works in outside
+  that sandbox, so a write job's edit there would run unguarded on its
+  next call and could be committed with its work (Codex's documentation;
+  not shown with a real job). The bridge itself runs that code only where
+  Codex's hook would, and in `status`, which asks the guard of the
+  checkout it is run from with no job (docs/DECISIONS.md, "The agent
+  bridge"); a guard the hook and `status` take from a trusted place, or a
+  Codex job refused when it changes that code, is the owner's to decide
+  (Codex's security review, on #140).
+  Codex keeps a
   worktree's git folder read-only in its sandbox on purpose, so a Codex
   write job leaves its work uncommitted and the bridge commits it, in one
   commit, once Codex has exited 0 and the privacy check beside the bridge
@@ -1942,9 +1976,24 @@ settings, date) and summarise it here.
   found that it had stopped refusing a start whose environment sets a
   push URL (`GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS`), which a job's
   push would have reached; the bridge refuses such a start again (same
-  record, *After it was marked ready*). None of this
-  has been run through a real Codex or agy job on the Mac yet (same
-  record, *Not verified*).
+  record, *After it was marked ready*). On 2026-12-07, #140 rebuilt the
+  bridge's job layer and ran each command, and the failures it could
+  safely cause (a refused command, a stop at an approval, a timeout, no
+  sign-in, a server that gave no tools, Codex running without its hook),
+  through real Codex and agy jobs on the Mac: each job now names its
+  model, confirmed from the agent's own record; the bridge commits agy's work as it does
+  Codex's, and either agent's only from a job whose own record was read
+  and that ended confined and to its end; a Codex write job's commands
+  stay off the network; Codex itself is seen running its guard whenever
+  the hook's settings change; and commands an agent leaves running are
+  stopped, except one that moves to a process group of its own after
+  whatever started it has ended, or that a command starts as it is
+  stopped and then ends at once, which the bridge cannot find, and the
+  last of a chain of helpers that outlasts three more KILLs, which
+  `left_running` names (*Known gaps*). The other
+  outcomes are shown with stand-in agents only, and
+  a real 60-minute idle stop and a real usage limit were not shown
+  ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
   Jules, Google's cloud coding agent, is no longer one of Brickson's
   agents: Google made it read-only after 2026-11-11 and shuts it down on
   2026-12-31, so the documents no longer name it, and no other agent

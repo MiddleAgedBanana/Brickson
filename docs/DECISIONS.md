@@ -8302,3 +8302,311 @@ agent reads the groups its work touches in both files.
 - **The archive needs no change to `AGENTS.md`.** That file is within a
   few bytes of its 32 KiB limit, and the index's opening is where an
   agent reading the index learns of the archive.
+
+## The agent bridge
+
+*2026-12-07. The owner asked for the bridge to work every time, whatever
+it takes; how it does so is a default, reversible if the owner objects,
+and the owner decides on the merge
+([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)).*
+
+**Decision.** `scripts/agent-bridge.py` keeps the hardened core it had
+(the no-push environment, the bridge's own git with hooks,
+`core.fsmonitor` and filters off, the guard put back, the
+privacy-checked commit, process groups, the lock) and rebuilds the job
+layer: checks before a job, settings the job chose, and an outcome read
+from the agent's own records. Chose rebuilding the job layer over a
+rewrite, because about thirty behaviours earned in review are pinned by
+its tests. [`docs/AGENT-BRIDGE.md`](AGENT-BRIDGE.md) is how a thread uses
+it.
+
+- **The model is chosen per job, never inherited.** `--model` and, for
+  Codex, `--effort`, or the brief's front matter, checked against what
+  the agent offers at that moment (`codex debug models`, `agy models`),
+  over a default or a list kept in the bridge: the owner chooses per job,
+  a silent default hides which model ran, and a kept list goes stale.
+  agy takes no effort: it is part of the model's name, and agy's
+  Orchestrator picks its own models.
+- **What ran is read from the agent's own record.** Codex's session
+  record, with every subagent session it starts (Codex runs a review in
+  one), for the model, effort, sandbox, approvals, tool groups and
+  refusals, and agy's transcript (each step's model, thinking, context),
+  over the flags the bridge passed or the agents' event streams: Codex's
+  `--json` events leave out commands run inside its code-mode `exec`, and
+  agy's first event cannot show its agent mode. A record that does not
+  show what was asked is a problem, never a pass.
+- **Checks before anything starts.** Signed in, quota left, the model
+  valid, the brief at most 64 KiB, the guard hook refusing `git add -A`
+  when asked; a failure is exit 2 with the reason, before any folder or
+  branch exists, except for the checks a write job makes where it runs
+  (below), which take away what they made. Chose refusing a long brief over cutting it, because a
+  cut brief is a different job; 64 KiB leaves a wide margin under every
+  model's context, and long material goes in a file the agent reads.
+  agy's sign-in is read only through `agy usage --json`, because a job
+  started while agy is signed out opens a sign-in page on the owner's
+  screen. Codex's quota is read from its newest session record, because
+  Codex reports its limits only inside a session; a full window refuses
+  the job even with paid credits left (a review's finding, declined),
+  because a job runs only within the plan's usage limits, never on
+  credits, as agy's jobs run with AI credits off. The guard, asked
+  directly, must name its rule when it refuses and let `git status`
+  through, because a hook that cannot run the guard refuses every call.
+  agy's guard is asked only once agy's folder is clean and at the latest
+  `origin/main`, because asked directly it runs that folder's code
+  outside agy's sandbox. Codex's is asked in the checkout a read job or a
+  review runs in, whose guard code Codex's hook runs outside its sandbox
+  on every call anyway, so that half of the review's finding was
+  declined; a write job's only where it runs (below).
+- **Codex itself is seen running the guard.** Whenever the hook's
+  settings may have changed (any `hooks.json`, `config.toml` or
+  `requirements.toml` Codex reads, the system's, the owner's and the
+  `.codex` folders of the job's checkout and the main checkout; Codex's
+  version, the adapter, `CODEX_HOME`), Codex runs `git add -A --dry-run`
+  read-only with everything off, at the job's model's lowest effort, in
+  the checkout the job runs in (a write job's new worktree too, which is
+  taken away again if the check refuses), and its record must show the
+  guard's refusal; only a pass is kept. Chose this over reading Codex's trust hashes,
+  because how Codex computes them is its own and may change, and over a
+  check before every job, because the settings are what decide and one
+  small model call each time they change is enough. Chose the whole of
+  `config.toml` over its hook tables, because which settings turn hooks
+  off is Codex's to decide and the bridge stays on Python 3.9, which
+  cannot read TOML; an unrelated edit costs one more check. Codex skips
+  a hook it no longer trusts and `codex exec` says nothing, so the
+  direct check alone could pass while every job ran unguarded.
+- **Codex keeps its settings file, with everything a job did not ask for
+  turned off.** Chose `--disable` and `-c` switches over
+  `--ignore-user-config`, because Codex loads the guard's hook only from
+  its settings. Connectors, plugins, browser, computer use, image
+  generation, memories and every MCP server the brief does not name are
+  off, because a Brickson job has no business in mail or files. A write
+  job's commands cannot reach the network
+  (`sandbox_workspace_write.network_access=false`, which Codex's record
+  must confirm), as a read-only job's cannot, so the sandbox stops a push
+  too, not only the guard; Codex's own web search stays, for Apple's
+  documentation.
+- **agy works in a clone of its own, through a project of its own with
+  no standing permissions.** Chose a new clone, `~/code/brickson-agy`,
+  over a worktree of `~/code/brickson`, because agy's sandbox cannot
+  reach a worktree's git folder; and over reusing the old folder, because
+  its project's standing grants applied to every job, and a granted
+  command may run outside the sandbox. The bridge refuses a project, or
+  agy as a whole, that grants any, and refreshes the clone to
+  `origin/main` before every job, because the old folder had fallen weeks
+  behind, with an old guard.
+- **agy's permissions and agent mode are given per job, never Auto.**
+  Each job passes its own settings (read-only denies writes in the
+  folder; MCP servers, running URLs and downloads are denied; reading
+  developer.apple.com is allowed; AI credits are off), over agy's own,
+  and names its agent mode, agy's Default mode for a read-only job (an
+  empty `agentMode`) and accept-edits for a write job, where a step that
+  needs approval ends the job (`ended-by-permission`), over leaving the
+  setting out, which since agy 1.5.4 means Auto mode and ran a command
+  outside the sandbox without asking in a control run. A command that ran outside the sandbox anyway
+  is `unsafe-settings`.
+- **The bridge commits both agents' work.** agy's sandbox keeps git's
+  folder read-only, as Codex's does, so chose committing agy's work the
+  way Codex's already was over opening git's folder to the sandbox,
+  which would let a job change git's settings and hooks. Work is
+  committed only when the agent's own record was read (for agy, a
+  transcript naming the model of at least one step, because an empty or
+  unknown one shows nothing of how the job ran) and the job either
+  finished cleanly or ended with nothing but a refusal, an unconfirmed
+  model, no thinking or a missing server; anything else, including an
+  outcome added later, leaves the work uncommitted for a thread to read.
+  Chose this default over a list of outcomes that hold the work, because
+  a job that stopped part way at an approval, ended with no final
+  message or ran with tools it should not have had was otherwise
+  committed like a clean one. Commit
+  messages write the home folder as `~`, because an agent's answer names
+  files by full path.
+- **One outcome word.** `summary.json`'s `outcome`, the most serious
+  problem first, with `ok` true only for `finished`, and exit 0 only
+  then, over the agent's exit code, because `agy -p` exits 0 after
+  refusals. When the agent did not finish, checks that would only restate
+  that (an empty answer, the model, thinking) are skipped.
+- **Background jobs wait in steps.** `--background` prints the job folder
+  once the job is set up (or why it was refused) and runs the job
+  detached, under `caffeinate`; `wait` returns
+  within 45 minutes (9 by default), because a Remote Control session
+  stops after about 60 idle minutes and a tool call must end before it.
+- **Only the bridge marks a job done.** The bridge keeps its own record,
+  outside the checkout, of each `summary.json` and `result.md` it wrote,
+  and `jobs`, `result` and `wait` call a job done only when the folder's
+  match, and show the very bytes they checked, over trusting the
+  folder's `done`, because a write job's agent can write in its job
+  folder and a later job's agent in an earlier one's.
+- **Commands the agent leaves running are stopped.** The bridge looks at
+  what runs below the agent while it runs and once more before stopping
+  it, then stops whatever is left and reports it (`left_running`), over
+  stopping only the agent's process group, because Codex runs each
+  command in a session of its own and a real timed-out job left one
+  running. A command that moves to a group of its own between two looks,
+  after its parent ended, can still be missed, and so can a helper a
+  command starts as it is stopped when the command then ends at once
+  (docs/HANDOFF.md, "Known gaps").
+- **A named MCP server that never arrived is a problem.** A brief's
+  server with no tools in Codex's record ends `server-missing`, because a
+  real job that named one got none and guessed its tools' names.
+- **One pull request.** The rebuild and its tests cannot be divided, and
+  a second pull request for the late fixes would have left the first
+  shipping a fault real runs had found (a command left running after a
+  stopped job), with tests that pin the code they arrive with. It
+  changes about 5,000 lines, most of them the bridge and its tests.
+- **Codex only from `~/.codex`.** While `CODEX_HOME` names another
+  folder, no Codex job starts, over reading Codex's settings and records
+  from that folder, because the bridge read them in `~/.codex` while
+  Codex used the other (every job was refused for want of Codex's record,
+  saying only that), and one plain check does what following the folder
+  would do through the hook, its settings, the session records and the
+  quota. The hook must be the adapter installed in `~/.codex/hooks/`,
+  never a file of that name elsewhere (Greptile, Graphify and Copilot, on
+  #140).
+- **A worktree a write job is given is checked on the job's branch**, as
+  a new worktree is, because the branch starts from `origin/main` after
+  the first checks and Codex reads that branch's own `.codex` settings. A
+  refusal there puts the worktree back on what it held and takes the new
+  branch away, never the worktree, which the bridge did not make
+  (Greptile, on #140).
+- **A write job's guard is asked where the job runs**, once its branch
+  starts from `origin/main`, over trusting the kept pass of the hook
+  check, because Codex's hook runs the guard code of the checkout the job
+  runs in, and the kept pass covers Codex's settings, not that code
+  (cubic, on #140). The MCP servers a write job's brief names are looked
+  for there too, not in the checkout it was started from (CodeRabbit, on
+  #140). A write job asks the guard, and has Codex run its hook check,
+  there alone, never before in the checkout it was started from or in a
+  worktree it is given while that holds other work, over refusing
+  before anything is made, because both run that checkout's guard code
+  outside any sandbox and the job never runs that code (Codex's security
+  review, on #140); a refusal there takes away the new worktree or
+  branch. This trusts the tracked guard code at the latest `origin/main`,
+  which only the owner merges; Codex's hook still runs the guard code of
+  whatever checkout a read job is pointed at, and a write job's own edit
+  to it (docs/HANDOFF.md, "Repository, CI and website").
+- **A job that cannot be set up is taken back**, over taking
+  back only what a failed check made, because a step after the checks
+  could fail too and leave a branch, a listed job that never ran, or a
+  Python error (CodeRabbit and cubic, on #140). Everything a job makes
+  before its agent starts (its worktree or branch, job folder,
+  `brief.md`, Codex's answer folder, `command.json` and the agent's
+  output files, and the folder that keeps `gh` signed out) is made in one
+  set-up, for Codex jobs, Codex reviews and agy jobs alike; a step that
+  fails takes back what was made, in reverse, and ends the job plainly
+  (exit 2): a new worktree and its branch removed, a given worktree put
+  back on what it held, agy's folder left detached at the `origin/main`
+  it was refreshed to, each without the new branch. Of what the job made
+  in the checkout, only the empty, git-ignored `build/agent-bridge`
+  folder (and `build/`, if it made that too) and the lock file in its git
+  folder can stay; a newer `origin/main` fetched for it, and the bridge's
+  own records outside the checkout, stay too. The job is listed, and its
+  folder printed, only as the last step of the set-up, so a job refused
+  by a check or an earlier step is never listed; one whose folder cannot
+  be printed (its output closed) is listed already, and `jobs` lists it
+  as one whose folder is gone (removed after the job, or taken back),
+  over a mark in the list for this case alone, since the job's own
+  refusal already said it could not start. Taking it back frees its
+  folder's name, so a job of its kind started in the same second gets
+  the same folder: `jobs` lists each folder once, as the latest job
+  started there (as `result` and `wait` already read it), over listing
+  every entry, which showed the earlier one as killed beside the job
+  running there. From the
+  review before the last push: a new
+  worktree's branch is made first and the worktree then, each taken back
+  on its own, over `git worktree add -b`, which keeps the branch it made
+  when the worktree cannot be made; a topic whose branch is already
+  there (an earlier job's) is refused, naming it and the steps that
+  remove it in an order git accepts (the worktree that has it first,
+  where that is the one the bridge made for the topic or one already
+  gone; a thread's own worktree is only named to be switched off it),
+  over git's own error, and that branch is never taken away, since it is
+  not this job's; while a job still runs in the worktree that has it,
+  the refusal names nothing to remove and says to wait for that job,
+  since following the steps would remove that job's checkout under it
+  (the bridge asks by taking the worktree's lock and letting it go at
+  once); whether a write job's worktree is new is decided once,
+  so a folder that appears while the job is checked never turns the job
+  to the checkout it was started from; a take-back that fails is named
+  and the rest still run; and a file the bridge cannot open in the job
+  folder, or an output that cannot be printed, takes the job back like
+  any other step (what the closed output still holds is then sent
+  nowhere, over Python's flush on exit failing on it again and ending
+  the bridge with exit 120; the same for a refusal or summary the bridge
+  cannot print, so the exit is always the bridge's own). With
+  `--background` the job's own output is its log: a job set up there
+  runs on, and the command that started it exits 0 and, where it can,
+  says the folder could not be printed and that `jobs` lists it, over
+  stopping a job that was set up because the command that started it
+  can no longer print. A stop signal during set-up is not yet one of these
+  (docs/HANDOFF.md, "Known gaps").
+  Taken back nothing when another job holds a new worktree by the time
+  this job holds it, over removing it, because that would remove the
+  other job's checkout under it; the refusal names the worktree and
+  branch left (CodeRabbit, on #140).
+- **What the bridge says of a job is what it saw**, from #140's second
+  review round (CodeRabbit): `left_running` calls a command stopped only
+  once a reading of `ps` shows it gone, and a failed reading is tried
+  again before KILL is given up; the record of a job's end holds the
+  hash of the final message the bridge wrote, never of a later reading;
+  `result` prints and exits from one reading of the job; a job name two
+  jobs share is refused, over showing the newer; a stop while Codex's
+  hook check ends starts no job; and an agy job, and `status`, hold agy's
+  folder before reading its state or the guard hook's files, since a
+  running job's agent may change them (each first asks git only whether
+  the folder is agy's clone, and one that is not is never held, nor its
+  guard run); while a job or another `status` holds it, `status` says so
+  rather than reading the folder, and an agy job is refused saying the
+  same; a Codex checkout's refusal names another bridge job alone, since
+  `status` holds no other checkout (cubic, on #140, and the review
+  before the last push). From the
+  last push's review (CodeRabbit): a job is listed before its folder is
+  printed, so `result` finds its process at once, and a helper a command
+  starts while TERM works is kept and stopped with the next signal.
+  From the review after it (CodeRabbit): after TERM and KILL, the bridge
+  sends KILL again, up to three more times, to whatever it has seen
+  running that no signal has reached (a helper started in the moment
+  KILL is sent), and `left_running` names every process it still sees,
+  signalled or not. From the review before the last push: when `ps`
+  fails at the end, the latest reading the stop itself took decides, over
+  calling every process it saw end not seen to end (a reading from while
+  the agent ran never does: it cannot say what ran when the agent
+  ended), and once a reading fails even when tried again, no further one
+  is tried.
+- **Files an agent can replace are read as plain files only**, never
+  through a link and never from a named pipe, over reading whatever is
+  there, because a pipe left in a job's folder or a checkout's `.codex`
+  hung `result`, `jobs`, `wait` and the next job's checks (Greptile and
+  Codex, on #140).
+- **Declined in #140's first review round**, each after checking it:
+  - `GIT_CONFIG` kept in a job's environment (Copilot): git reads it for
+    `git config` alone. With git 2.56.1, `git remote get-url --push`
+    ignored a push URL set there, while one set through
+    `GIT_CONFIG_GLOBAL` is found by the bridge's own look at the
+    checkout; a test shows the second.
+  - A command started by an agent that ends within the first half second
+    (Copilot): one that stays in the agent's group is stopped with the
+    group, and one that left it before the first look shares nothing the
+    bridge recorded, the limit above; a real agent makes a model call
+    before it runs any command.
+  - A process number reused before the bridge stops it (Graphify): each
+    signal goes only to a process whose start time, in a reading of `ps`
+    taken just before the signal, matches the one seen. The moment
+    between that reading and the signal is left open, since macOS gives
+    no handle that holds a process to its number (CodeRabbit, on #140).
+  - Line breaks in a test's stand-in hook (Graphify): its text is an
+    ordinary string, so the hook it writes has real ones.
+  - SonarQube Cloud's alerts 40 to 43 on `scripts/agent-bridge.py`
+    (*SonarQube Cloud's alerts*): 41 is alert 5 again, the bridge starting
+    itself for `--background`, at a new line; 40, 42 and 43 are paths the
+    bridge reads from its own record of jobs or from the thread's own
+    arguments, and a job's files are shown only when they match the
+    bridge's record. 40's reader now reads plain files only, and on
+    `b92207d` SonarQube Cloud marked 40 fixed and raised 44, the same
+    finding at that reader. Dismissing 41 to 44 is the owner's.
+- **Declined in #140's last review** (CodeRabbit): saying a job's state
+  is not known, over *ended without done*, when its bridge is not in the
+  list of jobs. The job is listed before its folder is printed, so that
+  happens only when the list cannot be written, which the bridge then
+  says on the job's error output (its log, for a background job); `wait`
+  already waits on such a job, and `wait`, its tests and the guide key on
+  those words.
