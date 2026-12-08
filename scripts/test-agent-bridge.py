@@ -1566,8 +1566,20 @@ class BridgeTests(unittest.TestCase):
                           {600: entry(1, 600, 'T1', 'zsh'), 610: entry(1, 600, 'T4', 'sleep'),
                            611: entry(610, 611, 'T5', 'node'),
                            620: entry(1, 620, 'T6', 'zombie', 'Z')}],
+            # A group is followed for one reading after the last process seen
+            # in it ends, never longer: by then its number can belong to
+            # someone else's new group.
+            'group number reused': [{500: entry(1, 500, 'T0', 'codex'),
+                                     600: entry(500, 600, 'T1', 'sleep'),
+                                     650: entry(500, 650, 'T1', 'stubborn')},
+                                    {500: entry(1, 500, 'T0', 'codex'),
+                                     650: entry(500, 650, 'T1', 'stubborn')},
+                                    {500: entry(1, 500, 'T0', 'codex'),
+                                     650: entry(500, 650, 'T1', 'stubborn'),
+                                     700: entry(1, 600, 'T7', 'theirs')}],
         }
-        expected = {'reused': [], 'last look': [650], 'its group': [600, 610, 611]}
+        expected = {'reused': [], 'last look': [650], 'its group': [600, 610, 611],
+                    'group number reused': [650]}
         killed, kill = [], os.kill
         os.kill = lambda pid, sig: killed.append(pid)
         try:
@@ -1586,6 +1598,8 @@ class BridgeTests(unittest.TestCase):
                     note = processes.stop(grace=0)
                     self.assertEqual(sorted(set(killed)), expected[case])
                     self.assertEqual(note == 'none', not expected[case])
+                    # What the stand-in kill never ends may still run.
+                    self.assertEqual(processes.may_still_run, bool(expected[case]))
         finally:
             os.kill = kill
 
@@ -1624,6 +1638,7 @@ class BridgeTests(unittest.TestCase):
                     self.assertIn(words, note)
                     self.assertIn('could not read the process list at some point (ps failed)',
                                   note)
+                    self.assertTrue(processes.may_still_run)
                     if case == 'ps fails for good':
                         self.assertNotIn('were stopped', note)
         finally:
@@ -1667,6 +1682,7 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('were stopped: sleep', note)
         self.assertNotIn('not seen to end', note)
         self.assertIn('could not read the process list', note)
+        self.assertTrue(processes.may_still_run)
         self.assertEqual(len(readings), 6)  # three, then the KILL pass's three tries
 
     def test_a_reading_from_while_the_agent_ran_never_names_what_ran_at_its_end(self):
@@ -1699,6 +1715,7 @@ class BridgeTests(unittest.TestCase):
         self.assertNotIn('sleep', note)
         self.assertNotIn('still ran', note)
         self.assertIn('could not read the process list', note)
+        self.assertTrue(processes.may_still_run)
 
     def test_a_command_that_outlives_kill_is_not_signalled_again_and_again(self):
         # The late KILL passes are for what no signal has reached: a command
@@ -1727,6 +1744,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(sent, [(600, signal.SIGTERM), (600, signal.SIGKILL)])
         self.assertIn('were sent a stop, but were not seen to end: sleep', note)
         self.assertNotIn('were stopped', note)
+        self.assertTrue(processes.may_still_run)
 
     def test_a_helper_started_as_a_command_stops_is_stopped_too(self):
         # A command can start a helper while it handles TERM and end before
@@ -1763,6 +1781,7 @@ class BridgeTests(unittest.TestCase):
             bridge.time.sleep = sleep
         self.assertEqual(sent, [(600, signal.SIGTERM), (700, signal.SIGKILL)])
         self.assertIn('were stopped: helper, sleep', note)
+        self.assertFalse(processes.may_still_run)
 
     def test_a_helper_first_seen_after_kill_is_stopped_and_named(self):
         # A command can start a helper in the moment between the reading KILL
@@ -1813,6 +1832,7 @@ class BridgeTests(unittest.TestCase):
                                 (700, signal.SIGKILL)])
         self.assertIn('were stopped: helper, sleep', note)
         self.assertNotIn('not seen to end', note)
+        self.assertFalse(processes.may_still_run)
 
     def test_a_helper_that_outlasts_every_pass_is_named_as_not_stopped(self):
         # A command can start a new helper each time it is sent KILL. The
@@ -1862,6 +1882,115 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('1 process it started still ran when it ended and were not stopped: '
                       'helper4', note)
         self.assertNotIn('not seen to end', note)
+        self.assertTrue(processes.may_still_run)
+
+    def test_a_process_no_stop_reached_is_named_apart_from_those_stopped(self):
+        # A command is called stopped only once a signal has reached it. One
+        # that ended between the reading its stop was sent from and the
+        # signal is named apart, and so is one no stop could be sent to
+        # (another user's, say), which may still run: that keeps the job's
+        # work out of a commit (CodeRabbit, on #140's last push).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        root = (1, 500, 'S', 'T0', 'codex')
+        running = {500: root, 600: (500, 600, 'S', 'T1', 'sleep')}
+        cases = {
+            # Every reading shows it: TERM and KILL are refused, and the late
+            # passes, which are for what no signal has reached, skip it.
+            'refused': (PermissionError, [running], [(600, signal.SIGTERM), (600, signal.SIGKILL)],
+                        'still ran when it ended and could not be sent a stop: sleep', True),
+            # The look in run(), the look TERM is sent from, then it is gone.
+            'ended first': (ProcessLookupError, [running, running, {500: root}],
+                            [(600, signal.SIGTERM)],
+                            'still ran when it ended, and ended before a stop reached them: '
+                            'sleep', False),
+        }
+        kill, sleep, monotonic = os.kill, bridge.time.sleep, bridge.time.monotonic
+        bridge.time.sleep = lambda seconds: None
+        try:
+            for case, (error, tables, expected, words, may_run) in cases.items():
+                with self.subTest(case):
+                    readings, sent = [], []
+
+                    def table(tables=tables):
+                        readings.append(None)
+                        return tables[min(len(readings), len(tables)) - 1]
+
+                    def refuse(pid, sig, error=error):
+                        sent.append((pid, sig))
+                        raise error(1 if error is PermissionError else 3, 'a stand-in')
+
+                    clock = iter(range(10 ** 6))  # one look in each pass's grace
+                    bridge.time.monotonic = lambda clock=clock: next(clock)
+                    bridge.process_table = table
+                    os.kill = refuse
+                    try:
+                        processes = bridge.AgentProcesses(500)
+                        processes.look()
+                        note = processes.stop(grace=2)
+                    finally:
+                        os.kill = kill
+                    self.assertEqual(sent, expected)
+                    self.assertIn(words, note)
+                    self.assertNotIn('were stopped', note)
+                    self.assertNotIn('were sent a stop', note)
+                    self.assertEqual(processes.may_still_run, may_run)
+        finally:
+            bridge.time.sleep = sleep
+            bridge.time.monotonic = monotonic
+
+    def test_a_helper_a_command_starts_as_it_ends_is_found_by_its_group(self):
+        # A command can start a helper as it handles TERM (in a trap, say)
+        # and end at once, before any look sees the helper below it. The
+        # helper is still in the command's group, which the bridge follows
+        # for one reading after the last process it saw there ends, so it is
+        # stopped and named; a group whose number now belongs to someone
+        # else's new group is never followed (docs/HANDOFF.md, "Known gaps",
+        # before this change).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        root = (1, 500, 'S', 'T0', 'codex')
+        running = {500: root, 600: (500, 600, 'S', 'T1', 'sleep')}
+        cases = {
+            'trapped': ({500: root, 700: (1, 600, 'S', 'T2', 'helper')},
+                        [(600, signal.SIGTERM), (700, signal.SIGKILL)], 'helper, sleep'),
+            'number reused': ({500: root, 600: (1, 600, 'S', 'T9', 'someone-elses'),
+                               700: (600, 600, 'S', 'T10', 'theirs')},
+                              [(600, signal.SIGTERM)], 'sleep'),
+        }
+        kill, sleep = os.kill, bridge.time.sleep
+        bridge.time.sleep = lambda seconds: None
+        try:
+            for case, (after, expected, names) in cases.items():
+                with self.subTest(case):
+                    readings, sent = [], []
+
+                    # The look in run() and the look TERM is sent from; then
+                    # what TERM left, until the helper is sent KILL.
+                    def table(after=after):
+                        readings.append(None)
+                        if len(readings) <= 2:
+                            return running
+                        return {500: root} if (700, signal.SIGKILL) in sent else after
+
+                    bridge.process_table = table
+                    os.kill = lambda pid, sig: sent.append((pid, sig))
+                    try:
+                        processes = bridge.AgentProcesses(500)
+                        processes.look()
+                        note = processes.stop(grace=0)
+                    finally:
+                        os.kill = kill
+                    self.assertEqual(sent, expected)
+                    self.assertIn(f'were stopped: {names}', note)
+                    self.assertNotIn('theirs', note)
+                    self.assertFalse(processes.may_still_run)
+        finally:
+            bridge.time.sleep = sleep
 
     def test_a_job_is_listed_before_its_folder_is_printed(self):
         # --background returns once the job's folder is printed, and `result`
@@ -2903,6 +3032,214 @@ class BridgeTests(unittest.TestCase):
             env={**os.environ, **self.env})
         self.refused_before_anything(result, 'the bridge was told to stop while Codex checked '
                                              'its guard hook')
+
+    def test_a_stop_while_a_job_is_set_up_takes_back_what_was_made(self):
+        # A stop (TERM, HUP or Ctrl-C) before the agent starts is noted, and
+        # acts when the step under way ends: the job ends plainly (exit 2),
+        # with what was made for it taken back, so the same topic can be
+        # handed off again (docs/HANDOFF.md, "Known gaps", before this
+        # change). Each case stops it at a different point of its set-up;
+        # announce_job is its last step.
+        import signal
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        held = self.git_out(self.worktree, 'symbolic-ref', '--short', 'HEAD')
+        head = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        cases = (
+            ('during its checks', 'codex_preflight', signal.SIGTERM, 'codex', 'stop-0', ()),
+            ('once its new worktree is made', 'make_job_folder', signal.SIGTERM, 'codex',
+             'stop-1', ()),
+            ('once agy\'s branch is started', 'make_job_folder', signal.SIGHUP, 'agy', 'stop-2',
+             ()),
+            ('as it is announced', 'announce_job', signal.SIGINT, 'codex', 'stop-3',
+             ('--worktree', str(self.worktree))))
+        for case, function, sig, agent, topic, where in cases:
+            with self.subTest(case):
+                result = subprocess.run(
+                    [sys.executable, str(self.stop_inside(function)), str(BRIDGE), str(int(sig)),
+                     agent, '--model', MODELS[agent], '--brief', str(self.brief), '--write',
+                     '--branch', topic, *where],
+                    capture_output=True, text=True, cwd=str(self.worktree), timeout=120,
+                    env={**os.environ, **self.env, 'STUB_MODE': 'work'})
+                self.nothing_of_the_job_is_left(result, 'told to stop before the job started')
+                self.taken_back(agent, topic, given=(held, head) if where else None)
+        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'stop-1',
+                             env={'STUB_MODE': 'work'})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_stop_while_git_fetches_ends_the_fetch_and_the_job(self):
+        # A fetch can wait on the network for a long time. A stop noted
+        # meanwhile ends the fetch at once, not when the fetch ends, and the
+        # job is taken back like any other stopped in its set-up.
+        import signal
+        started = Path(self.temp.name) / 'fetch-started'
+        (self.bin / 'git').write_text(
+            '#!/bin/sh\n'
+            'for word in "$@"; do\n'
+            '    if [ "$word" = fetch ]; then\n'
+            f'        : > \'{started}\'\n'
+            '        exec sleep 100\n'
+            '    fi\n'
+            'done\n'
+            f'exec \'{shutil.which("git")}\' "$@"\n')
+        (self.bin / 'git').chmod(0o755)
+        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
+                                   '--brief', str(self.brief), '--write', '--branch', 'fetching'],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                  env={**os.environ, **self.env, 'STUB_MODE': 'work'},
+                                  cwd=str(self.worktree))
+        deadline = time.monotonic() + 60
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(started.exists(), 'the bridge never fetched')
+        stopped = time.monotonic()
+        bridge.send_signal(signal.SIGTERM)
+        _stdout, stderr = bridge.communicate(timeout=60)
+        # The fetch alone would take 100 s; a slow runner still ends well within 30.
+        self.assertLess(time.monotonic() - stopped, 30)
+        self.assertEqual(bridge.returncode, 2, stderr)
+        self.assertIn('told to stop before the job started', stderr)
+        self.assertNotIn('Traceback', stderr)
+        self.taken_back('codex', 'fetching')
+
+    def test_a_stop_while_the_guard_is_asked_ends_the_job_at_once(self):
+        # Asking the guard may take up to 25 s each time; a stop noted
+        # meanwhile ends the question and the job at once.
+        import signal
+        started = Path(self.temp.name) / 'guard-asked'
+        self.install_codex_hook(adapter=f'import pathlib, time\npathlib.Path({str(started)!r}).touch()\n'
+                                        'time.sleep(100)\n' + ADAPTER)
+        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
+                                   '--brief', str(self.brief)],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                  env={**os.environ, **self.env, 'STUB_MODE': 'work'},
+                                  cwd=str(self.worktree))
+        deadline = time.monotonic() + 60
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(started.exists(), 'the bridge never asked the guard')
+        stopped = time.monotonic()
+        bridge.send_signal(signal.SIGTERM)
+        _stdout, stderr = bridge.communicate(timeout=60)
+        # The guard is given 25 s before the bridge gives up on it.
+        self.assertLess(time.monotonic() - stopped, 15)
+        self.assertEqual(bridge.returncode, 2, stderr)
+        self.assertIn('told to stop before the job started', stderr)
+        self.assertNotIn('Traceback', stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_stop_as_the_agent_starts_ends_the_job_stopped_with_done(self):
+        # Once a job is announced it ends with done, whenever a stop comes.
+        # One noted before the agent starts means it never starts; one
+        # noted in the moment it is started stops it at once, never ending
+        # the bridge in a Python error with the agent still running
+        # (docs/HANDOFF.md, "Known gaps", before this change).
+        import signal
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+        self.log.unlink()  # the hook check passed, and is kept: only the job runs Codex now
+        for case, function, agent in (('before Codex starts', 'run', 'codex'),
+                                      ('before agy starts', 'run', 'agy'),
+                                      ('as agy is started', 'job_environment', 'agy')):
+            with self.subTest(case):
+                began = time.monotonic()
+                result = subprocess.run(
+                    [sys.executable, str(self.stop_inside(function)), str(BRIDGE),
+                     str(int(signal.SIGTERM)), agent, '--model', MODELS[agent], '--brief',
+                     str(self.brief)],
+                    capture_output=True, text=True, cwd=str(self.worktree), timeout=120,
+                    env={**os.environ, **self.env, 'STUB_MODE': 'sleep', 'STUB_SLEEP': '100'})
+                # The agent alone would run 100 s; a slow runner still ends well within 60.
+                self.assertLess(time.monotonic() - began, 60)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                summary = self.summary(result)
+                self.assertEqual((self.job_folder(result) / 'done').read_text(),
+                                 summary['status'] + '\n')
+                self.assertEqual(summary['outcome'], 'stopped')
+                if function == 'run':
+                    self.assertEqual(self.calls(), [])
+                    self.assertEqual(summary['status'], 'stopped: the bridge was told to stop '
+                                                        'before the agent started')
+
+    def test_a_second_stop_as_the_bridge_begins_to_clean_up_still_ends_with_done(self):
+        # A second stop (Ctrl-C pressed twice, say) can come just as the
+        # bridge begins to clean up after the first. It is noted like the
+        # first: the job still ends with done and its agent stopped, never in
+        # a Python error with the agent still running (docs/HANDOFF.md,
+        # "Known gaps", before this change). The driver sends it at the
+        # first point the bridge reaches after the first stop: a change of
+        # its stop handlers, or a look at what the agent runs.
+        driver = self.driver('twice', (
+            'import signal\n'
+            'real_signal, real_look = signal.signal, bridge.AgentProcesses.look\n'
+            'stops = []\n'
+            'def second():\n'
+            '    if len(stops) == 1:\n'
+            '        stops.append("second")\n'
+            '        os.kill(os.getpid(), signal.SIGTERM)\n'
+            'def installing(sig, handler):\n'
+            '    second()\n'
+            '    if not callable(handler):\n'
+            '        return real_signal(sig, handler)\n'
+            '    def first(signum, frame):\n'
+            '        if not stops:\n'
+            '            stops.append("first")\n'
+            '        return handler(signum, frame)\n'
+            '    return real_signal(sig, first)\n'
+            'def looking(self):\n'
+            '    second()\n'
+            '    return real_look(self)\n'
+            'signal.signal, bridge.AgentProcesses.look = installing, looking\n'))
+        bridge = subprocess.Popen([sys.executable, str(driver), str(BRIDGE), 'codex', '--model',
+                                   'gpt-stub', '--brief', str(self.brief)],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                  env={**os.environ, **self.env, 'STUB_MODE': 'sleep',
+                                       'STUB_SLEEP': '100'},
+                                  cwd=str(self.worktree))
+        self.wait_for_job_call()
+        bridge.send_signal(signal.SIGTERM)
+        stdout, stderr = bridge.communicate(timeout=60)
+        self.assertEqual(bridge.returncode, 1, stderr)
+        self.assertNotIn('Traceback', stderr)
+        out = Path(next(l for l in stdout.splitlines() if l.startswith('Job folder: '))[12:])
+        self.assertTrue((out / 'done').read_text().startswith('stopped'))
+        self.assertEqual(json.loads((out / 'summary.json').read_text())['outcome'], 'stopped')
+
+    def test_a_job_whose_stop_may_have_left_something_running_is_not_committed(self):
+        # When the bridge cannot tell that everything the agent started has
+        # ended (here ps cannot be read), the job ends left-running, never
+        # finished, and a write job's work stays uncommitted: what may still
+        # run could go on changing it. Codex's hook check, whose own run
+        # cannot be told ended either, refuses the job (docs/HANDOFF.md,
+        # "Known gaps", before this change).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+        (self.bin / 'ps').write_text('#!/bin/sh\necho "ps: a stand-in that fails" >&2\nexit 1\n')
+        (self.bin / 'ps').chmod(0o755)
+        brief = ('--brief', str(self.brief))
+        for case, args, mode in (
+                ('a Codex write job', ('codex', *brief, '--write', '--branch', 'left'), 'work'),
+                ('a Codex read-only job', ('codex', *brief), ''),
+                ('an agy write job', ('agy', *brief, '--write', '--branch', 'left'), 'work')):
+            with self.subTest(case):
+                result = self.bridge(*args, env={'STUB_MODE': mode})
+                self.assertEqual(result.returncode, 1, result.stderr)
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'left-running', summary['status'])
+                self.assertIn('could not read the process list', summary['left_running'])
+                if '--write' in args:
+                    self.assertIn('not committed', summary['bridge_commit'])
+                    self.assertEqual(summary['commits'], [])
+        (self.home / '.cache' / 'brickson-agent-bridge' / 'codex-hook-check.json').unlink()
+        self.log.unlink()
+        result = self.bridge('codex', *brief)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('Codex\'s guard hook check may have left something running', result.stderr)
+        self.assertNotIn('Job folder', result.stdout)
+        self.assertEqual(self.calls(), [])
 
     def test_a_refusal_or_stop_that_cannot_unstage_the_jobs_files_says_so(self):
         # The bridge clears what it staged when it refuses to commit, or is
