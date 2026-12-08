@@ -143,7 +143,8 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Code review": Several reviewers, each set in its file; Greptile on open; cubic on open and each push; CodeRabbit on request, once an hour; Copilot once per code pull request, none for the rest of a month its credits ran out.
 - "Dependencies": No packages; actions pinned by commit in a lockfile; grouped monthly Dependabot after a 7-day wait.
 - "Code scanning": Chose CodeQL default setup for actions and Python over a Swift scan, which needs a Mac runner.
-- "SonarQube Cloud's alerts": Every alert on a pull request is answered before merge, without making it a required check.
+- "SonarQube Cloud's alerts": Its alerts' verdicts and how a script hands a value to another program; answering them ended on 2026-12-08.
+- "SonarQube Cloud and Graphify removed": Owner's call: both removed, unused; CodeQL, the compiler's strict checks, the tests and the other reviewers cover the ground.
 - "Security review context": A root SECURITY.md summarising boundaries for reviewers; it adds no accepted risk.
 - "`main` ruleset": A pull request, merge commits, "Unit tests" and "UI tests" passing, resolved conversations, no force pushes.
 

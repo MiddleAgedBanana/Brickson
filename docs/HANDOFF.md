@@ -1843,12 +1843,13 @@ settings, date) and summarise it here.
 - CodeQL scans the workflow files and the Python scripts, not the Swift
   code, on purpose (docs/DECISIONS.md, *Code scanning*); the failed Swift
   attempt of 2026-10-10 was deleted from the Tool status page on 2026-11-08.
-  SonarQube Cloud also analyses every pull request and `main`, Swift
-  included, and sends its security findings to the same code scanning
-  page. Its four open alerts of 2026-11-17, all in the helper scripts,
-  were answered: in two, git is now given the folder as an absolute
-  path and a real gap beside one of them is closed; the other two are
-  false positives, dismissed by the owner (docs/DECISIONS.md,
+  No scanner reads the Swift code: on 2026-12-08 the owner chose to
+  remove SonarQube Cloud, which did, and the reviewer Graphify, as
+  neither was of use to them; the compiler's strict checks, the tests
+  and the reviewers cover that ground (docs/DECISIONS.md, *SonarQube
+  Cloud and Graphify removed*, which lists the owner's steps outside
+  the repository). The rule SonarQube Cloud's alerts led to, for how a
+  script hands a value to another program, stays (docs/DECISIONS.md,
   "SonarQube Cloud's alerts").
   The root [SECURITY.md](../SECURITY.md) gives Codex Security context for
   the app, tooling and website from the existing rules and decisions;
@@ -1882,12 +1883,13 @@ settings, date) and summarise it here.
   (`.coderabbit.yaml`, `cubic.yaml`, `.greptile/`), with every feature
   that writes code and has a setting turned off, and AGENTS.md's rule
   holds the rest (docs/DECISIONS.md, *Code review*).
-  Three more of the owner's reviewers never approve and no agent asks
-  them: Gitar comments by itself (its auto-apply off; its trial ends
-  about 2026-11-29, then summaries only), Graphify is paused since #130,
-  and SonarQube Cloud posts a quality-gate comment and check runs of its
-  own, none of them required; docs/DECISIONS.md, *Code review*,
-  2026-11-19 and 2026-11-26.
+  One more of the owner's reviewers never approves and no agent asks
+  it: Gitar comments by itself (its auto-apply off; its trial ends
+  about 2026-11-29, then summaries only; docs/DECISIONS.md, *Code
+  review*, 2026-11-19 and 2026-11-26). The owner chose to remove
+  Graphify and SonarQube Cloud on 2026-12-08; until their apps are gone,
+  anything they post is resolved with one line naming docs/DECISIONS.md,
+  *SonarQube Cloud and Graphify removed*.
   None reviews Dependabot's pull requests by itself. The AI credits
   Copilot's reviews use show only in Settings → Billing → AI usage;
   the owner budgets 35 to 50 reviews a month (docs/DECISIONS.md,

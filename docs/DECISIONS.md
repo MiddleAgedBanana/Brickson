@@ -7721,9 +7721,11 @@ review setup does not quietly break them.
     GitHub").
   - **Graphify** (`graphify-labs`) posts one summary review per pull
     request (one each on #112, #114, #116, #117 and #119, whatever their
-    pushes), so its review may not cover a later head.
+    pushes), so its review may not cover a later head. Removed on
+    2026-12-08 (*SonarQube Cloud and Graphify removed*, below).
   - **SonarQube Cloud** (`sonarqubecloud`) posts a quality-gate comment
-    and check runs of its own; none of them is a required check.
+    and check runs of its own; none of them is a required check. Removed
+    on 2026-12-08 (*SonarQube Cloud and Graphify removed*, below).
 
   cubic's app was installed on 2026-11-15 and has reviewed since #114.
   None of the eight approves, and every conversation any of them opens
@@ -7753,10 +7755,11 @@ review setup does not quietly break them.
   - **Gitar** still comments as pushes arrive, but its trial ends about
     2026-11-29 (its footer on #135, 2026-11-25: "Your trial ends in 4
     days"); after that it gives summaries only. Auto-apply stays off.
-  - **Graphify** is paused: on #130 to #133 it posted "Graphify reviews
-    are paused for this workspace" instead of a review. Resuming it is
-    the owner's choice, on Graphify's website.
-  - **SonarQube Cloud** is unchanged.
+  - **Graphify** and **SonarQube Cloud** go: the owner chose to remove
+    both on 2026-12-08 (*SonarQube Cloud and Graphify removed*, below).
+    Before: Graphify was paused (on #130 to #133 it posted "Graphify
+    reviews are paused for this workspace" instead of a review; it
+    reviewed again on #140), and SonarQube Cloud was unchanged.
 
   Why: an ask a reviewer cannot serve either fails or spends its one
   review of the hour on a head that is about to change, and each extra
@@ -7928,8 +7931,8 @@ itself once `scripts/test-site.py` landed; checks "Analyze (actions)" and
   been announced. It probably meant AI Scan, below.
 - **Since 2026-11-08 AI Scan is off** (the owner: it used most of the
   month's AI credits and found nothing; *Code review* above), so no
-  GitHub scan reads the Swift code (SonarQube Cloud does:
-  *SonarQube Cloud's alerts*, below); Copilot's review of each code pull request and
+  GitHub scan reads the Swift code (SonarQube Cloud did until
+  2026-12-08: *SonarQube Cloud and Graphify removed*, below); Copilot's review of each code pull request and
   Copilot Autofix's suggestions for CodeQL alerts remain. Before, in
   the bullet below:
 - *Until 2026-11-08.* GitHub's **AI Scan for pull requests** (a public
@@ -7971,6 +7974,14 @@ preview with new terms; or when a Swift error appears on the Tool
 status page again.
 
 ### SonarQube Cloud's alerts
+
+*2026-12-08:* the owner chose to remove SonarQube Cloud (*SonarQube
+Cloud and Graphify removed*, below, which says what happens to an alert
+that still arrives), so the last paragraph here, on answering one, no
+longer applies. The verdicts and
+the rule for how a script hands a value to another program stay: the
+rule closed a real gap, and `scripts/privacy-check.py` and
+`scripts/forbidden-code.py` cite this section for it.
 
 *2026-11-17, default, reversible.* SonarQube Cloud analyses `main` and
 every pull request by itself (its automatic analysis, set up on its
@@ -8031,13 +8042,59 @@ it. The repeated answers to this finding on pull
 request #119 came from new measuring scripts that took their arguments
 from the command line.
 
-**Answering one on a pull request.** Check it like any reviewer's
+**Answering one on a pull request** (*until 2026-12-08*). Check it like any reviewer's
 finding (AGENTS.md, *Code Review Rules*). Where the code follows the rule
 above, answer once, naming this section, and ask the owner to dismiss
 the alert on GitHub as a false positive with that reason, in the
 thread's report rather than in a comment. An alert reported again after a fix
 means the fix missed a path: look again before answering it a second
 time.
+
+### SonarQube Cloud and Graphify removed
+
+*Owner, 2026-12-08.* The owner chose to remove SonarQube Cloud and
+Graphify: neither gave them anything they used. Both were GitHub apps
+set up on their own websites; the repository held no settings file,
+script or workflow step for either, so the pull request that records
+this changes only the documents that described them. AGENTS.md never
+named them.
+
+What covers the ground they did:
+
+- **The Swift code:** Swift 6's strict concurrency checking with
+  warnings as errors (*Warnings are errors*), the unit and UI tests CI
+  runs on every pull request, `scripts/forbidden-code.py` (*A check for
+  code the app must never contain*), and the reviewers who read every
+  change, Swift included (*Code review*). No scanner reads the Swift
+  code now; *Code scanning* says why CodeQL does not.
+- **The Python scripts and the workflows:** CodeQL's default setup
+  (*Code scanning*), each script's own tests, and the same reviewers.
+  The rule SonarQube Cloud's alerts led to stays (*SonarQube Cloud's
+  alerts*).
+
+Neither was a required check. The `main` ruleset requires "Unit tests",
+"UI tests" and code scanning results from CodeQL alone (read through
+GitHub's API on 2026-12-08), so no merge rule changes.
+
+**Until the owner's steps below are done**, either app may still post on
+a pull request. That is not a review round: the agent resolves each
+conversation it opens, which the ruleset requires (*`main` ruleset*),
+with one line naming this section, and asks neither tool for anything.
+
+**The owner's steps, outside the repository:** delete the SonarQube
+Cloud organization `brickson`, whose only project is Brickson; uninstall
+the SonarQube Cloud and Graphify GitHub apps (GitHub's Settings,
+Applications, Installed GitHub Apps); then, on the repository's code
+scanning Tool status page, delete SonarQube Cloud's configuration
+("SonarCloud"), which removes the alerts it left open (ten on `main` on
+2026-12-08). Deleting the configuration last means no later analysis
+brings the alerts back.
+
+Revisit when Brickson adds code that a scanner's checks look for, such
+as network code for caregiver alerts (the same trigger as *Code
+scanning*). Before: both ran on pull requests by themselves (*Code
+review*, 2026-11-19 and 2026-11-26). Record:
+[`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md).
 
 ### Security review context
 
@@ -8063,7 +8120,7 @@ through its API on 2026-10-15:
 | Require a pull request before merging | 0 approvals; merge commits only | Nobody pushes to `main`. The owner cannot approve pull requests that show them as author, so any approval count would block every merge. Merge commits keep the commit hashes HANDOFF cites on `main`. |
 | Require status checks to pass | "Unit tests" and "UI tests" | The job names in `tests.yml`. Renaming a job blocks every pull request until the ruleset is changed to match. |
 | Require branches to be up to date | Off | Each update reruns the Mac tests; `main` is tested again after every merge anyway. |
-| Require conversation resolution | On | Every reviewer's comment (Codex, CodeRabbit, Greptile, cubic, Copilot, Gitar, Graphify), and every CodeQL or SonarQube Cloud alert posted on the pull request, gets an answer before a merge. AI Scan findings were answered too, by practice, while it was on (until 2026-11-08, *Code scanning* above). |
+| Require conversation resolution | On | Every reviewer's comment (Codex, CodeRabbit, Greptile, cubic, Copilot, Gitar), and every CodeQL alert posted on the pull request, gets an answer before a merge. Graphify's comments and SonarQube Cloud's alerts were answered too until 2026-12-08 (*SonarQube Cloud and Graphify removed*, above). AI Scan findings were answered too, by practice, while it was on (until 2026-11-08, *Code scanning* above). |
 | Require code scanning results | CodeQL: errors, high or higher | A workflow change that CodeQL flags as an error, or as a high or critical security problem, cannot merge. It did not cover Dependabot's first pull request, which got no CodeQL analysis before merging (*Code scanning* above). |
 | Automatically request Copilot code review | Off since 2026-11-03 (on before, with new pushes and drafts off) | The agent asks for Copilot's review once per code pull request, after Codex's review is answered (since 2026-11-08, *Code review* above). |
 | Block force pushes, restrict deletions | On | History on `main` never changes. |
