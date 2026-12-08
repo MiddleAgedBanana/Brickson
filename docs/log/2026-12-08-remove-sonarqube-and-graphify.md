@@ -23,8 +23,10 @@ documents that told agents about them:
   2026-11-26 bullets, *Code scanning*'s AI Scan bullet and the
   *`main` ruleset* table now say both are gone. *SonarQube Cloud's
   alerts* keeps its title, which two scripts cite, and its rule for how
-  a script hands a value to another program; its paragraph on answering
-  an alert is marked as ended.
+  a script hands a value to another program; what it said about
+  answering and dismissing alerts is marked as ended, and it gains a
+  verdict for each of the ten alerts still open, since deleting
+  SonarQube Cloud's configuration deletes them.
 - docs/DECISIONS-INDEX.md: the new decision's line, and *SonarQube
   Cloud's alerts*' line rewritten to match.
 - docs/HANDOFF.md: the code scanning and reviewer paragraphs.
@@ -53,7 +55,14 @@ The commits of this pull request, from `a40b99f` (`main` after #140).
   ("SonarCloud Code Analysis", "Graphify", "Graphify Formal
   Verification"), so both apps were still installed on 2026-12-08.
 - GitHub's code scanning API listed ten open SonarCloud alerts on
-  `main` (20 to 22, 34 to 39 and 45), all in Python scripts.
+  `main` (20 to 22, 34 to 39 and 45), all in Python scripts. Each was
+  read against the code at the line it names; none is a defect (the
+  verdicts are in *SonarQube Cloud's alerts*).
+- After the first review: Codex found that resolving whatever either
+  app posts with one line could drop a real defect; such a finding is
+  now checked against the code first. The verifier found "no scanner
+  reads the Swift code" true only once the app is uninstalled, and the
+  ten alerts unchecked; both are fixed.
 - SonarQube Cloud's public API: the organization `brickson` holds one
   project, `MiddleAgedBanana_Brickson`.
 - The Python checks in AGENTS.md, *Build and test*, passed in this

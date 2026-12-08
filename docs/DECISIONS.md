@@ -7977,11 +7977,13 @@ status page again.
 
 *2026-12-08:* the owner chose to remove SonarQube Cloud (*SonarQube
 Cloud and Graphify removed*, below, which says what happens to an alert
-that still arrives), so the last paragraph here, on answering one, no
-longer applies. The verdicts and
-the rule for how a script hands a value to another program stay: the
-rule closed a real gap, and `scripts/privacy-check.py` and
-`scripts/forbidden-code.py` cite this section for it.
+that still arrives). What this section says about answering an alert
+before a merge, asking the owner to dismiss one, and the last
+paragraph no longer applies. The verdicts, those of the ten alerts left
+open on 2026-12-08 among them, and the rule for how a script hands a
+value to another program stay: the rule closed a real gap, and
+`scripts/privacy-check.py` and `scripts/forbidden-code.py` cite this
+section for it.
 
 *2026-11-17, default, reversible.* SonarQube Cloud analyses `main` and
 every pull request by itself (its automatic analysis, set up on its
@@ -8019,6 +8021,24 @@ checked against the code:
   false positive.** The bridge starts itself again with the arguments its
   own parser already accepted, minus `--background`. They reach no other
   program and allow nothing its user could not type.
+
+*2026-12-08.* Ten alerts were still open on `main` when the owner chose
+to remove SonarQube Cloud, and deleting its configuration deletes them,
+so each was checked against the code first. None is a defect:
+
+- **Alert 45, `scripts/agent-bridge.py`, `start_background`:** alert 5
+  again (as 41 was on #140), at a new line; the same verdict.
+- **Alerts 34 to 39, `scripts/design-review/review.py`, "path
+  traversal":** the output folder comes from the command line of the
+  person running the script, who could write there anyway;
+  `output_folder()` resolves it and refuses anything outside their home
+  folder or inside the repository, and every name below it is one of the
+  script's own (an appearance or device family it lists, or a file it
+  wrote).
+- **Alerts 20 to 22, `docs/evidence/2026-11-16-tile-contrast-pixels/nav.py`,
+  "path traversal":** the output folder must resolve inside the clone's
+  `build/` folder, and each file name is built from values checked
+  against fixed patterns before anything runs.
 
 The owner dismissed alerts 5 and 6 on GitHub as false positives with
 these reasons on 2026-11-17, and SonarQube Cloud's own API then showed
@@ -8065,8 +8085,9 @@ What covers the ground they did:
   warnings as errors (*Warnings are errors*), the unit and UI tests CI
   runs on every pull request, `scripts/forbidden-code.py` (*A check for
   code the app must never contain*), and the reviewers who read every
-  change, Swift included (*Code review*). No scanner reads the Swift
-  code now; *Code scanning* says why CodeQL does not.
+  change, Swift included (*Code review*). Once SonarQube Cloud's app
+  is uninstalled, no scanner reads the Swift code; *Code scanning* says
+  why CodeQL does not.
 - **The Python scripts and the workflows:** CodeQL's default setup
   (*Code scanning*), each script's own tests, and the same reviewers.
   The rule SonarQube Cloud's alerts led to stays (*SonarQube Cloud's

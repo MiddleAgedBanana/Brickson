@@ -1843,8 +1843,8 @@ settings, date) and summarise it here.
 - CodeQL scans the workflow files and the Python scripts, not the Swift
   code, on purpose (docs/DECISIONS.md, *Code scanning*); the failed Swift
   attempt of 2026-10-10 was deleted from the Tool status page on 2026-11-08.
-  No scanner reads the Swift code: on 2026-12-08 the owner chose to
-  remove SonarQube Cloud, which did, and the reviewer Graphify, as
+  On 2026-12-08 the owner chose to remove SonarQube Cloud, the only
+  scanner that read the Swift code, and the reviewer Graphify, as
   neither was of use to them; the compiler's strict checks, the tests
   and the reviewers cover that ground (docs/DECISIONS.md, *SonarQube
   Cloud and Graphify removed*, which lists the owner's steps outside
