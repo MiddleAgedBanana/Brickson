@@ -94,6 +94,37 @@ last round that were left for a pull request of their own
     the bridge ended in a Python error with no `done`: the refusal is
     recorded, saying the files may still be staged.
 
+  Looking for that last escape elsewhere, before the push, found it in
+  every git the bridge runs once a job is set up, and in the privacy
+  check's read of git's settings: a git that could not start there ended
+  a Codex or agy write job in a Python error with no `done`. Now `git()`
+  and its read of git's filters stop like a failed git when git cannot
+  start, and a privacy check whose settings cannot be read did not run.
+  Two more tests pin the instants the records name below (a stop as the
+  job is listed, and one as git moves the branch), and one goes through
+  the agent's wait itself, with a slow stand-in for `ps`.
+
+  Codex's review of that code, run through the bridge before the push,
+  found three more, each fixed with a test that failed first: an agent
+  that ended while a slow look ran on to the time limit was called
+  `timed-out` (its exit is now read before the time limit is); a check
+  that ended in the same instant as a stop gave what it left in its group
+  KILL at once, not TERM and the 5 s; and once a command was reaped and
+  nothing of its group was left, the group's number was still sent KILL,
+  when it could by then be another group's: it is now sent nothing.
+
+  Its review of those fixes found three more, each fixed with a test that
+  failed first: a command that ended before any reading saw it running,
+  still listed and not yet reaped, did not lead to its group, so a helper
+  it left there could run on unstopped while the job was committed (the
+  group is now followed from it, and it is never signalled itself); a
+  group seen gone during a stopped check's grace was asked about again
+  before KILL, so a number given to another group by then could be sent
+  KILL (once seen gone, it never is); and a hangup as a job was listed,
+  which closed the output its folder is printed to, took the listed job
+  back (the stop now outranks the closed output, and the job ends
+  `stopped` with `done`).
+
   Its notes on the records are answered there: the guide and
   docs/DECISIONS.md name the instant that always remains after each
   look for a stop (as the job is listed, as the agent is started, as git
@@ -158,26 +189,32 @@ In the order they were made:
 - `c93af9a` Record the real write job run on this pull request's code
 - `df98f5b` Answer the verifier: timings, which findings had tests, and the next step
 - `2a854b9` Answer the first review round on this pull request
-- The commit that adds this line: the records of that round (this file,
-  docs/DECISIONS.md and docs/AGENT-BRIDGE.md)
+- `54fe5c2` Record the first review round: the stop instants, the grace and the runs
+- `bee2ff9` Read a git that cannot start like one that fails, and pin the stop instants
+- `8edafdc` Read an agent's exit after a slow look, and give a stopped check's helpers their grace
+- `6308943` Follow a group from a command that ended unseen, and let a hangup's stop outrank a closed output
+- The commit that adds this line: the records of Codex's reviews of
+  `bee2ff9` and `8edafdc` (this file, docs/DECISIONS.md and
+  docs/AGENT-BRIDGE.md)
 
 ## Verified
 
 On the owner's Mac, with the Python CI uses for the bridge's tests
 (`/usr/bin/python3`, 3.9):
 
-- `scripts/test-agent-bridge.py`: 173 tests pass, 399.5 s for the whole
+- `scripts/test-agent-bridge.py`: 184 tests pass, 375.6 s for the whole
   file on the last code, against 372.5 s for the 143 tests before this
   change; whole runs of the file on this Mac during this work took
-  between 365.6 s and 399.5 s with nothing heavy beside them, and up to
-  409.0 s with other work beside them (a Codex review, for one).
+  between 365.6 s and 426.9 s, some with other work beside them (a Codex
+  review, for one).
 - Each new or changed test fails on the code before its fix: the stop
   tests on `5e0dec2`; the guard question took 25 s to give way to a stop;
   the next agy job ran after an adapter rewrite whose put-back failed;
   on `77e8053`, the stalled fetch held the bridge past the test's 60 s,
   Ctrl-C at the terminal was reported as a broken guard, the hook check
   hid what it may have left running, and a question's 1 s limit took
-  30 s; the group test fails with its one-reading limit removed, and the
+  30 s; the group test fails with its one-reading limit removed (again
+  on the last code), and the
   spawn tests with `stop_group` reaching only the group's leader. On
   `fb23e29`, each test for Codex's four findings failed: the helper
   outlived the stop, agy started, the job ended `finished` (exit 0), and
@@ -200,16 +237,28 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   helper whose TERM trap takes a second got KILL at once, without
   finishing, and one that ignores TERM got KILL at once instead of after
   its grace; and the tests of the wait's order and the bounded look
-  failed for want of `due` and `within`. The adapter test fails with its
-  stand-in's put-back failure removed. With the
+  failed for want of `due` and `within`. On `2a854b9`, a git that could
+  not start after the agent ran, and a privacy check whose read of git's
+  settings could not start, each ended the job in a Python error with
+  no `done`; the tests that pin a stop as the job is listed, one as git
+  moves the branch, and the agent's wait through `run()` pass there too,
+  since they pin what the code already did. On `bee2ff9`, each test for
+  Codex's review of it failed: an agent that ended during a look that
+  ran on to the time limit ended `timed-out`, a helper of a check that
+  ended as the stop came got KILL before its TERM trap finished, and a
+  group seen gone was sent KILL, with a grace and without one. On
+  `8edafdc`, each test for Codex's review of it failed: the helper of a
+  command first seen ended was never seen, a group seen gone during the
+  grace was sent KILL once asked about again, and a hangup as the job was
+  listed took it back with exit 2, with one output closed and with both.
+  The adapter test fails with its stand-in's put-back failure removed. With the
   second review's fixes undone one at a time (git sharing the bridge's
   group, a look that never gives way, one whose giving way counts as an
   unreadable list, `status` with no look for a stop after its last
   line), the test for each fails.
 - `codex review` of the branch against `origin/main`, through the
-  bridge, on `fb23e29`, `7ada7d4` and `673428a`: the four, three and six
-  findings above, all fixed. No further review was run on the last
-  code.
+  bridge, on `fb23e29`, `7ada7d4`, `673428a`, `bee2ff9` and `8edafdc`:
+  the four, three, six, three and three findings above, all fixed.
 - Real runs from a worktree of this branch at `d973298`:
   - `status`: every line ready.
   - Ctrl-C to the bridge's process group, and TERM to the bridge, the
@@ -268,12 +317,12 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   the bridge begins to clean up, a real job ending `left-running`, and
   one ending `stopped` with something that may still run: each only
   through the tests' stand-ins.
-- The fixes for Codex's third review, and for this pull request's first
-  review round, were run with a real agent only in the write jobs above,
-  where nothing was stopped: each stop they change only through the
-  tests, and a look cut short by a job's time limit, and a helper that
-  outlives its command when told to stop, only through the tests'
-  stand-ins.
+- The fixes for Codex's third and fourth reviews, and for this pull
+  request's first review round, were run for real only in the runs
+  above: each other stop they change only through the tests, and a look
+  cut short by a job's time limit, an agent that ends during a slow
+  look, and a helper that outlives its command when told to stop, only
+  through the tests' stand-ins.
 - Whether agy's own file tools, rather than a terminal command, can
   write to `~/.codex/hooks`.
 - A fetch from a remote that asks for an ssh passphrase: in a session of

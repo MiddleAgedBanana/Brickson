@@ -196,8 +196,10 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
 - A job is listed in `jobs`, and its folder printed, only once all of
   that is made, as the last step before its agent starts. (A job whose
   folder cannot be printed, because the output it was started with is
-  closed, is listed already; it is taken back too, ends with exit 2 even
-  when its errors cannot be shown either, and `jobs` lists it as one
+  closed, is listed already; unless the bridge was told to stop by then,
+  as a hangup that closes the terminal tells it, it is taken back too,
+  ends with exit 2 even when its errors cannot be shown either, and
+  `jobs` lists it as one
   whose folder is gone, as it lists a job whose folder was removed after
   it ended. A job of its kind started in the same second gets that
   folder's name again, and `jobs` then lists the folder once, as that
@@ -208,7 +210,8 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
 - From then on, a stop ends the job `stopped`, with `done` (exit 1),
   however many stops come. The cutoff is the bridge's last look for a
   stop before it lists the job: one noted after that look, as the job is
-  listed, counts here too, and the job is not taken back. A stop noted
+  listed, counts here too, and the job is not taken back, even when its
+  folder can then not be printed. A stop noted
   before the bridge's last look for one, right before it starts the
   agent, means the agent never starts (`bridge_commit` says so); one
   noted in the instant after that look is read at the first wait on the
@@ -291,7 +294,7 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `guard-changed` | The job changed the guard hook or the guard's own code, or the bridge could not remove a bytecode cache beside that code. The bridge puts back what it can; commits that change the code stay, unpushed, and nothing more is committed. | Read those commits and the job's `status`, then each of `guard_hook`, `guard_code` and `guard_cache`, and repair what one says was not put back: a hook is reinstalled (*Setting up the agy folder*), and the next agy job is refused until it is; the guard's code is restored from `origin/main`, and until a thread has done so the work it shows as uncommitted in agy's folder refuses the next agy job; a cache is removed by hand, and the next agy job tries first and is refused if it cannot. Until then, never run agy in that folder yourself: its guard may be the one the job left. |
 | `wrong-folder` | agy ran somewhere other than its folder. | Read what it did; check agy's project. |
 | `changed-read-only` | A read-only job changed files. | Read the change; nothing is committed. |
-| `privacy-check` | The privacy check found personal details in agy's commits, or could not run. | Read `privacy-check-branch.txt` (place and kind only), fix before any push. |
+| `privacy-check` | The privacy check found personal details in agy's commits, could not run, or ran but its report could not be kept (`privacy_check` is then `not kept`, and the status says why). | Read `privacy-check-branch.txt` (place and kind only), fix before any push; where there is none, run the check on the commits again before any push. |
 | `unsafe-settings` | The agent ran with settings the bridge does not allow: another sandbox or permission mode, or an agy command outside its sandbox. Nothing is committed. | Read what ran; check the agent's settings. |
 | `left-running` | Something the agent started may still be running: `left_running` names it, or says the process list could not be read. Nothing is committed. | Find it with `ps` on the Mac and stop it before another job there; read the job's changes with that in mind. |
 | `not-signed-in` | The agent lost its sign-in. | The owner signs in on the Mac; a thread never does. |
@@ -381,6 +384,8 @@ origin/main` after removing the job's files, and delete its
   stops the agent), and in the process groups of what it saw, one
   reading past their last member it saw, so a helper a command starts as
   it is stopped (in a TERM trap, say) is found by its group. A command
+  seen only once it has ended, before its parent reaps it, still leads
+  to its group, and is never signalled itself. A command
   started and moved to a group of its own between two looks, after its
   parent ended, can still be missed: `left_running` then calls
   everything stopped. After TERM and KILL, KILL is sent at most three

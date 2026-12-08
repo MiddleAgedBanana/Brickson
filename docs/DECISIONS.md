@@ -8642,7 +8642,9 @@ it.
   moment as the step after it, and each is named (CodeRabbit and cubic,
   on #142): the last look before the job is listed is the cutoff for
   taking a job back, so a stop noted as it is listed ends the listed job
-  `stopped` (exit 1), never taken back; one noted between the last look
+  `stopped` (exit 1), never taken back, even when its folder can then
+  not be printed, as after a hangup that closes the terminal (Codex, on
+  #142); one noted between the last look
   and the agent's start is read at the first wait on the agent, within a
   fifth of a second, which stops it with whatever it started; and one
   noted between the last look and git moving a write job's branch still
@@ -8691,8 +8693,11 @@ it.
   it saw, as long as its leader is the one seen or no leader runs, so a
   helper a command starts as it is stopped (in a TERM trap) is found by
   its group, even when the command was seen at one reading only (Codex,
-  on this pull request), and a group number given to something else
-  later is not followed.
+  on this pull request), or only once it had ended and was not yet
+  reaped, which still holds its group's number (Codex, on #142), and a
+  group number given to something else later is not followed. Once a
+  stopped check's command is reaped and its group is seen gone, that
+  number is never asked about or signalled again (Codex, on #142).
 - **agy's adapter is the one Codex's hook runs.** Before an agy job asks
   the adapter in agy's folder anything, and in `status`, its bytes must
   be those of `~/.codex/hooks/brickson_guard_adapter.py`, as the setup
