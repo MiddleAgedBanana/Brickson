@@ -1888,8 +1888,9 @@ settings, date) and summarise it here.
   about 2026-11-29, then summaries only; docs/DECISIONS.md, *Code
   review*, 2026-11-19 and 2026-11-26). The owner chose to remove
   Graphify and SonarQube Cloud on 2026-12-08; until their apps are gone,
-  anything they post is resolved with one line naming docs/DECISIONS.md,
-  *SonarQube Cloud and Graphify removed*.
+  anything they post is checked against the code like any finding and,
+  unless it shows a real defect, resolved with one line naming
+  docs/DECISIONS.md, *SonarQube Cloud and Graphify removed*.
   None reviews Dependabot's pull requests by itself. The AI credits
   Copilot's reviews use show only in Settings → Billing → AI usage;
   the owner budgets 35 to 50 reviews a month (docs/DECISIONS.md,

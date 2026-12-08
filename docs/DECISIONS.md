@@ -8077,9 +8077,13 @@ Neither was a required check. The `main` ruleset requires "Unit tests",
 GitHub's API on 2026-12-08), so no merge rule changes.
 
 **Until the owner's steps below are done**, either app may still post on
-a pull request. That is not a review round: the agent resolves each
-conversation it opens, which the ruleset requires (*`main` ruleset*),
-with one line naming this section, and asks neither tool for anything.
+a pull request. No agent asks either tool for anything or waits for
+it. A finding either posts is still checked against the code like any
+reader's (AGENTS.md, *Code Review Rules*): a real defect is fixed, and
+otherwise the agent resolves the conversation, which the ruleset
+requires (*`main` ruleset*), with one line naming this section. The
+owner is no longer asked to dismiss SonarQube Cloud's alerts: deleting
+its configuration (below) clears them.
 
 **The owner's steps, outside the repository:** delete the SonarQube
 Cloud organization `brickson`, whose only project is Brickson; uninstall
