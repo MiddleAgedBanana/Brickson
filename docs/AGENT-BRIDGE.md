@@ -388,7 +388,11 @@ origin/main` after removing the job's files, and delete its
   seen only once it has ended, before its parent reaps it, still leads
   to its group, and is never signalled itself. A group number given out
   again within that one reading, to a new group whose leader has already
-  ended, would be taken for the group seen. A command
+  ended, would be taken for the group seen. When a stopped check's
+  command has ended, the bridge asks whether anything of its group is
+  left before each signal, and sends nothing more once it has seen the
+  group gone; a group that ends, and whose number goes to a new group,
+  between that question and the signal would still get it. A command
   started and moved to a group of its own between two looks, after its
   parent ended, can still be missed: `left_running` then calls
   everything stopped. After TERM and KILL, KILL is sent at most three

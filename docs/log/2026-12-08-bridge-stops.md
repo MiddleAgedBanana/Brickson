@@ -95,11 +95,12 @@ last round that were left for a pull request of their own
     recorded, saying the files may still be staged.
 
   Looking for that last escape elsewhere, before the push, found it in
-  every git the bridge runs once a job is set up, and in the privacy
-  check's read of git's settings: a git that could not start there ended
-  a Codex or agy write job in a Python error with no `done`. Now `git()`
-  and its read of git's filters stop like a failed git when git cannot
-  start, and a privacy check whose settings cannot be read did not run.
+  every git the bridge runs once a job is set up: a git that could not
+  start there ended a Codex or agy write job in a Python error with no
+  `done`. Now `git()` and its read of git's filters stop like a failed
+  git when git cannot start. Since that read now stops, the privacy
+  check catches the stop too, so a check whose read of git's settings
+  cannot start still says it did not run, and why.
   Two more tests pin the instants the records name below (a stop as the
   job is listed, and one as git moves the branch), and one goes through
   the agent's wait itself, with a slow stand-in for `ps`.
@@ -129,11 +130,13 @@ last round that were left for a pull request of their own
   that failed first: in a partial clone, the bridge's own git (a reset or
   a switch as it makes a job's checkout, which no stop cuts short) could
   fetch a missing object from a stalled remote and hold the bridge there
-  (every git but the fetch now runs with `GIT_NO_LAZY_FETCH` and fails at
-  once); and a TERM that found a stopped check's group already gone did
-  not count as seeing it gone. The third asked for proof that a group
-  followed for one reading past its last member is still the one seen;
-  no reading of `ps` can always give it, since a helper started in a TERM
+  (every git of the bridge's own that no stop cuts short now runs with
+  `GIT_NO_LAZY_FETCH` and fails at once; the fetch and the privacy
+  check, which a stop does cut short, may still fetch); and a TERM that
+  found a stopped check's group already gone did not count as seeing it
+  gone. The third asked for proof that a group followed for one reading
+  past its last member is still the one seen; no reading of `ps` can
+  always give it, since a helper started in a TERM
   trap looks the same, so that instant is named in the guide and
   docs/DECISIONS.md, beside the one between asking whether a group is
   left and signalling it. This ends the local reviews: the push goes to
@@ -179,7 +182,7 @@ last round that were left for a pull request of their own
   name, is a refusal or a commit, never a Python error.
 - **The suite's waits.** Tests that slept a fixed time now wait for what
   they wait on, so the bridge's tests take about as long as before
-  with twenty-five new tests in.
+  with forty-three new tests in.
 
 ## Commits
 
@@ -209,9 +212,11 @@ In the order they were made:
 - `6308943` Follow a group from a command that ended unseen, and let a hangup's stop outrank a closed output
 - `4535654` Record Codex's reviews of bee2ff9 and 8edafdc and what they changed
 - `cf93310` Keep the bridge's own git off the network, and count a signal that finds a group gone
-- The commit that adds this line: the records of Codex's review of
-  `4535654` and the last runs (this file, docs/DECISIONS.md and
-  docs/AGENT-BRIDGE.md)
+- `9f59476` Record Codex's review of 4535654, the named instants and the last runs
+- The commit that adds this line: the records corrected where the
+  verifier found them untrue or wider than the code and the saved runs
+  (this file, docs/DECISIONS.md, docs/AGENT-BRIDGE.md and a docstring
+  in `scripts/agent-bridge.py`)
 
 ## Verified
 
@@ -254,11 +259,14 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   finishing, and one that ignores TERM got KILL at once instead of after
   its grace; and the tests of the wait's order and the bounded look
   failed for want of `due` and `within`. On `2a854b9`, a git that could
-  not start after the agent ran, and a privacy check whose read of git's
-  settings could not start, each ended the job in a Python error with
-  no `done`; the tests that pin a stop as the job is listed, one as git
-  moves the branch, and the agent's wait through `run()` pass there too,
-  since they pin what the code already did. On `bee2ff9`, each test for
+  not start after the agent ran ended the job in a Python error with no
+  `done`, and the test of a privacy check whose read of git's settings
+  could not start fails on the report's words, which named only the
+  error's type (since `bee2ff9` that read stops, so the check now catches
+  the stop and says why it did not run); the tests that pin a stop as
+  the job is listed, one as git moves the branch, and the agent's wait
+  through `run()` pass there too, since they pin what the code already
+  did. On `bee2ff9`, each test for
   Codex's review of it failed: an agent that ended during a look that
   ran on to the time limit ended `timed-out`, a helper of a check that
   ended as the stop came got KILL before its TERM trap finished, and a
@@ -334,16 +342,15 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
     nothing not ready; TERM to the bridge the moment a real fetch's https
     helper ran in a Codex write job's set-up (0.27 s in): exit 2 within
     0.11 s, "told to stop before the job started", nothing it started
-    still running, no worktree or branch made; five real Codex write
-    jobs sent Ctrl-C to the bridge's process group 1.5, 2, 2.5, 3 and 4 s
-    in, after they were listed (among them while Codex ran a shell, and
-    while the bridge's own git ran): each ended `stopped` (exit 1) with
-    `may_still_run` false and nothing it started still running a second
-    later, their worktrees and branches kept as designed and removed
+    still running, and no worktree, branch or line in the jobs list left
+    after it; five real Codex write jobs sent Ctrl-C to the bridge's
+    process group 1.5, 2, 2.5, 3 and 4 s in, after they were listed (the
+    newest process seen in the job just before each was a shell, `ps` or
+    a git command): each ended `stopped` (exit 1) with `may_still_run`
+    false and nothing it started still running a second later, their worktrees and branches kept as designed and removed
     after; and a real Codex write job committed one scratch file and
     nothing else, ending `finished` in 18.2 s with `left_running` none
-    and `may_still_run` false, listed by `jobs` as `done: finished`; its
-    branch was removed after.
+    and `may_still_run` false; its branch was removed after.
 
 ## Not verified
 
@@ -358,12 +365,21 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   that outlives its command when told to stop, a helper left by a
   command first seen once it had ended, a hangup as a job is listed, and
   a partial clone, only through the tests' stand-ins.
+- Every real job that was stopped was a Codex write job, besides
+  `status`: no real agy job, Codex read job or Codex review was stopped,
+  and a hangup was sent only by the tests (the real runs sent TERM and
+  Ctrl-C).
+- In a partial clone, the privacy check's own git can still fetch a
+  missing object on demand; it gives way to a stop and has a 15-minute
+  limit. Not tried.
 - Whether agy's own file tools, rather than a terminal command, can
-  write to `~/.codex/hooks`.
+  write to `~/.codex/hooks`; and a change made to both copies of the
+  adapter together is not caught.
 - A fetch from a remote that asks for an ssh passphrase: in a session of
   its own it can no longer ask at the terminal (both remotes here are
   https, where the bridge already turns prompts off).
-- Python versions other than 3.9 for the bridge's tests.
+- Python versions other than 3.9 for the bridge's tests, and the
+  partial-clone test with a git other than 2.54 and 2.56.
 - A stop in the instant between the bridge's last check and the call
   that starts the agent: the agent then starts and is stopped within a
   fifth of a second (the tests stop it one step later). The same holds
@@ -371,6 +387,11 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   moving a write job's branch: the branch moves, and the job still ends
   `stopped`. A stop after the job's verdict is chosen, as `summary.json`
   and `done` are written, leaves the verdict as it was.
+- In following and signalling a process group: a group number given out
+  again between asking whether a group is left and signalling it, or
+  within the one reading a group is followed past its last member. Both
+  are named in the guide and docs/DECISIONS.md, not shown with a real
+  agent.
 
 ## Follow-ups
 

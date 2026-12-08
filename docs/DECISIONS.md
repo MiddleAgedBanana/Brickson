@@ -8631,8 +8631,9 @@ it.
   made a job's branch or worktree, or put a checkout back, left them
   behind (Codex, on this pull request). A fetch can then never ask for
   a password at the terminal, which the bridge already turns off for
-  https. The fetch is the bridge's only git that may wait on the
-  network: every other runs with `GIT_NO_LAZY_FETCH`, so in a partial
+  https. Only steps a stop cuts short may wait on the network (the
+  fetch, and the privacy check, which reads git's objects): every other
+  git of the bridge's own runs with `GIT_NO_LAZY_FETCH`, so in a partial
   clone a step no stop cuts short fails at once for an object it lacks,
   and the job is taken back, over fetching it on demand from a remote
   that can stall (Codex, on #142). A stop
