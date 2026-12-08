@@ -164,7 +164,9 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   folder, `brief.md` (not for a Codex review, which reads the diff),
   `command.json`, the agent's empty output files, the folder that keeps
   `gh` signed out and, for Codex, the folder Codex writes its final
-  message to. If a check refuses, or one of these cannot be made, the
+  message to. If a check refuses, one of these cannot be made, or the
+  bridge is told to stop (INT, TERM or HUP; a fetch or a question to the
+  guard still waiting is ended at once, with whatever it started), the
   job is refused (exit 2) and what was made for it is taken back: its
   job folder; a new worktree and its branch; a worktree it was given
   back on what it held, losing only the new branch; agy's folder left at
@@ -199,6 +201,11 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   job set up runs on: the command that started it exits 0 and, where
   it can, says the folder could not be printed and that `jobs` lists
   it.)
+- From then on, a stop ends the job `stopped`, with `done`, however
+  many stops come: a stop before the agent starts means it never starts
+  (`bridge_commit` says so); one while it runs stops the agent and what
+  it started; one after it ended still ends the job `stopped`, and
+  nothing more is committed.
 - For anything longer than a few minutes, add `--background`: it prints
   the job folder once the job is set up (or why it was refused) and the
   job runs detached, so it keeps going if the thread's session stops (a
@@ -246,14 +253,14 @@ and show what they checked. Read `summary.json` first:
 - **What it did**: `commits` and `changed_files` from git, `refusals`
   (steps the guard refused), `denied_actions`, `unsandboxed_commands`,
   `left_running` (commands the agent left running when it ended: those
-  the bridge stopped, any it sent a stop but did not see end, and any it
-  saw still running that no stop reached, "were not stopped"; it also
+  the bridge stopped, any that ended before a stop reached them, any it
+  sent a stop but did not see end, any it could not send a stop, and any
+  it saw still running that no stop reached, "were not stopped"; it also
   says when the process list could not be read, so a command may still
-  run). A process named as not seen to end or not stopped may still
-  change the checkout: find it with `ps` on the Mac, stop it before the
-  next job there, and check the job's commits with that in mind, since
-  the job's outcome does not yet show it (docs/HANDOFF.md, *Known
-  gaps*). And for a write job `bridge_commit`,
+  run). When something may still run, the job ends `left-running` and
+  nothing is committed: find it with `ps` on the Mac, stop it before the
+  next job there, and read the job's changes with that in mind. And for
+  a write job `bridge_commit`,
   `privacy_check` and, for agy, `fetch`.
 
 The bridge exits 0 for `finished`, 1 for any other outcome, 2 when the
@@ -264,11 +271,12 @@ job was refused before it started (nothing ran), and 3 from `result` or
 |---|---|---|
 | `finished` | The agent ended normally and every check passed. | Read `result.md`, then the commits. |
 | `stopped` | The bridge was told to stop; work is left as it is. | Read the folder before another job. |
-| `guard-changed` | The job changed the guard hook or the guard's own code. The bridge put it back; commits that change it stay, unpushed, and nothing more is committed. | Read those commits. agy's folder stays unclean, so the next agy job is refused until a thread deals with it (*Setting up the agy folder*). |
+| `guard-changed` | The job changed the guard hook or the guard's own code. The bridge put it back; commits that change it stay, unpushed, and nothing more is committed. | Read those commits and the job's `status`. If the bridge could not put it back (`guard_hook` or `guard_code` says so), the next agy job is refused until the hook is reinstalled; work left uncommitted in agy's folder refuses it too, until a thread deals with it (*Setting up the agy folder*). |
 | `wrong-folder` | agy ran somewhere other than its folder. | Read what it did; check agy's project. |
 | `changed-read-only` | A read-only job changed files. | Read the change; nothing is committed. |
 | `privacy-check` | The privacy check found personal details in agy's commits, or could not run. | Read `privacy-check-branch.txt` (place and kind only), fix before any push. |
 | `unsafe-settings` | The agent ran with settings the bridge does not allow: another sandbox or permission mode, or an agy command outside its sandbox. Nothing is committed. | Read what ran; check the agent's settings. |
+| `left-running` | Something the agent started may still be running: `left_running` names it, or says the process list could not be read. Nothing is committed. | Find it with `ps` on the Mac and stop it before another job there; read the job's changes with that in mind. |
 | `not-signed-in` | The agent lost its sign-in. | The owner signs in on the Mac; a thread never does. |
 | `quota-exhausted` | The agent's usage limit was reached. | Wait for the reset `status` shows, or use the other agent. |
 | `timed-out` | It ran past `--timeout`, or agy's own time limit. | Read what it did; give it more time or less work. |
@@ -325,6 +333,11 @@ place of `HOME`:
 ```
 
 `status` then shows the folder clean and the hook refusing `git add -A`.
+agy's adapter must stay the same file as Codex's
+(`~/.codex/hooks/brickson_guard_adapter.py`, which the `cp` above
+copies): while they differ, or Codex's is missing, every agy job is
+refused before the bridge asks the adapter anything, and `status` says
+why, so reinstall them together.
 The first agy job makes agy's project for the folder; never give that
 project, or agy as a whole, standing permissions (agy's `/permissions`):
 a granted command runs outside the sandbox, so the bridge refuses a
@@ -348,19 +361,23 @@ origin/main` after removing the job's files, and delete its
   in a session of its own and finished.
 - The bridge finds a command the agent left running by looking at what
   runs below the agent while it runs (often, and once more just before it
-  stops the agent). A command started and moved to a group of its own
-  between two looks, after its parent ended, can still be missed, and so
-  can a helper a command starts as it is stopped (in a TERM trap, say)
-  when the command then ends at once: `left_running` then calls
+  stops the agent), and in the process groups of what it saw, one
+  reading past their last member it saw, so a helper a command starts as
+  it is stopped (in a TERM trap, say) is found by its group. A command
+  started and moved to a group of its own between two looks, after its
+  parent ended, can still be missed: `left_running` then calls
   everything stopped. After TERM and KILL, KILL is sent at most three
   more times, each to what no signal has reached yet, so a command that
-  keeps starting helpers can leave the last one running; `left_running`
-  names it as not stopped.
-- A stop signal while a job is being set up (outside Codex's hook check)
-  ends the bridge before it takes back what it made, and a stop in the
-  moment the agent is being started can end the bridge with the agent
-  still running (docs/HANDOFF.md, *Known gaps*). Look for the job's
-  worktree and branch before handing the same topic off again.
+  keeps starting helpers can leave the last one running; the job then
+  ends `left-running`.
+- A stop is acted on within about a fifth of a second while the bridge
+  waits on an agent, a fetch or the guard, plus up to 5 s for one that
+  ignores TERM; every other step it finishes first is short.
+- The check that agy's adapter is Codex's rests on no job being able to
+  write `~/.codex/hooks`, outside every job's folder. agy's sandbox
+  refused a terminal command that tried, in a real write job; whether
+  agy's own file tools can write there has not been shown, and a change
+  to both copies together would not be caught.
 - `quota-exhausted`, and a job refused for Codex's quota, are shown only
   by the tests' stand-in agents: a real limit cannot be reached on demand.
   Codex's quota is as of the newest Codex session on the Mac, so a limit

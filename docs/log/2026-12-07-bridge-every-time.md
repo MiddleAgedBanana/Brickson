@@ -408,9 +408,9 @@ more, fixed the same way:
 
 Four more are left for a pull request of their own, each changing how a
 job stops, and recorded (docs/HANDOFF.md, "Known gaps"): a stop signal
-during set-up, a helper started as a command is stopped, a job that left
-a process running still called `finished`, and a stop in the moment the
-agent starts.
+during set-up, a helper a command starts as it is stopped (when the
+command then ends at once), a job that left a process running still
+called `finished`, and a stop in the moment the agent starts.
 
 ### What it does now
 

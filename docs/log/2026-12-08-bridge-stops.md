@@ -1,0 +1,126 @@
+# The bridge stops cleanly, and checks agy's adapter
+
+*2026-12-08. Pull request #PR (`claude/project-thread-mfxcz1`). A Claude
+Code thread on the owner's Mac, after #140 merged.*
+
+## What changed and why
+
+Nothing a person using Brickson sees changes: this is the bridge that
+hands jobs to Codex and Antigravity (agy) on the owner's Mac
+([`docs/AGENT-BRIDGE.md`](../AGENT-BRIDGE.md)). It closes the four gaps
+#140's last review left in how a job stops, and the findings of #140's
+last round that were left for a pull request of their own
+(docs/DECISIONS.md, "The agent bridge").
+
+- **A stop is acted on only where the bridge can do so cleanly.** Before,
+  a stop signal (INT, TERM, HUP) during a job's set-up ended the bridge
+  with the job's worktree or branch left behind, and one that came while
+  the agent was being started, or a second one as the bridge began to
+  clean up, could end it in a Python error with no `done` and the agent
+  still running. Now a stop is only noted where it lands. Before the job
+  is listed it takes back what was made and refuses the job (exit 2);
+  a fetch, a question to the guard, or a check that runs an agent's
+  command still waiting is ended at once. Once listed, the job ends
+  `stopped` with `done`: the agent never starts, or is stopped, or has
+  already ended (Codex jobs too now end `stopped` then, as agy's did).
+- **A stopped or timed-out check ends with all it started.** A fetch, a
+  question to the guard, or a question or check that runs an agent's
+  command now runs in a session of its own and is ended with its whole
+  process group, never waiting on its output. A helper it started (git's
+  https remote) could hold that output open, so a stop during a stalled
+  fetch waited for the helper, and a question's time limit no longer
+  bounded it. A terminal's Ctrl-C now reaches only the bridge, which says
+  it was told to stop, never that the guard may be broken. (Found by a
+  second look at the stop work before this pull request opened.)
+- **A helper a command starts as it is stopped is found.** The bridge
+  follows each process group it saw one reading past its last member it
+  saw, so a helper started in a TERM trap is found by its group even when
+  its command ends at once.
+- **Something left running is an outcome of its own.** A job whose stop
+  may have left a process running, or that could not read the process
+  list, ends `left-running` and nothing is committed, over `finished`
+  with a note; Codex's hook check refuses in the same case, and says so
+  even when it was also stopped.
+  `left_running` now names only what a signal reached as stopped, and
+  names apart what ended before any stop reached it and what could not
+  be sent one.
+- **agy's adapter must be Codex's.** An agy adapter changed so that it
+  still answered the bridge's two questions let the next job start once
+  its put-back had failed. agy's adapter must now be the same file as
+  the one Codex's guard hook runs, as the setup installs them.
+- **Smaller findings from #140's last round:** a Codex read or review
+  holds its checkout before asking Codex or the guard anything, so a
+  job refused as busy runs nothing there; take-back messages go through
+  the bridge's own printing, so a closed output stops none of them; a
+  time limit of `nan` or `inf` is refused; a folder a job leaves where
+  the bridge writes a file is moved aside; a report that cannot be
+  written before the commit, or more changed files than one command can
+  name, is a refusal or a commit, never a Python error.
+- **The suite's waits.** Tests that slept a fixed time now wait for what
+  they wait on, so the bridge's tests take a little less time than
+  before with sixteen new tests in.
+
+## Commits
+
+- `5e0dec2` Hold the checkout first and answer the last small review findings
+- `8048d42` Close the four ways a stop could go wrong
+- `74cb42a` Refuse an agy guard adapter that is not Codex's own
+- `3161234` Wait for what the bridge tests wait on, not fixed times
+- `77e8053` Break Codex's hook settings, not its adapter, in status's test
+- `d973298` End a stopped or timed-out check with all it started
+- `c674b27` Keep a cited log's path on one line in the bridge's comments
+- the records (this file, docs/HANDOFF.md, docs/DECISIONS.md and its index, docs/AGENT-BRIDGE.md)
+
+## Verified
+
+On the owner's Mac, with the Python CI uses for the bridge's tests
+(`/usr/bin/python3`, 3.9):
+
+- `scripts/test-agent-bridge.py`: 159 tests pass, 365.6 s for the whole
+  file, against 372.5 s for the 143 tests before this change.
+- Each new or changed test fails on the code before its fix: the stop
+  tests on `5e0dec2`; the guard question took 25 s to give way to a stop;
+  the next agy job ran after an adapter rewrite whose put-back failed;
+  on `77e8053`, the stalled fetch held the bridge past the test's 60 s,
+  Ctrl-C at the terminal was reported as a broken guard, the hook check
+  hid what it may have left running, and a question's 1 s limit took
+  30 s; the group test fails with its one-reading limit removed, and the
+  spawn tests with `stop_group` reaching only the group's leader.
+- Real runs from a worktree of this branch at `d973298`:
+  - `status`: every line ready.
+  - Ctrl-C to the bridge's process group, and TERM to the bridge, the
+    moment a real `git fetch`'s https helper ran in a Codex write job's
+    set-up: exit 2 within 0.12 s, "told to stop before the job started",
+    nothing it started still running, no worktree or branch made.
+  - TERM while the job's new checkout's guard was asked, five times: exit
+    2 within 0.16 s, the worktree and branch taken back, nothing left
+    running (the adapter and the guard it started had a group of their
+    own each time it was seen running).
+  - A Codex read job in the background, and a second one started at once
+    in the same worktree: the second was refused as busy at once; the
+    first passed Codex's hook check (its settings had changed since last
+    seen) and finished.
+  - A Codex write job and an agy write job each committed one scratch
+    file and nothing else; their branches were removed after. In the agy
+    job, a terminal command writing to `~/.codex/hooks` was refused by
+    agy's sandbox ("Operation not permitted"), and the folder held only
+    the adapter before and after.
+
+## Not verified
+
+- A stop in the moment a real agent is being started, a second stop as
+  the bridge begins to clean up, and a real job ending `left-running`:
+  each only through the tests' stand-ins.
+- Whether agy's own file tools, rather than a terminal command, can
+  write to `~/.codex/hooks`.
+- A fetch from a remote that asks for an ssh passphrase: in a session of
+  its own it can no longer ask at the terminal (both remotes here are
+  https, where the bridge already turns prompts off).
+- Python versions other than 3.9 for the bridge's tests.
+
+## Follow-ups
+
+- Whether the guard Codex's hook and `status` run should come from a
+  trusted place, or a Codex job that changes the guard's code be
+  refused, is the owner's to decide (docs/HANDOFF.md, the bridge's
+  paragraph); this pull request does not touch the guard.

@@ -8442,9 +8442,9 @@ it.
   stopping only the agent's process group, because Codex runs each
   command in a session of its own and a real timed-out job left one
   running. A command that moves to a group of its own between two looks,
-  after its parent ended, can still be missed, and so can a helper a
-  command starts as it is stopped when the command then ends at once
-  (docs/HANDOFF.md, "Known gaps").
+  after its parent ended, can still be missed
+  ([`docs/AGENT-BRIDGE.md`](AGENT-BRIDGE.md), *Known limits*); a job
+  where something may still run ends `left-running` (below).
 - **A named MCP server that never arrived is a problem.** A brief's
   server with no tools in Codex's record ends `server-missing`, because a
   real job that named one got none and guessed its tools' names.
@@ -8498,7 +8498,10 @@ it.
   it was refreshed to, each without the new branch. Of what the job made
   in the checkout, only the empty, git-ignored `build/agent-bridge`
   folder (and `build/`, if it made that too) and the lock file in its git
-  folder can stay; a newer `origin/main` fetched for it, and the bridge's
+  folder can stay, unless a take-back fails: each says what it could not
+  take back, to be removed by hand, and the rest still run (an empty
+  answer folder in the git folder that cannot be removed is left without
+  a word); a newer `origin/main` fetched for it, and the bridge's
   own records outside the checkout, stay too. The job is listed, and its
   folder printed, only as the last step of the set-up, so a job refused
   by a check or an earlier step is never listed; one whose folder cannot
@@ -8537,8 +8540,8 @@ it.
   runs on, and the command that started it exits 0 and, where it can,
   says the folder could not be printed and that `jobs` lists it, over
   stopping a job that was set up because the command that started it
-  can no longer print. A stop signal during set-up is not yet one of these
-  (docs/HANDOFF.md, "Known gaps").
+  can no longer print. A stop signal during set-up is one of these
+  since 2026-12-08 (below).
   Taken back nothing when another job holds a new worktree by the time
   this job holds it, over removing it, because that would remove the
   other job's checkout under it; the refusal names the worktree and
@@ -8610,3 +8613,63 @@ it.
   says on the job's error output (its log, for a background job); `wait`
   already waits on such a job, and `wait`, its tests and the guide key on
   those words.
+- **Stops are acted on at set points, never where they land** (the
+  follow-up to #140, 2026-12-08). From a job's checks to its end, INT,
+  TERM and HUP are only noted, and the bridge acts on a noted stop where
+  it can do so cleanly: before each step of the set-up, so what was made
+  is taken back and the job is refused (exit 2); inside a fetch, a
+  question to the guard or a check that runs an agent's command, which
+  is ended at once with everything it started (TERM to its process
+  group, then KILL after 5 s), never waiting on its output, which a
+  helper it started can hold open (git's https remote, say); before the
+  agent starts, which then never starts; and while it runs, when it is
+  stopped. Such a fetch, question or check runs in a session of its
+  own, so a terminal's Ctrl-C reaches the bridge alone, which ends it
+  and says it was told to stop, over sharing the bridge's group, where
+  Ctrl-C ended it first and the bridge reported the guard broken or the
+  fetch failed; a fetch can then never ask for a password at the
+  terminal, which the bridge already turns off for https. A job
+  once listed ends `stopped` with `done` however many stops come,
+  including one after its agent ended, which now ends Codex jobs
+  `stopped` as it did agy's. Chose this over raising an exception from
+  the signal handler, because one raised where a signal lands can come
+  between any two steps: inside a take-back, or while the agent is
+  being started, which left a branch behind, a Python error with no
+  `done`, or the agent running (the four gaps docs/HANDOFF.md recorded
+  after #140). A stop waits at most a fifth of a second while the bridge
+  waits on a child; every other step it lets finish is short (git on the
+  Mac's own disk, the bridge's own files, a reading of `ps`).
+- **A job that may have left something running is not committed.** A
+  stop that may have left a process running (one it could not send a
+  stop, one sent a stop but not seen to end, one seen that no stop
+  reached, or the agent itself), or any reading of `ps` that failed,
+  ends the job `left-running`, with `ok` false and nothing committed,
+  and Codex's hook check refuses in the same case. Chose this over
+  committing with a note in `left_running`, because what still runs can
+  change the checkout after the commit; a failed reading counts even
+  when every later one was clean, because what ran between readings is
+  unknown.
+- **Stopping names only what a signal reached.** Processes are kept by
+  number and start time; `left_running` calls stopped only those a
+  signal reached and a later reading showed gone, and names apart those
+  gone before any signal reached them and those it could not send one.
+  A process group the bridge saw is followed for one more reading after
+  its last member it saw, as long as its leader is the one seen or no
+  leader runs, so a helper a command starts as it is stopped (in a TERM
+  trap) is found by its group, and a group number given to something
+  else later is not followed.
+- **agy's adapter is the one Codex's hook runs.** Before an agy job asks
+  the adapter in agy's folder anything, and in `status`, its bytes must
+  be those of `~/.codex/hooks/brickson_guard_adapter.py`, as the setup
+  installs them, over checking only that it is a plain file and asking
+  it two questions: an adapter an agent changed could answer both, let
+  the rest through and start the next job once its put-back failed, and
+  the bridge runs it outside any sandbox (review of #140). Chose
+  comparing with Codex's copy over pinning a hash in the bridge, because
+  the tests' stand-in adapters would need a way round a security check,
+  and a hash would refuse every agy job after the owner reinstalls the
+  adapter until a pull request changed it. Cost: agy jobs need Codex's
+  adapter installed, and a change to both copies together is not
+  caught. Codex's copy is outside every job's folder, and in a real agy
+  write job agy's sandbox refused a terminal command that wrote there
+  (2026-12-08); whether agy's own file tools can has not been shown.

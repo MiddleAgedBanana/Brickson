@@ -1335,23 +1335,6 @@ release in docs/ROADMAP.md when no thread has it yet.
   fires. `SettingsPairLabel` draws the icons above Hear and Use at a fixed
   20 points, so they do not grow with the person's text size.
   *(the new design)*
-- The agent bridge (`scripts/agent-bridge.py`) has four gaps that the
-  review of #140 before its last push found and left for a pull request
-  of their own, since each changes how a job stops
-  (docs/AGENT-BRIDGE.md, *Known limits*). A stop signal (TERM or HUP)
-  while a job is being set up, outside Codex's hook check, ends the
-  bridge before it takes back what it made, so the job's worktree or
-  branch stays and the same `--branch` is refused until a thread removes
-  them. A helper a command starts as it is stopped (in a TERM trap, say),
-  when the command then ends at once, is never found, and `left_running`
-  calls everything stopped. A job whose stop left a process running, or
-  that could not read the process list, still ends `finished` with `ok`
-  true, and a write job commits (an outcome of its own, kept out of the
-  commit, is the proposed fix). A stop that arrives in the moment the
-  agent is being started, or a second stop just as the bridge begins to
-  clean up, can end the bridge with a Python error, no `done` file, and
-  the agent still running. *(a bridge thread after #140, proposed to the
-  owner)*
 
 ## Next steps, in order
 
@@ -1918,7 +1901,9 @@ settings, date) and summarise it here.
   agent that unsets the job's no-push settings can still push, and
   isolation outside the agent is not built
   ([record](log/2026-11-08-agent-bridge.md), *Known limits*). Since #99,
-  an agy job runs only with agy's hook exactly as installed, and if the
+  an agy job runs only with agy's hook exactly as installed (and, since
+  2026-12-08, with an adapter that is the same file as the one Codex's
+  hook runs), and if the
   job changes the hook, the bridge puts it back and the job fails
   ([record](log/2026-11-12-bridge-safety-gaps.md)); the bridge now does
   the same for the guard's own code in agy's folder (`guard.py` and the
@@ -1987,10 +1972,14 @@ settings, date) and summarise it here.
   stay off the network; Codex itself is seen running its guard whenever
   the hook's settings change; and commands an agent leaves running are
   stopped, except one that moves to a process group of its own after
-  whatever started it has ended, or that a command starts as it is
-  stopped and then ends at once, which the bridge cannot find, and the
-  last of a chain of helpers that outlasts three more KILLs, which
-  `left_running` names (*Known gaps*). The other
+  whatever started it has ended, which the bridge cannot find, and the
+  last of a chain of helpers that outlasts three more KILLs. Since
+  2026-12-08 a job whose stop may have left something running, or that
+  could not read the process list, ends `left-running` and nothing is
+  committed; a stop is acted on only where the bridge can do so cleanly,
+  so one during set-up takes the job back, and one once the job is
+  listed ends it `stopped` with `done`, whenever it comes
+  ([record](log/2026-12-08-bridge-stops.md)). The other
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
