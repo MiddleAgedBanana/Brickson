@@ -168,7 +168,9 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   `gh` signed out and, for Codex, the folder Codex writes its final
   message to. If a check refuses, one of these cannot be made, or the
   bridge is told to stop (INT, TERM or HUP; a fetch or a question to the
-  guard still waiting is ended at once, with whatever it started), the
+  guard still waiting is ended at once, with whatever it started, and
+  the bridge's own git, which a terminal's Ctrl-C never reaches, always
+  finishes its step), the
   job is refused (exit 2) and what was made for it is taken back: its
   job folder; a new worktree and its branch; a worktree it was given
   back on what it held, losing only the new branch; agy's folder left at

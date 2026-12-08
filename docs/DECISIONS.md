@@ -8623,26 +8623,38 @@ it.
   group, then KILL after 5 s), never waiting on its output, which a
   helper it started can hold open (git's https remote, say); before the
   agent starts, which then never starts; and while it runs, when it is
-  stopped. Such a fetch, question or check runs in a session of its
-  own, so a terminal's Ctrl-C reaches the bridge alone, which ends it
-  and says it was told to stop, over sharing the bridge's group, where
-  Ctrl-C ended it first and the bridge reported the guard broken or the
-  fetch failed; a fetch can then never ask for a password at the
-  terminal, which the bridge already turns off for https. A stop
+  stopped. Every process the bridge starts (its own git, `ps`, the
+  privacy check, and such a fetch, question or check) runs in a session
+  of its own, so a terminal's Ctrl-C reaches the bridge alone, which
+  ends what it must and says it was told to stop, over sharing the
+  bridge's group, where Ctrl-C ended them first: the bridge then
+  reported the guard broken or the fetch failed, and git cut off as it
+  made a job's branch or worktree, or put a checkout back, left them
+  behind (Codex, on this pull request). A fetch can then never ask for
+  a password at the terminal, which the bridge already turns off for
+  https. A stop
   noted as such a step's command ends still ends what it left in its
   group, and one noted up to the moment the agent is started means it
   never starts. A job once listed ends `stopped` with `done` however
   many stops come, including one after its agent ended, up to the
   moment its verdict is chosen, which now ends Codex jobs `stopped` as
-  it did agy's. `status`, which makes nothing, ends at once when
-  stopped, with the questions it was asking. Chose this over raising an exception from
+  it did agy's. `status`, which makes nothing, notes a stop the same
+  way and ends at the line under way, with the question it was asking
+  ended, never with a line that reads the stop as a failed check.
+  Chose this over raising an exception from
   the signal handler, because one raised where a signal lands can come
   between any two steps: inside a take-back, or while the agent is
   being started, which left a branch behind, a Python error with no
   `done`, or the agent running (the four gaps docs/HANDOFF.md recorded
-  after #140). A stop waits at most a fifth of a second while the bridge
-  waits on a child; every other step it lets finish is short (git on the
-  Mac's own disk, the bridge's own files, a reading of `ps`).
+  after #140), or as `status` had just started a question, which it
+  left running. A stop waits at most a fifth of a second while the
+  bridge waits on a child, including a look at what the agent runs,
+  which gives way to it and counts as never taken; every other step it
+  lets finish is short (git on the Mac's own disk, the bridge's own
+  files). The one reading of `ps` a stop takes before it signals the
+  agent's group is let finish, at most 10 seconds and normally a few
+  hundredths, over signalling first, because it finds what the agent
+  started while their parents still lead to it.
 - **A job that may have left something running is not committed.** A
   stop that may have left a process running (one it could not send a
   stop, one sent a stop but not seen to end, one seen that no stop

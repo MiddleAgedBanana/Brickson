@@ -294,7 +294,8 @@ def filters_off(folder, env):
     filters" it would turn none off."""
     found = subprocess.run(['git', '-C', str(folder), 'config', '-z', '--name-only',
                             '--get-regexp', r'^filter\.'],
-                           capture_output=True, stdin=subprocess.DEVNULL, env=env)
+                           capture_output=True, stdin=subprocess.DEVNULL, env=env,
+                           start_new_session=True)
     if found.returncode not in (0, 1):
         error = found.stderr.decode('utf-8', 'replace').strip()
         raise Stop(f'could not read which git filters to turn off in {folder}: {error}')
@@ -335,7 +336,10 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=
     untouched (file names, which need not be text). input, when given, is
     git's stdin; otherwise stdin is closed. stoppable is for a fetch in a
     job's set-up, which can wait on the network: a stop ends it at once
-    (child_run). Nothing else is ever cut short."""
+    (child_run). Nothing else is ever cut short: git runs in a session of
+    its own, so a terminal's Ctrl-C reaches the bridge alone, which notes
+    it, and never git as it makes a job's branch or worktree or takes them
+    back (Codex, on this pull request)."""
     command = ['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
                '-C', str(folder), *args]
     if stoppable:
@@ -343,7 +347,7 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=
     else:
         stdin = {'input': input} if input is not None else {'stdin': subprocess.DEVNULL}
         result = subprocess.run(command, capture_output=True, text=not raw,
-                                env=own_environment(folder), **stdin)
+                                env=own_environment(folder), start_new_session=True, **stdin)
     if check and result.returncode != 0:
         error = result.stderr.decode('utf-8', 'replace') if raw else result.stderr
         raise Stop(f'git {" ".join(args)} failed in {folder}: {error.strip()}')
@@ -367,7 +371,7 @@ def inherited_push_urls(top):
     found = subprocess.run(['git', '-C', str(top), 'config', '-z', '--name-only',
                             '--get-regexp', r'^remote\..*\.pushurl$'],
                            capture_output=True, stdin=subprocess.DEVNULL,
-                           env={**plain_environment(), **inherited})
+                           env={**plain_environment(), **inherited}, start_new_session=True)
     if found.returncode not in (0, 1):
         error = found.stderr.decode('utf-8', 'replace').strip()
         raise Stop(f'could not read the git settings a job would inherit from the bridge\'s '
@@ -1272,15 +1276,29 @@ def stop_group(process):
             time.sleep(0.1)
 
 
-def process_table():
+GAVE_WAY = 'gave way'  # process_table's answer when it gave way to a stop
+
+
+def process_table(give_way=False):
     """Every process ps lists, {pid: (parent, group, state, started,
     name)}, started being its start time, so a pid the system has since
     given to another process is never taken for the one seen. None when
-    ps cannot be read in 10 seconds."""
+    ps cannot be read in 10 seconds. ps runs in a session of its own, so a
+    terminal's Ctrl-C never cuts a reading short. With give_way, a stop
+    the bridge is given before or during the reading ends it at once
+    (child_run) and GAVE_WAY is returned: a look while the agent runs
+    never holds up the stop that ends it (Codex, on this pull request)."""
+    command = ['ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,comm=']
+    environment = {**plain_environment(), 'LC_ALL': 'C'}
     try:
-        said = subprocess.run(['ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,comm='],
-                              capture_output=True, text=True, timeout=10,
-                              stdin=subprocess.DEVNULL, env={**plain_environment(), 'LC_ALL': 'C'})
+        if give_way:
+            said = child_run(command, timeout=10, env=environment)
+        else:
+            said = subprocess.run(command, capture_output=True, text=True, timeout=10,
+                                  stdin=subprocess.DEVNULL, env=environment,
+                                  start_new_session=True)
+    except Stopped:
+        return GAVE_WAY
     except (OSError, subprocess.SubprocessError):
         return None
     table = {}
@@ -1326,9 +1344,14 @@ class AgentProcesses:
         return {pid for pid, started in self.seen.items() if pid in table
                 and table[pid][3] == started and not table[pid][2].startswith('Z')}
 
-    def look(self):
-        """Add what runs below the agent now. Returns ps's table, or None."""
-        table = process_table()
+    def look(self, give_way=False):
+        """Add what runs below the agent now. Returns ps's table, or None.
+        With give_way, a stop ends the look (process_table), which then
+        counts as never taken: the look the stop takes next, before
+        anything is stopped, takes its place."""
+        table = process_table(give_way)
+        if table == GAVE_WAY:
+            return None
         if table is None:
             self.unread = True
             return None
@@ -1501,17 +1524,9 @@ def note_stop(signum, _frame):
 
 
 class StatusStopped(BaseException):
-    """`status` was told to stop (stop_status). Like KeyboardInterrupt,
-    not an Exception, so no check's handler takes it for a failed line."""
-
-
-def stop_status(_signum, _frame):
-    """A stop during `status`, raised where it lands: status makes
-    nothing to take back, and child_run ends what it was asking. Later
-    stops are ignored while it ends; main() puts the handlers back."""
-    for sig in SIGNALS:
-        signal.signal(sig, signal.SIG_IGN)
-    raise StatusStopped()
+    """`status` was told to stop: raised by status itself between its
+    lines, once a stop is noted (note_stop). Like KeyboardInterrupt, not
+    an Exception, so no check's handler takes it for a failed line."""
 
 
 def stop_point():
@@ -1550,8 +1565,10 @@ def end_group(child, grace=0):
 
 def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
     """subprocess.run with the output kept and stdin closed (or given
-    input), for a step of a job's checks or set-up that can wait (on the
-    network, on an agent's own command, or on the guard). The child runs
+    input), for a step that can wait (on the network, on an agent's own
+    command, on the guard, or on ps while the agent runs) and must give
+    way to a stop: a job's checks and set-up, `status`'s questions, and a
+    look at what the agent runs (process_table). The child runs
     in a session of its own, so a terminal's Ctrl-C or hangup reaches the
     bridge alone, which notes it (note_stop) and ends the child itself,
     and says it was told to stop (review of 8048d42). The child is waited
@@ -1631,15 +1648,15 @@ def run(command, cwd, out, timeout_minutes):
                     break
                 except subprocess.TimeoutExpired:
                     pass
+                if time.monotonic() >= look_at:
+                    processes.look(give_way=True)  # a stop noted meanwhile ends it at once
+                    look_at = time.monotonic() + LOOKS[1]
                 if STOPS:  # one that came as the agent was started is read here too
                     code, interrupted = None, True
                     break
                 if time.monotonic() >= deadline:
                     code = None
                     break
-                if time.monotonic() >= look_at:
-                    processes.look()
-                    look_at = time.monotonic() + LOOKS[1]
         finally:
             # A stop that comes during the clean-up is noted like any other
             # (note_stop): nothing cuts it short.
@@ -2556,13 +2573,15 @@ def privacy_check(checkout, message, commits):
     message, author and committer, as git keeps them) and on message, for
     at most 15 minutes, ending it at once if the bridge is told to stop
     (STOPS). Returns its output and exit code (None if it could not run,
-    did not finish or was stopped)."""
+    did not finish or was stopped). It runs in a session of its own, so a
+    terminal's Ctrl-C reaches the bridge alone, and is ended with all it
+    started, never waiting on its output (end_group)."""
     try:
         process = subprocess.Popen([sys.executable, '-I', str(PRIVACY_CHECK), '--outgoing',
                                     '--commits', commits, '--text', '-', str(checkout)],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, cwd=str(checkout),
-                                   env=own_environment(checkout))
+                                   env=own_environment(checkout), start_new_session=True)
     except OSError as error:
         return f'the privacy check could not run: {type(error).__name__}\n', None
     deadline, pending = time.monotonic() + 900, message
@@ -2573,8 +2592,7 @@ def privacy_check(checkout, message, commits):
         except subprocess.TimeoutExpired:
             pending = None  # sent once; communicate keeps sending it
             if STOPS or time.monotonic() > deadline:
-                process.kill()
-                process.communicate()
+                end_group(process)
                 return ('the privacy check was stopped\n' if STOPS
                         else 'the privacy check did not finish in 15 minutes\n'), None
 
@@ -3471,10 +3489,17 @@ def status(_args):
     checked now. Prints as it goes; a check that fails says why and the
     rest still run."""
     def show(label, check):
+        # A stop is noted (note_stop), as in a job: a question under way
+        # ends at once with all it started (child_run's Stopped), and
+        # status ends there, with no line for it. Raised where it landed, a
+        # stop could come as a question had just been started and leave it
+        # running (Codex, on this pull request).
         try:
             text = check()
         except Stop as error:
             text = f'NOT READY: {error}'
+        if STOPS:  # noted during the check, which then ended at once: never a NOT READY line
+            raise StatusStopped()
         print(f'{label}: {text}', flush=True)
 
     def version(tool):
@@ -3607,6 +3632,8 @@ def status(_args):
     show('agy guard hook', agy_guard)
     show('agy project', agy_project_line)
     print('recent jobs:' + (''.join(f'\n  {line}' for line in recent_jobs()) or ' none'))
+    if STOPS:  # noted after the last check: a stopped status never ends as if it had not been
+        raise StatusStopped()
     return 0
 
 
@@ -3883,18 +3910,15 @@ def main(argv=None):
         return start_background(args, argv)
     handlers = {'codex-review': codex_review, 'codex': codex_job, 'agy': agy_job,
                 'status': status, 'jobs': jobs, 'result': result_command, 'wait': wait_command}
-    # For a job's whole run, from its first check to its done, a stop is
-    # noted, never raised where it lands (note_stop). `status` makes
-    # nothing, so a stop is raised where it lands and ends it at once,
-    # with what it was asking: each question runs in a session of its own
-    # (child_run), which a stop for the bridge alone never reaches (Codex,
-    # on this pull request). `jobs`, `result`, `wait` and a background
-    # job's launcher keep Python's own handling, so Ctrl-C ends them at
-    # once.
-    if args.kind in ('codex-review', 'codex', 'agy'):
+    # For a job's whole run, from its first check to its done, and for
+    # `status`, a stop is noted, never raised where it lands (note_stop):
+    # each step reads the note, and a question or check under way ends at
+    # once with all it started (child_run), which runs in a session of its
+    # own that a stop for the bridge alone never reaches (Codex, on this
+    # pull request). `jobs`, `result`, `wait` and a background job's
+    # launcher keep Python's own handling, so Ctrl-C ends them at once.
+    if args.kind in ('codex-review', 'codex', 'agy', 'status'):
         previous = {sig: signal.signal(sig, note_stop) for sig in SIGNALS}
-    elif args.kind == 'status':
-        previous = {sig: signal.signal(sig, stop_status) for sig in SIGNALS}
     else:
         previous = {}
     try:
