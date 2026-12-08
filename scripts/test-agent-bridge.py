@@ -1503,6 +1503,77 @@ class BridgeTests(unittest.TestCase):
         out = self.job_folder(result)
         self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
 
+    def test_a_git_that_cannot_start_after_the_agent_still_ends_the_job_with_done(self):
+        # Once the job is set up, a git that cannot even start (the system
+        # out of processes, here a stand-in) is read like a git that fails:
+        # the job still ends with done and says what could not be read,
+        # never a Python error (CodeRabbit's finding on unstage(), on #142,
+        # looked for wherever else it could happen).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        driver = self.driver('git-cannot-start', (
+            'import errno, subprocess\n'
+            'after = []  # from the job\'s listing on, after every step of its set-up\n'
+            'original_announce_job = bridge.announce_job\n'
+            'def announce_job(*args, **named):\n'
+            '    original_announce_job(*args, **named)\n'
+            '    after.append(True)\n'
+            'bridge.announce_job = announce_job\n'
+            'original_subprocess_run = subprocess.run\n'
+            'def subprocess_run(command, *args, **named):\n'
+            '    if after and command and command[0] == "git":\n'
+            '        raise OSError(errno.EAGAIN, "Resource temporarily unavailable (a stand-in)")\n'
+            '    return original_subprocess_run(command, *args, **named)\n'
+            'subprocess.run = subprocess_run\n'))
+        for agent, mode in (('codex', 'work'), ('agy', 'selfcommit')):
+            with self.subTest(agent):
+                result = self.drive(driver, agent, '--brief', str(self.brief), '--write',
+                                    '--branch', f'nogit-{agent}', env={'STUB_MODE': mode})
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                summary = self.summary(result)
+                self.assertFalse(summary['ok'])
+                self.assertIn('Resource temporarily unavailable (a stand-in)', summary['status'])
+                out = self.job_folder(result)
+                self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
+
+    def test_a_privacy_check_whose_git_settings_cannot_be_read_did_not_run(self):
+        # The privacy check runs with git's filters turned off, read from
+        # git first. When that read fails on agy's commits (here git cannot
+        # start), the check did not run: a privacy-check problem, with done
+        # written, never a Python error (found looking past CodeRabbit's
+        # finding on unstage(), on #142).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        driver = self.driver('privacy-settings-unread', (
+            'import errno, subprocess\n'
+            'inside = []\n'
+            'original_privacy_check = bridge.privacy_check\n'
+            'def privacy_check(*args, **named):\n'
+            '    inside.append(True)\n'
+            '    try:\n'
+            '        return original_privacy_check(*args, **named)\n'
+            '    finally:\n'
+            '        inside.pop()\n'
+            'bridge.privacy_check = privacy_check\n'
+            'original_subprocess_run = subprocess.run\n'
+            'def subprocess_run(command, *args, **named):\n'
+            '    if inside and command and command[0] == "git":\n'
+            '        raise OSError(errno.EAGAIN, "Resource temporarily unavailable (a stand-in)")\n'
+            '    return original_subprocess_run(command, *args, **named)\n'
+            'subprocess.run = subprocess_run\n'))
+        result = self.drive(driver, 'agy', '--brief', str(self.brief), '--write', '--branch',
+                            'settings-unread', env={'STUB_MODE': 'selfcommit'})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        summary = self.summary(result)
+        self.assertEqual((summary['outcome'], summary['privacy_check']),
+                         ('privacy-check', 'not run'))
+        out = self.job_folder(result)
+        self.assertIn("git's settings could not be read",
+                      (out / 'privacy-check-branch.txt').read_text())
+        self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
+
     def test_a_job_that_changes_more_files_than_one_command_can_name_is_committed(self):
         # The names go to git on its stdin: in its arguments, so many would
         # pass the system's limit on a command's length, and the bridge
@@ -1743,6 +1814,44 @@ class BridgeTests(unittest.TestCase):
         for case, (given, expected) in cases.items():
             with self.subTest(case):
                 self.assertEqual(bridge.due(*given), expected)
+
+    def test_the_wait_for_an_agent_does_what_due_says_and_bounds_its_looks(self):
+        # run() itself asks due() after each wait on the agent and acts on
+        # its answer, and gives each look the time left before the limit,
+        # so a slow ps never holds up the time-out (CodeRabbit, on #142).
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        folder = Path(tempfile.mkdtemp(dir=self.temp.name))
+        began, looks = [0.0], []
+
+        def table(give_way=False, within=10):  # a ps that takes 3 s unless cut short
+            if not give_way:
+                return {}
+            looks.append((time.monotonic() - began[0], within))
+            time.sleep(min(3, max(0.0, within)))
+            return bridge.GAVE_WAY if within < 3 else {}
+
+        bridge.process_table = table
+        bridge.LOOKS = (0.3, 1.5)
+        with self.subTest('a slow look gives way at the limit'):
+            out = Path(tempfile.mkdtemp(dir=folder))
+            began[0] = time.monotonic()
+            code, _seconds, interrupted = bridge.run(['sleep', '30'], folder, out, 1 / 60)
+            took = time.monotonic() - began[0]
+            self.assertEqual((code, interrupted), (None, False))
+            self.assertTrue(looks, 'no look was taken')
+            for at, within in looks:
+                self.assertLessEqual(at + within, 1.05, looks)
+            self.assertLess(took, 2, looks)
+        for answer, expected in (('time-out', (None, False)), ('stop', (None, True))):
+            with self.subTest(f'due says {answer}'):
+                bridge.due = lambda *_given, answer=answer: answer
+                out = Path(tempfile.mkdtemp(dir=folder))
+                began[0] = time.monotonic()
+                code, _seconds, interrupted = bridge.run(['sleep', '30'], folder, out, 1)
+                self.assertEqual((code, interrupted), expected)
+                self.assertLess(time.monotonic() - began[0], 2)
 
     def test_a_look_cut_short_by_the_time_limit_counts_as_never_taken(self):
         # A look while the agent runs ends by the job's time limit: a ps
@@ -2959,6 +3068,66 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(summary['commits'], [])
         self.assertEqual(self.staged(folder), b'')
         self.assertIn('?? docs/new.md', summary['changed_files'])
+
+    def test_a_stop_in_the_instant_before_the_branch_moves_still_commits(self):
+        # The instant docs/DECISIONS.md names: a stop noted after the
+        # bridge's last look for one, as git moves the branch, still
+        # commits the checked commit, and the job ends stopped, saying so
+        # without calling the work uncommitted (cubic, on #142). The driver
+        # sends the stop as the update-ref starts, after that last look.
+        import signal
+        patch = ('original_git = bridge.git\n'
+                 'def git(folder, *args, **named):\n'
+                 '    if args[:1] == ("update-ref",):\n'
+                 f'        os.kill(os.getpid(), {int(signal.SIGTERM)})\n'
+                 '    return original_git(folder, *args, **named)\n'
+                 'bridge.git = git\n')
+        self.install_codex_hook()
+        result = self.drive(self.driver('stop-as-the-branch-moves', patch), 'codex',
+                            '--brief', str(self.brief), '--write', '--branch', 'instant-stop',
+                            env={'STUB_MODE': 'work'})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertNotIn('Traceback', result.stderr)
+        out = self.job_folder(result)
+        summary = json.loads((out / 'summary.json').read_text())
+        self.assertEqual(summary['outcome'], 'stopped')
+        self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
+        self.assertTrue(summary['status'].startswith('stopped: the bridge was told to stop after '
+                                                     'Codex ended'), summary['status'])
+        self.assertNotIn('uncommitted', summary['status'])
+        self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
+        self.assertEqual(len(summary['commits']), 1)
+        folder = self.home / 'code' / 'brickson-codex-instant-stop'
+        self.assertNotEqual(self.git_out(folder, 'rev-parse', 'HEAD'),
+                            self.git_out(self.owner, 'rev-parse', 'origin/main'))
+
+    def test_a_stop_as_the_job_is_listed_ends_the_listed_job_stopped(self):
+        # The cutoff docs/DECISIONS.md names: a stop noted after the last
+        # look for one before the job is listed ends the listed job stopped
+        # (exit 1, done written, the agent never started), and is not taken
+        # back (CodeRabbit, on #142). The driver sends the stop as the job
+        # is listed.
+        import signal
+        patch = ('original_note_job = bridge.note_job\n'
+                 'def note_job(*args, **named):\n'
+                 f'    os.kill(os.getpid(), {int(signal.SIGTERM)})\n'
+                 '    return original_note_job(*args, **named)\n'
+                 'bridge.note_job = note_job\n')
+        self.install_codex_hook()
+        result = self.drive(self.driver('stop-as-it-is-listed', patch), 'codex',
+                            '--brief', str(self.brief), '--write', '--branch', 'listed-stop',
+                            env={'STUB_MODE': 'work'})
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertNotIn('Traceback', result.stderr)
+        out = self.job_folder(result)
+        summary = json.loads((out / 'summary.json').read_text())
+        self.assertEqual(summary['outcome'], 'stopped')
+        self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
+        self.assertTrue(summary['status'].startswith('stopped: the bridge was told to stop before '
+                                                     'the agent started'), summary['status'])
+        self.assertEqual(summary['commits'], [])
+        self.assertTrue((self.home / 'code' / 'brickson-codex-listed-stop').is_dir())
+        self.assertIn(str(out), self.bridge('jobs').stdout)
 
     def test_a_bytecode_cache_left_beside_the_guards_code_is_removed(self):
         # guard.py loads scripts/privacy-check.py through Python's loader,

@@ -291,11 +291,16 @@ def filters_off(folder, env):
     command git reads and writes the contents as they are, and a filter
     that is no longer required cannot fail. `git config` ends 1 when no
     filter is set; any other failure stops the job, because taken as "no
-    filters" it would turn none off."""
-    found = subprocess.run(['git', '-C', str(folder), 'config', '-z', '--name-only',
-                            '--get-regexp', r'^filter\.'],
-                           capture_output=True, stdin=subprocess.DEVNULL, env=env,
-                           start_new_session=True)
+    filters" it would turn none off, and so does a git that cannot start
+    (CodeRabbit, on #142)."""
+    try:
+        found = subprocess.run(['git', '-C', str(folder), 'config', '-z', '--name-only',
+                                '--get-regexp', r'^filter\.'],
+                               capture_output=True, stdin=subprocess.DEVNULL, env=env,
+                               start_new_session=True)
+    except OSError as error:
+        raise Stop(f'could not read which git filters to turn off in {folder}: git could not '
+                   f'start ({error})') from error
     if found.returncode not in (0, 1):
         error = found.stderr.decode('utf-8', 'replace').strip()
         raise Stop(f'could not read which git filters to turn off in {folder}: {error}')
@@ -342,17 +347,23 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=
     it, and never git as it makes a job's branch or worktree or takes them
     back (Codex, on this pull request). environment, when given, is what
     own_environment(folder) made for this very call, for a caller that
-    looks for a stop once it is made."""
+    looks for a stop once it is made. A git that cannot even start (the
+    system out of processes, say) stops like one that fails, so every
+    caller that reads a failed git reads it too, never a Python error
+    (CodeRabbit, on #142)."""
     command = ['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
                '-C', str(folder), *args]
     if environment is None:
         environment = own_environment(folder)
-    if stoppable:
-        result = child_run(command, text=not raw, env=environment)
-    else:
-        stdin = {'input': input} if input is not None else {'stdin': subprocess.DEVNULL}
-        result = subprocess.run(command, capture_output=True, text=not raw,
-                                env=environment, start_new_session=True, **stdin)
+    try:
+        if stoppable:
+            result = child_run(command, text=not raw, env=environment)
+        else:
+            stdin = {'input': input} if input is not None else {'stdin': subprocess.DEVNULL}
+            result = subprocess.run(command, capture_output=True, text=not raw,
+                                    env=environment, start_new_session=True, **stdin)
+    except OSError as error:
+        raise Stop(f'git {" ".join(args)} could not start in {folder}: {error}') from error
     if check and result.returncode != 0:
         error = result.stderr.decode('utf-8', 'replace') if raw else result.stderr
         raise Stop(f'git {" ".join(args)} failed in {folder}: {error.strip()}')
@@ -2645,6 +2656,8 @@ def privacy_check(checkout, message, commits):
                                    env=own_environment(checkout), start_new_session=True)
     except OSError as error:
         return f'the privacy check could not run: {type(error).__name__}\n', None
+    except Stop:  # git's filters could not be read (filters_off)
+        return 'the privacy check could not run: git\'s settings could not be read\n', None
     deadline, pending = time.monotonic() + 900, message
     while True:
         try:
