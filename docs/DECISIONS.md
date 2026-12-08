@@ -8628,10 +8628,14 @@ it.
   and says it was told to stop, over sharing the bridge's group, where
   Ctrl-C ended it first and the bridge reported the guard broken or the
   fetch failed; a fetch can then never ask for a password at the
-  terminal, which the bridge already turns off for https. A job
-  once listed ends `stopped` with `done` however many stops come,
-  including one after its agent ended, which now ends Codex jobs
-  `stopped` as it did agy's. Chose this over raising an exception from
+  terminal, which the bridge already turns off for https. A stop
+  noted as such a step's command ends still ends what it left in its
+  group, and one noted up to the moment the agent is started means it
+  never starts. A job once listed ends `stopped` with `done` however
+  many stops come, including one after its agent ended, up to the
+  moment its verdict is chosen, which now ends Codex jobs `stopped` as
+  it did agy's. `status`, which makes nothing, ends at once when
+  stopped, with the questions it was asking. Chose this over raising an exception from
   the signal handler, because one raised where a signal lands can come
   between any two steps: inside a take-back, or while the agent is
   being started, which left a branch behind, a Python error with no

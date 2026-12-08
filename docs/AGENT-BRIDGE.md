@@ -27,7 +27,9 @@ holds agy's folder, the `agy folder` and `agy guard hook` lines say so
 instead of reading it: what a job has changed there is its own until it
 ends. (Only whether the folder is agy's clone is asked of git first; a
 folder that is not is reported, never held, and its guard never run.)
-Run `status` before handing off a job: a job that would fail on
+Stopped (Ctrl-C, TERM or a hangup), `status` ends at once, and so do
+the questions it was asking. Run `status` before handing off a job: a
+job that would fail on
 one of these is refused before it starts anyway (exit 2), with the same
 reason, before any folder or branch exists (a Codex write job asks its
 guard and has Codex run its hook only in its own checkout, once that is
@@ -204,8 +206,8 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
 - From then on, a stop ends the job `stopped`, with `done`, however
   many stops come: a stop before the agent starts means it never starts
   (`bridge_commit` says so); one while it runs stops the agent and what
-  it started; one after it ended still ends the job `stopped`, and
-  nothing more is committed.
+  it started; one after it ended, until the bridge chooses the job's
+  verdict, still ends the job `stopped`, and nothing more is committed.
 - For anything longer than a few minutes, add `--background`: it prints
   the job folder once the job is set up (or why it was refused) and the
   job runs detached, so it keeps going if the thread's session stops (a

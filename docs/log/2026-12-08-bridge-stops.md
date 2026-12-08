@@ -1,6 +1,6 @@
 # The bridge stops cleanly, and checks agy's adapter
 
-*2026-12-08. Pull request #PR (`claude/project-thread-mfxcz1`). A Claude
+*2026-12-08. This pull request (`claude/project-thread-mfxcz1`). A Claude
 Code thread on the owner's Mac, after #140 merged.*
 
 ## What changed and why
@@ -32,6 +32,14 @@ last round that were left for a pull request of their own
   bounded it. A terminal's Ctrl-C now reaches only the bridge, which says
   it was told to stop, never that the guard may be broken. (Found by a
   second look at the stop work before this pull request opened.)
+- **Codex's review of this branch** found four more places a stop could
+  slip by, each fixed with a test that failed first: a stop noted as a
+  check's command ended left what it started in its group running; one
+  noted while the agent's environment was made still started the agent;
+  one noted while the bridge read the checkout at the end was missed, so
+  the job ended `finished`; and a stopped `status` left the question it
+  was asking running, with no time limit, now that questions run in
+  sessions of their own.
 - **A helper a command starts as it is stopped is found.** The bridge
   follows each process group it saw one reading past its last member it
   saw, so a helper started in a TERM trap is found by its group even when
@@ -57,8 +65,8 @@ last round that were left for a pull request of their own
   written before the commit, or more changed files than one command can
   name, is a refusal or a commit, never a Python error.
 - **The suite's waits.** Tests that slept a fixed time now wait for what
-  they wait on, so the bridge's tests take a little less time than
-  before with sixteen new tests in.
+  they wait on, so the bridge's tests take about as long as before
+  with nineteen new tests in.
 
 ## Commits
 
@@ -69,15 +77,22 @@ last round that were left for a pull request of their own
 - `77e8053` Break Codex's hook settings, not its adapter, in status's test
 - `d973298` End a stopped or timed-out check with all it started
 - `c674b27` Keep a cited log's path on one line in the bridge's comments
-- the records (this file, docs/HANDOFF.md, docs/DECISIONS.md and its index, docs/AGENT-BRIDGE.md)
+- `26ae08e` Act on a stop wherever Codex's review found one slip by
+- `fb23e29` and the last commit: the records (this file, docs/HANDOFF.md,
+  docs/DECISIONS.md and its index, docs/AGENT-BRIDGE.md), and a
+  correction to one sentence of
+  [`2026-12-07-bridge-every-time.md`](2026-12-07-bridge-every-time.md),
+  which described one of the four gaps loosely
 
 ## Verified
 
 On the owner's Mac, with the Python CI uses for the bridge's tests
 (`/usr/bin/python3`, 3.9):
 
-- `scripts/test-agent-bridge.py`: 159 tests pass, 365.6 s for the whole
-  file, against 372.5 s for the 143 tests before this change.
+- `scripts/test-agent-bridge.py`: 162 tests pass, 376.7 s for the whole
+  file on the last code with nothing else running, against 372.5 s for
+  the 143 tests before this change; whole runs of the file on this Mac
+  during this work took between 365.6 s and 387.8 s.
 - Each new or changed test fails on the code before its fix: the stop
   tests on `5e0dec2`; the guard question took 25 s to give way to a stop;
   the next agy job ran after an adapter rewrite whose put-back failed;
@@ -85,17 +100,27 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   Ctrl-C at the terminal was reported as a broken guard, the hook check
   hid what it may have left running, and a question's 1 s limit took
   30 s; the group test fails with its one-reading limit removed, and the
-  spawn tests with `stop_group` reaching only the group's leader.
+  spawn tests with `stop_group` reaching only the group's leader. On
+  `fb23e29`, each test for Codex's four findings failed: the helper
+  outlived the stop, agy started, the job ended `finished` (exit 0), and
+  `status` died from the hangup and from TERM (exit -1 and -15) with
+  its question still running.
+- `codex review` of the branch against `origin/main`, through the
+  bridge, on `fb23e29`: the four findings above, all fixed.
 - Real runs from a worktree of this branch at `d973298`:
   - `status`: every line ready.
   - Ctrl-C to the bridge's process group, and TERM to the bridge, the
     moment a real `git fetch`'s https helper ran in a Codex write job's
     set-up: exit 2 within 0.12 s, "told to stop before the job started",
     nothing it started still running, no worktree or branch made.
-  - TERM while the job's new checkout's guard was asked, five times: exit
-    2 within 0.16 s, the worktree and branch taken back, nothing left
-    running (the adapter and the guard it started had a group of their
-    own each time it was seen running).
+  - TERM while the job's new checkout's guard was asked, six times on
+    `d973298` and once on `26ae08e`: exit 2 within 0.16 s each time,
+    nothing left running, and no worktree or branch left afterwards. In
+    six of the seven, `ps` showed the adapter, and the guard it started,
+    in a group of their own; in the first, it showed two adapter
+    processes in the bridge's group as their questions ended, which a
+    probe of forty such children never showed again (taken to be how
+    `ps` reports a process that is ending).
   - A Codex read job in the background, and a second one started at once
     in the same worktree: the second was refused as busy at once; the
     first passed Codex's hook check (its settings had changed since last
@@ -103,8 +128,11 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   - A Codex write job and an agy write job each committed one scratch
     file and nothing else; their branches were removed after. In the agy
     job, a terminal command writing to `~/.codex/hooks` was refused by
-    agy's sandbox ("Operation not permitted"), and the folder held only
-    the adapter before and after.
+    agy's sandbox ("Operation not permitted"), and `ls` showed the
+    folder holding only the adapter before and after the job.
+  - On `26ae08e`, `status` and the fetch and guard stops again, and TERM
+    to `status` while it asked the guard: exit 2, "status was told to
+    stop", within 0.01 s, with the question ended.
 
 ## Not verified
 
@@ -117,6 +145,11 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   its own it can no longer ask at the terminal (both remotes here are
   https, where the bridge already turns prompts off).
 - Python versions other than 3.9 for the bridge's tests.
+- A stop in the instant between the bridge's last check and the call
+  that starts the agent: the agent then starts and is stopped within a
+  fifth of a second (the tests stop it one step later). A stop after
+  the job's verdict is chosen, as `summary.json` and `done` are
+  written, leaves the verdict as it was.
 
 ## Follow-ups
 

@@ -1978,8 +1978,9 @@ settings, date) and summarise it here.
   could not read the process list, ends `left-running` and nothing is
   committed; a stop is acted on only where the bridge can do so cleanly,
   so one during set-up takes the job back, and one once the job is
-  listed ends it `stopped` with `done`, whenever it comes
-  ([record](log/2026-12-08-bridge-stops.md)). The other
+  listed ends it `stopped` with `done`, whenever it comes before the
+  job's verdict is chosen ([record](log/2026-12-08-bridge-stops.md)).
+  The other
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
