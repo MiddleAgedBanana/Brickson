@@ -29,7 +29,8 @@ documents that told agents about them:
   SonarQube Cloud's configuration deletes them.
 - docs/DECISIONS-INDEX.md: the new decision's line, and *SonarQube
   Cloud's alerts*' line rewritten to match.
-- docs/HANDOFF.md: the code scanning and reviewer paragraphs.
+- docs/HANDOFF.md: the code scanning and reviewer paragraphs, and the
+  state paragraph at the top, which still read as of 2026-11-26.
 - README.md: the sentence saying SonarQube Cloud analyses every pull
   request.
 
@@ -40,13 +41,22 @@ left as written: they say what happened then.
 
 ## Commits
 
-The commits of this pull request, from `a40b99f` (`main` after #140).
+- `da4796a` Record that SonarQube Cloud and Graphify are removed.
+- `506e300` Keep checking what either removed app still posts.
+- `023de6a` Give the ten open alerts a verdict before they go.
+- The commit that adds this line: answer cubic's review (the handoff's
+  state paragraph, the reviewer sentence, this record's search claim
+  and this list).
 
 ## Verified
 
 - The search: `git grep -n -i -I -E 'sonar|graphify'` over the whole
-  tree, before and after the change; what remains is history or the
-  kept section title.
+  tree, before and after the change. No settings file, script, workflow
+  step or other setting for either tool remains; the matches left are
+  dated history, the kept section title and the documents this pull
+  request writes (the new decision, the handoff's pointers to it, this
+  record), and code comments that credit the tools or cite *SonarQube
+  Cloud's alerts*.
 - The `main` ruleset, read through GitHub's API: required checks
   "Unit tests" and "UI tests", code scanning results from CodeQL only,
   conversations resolved. No classic branch protection. Neither tool
@@ -81,6 +91,3 @@ The commits of this pull request, from `a40b99f` (`main` after #140).
 
 - The owner: the three steps in docs/DECISIONS.md, *SonarQube Cloud and
   Graphify removed*.
-- `docs/HANDOFF.md`'s state line at the top still reads as of
-  2026-11-26; the repository-wide cleanup the owner asked for brings it
-  up to date.
