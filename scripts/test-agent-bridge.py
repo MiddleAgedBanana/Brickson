@@ -1941,6 +1941,54 @@ class BridgeTests(unittest.TestCase):
                         pass
                     child.wait()
 
+    def test_a_group_seen_gone_is_never_sent_kill(self):
+        # Once its command is reaped and nothing of its group is left, the
+        # group's number may be given to another group: end_group sends it
+        # nothing more (Codex's review of this round, on #142).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        sent, killpg = [], os.killpg
+
+        def recorded(group, sig):
+            sent.append(sig)
+            return killpg(group, sig)
+
+        bridge.os.killpg = recorded
+        try:
+            for grace in (0, 1):
+                with self.subTest(grace=grace):
+                    child = subprocess.Popen(['true'], start_new_session=True)
+                    child.wait()
+                    sent.clear()
+                    bridge.end_group(child, grace=grace)
+                    self.assertNotIn(signal.SIGKILL, sent)
+        finally:
+            bridge.os.killpg = killpg
+
+    def test_an_agent_that_ends_during_a_look_has_ended_not_timed_out(self):
+        # An agent that ends while a slow look runs into the time limit has
+        # ended: its exit is read before the time-out is (Codex's review of
+        # this round, on #142).
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+
+        def table(give_way=False, within=10):  # a ps that lasts until the limit
+            if give_way:
+                time.sleep(max(0.0, within))
+                return bridge.GAVE_WAY
+            return {}
+
+        bridge.process_table = table
+        bridge.LOOKS = (0.3, 1.5)
+        folder = Path(tempfile.mkdtemp(dir=self.temp.name))
+        out = Path(tempfile.mkdtemp(dir=folder))
+        code, _seconds, interrupted = bridge.run(['sh', '-c', 'sleep 0.45; exit 0'], folder, out,
+                                                 1.2 / 60)
+        self.assertEqual((code, interrupted), (0, False))
+
     def test_a_command_is_called_stopped_only_once_it_is_seen_to_end(self):
         # A command still there after TERM gets KILL even when one reading of
         # ps fails, and the summary says a command was stopped only once a
@@ -3707,6 +3755,29 @@ class BridgeTests(unittest.TestCase):
                 os.kill(pid, signal.SIGKILL)
             except OSError:
                 pass
+
+    def test_a_stop_as_a_check_ends_gives_what_it_left_the_grace(self):
+        # What a check's command left in its group when a stop came as the
+        # command ended gets TERM and the grace, as when the check is still
+        # running, never KILL at once: a helper's TERM trap finishes
+        # (Codex's review of this round, on #142).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        folder = Path(tempfile.mkdtemp(dir=self.temp.name))
+        ready, marker = folder / 'ready', folder / 'marker'
+        previous = signal.signal(signal.SIGTERM, bridge.note_stop)
+        try:
+            with self.assertRaises(bridge.Stopped):
+                bridge.child_run(['sh', '-c', f"(trap \"sleep 1; touch '{marker}'; exit 0\" TERM; "
+                                              f"exec >/dev/null 2>&1; touch '{ready}'; "
+                                              "while :; do sleep 0.1; done) & "
+                                              f"while [ ! -f '{ready}' ]; do sleep 0.01; done; "
+                                              "kill -TERM $PPID; exit 0"])
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+        self.assertTrue(marker.exists(), 'the helper got KILL before its TERM trap finished')
 
     def test_a_stopped_status_ends_what_it_was_asking(self):
         # status asks the guard and each agent in a session of its own. A

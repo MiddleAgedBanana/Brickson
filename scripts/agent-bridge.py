@@ -1590,17 +1590,24 @@ def end_group(child, grace=0):
     grace), then reap the child. It never waits on the child's output,
     which a helper the child started can hold open (git's https remote,
     say): waiting on it waited for the helper (review of 8048d42). The
-    group is sent KILL even after the child has ended, for a helper that
+    group is signalled even after the child has ended, for a helper that
     outlived it: while any of the group runs, its number stays the group's
-    own. A helper still cleaning up after TERM when the child has ended
-    gets the rest of the grace too, never KILL the moment the child is
-    reaped (CodeRabbit, on #142)."""
-    if grace:
-        deadline = time.monotonic() + grace
+    own. Once the child is reaped and nothing of the group is left, the
+    number may be given to another group, so it is sent nothing more
+    (Codex, on #142). A helper still cleaning up after TERM when the child
+    has ended gets the rest of the grace too, never KILL the moment the
+    child is reaped (CodeRabbit, on #142)."""
+    def send(sig):
+        if child.returncode is not None and not group_left(child.pid):
+            return  # reaped, and its group gone: the number is no longer its own
         try:
-            os.killpg(child.pid, signal.SIGTERM)
+            os.killpg(child.pid, sig)
         except OSError:  # the whole group has ended
             pass
+
+    if grace:
+        deadline = time.monotonic() + grace
+        send(signal.SIGTERM)
         try:
             child.wait(timeout=grace)
         except subprocess.TimeoutExpired:
@@ -1608,10 +1615,7 @@ def end_group(child, grace=0):
         while (child.returncode is not None and group_left(child.pid)
                and time.monotonic() < deadline):
             time.sleep(min(STOP_SLICE / 4, max(0, deadline - time.monotonic())))
-    try:
-        os.killpg(child.pid, signal.SIGKILL)
-    except OSError:
-        pass
+    send(signal.SIGKILL)
     child.wait()
 
 
@@ -1627,8 +1631,9 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
     on in slices of STOP_SLICE seconds: a stop noted meanwhile ends it and
     its group (end_group: TERM, then KILL after 5 seconds) and the job
     (Stopped) at once, even when the child ended in the same slice, when
-    what it left in its group is ended all the same (Codex, on this pull
-    request). Past timeout the group is killed and
+    what it left in its group is ended all the same, with the same TERM
+    and grace (Codex, on this pull request). Past timeout the group is
+    killed and
     subprocess.TimeoutExpired raised, as subprocess.run does."""
     stop_point()
     deadline = None if timeout is None else time.monotonic() + timeout
@@ -1644,7 +1649,7 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
                     out, err = child.communicate(pending,
                                                  timeout=max(0.0, min(STOP_SLICE, left)))
                     if STOPS:  # noted as the child ended: what it left in its group ends too
-                        end_group(child)
+                        end_group(child, grace=5)
                         stop_point()
                     return subprocess.CompletedProcess(command, child.returncode, out, err)
                 except subprocess.TimeoutExpired:
@@ -1721,6 +1726,9 @@ def run(command, cwd, out, timeout_minutes):
                     # time limit; either is read right after it.
                     processes.look(give_way=True, within=deadline - time.monotonic())
                     look_at = time.monotonic() + LOOKS[1]
+                    code = process.poll()  # ended during the look: it ended, never timed out
+                    if code is not None:
+                        break
                     step = due(bool(STOPS), time.monotonic(), look_at, deadline)
                 if step == 'stop':
                     code, interrupted = None, True
