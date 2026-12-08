@@ -1066,7 +1066,9 @@ def announce_job(folder, agent, kind):
     printed (CodeRabbit, on #140). One whose folder cannot be printed (its
     output closed) is listed already: it is taken back like any other, and
     `jobs` lists it as one whose folder is gone (review of #140 before its
-    last push)."""
+    last push), unless the bridge was told to stop by then, as a hangup
+    that closes the terminal tells it: then it ends `stopped` with `done`,
+    as every job told to stop once listed does (Codex, on #142)."""
     # The last point a stop takes the job back: once the job is listed, it
     # ends with done whenever a stop comes (run()).
     stop_point()
@@ -1083,6 +1085,8 @@ def announce_job(folder, agent, kind):
         # Python's error, not its own (Python's documentation, the signal
         # module's "Note on SIGPIPE"; review of #140 before its last push).
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        if STOPS:  # past the cutoff: the stop, not the closed output, ends the job
+            return
         raise
 
 
@@ -1338,12 +1342,14 @@ class AgentProcesses:
     them, each kept with its start time. Codex runs each command in a
     session of its own, which stopping the agent's group never reaches, and
     once the agent ends such a command belongs to launchd (2026-12-07): it
-    is found only by having been seen. A group is followed for one reading
-    after the last process seen in it ends, so a helper a command starts as
-    it ends (in a TERM trap, say) is found there; never longer, since by
-    then the group's number can belong to someone else's new group. A
-    command started and moved to a group of its own between two looks,
-    after its parent ended, is still missed."""
+    is found only by having been seen. A group is followed from every
+    process seen in it that ps still lists, including one that has ended
+    and is not yet reaped, which still holds the group's number (Codex, on
+    #142), and for one reading after the last of them is gone, so a helper
+    a command starts as it ends (in a TERM trap, say) is found there; never
+    longer, since by then the group's number can belong to someone else's
+    new group. A command started and moved to a group of its own between
+    two looks, after its parent ended, is still missed."""
 
     def __init__(self, root):
         self.root = root
@@ -1354,17 +1360,24 @@ class AgentProcesses:
         self.readings = 0  # the readings of ps taken
         # Each group a process seen ran in: its leader's start time (None
         # when the leader had already ended), and the last reading that
-        # saw a process seen running in it.
+        # saw a process seen in it (running, or ended and not yet reaped).
         self.groups = {}
         # Whether something the agent started may still run after stop():
         # a process named as still running, or a reading of ps that failed.
         self.may_still_run = False
 
-    def live(self, table):
-        """The processes seen that still run: same pid, same start time,
-        and not ended (a zombie)."""
+    def present(self, table):
+        """The processes seen that ps still lists: same pid and same start
+        time, running or ended and not yet reaped (a zombie). A zombie
+        still holds its group's number, so its group is followed from it;
+        only live() ones are ever signalled."""
         return {pid for pid, started in self.seen.items() if pid in table
-                and table[pid][3] == started and not table[pid][2].startswith('Z')}
+                and table[pid][3] == started}
+
+    def live(self, table):
+        """The processes seen that still run: present, and not ended (a
+        zombie)."""
+        return {pid for pid in self.present(table) if not table[pid][2].startswith('Z')}
 
     def look(self, give_way=False, within=10):
         """Add what runs below the agent now. Returns ps's table, or None.
@@ -1392,14 +1405,17 @@ class AgentProcesses:
         # pull request).
         while True:
             live = self.live(table)
-            for pid in live:
+            # A command that ended before any reading saw it running still
+            # leads to its group, and so to a helper it left there (Codex,
+            # on #142).
+            for pid in self.present(table):
                 group = table[pid][1]
                 if group not in self.own_groups and group not in (0, 1):
                     leader = self.groups.get(group,
                                              (table[group][3] if group in table else None,))[0]
                     self.groups[group] = (leader, self.readings)
             # A group whose leader is gone, or still the one seen, and whose
-            # processes were seen running at this reading or the one before.
+            # processes were seen at this reading or the one before.
             groups = {group for group, (leader, last) in self.groups.items()
                       if last >= self.readings - 1
                       and (group not in table if leader is None
@@ -1593,12 +1609,19 @@ def end_group(child, grace=0):
     group is signalled even after the child has ended, for a helper that
     outlived it: while any of the group runs, its number stays the group's
     own. Once the child is reaped and nothing of the group is left, the
-    number may be given to another group, so it is sent nothing more
-    (Codex, on #142). A helper still cleaning up after TERM when the child
+    number may be given to another group, so once it is seen gone it is
+    never asked about or sent anything again (Codex, on #142). A helper still cleaning up after TERM when the child
     has ended gets the rest of the grace too, never KILL the moment the
     child is reaped (CodeRabbit, on #142)."""
+    gone = False  # once seen gone, never asked about or signalled again
+
+    def seen_gone():
+        nonlocal gone
+        gone = gone or (child.returncode is not None and not group_left(child.pid))
+        return gone
+
     def send(sig):
-        if child.returncode is not None and not group_left(child.pid):
+        if seen_gone():
             return  # reaped, and its group gone: the number is no longer its own
         try:
             os.killpg(child.pid, sig)
@@ -1612,7 +1635,7 @@ def end_group(child, grace=0):
             child.wait(timeout=grace)
         except subprocess.TimeoutExpired:
             pass
-        while (child.returncode is not None and group_left(child.pid)
+        while (child.returncode is not None and not seen_gone()
                and time.monotonic() < deadline):
             time.sleep(min(STOP_SLICE / 4, max(0, deadline - time.monotonic())))
     send(signal.SIGKILL)

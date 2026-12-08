@@ -1951,9 +1951,9 @@ class BridgeTests(unittest.TestCase):
         spec.loader.exec_module(bridge)
         sent, killpg = [], os.killpg
 
-        def recorded(group, sig):
+        def recorded(group, sig):  # asks for real, signals never
             sent.append(sig)
-            return killpg(group, sig)
+            return killpg(group, sig) if sig == 0 else None
 
         bridge.os.killpg = recorded
         try:
@@ -1966,6 +1966,27 @@ class BridgeTests(unittest.TestCase):
                     self.assertNotIn(signal.SIGKILL, sent)
         finally:
             bridge.os.killpg = killpg
+
+    def test_a_group_seen_gone_during_the_grace_is_sent_nothing_more(self):
+        # Once a group is seen gone, its number may be given to another
+        # group at once: end_group never asks about it again, let alone
+        # signals it (Codex's second review of this round, on #142). The
+        # stand-in says the group is there, then gone, then there again, as
+        # a number given to a new group would be.
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        answers, sent, killpg = iter([True, False, True, True, True]), [], os.killpg
+        bridge.group_left = lambda _group: next(answers)
+        bridge.os.killpg = lambda _group, sig: sent.append(sig)
+        try:
+            child = subprocess.Popen(['true'], start_new_session=True)
+            child.wait()
+            bridge.end_group(child, grace=1)
+        finally:
+            bridge.os.killpg = killpg
+        self.assertEqual(sent, [signal.SIGTERM])
 
     def test_an_agent_that_ends_during_a_look_has_ended_not_timed_out(self):
         # An agent that ends while a slow look runs into the time limit has
@@ -2102,6 +2123,42 @@ class BridgeTests(unittest.TestCase):
         self.assertNotIn('still ran', note)
         self.assertIn('could not read the process list', note)
         self.assertTrue(processes.may_still_run)
+
+    def test_a_group_found_through_a_command_that_has_ended_is_followed(self):
+        # A command can end before the first reading that sees it, leaving
+        # a helper in its group; ps still shows the command, ended and not
+        # yet reaped. Its group is followed from it, so the helper is seen
+        # and stopped, and the ended command is never signalled (Codex's
+        # second review of this round, on #142).
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        root, ended = (1, 500, 'S', 'T0', 'codex'), (500, 600, 'Z', 'T1', 'sh')
+        helping = {500: root, 600: ended, 700: (1, 600, 'S', 'T2', 'helper')}
+        gone = {500: root, 600: ended}
+        # The look in run(), the look before TERM, then the helper is gone.
+        tables, readings = [helping, helping, gone], []
+
+        def table(_give_way=False, _within=10):
+            readings.append(None)
+            return dict(tables[min(len(readings), len(tables)) - 1])
+
+        sent, kill, sleep = [], os.kill, bridge.time.sleep
+        os.kill = lambda pid, sig: sent.append((pid, sig))
+        bridge.time.sleep = lambda seconds: None
+        bridge.process_table = table
+        try:
+            processes = bridge.AgentProcesses(500)
+            processes.look()
+            self.assertIn(700, processes.seen)
+            note = processes.stop(grace=2)
+        finally:
+            os.kill = kill
+            bridge.time.sleep = sleep
+        self.assertEqual(sent, [(700, signal.SIGTERM)])
+        self.assertIn('and were stopped: helper', note)
+        self.assertFalse(processes.may_still_run)
 
     def test_a_command_that_outlives_kill_is_not_signalled_again_and_again(self):
         # The late KILL passes are for what no signal has reached: a command
@@ -3176,6 +3233,41 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(summary['commits'], [])
         self.assertTrue((self.home / 'code' / 'brickson-codex-listed-stop').is_dir())
         self.assertIn(str(out), self.bridge('jobs').stdout)
+
+    def test_a_hangup_as_the_job_is_listed_still_ends_it_stopped(self):
+        # A hangup closes the terminal: the stop is noted as the job is
+        # listed, and printing its folder then fails. The listed job ends
+        # stopped with done, as any job told to stop once listed does,
+        # never taken back (Codex's second review of this round, on #142).
+        import signal
+        patch = ('original_note_job = bridge.note_job\n'
+                 'def note_job(*args, **named):\n'
+                 f'    os.kill(os.getpid(), {int(signal.SIGHUP)})\n'
+                 '    return original_note_job(*args, **named)\n'
+                 'bridge.note_job = note_job\n')
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        self.install_codex_hook()
+        driver = self.driver('hangup-as-it-is-listed', patch)
+        brief = ('--brief', str(self.brief))
+        listed = self.home / '.cache' / 'brickson-agent-bridge' / 'jobs.jsonl'
+        # A real hangup closes the errors' output too: the last case.
+        for case, args, closed in (
+                ('a Codex write job', ('codex', *brief, '--write', '--branch', 'hangup'), True),
+                ('an agy read-only job', ('agy', *brief), True),
+                ('a review', ('codex-review', '--base', 'origin/main'), True),
+                ('a Codex write job with both outputs closed',
+                 ('codex', *brief, '--write', '--branch', 'hangupboth'), 'both')):
+            with self.subTest(case):
+                result = self.drive(driver, *args, env={'STUB_MODE': 'work'}, closed_output=closed)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                if closed is True:
+                    self.assertNotIn('Traceback', result.stderr)
+                out = Path(json.loads(listed.read_text().splitlines()[-1])['folder'])
+                summary = json.loads((out / 'summary.json').read_text())
+                self.assertEqual(summary['outcome'], 'stopped')
+                self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
+        self.assertEqual(self.calls(), [])
 
     def test_a_bytecode_cache_left_beside_the_guards_code_is_removed(self):
         # guard.py loads scripts/privacy-check.py through Python's loader,
