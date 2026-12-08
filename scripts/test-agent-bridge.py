@@ -289,6 +289,10 @@ if 'unhook' in mode:
     elif how == 'folder':  # a folder where the file was, which cannot be put back
         os.remove(hooks)
         os.makedirs(os.path.join(hooks, 'inside'))
+    elif how == 'rewrite':  # the adapter changed where no question looks, then kept as it is
+        with open(adapter, 'a') as file:
+            file.write('# changed by the job\n')
+        os.chmod(os.path.dirname(adapter), 0o555)
 if 'nested' in mode:  # a repository inside the job's, whose own settings run a command
     import subprocess
     os.makedirs('sub')
@@ -1298,6 +1302,50 @@ class BridgeTests(unittest.TestCase):
         refused = self.bridge('agy', '--brief', str(self.brief))
         self.assertEqual(refused.returncode, 2, refused.stderr)
         self.assertIn('guard hook', refused.stderr)
+
+    def test_agys_adapter_must_be_the_one_codexs_hook_runs(self):
+        # The bridge read hooks.json exactly but only checked that the
+        # adapter was a plain file, then asked it two questions: an adapter
+        # changed so that it still answers both let the next agy job start
+        # once its put-back had failed (review of #140). agy's adapter must
+        # be the same file Codex's guard hook runs, as the setup installs
+        # them (docs/log/2026-11-08-codex-antigravity-setup.md).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        hooks = self.agy_folder / '.agents' / 'hooks'
+        try:
+            result = self.bridge('agy', '--brief', str(self.brief),
+                                 env={'STUB_MODE': 'unhook', 'STUB_UNHOOK': 'rewrite'})
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn('could not put it back', self.summary(result)['status'])
+            refused = self.bridge('agy', '--brief', str(self.brief))
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn('is not the same file as ~/.codex/hooks/brickson_guard_adapter.py',
+                          refused.stderr)
+            self.assertEqual(len(self.calls()), 1, 'only the first job ran agy')
+            [line] = [line for line in self.bridge('status').stdout.splitlines()
+                      if line.startswith('agy guard hook:')]
+            self.assertIn('NOT READY', line)
+            self.assertIn('is not the same file as', line)
+        finally:
+            hooks.chmod(0o755)
+        self.install_agy_hook()
+        codex = self.home / '.codex' / 'hooks' / 'brickson_guard_adapter.py'
+        for case, text in (("Codex's adapter changed", ADAPTER + '# changed\n'),
+                           ("Codex's adapter missing", None)):
+            with self.subTest(case):
+                if text is None:
+                    codex.unlink()
+                else:
+                    codex.write_text(text)
+                refused = self.bridge('agy', '--brief', str(self.brief))
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn('is not the same file as' if text else
+                              "~/.codex/hooks/brickson_guard_adapter.py, which Codex's guard hook "
+                              'runs, is missing', refused.stderr)
+        self.assertEqual(len(self.calls()), 1)
+        self.install_codex_hook()
+        self.assertEqual(self.bridge('agy', '--brief', str(self.brief)).returncode, 0)
 
     def test_agy_write_job_starts_its_branch_from_origin_main(self):
         self.point_agy_at(self.agy_folder)
@@ -2712,6 +2760,7 @@ class BridgeTests(unittest.TestCase):
         # cache), only the code at origin/main, with no cache beside it.
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook(adapter=NOTING_ADAPTER)
+        self.install_codex_hook(adapter=NOTING_ADAPTER)  # the same file in both places
         asked = self.agy_folder / '.agents' / 'hooks' / 'asked.jsonl'
 
         def notes():
@@ -2777,6 +2826,7 @@ class BridgeTests(unittest.TestCase):
         # #140).
         self.point_agy_at(self.agy_folder, grants=['command(git push)'])
         self.install_agy_hook(adapter=NOTING_ADAPTER)
+        self.install_codex_hook(adapter=NOTING_ADAPTER)  # the same file in both places
         (self.agy_folder / 'AGENTS.md').write_text('changed by the job that holds the folder\n')
         (self.agy_folder / '.agents' / 'hooks.json').write_text('{}\n')
         # A running job's agent can even remove the guard's code, which the
@@ -2811,6 +2861,7 @@ class BridgeTests(unittest.TestCase):
         # checkout (review of #140 before its last push).
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook(adapter=NOTING_ADAPTER)
+        self.install_codex_hook(adapter=NOTING_ADAPTER)  # the same file in both places
         self.git(self.agy_folder, 'remote', 'set-url', 'origin', 'https://example.com/other.git')
         result = self.bridge('status')
         for label in ('agy folder:', 'agy guard hook:'):

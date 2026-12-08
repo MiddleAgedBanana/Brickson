@@ -640,7 +640,14 @@ def read_agy_guard(checkout):
 
 def agy_hook_problem(checkout, files):
     """None when files (from read_agy_guard) are exactly the guard hook the
-    bridge expects in checkout; otherwise what is wrong."""
+    bridge expects in checkout; otherwise what is wrong. The adapter must
+    be the same file as CODEX_ADAPTER, the one Codex's guard hook runs:
+    the setup installs one file in both places
+    (docs/log/2026-11-08-codex-antigravity-setup.md), and Codex's copy is
+    outside every job's folder. Asking the adapter two questions cannot
+    show it is the guard's: one an agent changed can answer both and let
+    the rest through, and the bridge then runs it outside any sandbox
+    (review of #140)."""
     for name in AGY_GUARD:
         if files[name] is None:
             return f'{name} is missing, or is a link or not a plain file'
@@ -651,6 +658,13 @@ def agy_hook_problem(checkout, files):
     if config != agy_hook_config(checkout):
         return (f'{AGY_GUARD[0]} is not exactly the guard hook (matcher "*", this folder\'s '
                 f'{ADAPTER}, timeout 30, and nothing else)')
+    codex = read_regular(Path(os.path.expanduser(CODEX_ADAPTER)))
+    if codex is None:
+        return (f'{CODEX_ADAPTER}, which Codex\'s guard hook runs, is missing or not a plain '
+                f'file, so {AGY_GUARD[1]} cannot be checked against it')
+    if files[AGY_GUARD[1]][0] != codex:
+        return (f'{AGY_GUARD[1]} is not the same file as {CODEX_ADAPTER}, which Codex\'s guard '
+                'hook runs: the setup installs one adapter in both places')
     return None
 
 
