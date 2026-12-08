@@ -4547,6 +4547,40 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn(f'2 jobs are named {first.name}', shown.stderr)
         self.assertEqual(self.bridge('result', str(first)).returncode, 0)
 
+    def test_a_folder_made_again_in_the_same_second_is_listed_once(self):
+        # A job whose output is closed is listed, then taken back; a job of
+        # the same kind started in the same second gets the folder's name
+        # again. `jobs` shows that folder once, as its latest job: never
+        # the earlier one's "killed" beside the one that runs there.
+        release = Path(self.temp.name) / 'release'
+        started = self.bridge('codex', '--brief', str(self.brief), '--background',
+                              env={'STUB_MODE': 'sleep', 'STUB_SLEEP': '100',
+                                   'STUB_RELEASE': str(release)})
+        self.assertEqual(started.returncode, 0, started.stderr)
+        running = self.job_folder(started)
+        ended = subprocess.Popen(['true'])
+        ended.wait()  # the taken-back job's bridge, which has exited
+        cache = self.home / '.cache' / 'brickson-agent-bridge' / 'jobs.jsonl'
+        lines = cache.read_text().splitlines(keepends=True)
+        earlier = json.dumps({'folder': str(running), 'agent': 'codex', 'kind': 'read',
+                              'pid': ended.pid, 'started': running.name[:16]}) + '\n'
+        cache.write_text(''.join(lines[:-1] + [earlier] + lines[-1:]))
+        listed = self.bridge('jobs')
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout.count(str(running)), 1, listed.stdout)
+        self.assertIn(f'{running} (running)', listed.stdout)
+        self.assertNotIn('killed', listed.stdout)
+        for name in (running.name, str(running)):
+            with self.subTest(name):
+                shown = self.bridge('result', name)
+                self.assertEqual(shown.returncode, 3, shown.stdout + shown.stderr)
+                self.assertIn('running', shown.stdout)
+        release.write_text('')
+        self.assertEqual(self.bridge('wait', str(running), '--minutes', '1').returncode, 0)
+        listed = self.bridge('jobs')
+        self.assertEqual(listed.stdout.count(str(running)), 1, listed.stdout)
+        self.assertIn(f'{running} (done: finished)', listed.stdout)
+
     def test_a_background_job_refused_by_its_checks_says_why_at_once(self):
         result = self.bridge('codex', '--brief', str(self.brief), '--background',
                              env={'STUB_MODE': 'codexout'})

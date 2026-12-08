@@ -3462,8 +3462,15 @@ def job_unended(folder, running):
 
 
 def recent_jobs(count=10):
-    return [f'{entry["folder"]} ({job_state(Path(entry["folder"]), entry.get("pid"))})'
-            for entry in job_entries()[-count:]]
+    """The latest jobs, each folder once, as its latest job: a job taken
+    back after it was listed (its output closed) leaves its folder's name
+    free, and a job of its kind started in the same second takes it."""
+    latest = {}
+    for entry in job_entries():
+        latest.pop(entry['folder'], None)  # listed where it was last started
+        latest[entry['folder']] = entry
+    return [f'{folder} ({job_state(Path(folder), entry.get("pid"))})'
+            for folder, entry in list(latest.items())[-count:]]
 
 
 def find_job(name):
