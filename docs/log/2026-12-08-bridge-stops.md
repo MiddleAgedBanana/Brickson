@@ -180,11 +180,14 @@ last round that were left for a pull request of their own
   with a plain `print`, so a terminal closed under it ended `status` in
   a Python error; they now go through the bridge's own printing, and a
   stop noted while a line is printed still ends `status` stopped (both
-  cases failed before the fix). Three tests were made stronger: one now
-  counts how often the group is asked about, a new one drives the case
-  where a stop is read in the same slice as a check ends, and the test
-  of a group seen gone during the grace now checks that the bridge then
-  waits out no more of it. That last check moved there from the
+  cases of a closed output failed before the fix; the stop after a
+  printed line, and the list of recent jobs, were pinned only by the
+  tests added after the last push, below). Two group tests were made
+  stronger, one of them new: the test of a group seen gone during the
+  grace now also counts how often the group is asked about and checks
+  that the bridge then waits out no more of the grace, and a new test
+  drives the case where a stop is read in the same slice as a check
+  ends. Both pin what the code already did. The timing check moved there from the
   real-process test, which needed the system to reap the orphaned
   helper at once; on a system that leaves it unreaped, the group still
   looks left. Three lines of the guide were corrected: a job's
@@ -192,10 +195,11 @@ last round that were left for a pull request of their own
   `bridge_commit`); `left-running` means the bridge commits nothing more,
   not that nothing was committed; and a `privacy_check` of `not kept`
   means running the check again whatever file is there. Two findings
-  were declined: the wait after KILL has no limit, because a process
-  held inside the system ends only when the system lets it, and ending
-  the wait sooner would let the take-back run while that process may
-  still hold the checkout (named in the guide's Known limits); and
+  were declined: the wait after KILL for a check the bridge started has
+  no limit (the agent itself is given 5 s, as on `main`), because a
+  process held inside the system ends only when the system lets it, and
+  ending the wait sooner would let the take-back run while that process
+  may still hold the checkout (named in the guide's Known limits); and
   `look()` going over the whole process table again for each process
   group it finds is not rewritten, since that would only make it
   faster, in code that decides what to stop, and nothing it finds is
@@ -208,16 +212,34 @@ last round that were left for a pull request of their own
   go to a new group. For the agent's own group that instant is
   `main`'s, since `stop_group` is unchanged; for a check's group it is
   new here. In XNU's published source a new process number is the one
-  after the last given out, up to 99999 and then from 100, skipping any
-  number still in use by a process, a process group or a session, so
-  either instant needs the counter to come round to exactly that number
-  in that moment. Both were put to the owner together, with accepting
+  after the last given out, up to 99998 and then from 100, skipping any
+  number still in use by a process (one not yet reaped included), a
+  process group or a session, so either instant needs the counter to
+  come round to exactly that number in that moment. Both were put to the owner together, with accepting
   them as named recommended; on 2026-12-08 they answered that the
   recommendation was fine, and docs/DECISIONS.md records it as *Avery's
   decision of 2026-12-08*. Closing the first instant for checks would
   mean keeping a check's first process unreaped until its last signal,
   in a pull request of its own if it is ever wanted. Codex posted no
   review of `8e18050` or `e178f81` in the hours after either push.
+- **What the verifier found after the last push (`e2f2260`).** Two
+  sentences were wrong and two were wider than what was shown. XNU
+  never gives out 99999 (`PID_MAX`), so process numbers go up to 99998,
+  not 99999 as this record and docs/DECISIONS.md said. The wait after
+  KILL with no limit is a check's (`end_group`); the agent itself is
+  given 5 s after KILL by `stop_group`, as on `main`, but the guide and
+  docs/DECISIONS.md said "the command it started". The count of tests
+  made stronger for CodeRabbit's review of `8e18050` counted one test
+  twice, and the claim that every new or changed test failed first took
+  in two group checks that came with no code fix and pin what the code
+  already did. And no test failed without `status`'s stop check after
+  a printed line, or with its list of recent jobs printed by plain
+  `print`: the first failed line already sends what follows nowhere.
+  Each is corrected, and two tests now pin the `status` changes: a stop
+  sent as the last check line prints ends `status` with no list of
+  recent jobs, and an output closed just before that list ends
+  `status` as ready, with no Python error. With the owner's go-ahead,
+  this went in as one more push after the final one.
 - **A helper a command starts as it is stopped is found.** The bridge
   follows each process group it saw one reading past its last member it
   saw, so a helper started in a TERM trap is found by its group even when
@@ -244,7 +266,7 @@ last round that were left for a pull request of their own
   name, is a refusal or a commit, never a Python error.
 - **The suite's waits.** Tests that slept a fixed time now wait for what
   they wait on, so the bridge's tests take about as long as before
-  with forty-five new tests in.
+  with forty-seven new tests in.
 
 ## Commits
 
@@ -280,15 +302,16 @@ In the order they were made:
 - `e178f81` Answer CodeRabbit's review of 8e18050
 - `2b84cb3` Record the owner's decision on the two process-group instants
 - `3d190b8` Merge `main` (#141, which removed SonarQube Cloud and Graphify)
-- The commit that adds this line: docs/HANDOFF.md's opening state
-  after #141 merged, and these last lines of the record
+- `e2f2260` Bring HANDOFF's opening state up to date after #141
+- The commit that adds this line: what the verifier found after the
+  last push, corrected, and two tests that pin `status`'s changes
 
 ## Verified
 
 On the owner's Mac, with the Python CI uses for the bridge's tests
 (`/usr/bin/python3`, 3.9):
 
-- `scripts/test-agent-bridge.py`: 188 tests pass, 378.1 s for the whole
+- `scripts/test-agent-bridge.py`: 190 tests pass, 373.9 s for the whole
   file on the last code, against 372.5 s for the 143 tests before this
   change; whole runs of the file on this Mac during this work took
   between 365.6 s and 426.9 s, some with other work beside them (a Codex
@@ -304,8 +327,15 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
   whether the group is gone (it then waited out the whole second). Both
   cases of the closed-output `status` test failed on `8e18050`: each
   ended `status` in a Python error (a broken pipe) at its first check
-  line.
-- Each new or changed test fails on the code before its fix: the stop
+  line. The probe count, the same-slice test and the timing check pass
+  on `8e18050`: they pin what the code already did.
+- The two `status` tests added after the last push, each run against a
+  bridge with the change it pins taken back: with no stop check after a
+  printed line, the stop sent as the last check line printed still let
+  the list of recent jobs print; with that list printed by plain
+  `print`, `status` ended in a Python error (a broken pipe).
+- Each new or changed test that came with a code fix fails on the code
+  before it: the stop
   tests on `5e0dec2`; the guard question took 25 s to give way to a stop;
   the next agy job ran after an adapter rewrite whose put-back failed;
   on `77e8053`, the stalled fetch held the bridge past the test's 60 s,

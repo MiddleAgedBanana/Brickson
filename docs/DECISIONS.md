@@ -8758,16 +8758,20 @@ it.
   call an agent that ended during the look timed out (cubic and Codex,
   on #142). What a stop then stops gets TERM and up to 5 s before KILL,
   and a helper still ending after its command has ended is given that
-  time too (CodeRabbit, on #142). After KILL the bridge waits for that
-  command to end with no limit, over giving up the wait, because a
-  process held inside the system (a read that cannot be interrupted)
-  ends only when that read returns, and a take-back, or the checkout
-  given up, while it may still hold the checkout is what stopping it
-  is for (CodeRabbit, on #142). Every other step a stop lets finish is
-  short (git on the Mac's own disk, the bridge's own files). The one reading of `ps` a stop takes before it signals the
-  agent's group is let finish, at most 10 seconds and normally a few
-  hundredths, over signalling first, because it finds what the agent
-  started while their parents still lead to it.
+  time too (CodeRabbit, on #142). After KILL the bridge waits with no
+  limit for a check it started (a fetch, a question to the guard or to
+  an agent's own command, a look at `ps`) to end, over giving up the
+  wait, because a process held inside the system (a read that cannot be
+  interrupted) ends only when that read returns, and a take-back, or
+  the checkout given up, while it may still hold the checkout is what
+  stopping it is for (CodeRabbit, on #142). The agent itself is given
+  5 s after KILL, as on `main`; if it has not ended, `may_still_run` is
+  true (below). Every other step a stop lets finish is short (git on
+  the Mac's own disk, the bridge's own files). The one reading of `ps`
+  a stop takes before it signals the agent's group is let finish, at
+  most 10 seconds and normally a few hundredths, over signalling first,
+  because it finds what the agent started while their parents still
+  lead to it.
 - **A job that may have left something running is not committed.** A
   stop that may have left a process running (one it could not send a
   stop, one sent a stop but not seen to end, one seen that no stop
@@ -8812,9 +8816,9 @@ it.
   check's group it is new, since `main` never signalled a check's group
   once its first process was reaped. Both are rare: in XNU's published
   source (`forkproc` in `bsd/kern/kern_fork.c`) a new process number is
-  the one after the last given out, up to 99999 and then from 100,
-  skipping any number still in use by a process, a process group or a
-  session, and the owner's Mac gives them out in order, so the counter
+  the one after the last given out, up to 99998 and then from 100,
+  skipping any number still in use by a process (one not yet reaped
+  included), a process group or a session, and the owner's Mac gives them out in order, so the counter
   has to come round to exactly that number in that instant. Rare is not
   never: over a long job the counter can come most of the way round.
   *Avery's decision of 2026-12-08*: both instants are accepted as named,

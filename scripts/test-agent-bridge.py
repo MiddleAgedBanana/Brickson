@@ -4106,6 +4106,45 @@ class BridgeTests(unittest.TestCase):
                 if code == 2:
                     self.assertIn('status was told to stop', result.stderr)
 
+    def test_a_status_stopped_as_its_last_check_line_prints_prints_nothing_more(self):
+        # A stop noted as a check line is printed ends status there, stopped:
+        # it never goes on to the next line first, here the list of recent
+        # jobs after the last check (verifier, on #142).
+        import signal
+        patch = ('import builtins\n'
+                 'def print(*args, **named):\n'
+                 '    if args and str(args[0]).startswith("agy project:"):\n'
+                 f'        os.kill(os.getpid(), {int(signal.SIGTERM)})\n'
+                 '    return builtins.print(*args, **named)\n'
+                 'bridge.print = print\n')
+        result = self.drive(self.driver('status-last-line', patch), 'status')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('status was told to stop', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertIn('agy project:', result.stdout)
+        self.assertNotIn('recent jobs', result.stdout)
+
+    def test_a_status_whose_output_closes_before_its_recent_jobs_ends_as_ready(self):
+        # The list of recent jobs is status's first line nobody reads: the
+        # output closes once every check line is printed. It goes nowhere,
+        # and status ends as it would have, never in a Python error
+        # (verifier, on #142).
+        patch = ('original = bridge.recent_jobs\n'
+                 'def recent_jobs(*args):\n'
+                 '    lines = original(*args)\n'
+                 '    sys.stdout.flush()\n'
+                 '    reader, writer = os.pipe()\n'
+                 '    os.close(reader)\n'
+                 '    os.dup2(writer, sys.stdout.fileno())\n'
+                 '    os.close(writer)\n'
+                 '    return lines\n'
+                 'bridge.recent_jobs = recent_jobs\n')
+        result = self.drive(self.driver('status-closes-late', patch), 'status')
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('agy project:', result.stdout)
+        self.assertNotIn('recent jobs', result.stdout)
+
     def asking(self, adapter):
         """The processes running adapter."""
         found = subprocess.run(['pgrep', '-f', str(adapter)], capture_output=True, text=True)

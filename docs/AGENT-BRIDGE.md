@@ -416,12 +416,15 @@ origin/main` after removing the job's files, and delete its
   before KILL, and a helper still ending after its command has ended
   is given that time too. Every other step the bridge finishes
   first is short.
-- After KILL, the bridge waits for the command it started to end, with
-  no limit. KILL cannot be refused, but a process held inside the system
-  (a disk or network read that cannot be interrupted) ends only when
-  that read returns. Ending the wait sooner would let the take-back run,
-  or the checkout be given up, while that command may still hold it
-  (CodeRabbit, on #142).
+- After KILL, the bridge waits with no limit for a check it started (a
+  fetch, a question to the guard or to an agent's own command, a look at
+  `ps`) to end. KILL cannot be refused, but a process held inside the
+  system (a disk or network read that cannot be interrupted) ends only
+  when that read returns. Ending the wait sooner would let the take-back
+  run, or the checkout be given up, while that command may still hold
+  it (CodeRabbit, on #142). The agent itself is given 5 s after KILL; if
+  it has not ended, `may_still_run` is true and the job ends
+  `left-running`, or `stopped` when it was told to stop.
 - The check that agy's adapter is Codex's rests on no job being able to
   write `~/.codex/hooks`, outside every job's folder. agy's sandbox
   refused a terminal command that tried, in a real write job; whether
