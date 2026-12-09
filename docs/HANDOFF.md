@@ -6,32 +6,24 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-11-26: `main` is at `4744efc`, pull request #135,
-making the design review sheet's instructions work the first time from
-its README alone
-([`log/2026-11-25-design-review-readme.md`](log/2026-11-25-design-review-readme.md)),
-merged 2026-11-25, after #134, adding `docs/DECISIONS-INDEX.md`, one
-line per decision, which `AGENTS.md` sends every agent to before it
-decides anything
-([`log/2026-11-24-decision-index.md`](log/2026-11-24-decision-index.md)),
-and #133, making Settings reset only after use
-([`log/2026-11-22-settings-reset-only-after-use.md`](log/2026-11-22-settings-reset-only-after-use.md)),
-the same day, and #120 (four more windows for Home's layout tests) and
-#132 (running the simulator's start in the background so GitHub's agent
-keeps in touch,
-[`log/2026-11-22-simulator-start-in-the-background.md`](log/2026-11-22-simulator-start-in-the-background.md))
-on 2026-11-23.** Since 2026-11-20, #109 (the agent bridge), #122 (UI
-test waits), #123 (a phrase the speech service never begins), #124,
-#127, #128 and #129 (the speech service's pause and carry-on reports),
-#130 (a design review sheet) and #131 (what GitHub's agent logged when a
-Mac job is cancelled) have merged too, and #108, #109's draft twin, was
-closed. #115, the record of the simulator experiments, and #136, which
-tightens when agents ask each reviewer and says what happens when the
-decision index reaches its limit
-([`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md)),
-have merged since. Open pull requests: #137, which marks the word being
-spoken in Home's message; and #139, which follows held-look chains
-through setup's later steps.
+**State as of 2026-12-08: `main` is at `a40b99f`, pull request #140,
+rebuilding the agent bridge and proving it with real Codex and agy jobs
+([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)),
+merged 2026-12-08, after #139, following held-look chains through
+setup's later steps
+([`log/2026-12-07-later-setup-steps.md`](log/2026-12-07-later-setup-steps.md)),
+the same day, and #138, Dependabot's update of the dependency review
+action, on 2026-12-02.** Before those, #135 (the design review sheet's
+README), #134 (`docs/DECISIONS-INDEX.md`, one line per decision), #133
+(Settings resets only after use), #120, #132, #115 and #136 (when agents
+ask each reviewer,
+[`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md))
+merged between 2026-11-23 and 2026-11-28, after #109 (the agent
+bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
+requests: #137, which marks the word being spoken in Home's message,
+and #141, which records the owner's choice to remove SonarQube Cloud
+and Graphify
+([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)).
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -1831,12 +1823,13 @@ settings, date) and summarise it here.
 - CodeQL scans the workflow files and the Python scripts, not the Swift
   code, on purpose (docs/DECISIONS.md, *Code scanning*); the failed Swift
   attempt of 2026-10-10 was deleted from the Tool status page on 2026-11-08.
-  SonarQube Cloud also analyses every pull request and `main`, Swift
-  included, and sends its security findings to the same code scanning
-  page. Its four open alerts of 2026-11-17, all in the helper scripts,
-  were answered: in two, git is now given the folder as an absolute
-  path and a real gap beside one of them is closed; the other two are
-  false positives, dismissed by the owner (docs/DECISIONS.md,
+  On 2026-12-08 the owner chose to remove SonarQube Cloud, the only
+  scanner that read the Swift code, and the reviewer Graphify, as
+  neither was of use to them; the compiler's strict checks, the tests
+  and the reviewers cover that ground (docs/DECISIONS.md, *SonarQube
+  Cloud and Graphify removed*, which lists the owner's steps outside
+  the repository). The rule SonarQube Cloud's alerts led to, for how a
+  script hands a value to another program, stays (docs/DECISIONS.md,
   "SonarQube Cloud's alerts").
   The root [SECURITY.md](../SECURITY.md) gives Codex Security context for
   the app, tooling and website from the existing rules and decisions;
@@ -1870,12 +1863,15 @@ settings, date) and summarise it here.
   (`.coderabbit.yaml`, `cubic.yaml`, `.greptile/`), with every feature
   that writes code and has a setting turned off, and AGENTS.md's rule
   holds the rest (docs/DECISIONS.md, *Code review*).
-  Three more of the owner's reviewers never approve and no agent asks
-  them: Gitar comments by itself (its auto-apply off; its trial ends
-  about 2026-11-29, then summaries only), Graphify is paused since #130,
-  and SonarQube Cloud posts a quality-gate comment and check runs of its
-  own, none of them required; docs/DECISIONS.md, *Code review*,
-  2026-11-19 and 2026-11-26.
+  One more of the owner's reviewers never approves and no agent asks
+  it: Gitar comments by itself (its auto-apply off; its trial ends
+  about 2026-11-29, then summaries only; docs/DECISIONS.md, *Code
+  review*, 2026-11-19 and 2026-11-26). The owner chose to remove
+  Graphify and SonarQube Cloud on 2026-12-08; until their apps are gone,
+  each conversation either opens on a pull request is checked against
+  the code like any finding and, unless it shows a real defect,
+  resolved with one line naming docs/DECISIONS.md, *SonarQube Cloud and
+  Graphify removed*.
   None reviews Dependabot's pull requests by itself. The AI credits
   Copilot's reviews use show only in Settings → Billing → AI usage;
   the owner budgets 35 to 50 reviews a month (docs/DECISIONS.md,
