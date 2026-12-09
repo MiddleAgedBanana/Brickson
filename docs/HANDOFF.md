@@ -6,7 +6,10 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-09: `main` is at `6e74340`, pull request #141,
+**State as of 2026-12-09: `main` is at `331f9d7`, pull request #142,
+which improves bridge job cancellation and checks agy's guard adapter
+([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)).
+It follows pull request #141,
 which records the owner's choice to remove SonarQube Cloud and Graphify
 ([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)),
 merged 2026-12-08, after #140, rebuilding the agent bridge and proving
@@ -23,8 +26,7 @@ ask each reviewer,
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message,
-and #142, which closes the gaps #140 left in how the bridge stops a job
-([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)).
+and this branch, which checks agent commits before integration.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -1989,6 +1991,18 @@ settings, date) and summarise it here.
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
+  The 2026-12-09 security remediation makes agy integration part of that
+  bridge too: `review` pins the fetched tip and every full commit ID,
+  refuses any intermediate or final change to tracked Git hooks or their
+  privacy-check dependency, or to the bridge that owns continuation
+  (including case, mode and symlink changes), and
+  `integrate` uses only that record for merges, cherry-picks and conflict
+  continuations with hooks off per command. A continuation first requires
+  the trusted paths in both the index and working tree to match the reviewed
+  base, so a conflict resolution cannot stage or leave a replacement for a
+  later push. It never changes `core.hooksPath`, so the privacy hook remains
+  on for later pushes. The tests exercise these paths in temporary Git repositories
+  ([record](log/2026-12-09-review-agent-work-before-integration.md)).
   Jules, Google's cloud coding agent, is no longer one of Brickson's
   agents: Google made it read-only after 2026-11-11 and shuts it down on
   2026-12-31, so the documents no longer name it, and no other agent

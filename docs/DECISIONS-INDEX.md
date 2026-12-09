@@ -152,4 +152,4 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "AGENTS.md puts first what Codex reads": Chose one rules file under 32 KiB, reasons elsewhere, over nested files cloud threads miss.
 - "A one-line index of every decision": Chose this index, which AGENTS.md sends every agent to before deciding, over loading it into every session or reading all of DECISIONS.md.
 - "When the index reaches its limit": Chose moving lines to an archive index, superseded then oldest, over raising the 15 KiB limit.
-- "The agent bridge": Chose checks before a job, settings the bridge chooses for each job, outcomes read from each agent's own record, and stops acted on at set points, over inherited settings, exit codes and stops raised where they land.
+- "The agent bridge": Check settings before each job, read outcomes from the agent's record, act on stops at set points, and integrate only reviewed commits with trusted hooks protected.

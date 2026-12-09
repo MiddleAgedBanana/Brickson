@@ -93,6 +93,14 @@ or into iTerm2 or Warp if you use one of those.
    both are in place: when they are, it ends "Pushes from this checkout
    run the privacy hook."
 
+   This setting runs hook files from the branch checked out here. Before
+   integrating commits made by an agent, follow
+   [After a write job](AGENT-BRIDGE.md#after-a-write-job): use the bridge
+   to fetch, review and integrate the exact commits, including conflict
+   continuations. It refuses changes to this trusted hook and turns hooks
+   off only inside each integration command. Keep this setting for ordinary
+   work, so the privacy hook still checks later pushes.
+
 ### Run it on your own iPhone or iPad
 
 The device needs iOS or iPadOS 26 or later, and Xcode needs to know which
