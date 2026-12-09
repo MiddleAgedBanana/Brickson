@@ -173,7 +173,8 @@ last round that were left for a pull request of their own
   member: `main` follows a group only while a process seen in it still
   runs, so the window in which a group's number given out again would
   lead the bridge to someone else's processes is new here. That
-  decision is the owner's, and this pull request waits for it.
+  decision was the owner's; they accepted the window on 2026-12-08,
+  with the instant cubic raised on `e178f81` (below).
 - **The reviews of the push (`8e18050`).** CodeRabbit found that
   `status` still printed its check lines and its list of recent jobs
   with a plain `print`, so a terminal closed under it ended `status` in
@@ -199,13 +200,31 @@ last round that were left for a pull request of their own
   group it finds is not rewritten, since that would only make it
   faster, in code that decides what to stop, and nothing it finds is
   wrong. Both are recorded in docs/DECISIONS.md, "The agent bridge".
+- **The reviews of the push (`e178f81`), and the owner's decision.**
+  CodeRabbit raised nothing new and answered that the wait after KILL
+  is a documented trade-off. cubic asked for the owner's decision on
+  the other instant docs/DECISIONS.md names: between asking whether a
+  group is left and signalling it, the group could end and its number
+  go to a new group. For the agent's own group that instant is
+  `main`'s, since `stop_group` is unchanged; for a check's group it is
+  new here. In XNU's published source a new process number is the one
+  after the last given out, up to 99999 and then from 100, skipping any
+  number still in use by a process, a process group or a session, so
+  either instant needs the counter to come round to exactly that number
+  in that moment. Both were put to the owner together, with accepting
+  them as named recommended; on 2026-12-08 they answered that the
+  recommendation was fine, and docs/DECISIONS.md records it as *Avery's
+  decision of 2026-12-08*. Closing the first instant for checks would
+  mean keeping a check's first process unreaped until its last signal,
+  in a pull request of its own if it is ever wanted. Codex posted no
+  review of `8e18050` or `e178f81` in the hours after either push.
 - **A helper a command starts as it is stopped is found.** The bridge
   follows each process group it saw one reading past its last member it
   saw, so a helper started in a TERM trap is found by its group even when
   its command ends at once.
 - **Something left running is an outcome of its own.** A job whose stop
   may have left a process running, or that could not read the process
-  list, ends `left-running` and nothing is committed, over `finished`
+  list, ends `left-running` and the bridge commits nothing, over `finished`
   with a note; Codex's hook check refuses in the same case, and says so
   even when it was also stopped.
   `left_running` now names only what a signal reached as stopped, and
@@ -258,10 +277,10 @@ In the order they were made:
 - `9f59476` Record Codex's review of 4535654, the named instants and the last runs
 - `ddf19ac` Correct the records the verifier found untrue or wider than the code
 - `8e18050` Answer the reviews of 9f59476
-- The commit that adds this line: the answers to CodeRabbit's review
-  of `8e18050` (`status`'s last lines through the bridge's own
-  printing, three tests made stronger, three lines of the guide
-  corrected and the wait after KILL named)
+- `e178f81` Answer CodeRabbit's review of 8e18050
+- The commit that adds this line: the owner's decision on the two
+  named process-group instants, the reviews of `e178f81` and CI on the
+  last two pushes
 
 ## Verified
 
@@ -409,7 +428,25 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
     nothing else, ending `finished` in 18.2 s with `left_running` none
     and `may_still_run` false; its branch was removed after.
 
+On GitHub, CI's "Unit tests" job ran the bridge's tests on a macOS
+runner: 186 passed in 581.9 s on `8e18050`, and 188 in 576.1 s on
+`e178f81`. "Privacy check" passed on both.
+
 ## Not verified
+
+- UI tests passing on every part of one push. No app code changes
+  here. On `8e18050` every part passed but iPhone part 3, which failed
+  `FoldOffsetUITests/testTheFirstRowClearsATopDivisionInDarkMode` with
+  "Timed out while launching application via Xcode", as
+  `docs/log/2026-11-08-copilot-right-after-opening.md` records for the
+  same test. On `e178f81` two parts passed and two were never taken by
+  a hosted runner; iPad part 2 timed out launching the app in
+  `testEveryHomeStateAtDefaultTextInLandscape`; and in iPhone part 1
+  the wait for Emergency to be selected at the largest text ran out in
+  `HomeAccessibilityOrderTests/testQuickControlsComeFirstInEveryStateAtTheLargestText`
+  (the part's 25 tests passed on `8e18050` in 985 s, and took 1,303 s
+  here). The commit that adds this line runs CI again; its result is in
+  the pull request.
 
 - A stop in the moment a real agent is being started, a second stop as
   the bridge begins to clean up, a real job ending `left-running`, and
@@ -447,8 +484,8 @@ On the owner's Mac, with the Python CI uses for the bridge's tests
 - In following and signalling a process group: a group number given out
   again between asking whether a group is left and signalling it, or
   within the one reading a group is followed past its last member. Both
-  are named in the guide and docs/DECISIONS.md, not shown with a real
-  agent.
+  are named in the guide and docs/DECISIONS.md, accepted by the owner on
+  2026-12-08, and not shown with a real agent.
 
 ## Follow-ups
 

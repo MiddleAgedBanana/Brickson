@@ -277,8 +277,9 @@ and show what they checked. Read `summary.json` first:
   it saw still running that no stop reached, "were not stopped"; it also
   says when the process list could not be read, so a command may still
   run). When something may still run, the bridge commits nothing (any
-  commits `commits` lists stay as they are) and `may_still_run` is true: find it with `ps` on the Mac, stop it before
-  the next job there, and read the job's changes with that in mind. The
+  commits `commits` lists stay as they are) and `may_still_run` is
+  true: find it with `ps` on the Mac, stop it before the next job
+  there, and read the job's changes with that in mind. The
   job then ends `left-running`, unless an outcome that comes first wins
   (`stopped`, when the bridge was told to stop); `jobs` and `status` say
   so beside any outcome. And for
@@ -393,7 +394,11 @@ origin/main` after removing the job's files, and delete its
   command has ended, the bridge asks whether anything of its group is
   left before each signal, and sends nothing more once it has seen the
   group gone; a group that ends, and whose number goes to a new group,
-  between that question and the signal would still get it. A command
+  between that question and the signal would still get it. Both
+  instants need the Mac's process number counter, which gives numbers
+  out in order and skips any still in use, to come round to exactly
+  that number in that moment; the owner accepted both on 2026-12-08
+  (docs/DECISIONS.md, "The agent bridge"). A command
   started and moved to a group of its own between two looks, after its
   parent ended, can still be missed: `left_running` then calls
   everything stopped. After TERM and KILL, KILL is sent at most three

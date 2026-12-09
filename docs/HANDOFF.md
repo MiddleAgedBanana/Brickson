@@ -1981,8 +1981,8 @@ settings, date) and summarise it here.
   whatever started it has ended, which the bridge cannot find, and the
   last of a chain of helpers that outlasts three more KILLs. Since
   2026-12-08 a job whose stop may have left something running, or that
-  could not read the process list, ends `left-running` and nothing is
-  committed; a stop is acted on only where the bridge can do so cleanly,
+  could not read the process list, ends `left-running` and the bridge
+  commits nothing; a stop is acted on only where the bridge can do so cleanly,
   so one during set-up takes the job back, and one once the job is
   listed ends it `stopped` with `done`, whenever it comes before the
   job's verdict is chosen; every process the bridge starts runs in a

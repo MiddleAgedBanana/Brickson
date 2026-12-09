@@ -8690,7 +8690,8 @@ it.
   stop that may have left a process running (one it could not send a
   stop, one sent a stop but not seen to end, one seen that no stop
   reached, or the agent itself), or any reading of `ps` that failed,
-  ends the job `left-running`, with `ok` false and nothing committed,
+  ends the job `left-running`, with `ok` false and the bridge committing
+  nothing (commits the agent made stay, and `commits` lists them),
   and Codex's hook check refuses in the same case. A job told to stop
   ends `stopped`, which comes first, but its summary's `may_still_run`
   is true and `jobs` and `status` say so beside its outcome, so whoever
@@ -8724,6 +8725,21 @@ it.
   stopped; no reading of `ps` can always give it, since a helper started
   in a TERM trap looks the same, and following the group for that
   reading is what finds the helper, so the instant is named instead.
+  cubic asked, on #142, the same of the first instant: for the agent's
+  own group it is `main`'s (`stop_group` is unchanged), and for a
+  check's group it is new, since `main` never signalled a check's group
+  once its first process was reaped. Both are rare: in XNU's published
+  source (`forkproc` in `bsd/kern/kern_fork.c`) a new process number is
+  the one after the last given out, up to 99999 and then from 100,
+  skipping any number still in use by a process, a process group or a
+  session, and the owner's Mac gives them out in order, so the counter
+  has to come round to exactly that number in that instant. Rare is not
+  never: over a long job the counter can come most of the way round.
+  *Avery's decision of 2026-12-08*: both instants are accepted as named,
+  over closing them, which would leave what the bridge cannot prove is
+  the job's running and named, and the job's work uncommitted (for a
+  check, keeping its first process unreaped until its last signal
+  would close the first instant, in a pull request of its own).
   A look goes over the whole process table again for each group it
   finds, over indexing the table by group first (CodeRabbit, on #142),
   because the change would only make the look faster, in code that
