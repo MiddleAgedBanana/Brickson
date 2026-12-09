@@ -6,13 +6,15 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-08: `main` is at `a40b99f`, pull request #140,
-rebuilding the agent bridge and proving it with real Codex and agy jobs
+**State as of 2026-12-09: `main` is at `6e74340`, pull request #141,
+which records the owner's choice to remove SonarQube Cloud and Graphify
+([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)),
+merged 2026-12-08, after #140, rebuilding the agent bridge and proving
+it with real Codex and agy jobs
 ([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)),
-merged 2026-12-08, after #139, following held-look chains through
-setup's later steps
+and #139, following held-look chains through setup's later steps
 ([`log/2026-12-07-later-setup-steps.md`](log/2026-12-07-later-setup-steps.md)),
-the same day, and #138, Dependabot's update of the dependency review
+both the same day, and #138, Dependabot's update of the dependency review
 action, on 2026-12-02.** Before those, #135 (the design review sheet's
 README), #134 (`docs/DECISIONS-INDEX.md`, one line per decision), #133
 (Settings resets only after use), #120, #132, #115 and #136 (when agents
@@ -21,9 +23,8 @@ ask each reviewer,
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message,
-and #141, which records the owner's choice to remove SonarQube Cloud
-and Graphify
-([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)).
+and #142, which closes the gaps #140 left in how the bridge stops a job
+([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)).
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -1327,23 +1328,6 @@ release in docs/ROADMAP.md when no thread has it yet.
   fires. `SettingsPairLabel` draws the icons above Hear and Use at a fixed
   20 points, so they do not grow with the person's text size.
   *(the new design)*
-- The agent bridge (`scripts/agent-bridge.py`) has four gaps that the
-  review of #140 before its last push found and left for a pull request
-  of their own, since each changes how a job stops
-  (docs/AGENT-BRIDGE.md, *Known limits*). A stop signal (TERM or HUP)
-  while a job is being set up, outside Codex's hook check, ends the
-  bridge before it takes back what it made, so the job's worktree or
-  branch stays and the same `--branch` is refused until a thread removes
-  them. A helper a command starts as it is stopped (in a TERM trap, say),
-  when the command then ends at once, is never found, and `left_running`
-  calls everything stopped. A job whose stop left a process running, or
-  that could not read the process list, still ends `finished` with `ok`
-  true, and a write job commits (an outcome of its own, kept out of the
-  commit, is the proposed fix). A stop that arrives in the moment the
-  agent is being started, or a second stop just as the bridge begins to
-  clean up, can end the bridge with a Python error, no `done` file, and
-  the agent still running. *(a bridge thread after #140, proposed to the
-  owner)*
 
 ## Next steps, in order
 
@@ -1629,6 +1613,11 @@ switched on the same day, [`log/2026-10-30-sizes-switched-on.md`](log/2026-10-30
 App Review build (owner, 2026-10-30); the phone on its side waits until
 that build has gone to App Review. The earlier order is in
 [`log/2026-10-21-phone-layout.md`](log/2026-10-21-phone-layout.md).
+The agent bridge's next pull request takes the guard that Codex's hook
+and `status` run from a clean copy no job can write to, and refuses a
+Codex job that changes the guard's code, the owner's choice of
+2026-12-08 ([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md),
+*Follow-ups*).
 
 ## Checks that need a real device
 
@@ -1914,7 +1903,9 @@ settings, date) and summarise it here.
   agent that unsets the job's no-push settings can still push, and
   isolation outside the agent is not built
   ([record](log/2026-11-08-agent-bridge.md), *Known limits*). Since #99,
-  an agy job runs only with agy's hook exactly as installed, and if the
+  an agy job runs only with agy's hook exactly as installed (and, since
+  2026-12-08, with an adapter that is the same file as the one Codex's
+  hook runs), and if the
   job changes the hook, the bridge puts it back and the job fails
   ([record](log/2026-11-12-bridge-safety-gaps.md)); the bridge now does
   the same for the guard's own code in agy's folder (`guard.py` and the
@@ -1931,9 +1922,10 @@ settings, date) and summarise it here.
   not shown with a real job). The bridge itself runs that code only where
   Codex's hook would, and in `status`, which asks the guard of the
   checkout it is run from with no job (docs/DECISIONS.md, "The agent
-  bridge"); a guard the hook and `status` take from a trusted place, or a
-  Codex job refused when it changes that code, is the owner's to decide
-  (Codex's security review, on #140).
+  bridge"). The owner has chosen to close this (2026-12-08): the hook
+  and `status` are to take the guard from a clean copy no job can write
+  to, and a Codex job that changes that code is to be refused, in a pull
+  request of its own (Codex's security review, on #140).
   Codex keeps a
   worktree's git folder read-only in its sandbox on purpose, so a Codex
   write job leaves its work uncommitted and the bridge commits it, in one
@@ -1983,10 +1975,17 @@ settings, date) and summarise it here.
   stay off the network; Codex itself is seen running its guard whenever
   the hook's settings change; and commands an agent leaves running are
   stopped, except one that moves to a process group of its own after
-  whatever started it has ended, or that a command starts as it is
-  stopped and then ends at once, which the bridge cannot find, and the
-  last of a chain of helpers that outlasts three more KILLs, which
-  `left_running` names (*Known gaps*). The other
+  whatever started it has ended, which the bridge cannot find, and the
+  last of a chain of helpers that outlasts three more KILLs. Since
+  2026-12-08 a job whose stop may have left something running, or that
+  could not read the process list, ends `left-running` and the bridge
+  commits nothing; a stop is acted on only where the bridge can do so cleanly,
+  so one during set-up takes the job back, and one once the job is
+  listed ends it `stopped` with `done`, whenever it comes before the
+  job's verdict is chosen; every process the bridge starts runs in a
+  session of its own, so a terminal's Ctrl-C reaches the bridge alone
+  ([record](log/2026-12-08-bridge-stops.md)).
+  The other
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).

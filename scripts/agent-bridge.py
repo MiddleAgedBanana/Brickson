@@ -90,6 +90,7 @@ import fcntl
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -267,6 +268,10 @@ class Busy(Stop):
     checkout (hold_checkout)."""
 
 
+class Stopped(Stop):
+    """The bridge was told to stop before its agent started (stop_point)."""
+
+
 def plain_environment():
     """This environment without the thread's GitHub tokens or git's
     repository variables: what own_environment() starts from, never a
@@ -286,10 +291,16 @@ def filters_off(folder, env):
     command git reads and writes the contents as they are, and a filter
     that is no longer required cannot fail. `git config` ends 1 when no
     filter is set; any other failure stops the job, because taken as "no
-    filters" it would turn none off."""
-    found = subprocess.run(['git', '-C', str(folder), 'config', '-z', '--name-only',
-                            '--get-regexp', r'^filter\.'],
-                           capture_output=True, stdin=subprocess.DEVNULL, env=env)
+    filters" it would turn none off, and so does a git that cannot start
+    (CodeRabbit, on #142)."""
+    try:
+        found = subprocess.run(['git', '-C', str(folder), 'config', '-z', '--name-only',
+                                '--get-regexp', r'^filter\.'],
+                               capture_output=True, stdin=subprocess.DEVNULL, env=env,
+                               start_new_session=True)
+    except OSError as error:
+        raise Stop(f'could not read which git filters to turn off in {folder}: git could not '
+                   f'start ({error})') from error
     if found.returncode not in (0, 1):
         error = found.stderr.decode('utf-8', 'replace').strip()
         raise Stop(f'could not read which git filters to turn off in {folder}: {error}')
@@ -320,7 +331,8 @@ def own_environment(folder):
     return env
 
 
-def git(folder, *args, check=True, strip=True, raw=False, input=None):
+def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=False,
+        environment=None):
     """The bridge's own git, without the thread's GitHub tokens and with
     core.fsmonitor, git hooks and every filter off (own_environment): an
     agent can change the checkout's git settings, and a command it names
@@ -328,11 +340,36 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None):
     not given. It stops, whatever check says, when it cannot read which
     filters to turn off. With raw, git's output comes back as bytes,
     untouched (file names, which need not be text). input, when given, is
-    git's stdin; otherwise stdin is closed."""
-    stdin = {'input': input} if input is not None else {'stdin': subprocess.DEVNULL}
-    result = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
-                             '-C', str(folder), *args],
-                            capture_output=True, text=not raw, env=own_environment(folder), **stdin)
+    git's stdin; otherwise stdin is closed. stoppable is for a fetch in a
+    job's set-up, which can wait on the network: a stop ends it at once
+    (child_run). Nothing else is ever cut short: git runs in a session of
+    its own, so a terminal's Ctrl-C reaches the bridge alone, which notes
+    it, and never git as it makes a job's branch or worktree or takes them
+    back (Codex, on this pull request). environment, when given, is what
+    own_environment(folder) made for this very call, for a caller that
+    looks for a stop once it is made. A git that cannot even start (the
+    system out of processes, say) stops like one that fails, so every
+    caller that reads a failed git reads it too, never a Python error
+    (CodeRabbit, on #142). Of these, only the fetch, which a stop cuts
+    short, may go to the network: every other runs with GIT_NO_LAZY_FETCH,
+    so in a partial clone a step no stop cuts short never waits on a
+    remote for an object it lacks; it fails at once instead (Codex, on
+    #142)."""
+    command = ['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
+               '-C', str(folder), *args]
+    if environment is None:
+        environment = own_environment(folder)
+    if not stoppable:
+        environment = {**environment, 'GIT_NO_LAZY_FETCH': '1'}
+    try:
+        if stoppable:
+            result = child_run(command, text=not raw, env=environment)
+        else:
+            stdin = {'input': input} if input is not None else {'stdin': subprocess.DEVNULL}
+            result = subprocess.run(command, capture_output=True, text=not raw,
+                                    env=environment, start_new_session=True, **stdin)
+    except OSError as error:
+        raise Stop(f'git {" ".join(args)} could not start in {folder}: {error}') from error
     if check and result.returncode != 0:
         error = result.stderr.decode('utf-8', 'replace') if raw else result.stderr
         raise Stop(f'git {" ".join(args)} failed in {folder}: {error.strip()}')
@@ -356,7 +393,7 @@ def inherited_push_urls(top):
     found = subprocess.run(['git', '-C', str(top), 'config', '-z', '--name-only',
                             '--get-regexp', r'^remote\..*\.pushurl$'],
                            capture_output=True, stdin=subprocess.DEVNULL,
-                           env={**plain_environment(), **inherited})
+                           env={**plain_environment(), **inherited}, start_new_session=True)
     if found.returncode not in (0, 1):
         error = found.stderr.decode('utf-8', 'replace').strip()
         raise Stop(f'could not read the git settings a job would inherit from the bridge\'s '
@@ -473,9 +510,11 @@ def guard_refuses(adapter, form, checkout):
                                  'args': {'CommandLine': command, 'Cwd': str(checkout)}},
                     'workspacePaths': [str(checkout)]}
         try:
-            answer = subprocess.run(['python3', str(adapter), '--format', form],
-                                    input=json.dumps(call), capture_output=True, text=True,
-                                    timeout=25, cwd=str(checkout), env=plain_environment())
+            # child_run: a stop while the guard is asked ends the job at
+            # once, rather than after up to 25 s for each question.
+            answer = child_run(['python3', str(adapter), '--format', form],
+                               input=json.dumps(call), timeout=25, cwd=str(checkout),
+                               env=plain_environment())
         except subprocess.TimeoutExpired:
             return 'the guard hook took longer than 25 s, and an agent lets a call run when it does'
         except OSError as error:
@@ -627,7 +666,14 @@ def read_agy_guard(checkout):
 
 def agy_hook_problem(checkout, files):
     """None when files (from read_agy_guard) are exactly the guard hook the
-    bridge expects in checkout; otherwise what is wrong."""
+    bridge expects in checkout; otherwise what is wrong. The adapter must
+    be the same file as CODEX_ADAPTER, the one Codex's guard hook runs:
+    the setup installs one file in both places
+    (docs/log/2026-11-08-codex-antigravity-setup.md), and Codex's copy is
+    outside every job's folder. Asking the adapter two questions cannot
+    show it is the guard's: one an agent changed can answer both and let
+    the rest through, and the bridge then runs it outside any sandbox
+    (review of #140)."""
     for name in AGY_GUARD:
         if files[name] is None:
             return f'{name} is missing, or is a link or not a plain file'
@@ -638,6 +684,13 @@ def agy_hook_problem(checkout, files):
     if config != agy_hook_config(checkout):
         return (f'{AGY_GUARD[0]} is not exactly the guard hook (matcher "*", this folder\'s '
                 f'{ADAPTER}, timeout 30, and nothing else)')
+    codex = read_regular(Path(os.path.expanduser(CODEX_ADAPTER)))
+    if codex is None:
+        return (f'{CODEX_ADAPTER}, which Codex\'s guard hook runs, is missing or not a plain '
+                f'file, so {AGY_GUARD[1]} cannot be checked against it')
+    if files[AGY_GUARD[1]][0] != codex:
+        return (f'{AGY_GUARD[1]} is not the same file as {CODEX_ADAPTER}, which Codex\'s guard '
+                'hook runs: the setup installs one adapter in both places')
     return None
 
 
@@ -897,7 +950,7 @@ def agy_project(checkout):
 def refresh_agy_folder(checkout):
     """agy's folder detached at the latest origin/main before a job, so
     the guard the bridge asks, and the code it runs, are main's."""
-    git(checkout, 'fetch', '-q', 'origin', 'main')
+    git(checkout, 'fetch', '-q', 'origin', 'main', stoppable=True)
     git(checkout, 'checkout', '-q', '--detach', 'origin/main')
 
 
@@ -928,7 +981,7 @@ def start_branch(folder, branch):
     if git(folder, 'status', '--porcelain', '--untracked-files=no'):
         raise Stop(f'{folder} has uncommitted changes; the job needs a clean start')
     refuse_taken_branch(folder, branch)
-    git(folder, 'fetch', '-q', 'origin', 'main')
+    git(folder, 'fetch', '-q', 'origin', 'main', stoppable=True)
     git(folder, 'switch', '-q', '-c', branch, '--no-track', 'origin/main')
 
 
@@ -1006,8 +1059,8 @@ def make_job_folder(checkout, agent, kind):
             try:
                 folder.rmdir()
             except OSError as error:
-                print(f'agent-bridge: could not take away the job folder {folder} ({error}); '
-                      'remove it by hand', file=sys.stderr)
+                say(f'agent-bridge: could not take away the job folder {folder} ({error}); '
+                    'remove it by hand', sys.stderr)
             raise
         return folder
     raise Stop(f'too many jobs started at once in {base}')
@@ -1019,7 +1072,12 @@ def announce_job(folder, agent, kind):
     printed (CodeRabbit, on #140). One whose folder cannot be printed (its
     output closed) is listed already: it is taken back like any other, and
     `jobs` lists it as one whose folder is gone (review of #140 before its
-    last push)."""
+    last push), unless the bridge was told to stop by then, as a hangup
+    that closes the terminal tells it: then it ends `stopped` with `done`,
+    as every job told to stop once listed does (Codex, on #142)."""
+    # The last point a stop takes the job back: once the job is listed, it
+    # ends with done whenever a stop comes (run()).
+    stop_point()
     # Listed first, so `result` finds the process of a job whose folder a
     # thread has just been given (CodeRabbit, on #140).
     note_job(folder, agent, kind)
@@ -1033,6 +1091,8 @@ def announce_job(folder, agent, kind):
         # Python's error, not its own (Python's documentation, the signal
         # module's "Note on SIGPIPE"; review of #140 before its last push).
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        if STOPS:  # past the cutoff: the stop, not the closed output, ends the job
+            return
         raise
 
 
@@ -1060,8 +1120,8 @@ def drop_job_folder(folder):
     try:
         shutil.rmtree(folder)
     except OSError as error:
-        print(f'agent-bridge: could not take away the job folder {folder} ({error}); remove it '
-              'by hand', file=sys.stderr)
+        say(f'agent-bridge: could not take away the job folder {folder} ({error}); remove it '
+            'by hand', sys.stderr)
 
 
 def start_output(out):
@@ -1086,16 +1146,21 @@ class SetUp:
     branch behind, so the same topic can be handed off again (CodeRabbit,
     on #140). Busy takes nothing back: another job holds what was made, and
     taking it back would remove that job's checkout under it (CodeRabbit,
-    on #140). A stop signal during set-up is not one of these
-    (docs/HANDOFF.md, "Known gaps")."""
+    on #140). A stop (TERM, HUP or Ctrl-C) is noted, never raised where it
+    lands (main()), and ends the job at the next step: on entry, after each
+    step that makes something, and before the job is announced
+    (stop_point), so what was made is taken back like any other refusal and
+    no step, git's least of all, is cut off half way."""
 
     def __init__(self):
         self.undo = []
 
     def made(self, take_back):
-        self.undo.append(take_back)
+        self.undo.append(take_back)  # first, so a stop takes back this step too
+        stop_point()
 
     def __enter__(self):
+        stop_point()
         return self
 
     def __exit__(self, kind, error, _trace):
@@ -1105,9 +1170,11 @@ class SetUp:
             try:  # each runs, whatever an earlier one met
                 take_back()
             except Exception as failure:  # named below, never silent
-                print(f'agent-bridge: could not take back part of what was made for the job '
-                      f'({failure}); see what is left with `git worktree list` and `git branch`, '
-                      'and remove it by hand', file=sys.stderr)
+                # Through say(): a message nobody reads (a closed pipe) never
+                # stops the take-backs left (CodeRabbit, on #140's last push).
+                say(f'agent-bridge: could not take back part of what was made for the job '
+                    f'({failure}); see what is left with `git worktree list` and `git branch`, '
+                    'and remove it by hand', sys.stderr)
         if isinstance(error, OSError):
             raise Stop(f'the job could not be set up: {error}') from error
         return False
@@ -1123,7 +1190,7 @@ def note_job(folder, agent, kind):
             jobs.write(json.dumps({'folder': str(folder), 'agent': agent, 'kind': kind,
                                    'pid': os.getpid(), 'started': folder.name[:16]}) + '\n')
     except OSError as error:
-        print(f'agent-bridge: the list of jobs could not be written ({error})', file=sys.stderr)
+        say(f'agent-bridge: the list of jobs could not be written ({error})', sys.stderr)
 
 
 # The hash of each file the bridge wrote in a job folder, by (folder, name),
@@ -1135,15 +1202,32 @@ def write_in(out, name, text):
     """Write a whole file into a job folder without following a link the
     agent may have left in its place: the text goes into a new file with a
     fresh name, made through the folder's handle, which is then renamed
-    over the old entry. A rename replaces a link; it never follows one."""
+    over the old entry. A rename replaces a link; it never follows one. A
+    folder in its place, which a rename cannot replace, is moved aside
+    first, under a name that says the job left it, never written into or
+    removed: a write job's agent can write in its job folder, and the
+    bridge would otherwise end with a Python error and no done (CodeRabbit,
+    on #140's last push)."""
     folder = FOLDERS[out]
     temp = f'.{name}.{secrets.token_hex(8)}'
     handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644,
                      dir_fd=folder)
     data = text.encode('utf-8')
-    with os.fdopen(handle, 'wb') as file:
-        file.write(data)
-    os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    try:
+        with os.fdopen(handle, 'wb') as file:
+            file.write(data)
+        try:
+            os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+        except IsADirectoryError:
+            os.rename(name, f'{name}.left-by-the-job-{secrets.token_hex(4)}', src_dir_fd=folder,
+                      dst_dir_fd=folder)
+            os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    except BaseException:
+        try:
+            os.unlink(temp, dir_fd=folder)
+        except OSError:
+            pass
+        raise
     WRITTEN[str(out), name] = digest(data)
 
 
@@ -1218,15 +1302,35 @@ def stop_group(process):
             time.sleep(0.1)
 
 
-def process_table():
+GAVE_WAY = 'gave way'  # process_table's answer when it gave way to a stop or a time limit
+
+
+def process_table(give_way=False, within=10):
     """Every process ps lists, {pid: (parent, group, state, started,
     name)}, started being its start time, so a pid the system has since
     given to another process is never taken for the one seen. None when
-    ps cannot be read in 10 seconds."""
+    ps cannot be read in 10 seconds. ps runs in a session of its own, so a
+    terminal's Ctrl-C never cuts a reading short. With give_way, a stop
+    the bridge is given before or during the reading ends it at once
+    (child_run) and GAVE_WAY is returned: a look while the agent runs
+    never holds up the stop that ends it (Codex, on this pull request).
+    within, when less than 10, is the time left before the job's time
+    limit: a reading still going then gives way too, and never holds up
+    the time-out (CodeRabbit, on #142)."""
+    command = ['ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,comm=']
+    environment = {**plain_environment(), 'LC_ALL': 'C'}
+    limit = min(10, within)
     try:
-        said = subprocess.run(['ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,comm='],
-                              capture_output=True, text=True, timeout=10,
-                              stdin=subprocess.DEVNULL, env={**plain_environment(), 'LC_ALL': 'C'})
+        if give_way:
+            said = child_run(command, timeout=limit, env=environment)
+        else:
+            said = subprocess.run(command, capture_output=True, text=True, timeout=limit,
+                                  stdin=subprocess.DEVNULL, env=environment,
+                                  start_new_session=True)
+    except Stopped:
+        return GAVE_WAY
+    except subprocess.TimeoutExpired:
+        return GAVE_WAY if limit < 10 else None
     except (OSError, subprocess.SubprocessError):
         return None
     table = {}
@@ -1244,9 +1348,14 @@ class AgentProcesses:
     them, each kept with its start time. Codex runs each command in a
     session of its own, which stopping the agent's group never reaches, and
     once the agent ends such a command belongs to launchd (2026-12-07): it
-    is found only by having been seen. A command started and moved to a
-    group of its own between two looks, after its parent ended, is still
-    missed."""
+    is found only by having been seen. A group is followed from every
+    process seen in it that ps still lists, including one that has ended
+    and is not yet reaped, which still holds the group's number (Codex, on
+    #142), and for one reading after the last of them is gone, so a helper
+    a command starts as it ends (in a TERM trap, say) is found there; never
+    longer, since by then the group's number can belong to someone else's
+    new group. A command started and moved to a group of its own between
+    two looks, after its parent ended, is still missed."""
 
     def __init__(self, root):
         self.root = root
@@ -1254,38 +1363,83 @@ class AgentProcesses:
         self.unread = False  # whether ps could not be read at some look
         self.last = None  # the latest table ps gave (from stop()'s own looks, once it starts)
         self.own_groups = {os.getpgrp()}
+        self.readings = 0  # the readings of ps taken
+        # Each group a process seen ran in: its leader's start time (None
+        # when the leader had already ended), and the last reading that
+        # saw a process seen in it (running, or ended and not yet reaped).
+        self.groups = {}
+        # Whether something the agent started may still run after stop():
+        # a process named as still running, or a reading of ps that failed.
+        self.may_still_run = False
+
+    def present(self, table):
+        """The processes seen that ps still lists: same pid and same start
+        time, running or ended and not yet reaped (a zombie). A zombie
+        still holds its group's number, so its group is followed from it;
+        only live() ones are ever signalled."""
+        return {pid for pid, started in self.seen.items() if pid in table
+                and table[pid][3] == started}
 
     def live(self, table):
-        """The processes seen that still run: same pid, same start time,
-        and not ended (a zombie)."""
-        return {pid for pid, started in self.seen.items() if pid in table
-                and table[pid][3] == started and not table[pid][2].startswith('Z')}
+        """The processes seen that still run: present, and not ended (a
+        zombie)."""
+        return {pid for pid in self.present(table) if not table[pid][2].startswith('Z')}
 
-    def look(self):
-        """Add what runs below the agent now. Returns ps's table, or None."""
-        table = process_table()
+    def look(self, give_way=False, within=10):
+        """Add what runs below the agent now. Returns ps's table, or None.
+        With give_way, a stop ends the look (process_table), which then
+        counts as never taken: the look the stop takes next, before
+        anything is stopped, takes its place. So does a look still going
+        within seconds from now, when the job's time limit comes."""
+        table = process_table(give_way, within)
+        if table == GAVE_WAY:
+            return None
         if table is None:
             self.unread = True
             return None
+        self.readings += 1
         self.last = table
         if not self.seen and self.root in table:  # the agent itself, the first time
             self.seen[self.root] = table[self.root][3]
-        live = self.live(table)
-        groups = {table[pid][1] for pid in live} - self.own_groups - {0, 1}
         children = {}
         for pid, entry in table.items():
             children.setdefault(entry[0], []).append(pid)
-        found = {pid for pid, entry in table.items() if entry[1] in groups}
-        todo = list(live | found)
-        while todo:
-            for child in children.get(todo.pop(), ()):
-                if child not in found:
-                    found.add(child)
-                    todo.append(child)
-        for pid in found - live:
-            if pid > 1 and pid != os.getpid() and table[pid][1] not in self.own_groups:
+        # Again until a pass finds nothing new, so the group of a process
+        # first seen at this reading is followed from this reading on: a
+        # command seen once that ends before the next reading, leaving a
+        # helper in its group, still leads to the helper (Codex, on this
+        # pull request).
+        while True:
+            live = self.live(table)
+            # A command that ended before any reading saw it running still
+            # leads to its group, and so to a helper it left there (Codex,
+            # on #142).
+            for pid in self.present(table):
+                group = table[pid][1]
+                if group not in self.own_groups and group not in (0, 1):
+                    leader = self.groups.get(group,
+                                             (table[group][3] if group in table else None,))[0]
+                    self.groups[group] = (leader, self.readings)
+            # A group whose leader is gone, or still the one seen, and whose
+            # processes were seen at this reading or the one before.
+            groups = {group for group, (leader, last) in self.groups.items()
+                      if last >= self.readings - 1
+                      and (group not in table if leader is None
+                           else group not in table or table[group][3] == leader)}
+            found = {pid for pid, entry in table.items() if entry[1] in groups}
+            todo = list(live | found)
+            while todo:
+                for child in children.get(todo.pop(), ()):
+                    if child not in found:
+                        found.add(child)
+                        todo.append(child)
+            new = {pid for pid in found - live
+                   if pid > 1 and pid != os.getpid() and table[pid][1] not in self.own_groups
+                   and self.seen.get(pid) != table[pid][3]}
+            if not new:
+                return table
+            for pid in new:
                 self.seen[pid] = table[pid][3]
-        return table
 
     def look_again(self, tries=3):
         """look(), tried again when ps cannot be read: a reading that fails
@@ -1302,10 +1456,15 @@ class AgentProcesses:
         it, TERM then KILL, then KILL again to whatever has been seen
         running that no signal has reached: a helper a command starts in
         the moment KILL is sent, seen by a look while KILL works (CodeRabbit,
-        on #140). Returns summary.json's left_running, which calls a command
-        stopped only once a reading of ps shows it gone, and names every
-        process still seen running, signalled or not."""
-        names = {}
+        on #140). Returns summary.json's left_running. A process counts as
+        stopped only once a signal has reached it and a later reading of ps
+        shows it gone; one that ended before its signal was sent, one no
+        signal could be sent to (another user's, say) and one never sent a
+        signal are each named apart, by pid and start time, so a pid given
+        to another process is never taken for one seen (CodeRabbit, on
+        #140's last push). Sets may_still_run when a process is named as
+        still running or ps could not be read at some look."""
+        sent, refused, ended = {}, {}, {}  # (pid, start time): name
         table = None
         failed = False  # whether ps failed even when tried again
         # Only readings the stop takes say what ran when the agent ended
@@ -1318,29 +1477,41 @@ class AgentProcesses:
                 failed = True
                 break
             live = self.live(table) - {self.root}  # the agent's group is stop_group's
-            # After TERM and KILL, only what no signal has reached yet.
-            targets = live if number < 2 else live - set(names)
+            # After TERM and KILL, only what no signal has reached or could
+            # reach yet.
+            targets = live if number < 2 else {
+                pid for pid in live if (pid, table[pid][3]) not in sent.keys() | refused.keys()}
             if not targets:
                 break
+            reached = set()
             for pid in sorted(targets):
-                names[pid] = table[pid][4] or '?'
+                key, name = (pid, table[pid][3]), table[pid][4] or '?'
                 try:
                     os.kill(pid, sig)
+                except ProcessLookupError:  # it ended after the reading
+                    if key not in sent:
+                        ended[key] = name
+                    continue
                 except OSError:
-                    pass
+                    if key not in sent:
+                        refused[key] = name
+                    continue
+                sent[key] = name
+                refused.pop(key, None)
+                reached.add(pid)
             deadline = time.monotonic() + grace
-            while time.monotonic() < deadline:
+            while reached and time.monotonic() < deadline:
                 # look(), so a helper a command starts as it stops is kept,
                 # and stopped by the next pass even once its parent has
                 # ended (CodeRabbit, on #140).
                 reading = self.look()
-                if reading is not None and not self.live(reading) & targets:
+                if reading is not None and not self.live(reading) & reached:
                     break
                 time.sleep(0.2)
             table = None  # read before this signal: not a reading after it
         # A pass that finds nothing left to signal read ps after the last
         # signal and its grace, so that reading is the one that decides.
-        if table is None and names and not failed:
+        if table is None and (sent or refused or ended) and not failed:
             table = self.look_again()
         # When ps fails, the latest reading the stop took decides: what it
         # saw end was stopped, and what it saw running is named (review of
@@ -1348,120 +1519,286 @@ class AgentProcesses:
         if table is None:
             table = self.last
         if table is None:
-            unseen, unsent = set(names), {}
+            still = {}
+            unseen = set(sent)
         else:
-            still = self.live(table) - {self.root}
-            unseen = still & set(names)
-            unsent = {pid: table[pid][4] or '?' for pid in still - set(names)}
-        ended = sorted({names[pid] for pid in names if pid not in unseen})
+            still = {(pid, table[pid][3]): table[pid][4] or '?'
+                     for pid in self.live(table) - {self.root}}
+            unseen = set(sent) & still.keys()
+        blocked = {key: name for key, name in refused.items() if key in still}
+        ended.update({key: name for key, name in refused.items() if key not in still})
+        unsent = {key: name for key, name in still.items() if key not in sent and key not in refused}
+        stopped = {key: name for key, name in sent.items() if key not in unseen}
         notes = []
-        if ended:
-            count = len(names) - len(unseen)
-            notes.append(f'{count} process{"es" if count > 1 else ""} it started still ran when '
-                         f'it ended, and were stopped: {", ".join(ended)}')
-        if unseen:
-            notes.append(f'{len(unseen)} process{"es" if len(unseen) > 1 else ""} it started '
-                         f'still ran when it ended and were sent a stop, but were not seen to '
-                         f'end: {", ".join(sorted({names[pid] for pid in unseen}))}')
-        if unsent:
-            notes.append(f'{len(unsent)} process{"es" if len(unsent) > 1 else ""} it started '
-                         f'still ran when it ended and were not stopped: '
-                         f'{", ".join(sorted(set(unsent.values())))}')
+        for group, words in ((stopped, ', and were stopped'),
+                             (ended, ', and ended before a stop reached them'),
+                             ({key: sent[key] for key in unseen},
+                              ' and were sent a stop, but were not seen to end'),
+                             (blocked, ' and could not be sent a stop'),
+                             (unsent, ' and were not stopped')):
+            if group:
+                notes.append(f'{len(group)} process{"es" if len(group) > 1 else ""} it started '
+                             f'still ran when it ended{words}: '
+                             f'{", ".join(sorted(set(group.values())))}')
         note = '; '.join(notes) or 'none'
         if self.unread:
             note += ('; the bridge could not read the process list at some point (ps failed), '
                      'so a command the agent started may still run')
+        self.may_still_run = bool(unseen or blocked or unsent or self.unread or failed)
         return note
 
 
-# What the agent left running, by job folder, for finish() to report.
+# What the agent left running, by job folder, for finish() to report, and
+# the job folders whose stop may have left something running
+# (AgentProcesses.may_still_run, left_running()).
 LEFT_RUNNING = {}
+MAY_STILL_RUN = set()
 # Seconds to the first look at what the agent runs, then between looks.
 LOOKS = (0.5, 1.5)
 # KILL passes after TERM and KILL, each for what has been seen running that
 # no signal has reached yet; a pass that finds none ends the stop.
 LATE_KILLS = 3
+# The longest the bridge waits on its agent, or on a child of its checks or
+# set-up (child_run), before it looks again at whether it was told to stop.
+STOP_SLICE = 0.2
 
 
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-
-
-class Interrupted(Exception):
-    """The bridge itself was told to stop."""
-
-
-def interrupt(signum, _frame):
-    raise Interrupted(signum)
-
-
-STOPS = []  # stops the bridge was given once the agent had ended, or was being stopped
+STOPS = []  # the stops the bridge was given during the job
 
 
 def note_stop(signum, _frame):
-    """While the bridge commits a Codex job's work, a stop is noted, not
-    raised, so git is never cut off half way (a lock left behind) and the
-    job still ends with done; commit_work reads it and commits nothing."""
+    """A stop (Ctrl-C, TERM, HUP) during a job is noted, never raised where
+    it lands (main() installs this for the whole job): an exception there
+    could cut git off half way (a lock left behind), skip the take-back of
+    what was made, or leave the agent running with no done. Each step reads
+    the note: before the agent starts the job is taken back (stop_point);
+    while it runs, run() stops it at once; after it ends, nothing is
+    committed (commit_work) and the job ends stopped, with done (finish())."""
     STOPS.append(signum)
+
+
+class StatusStopped(BaseException):
+    """`status` was told to stop: raised by status itself between its
+    lines, once a stop is noted (note_stop). Like KeyboardInterrupt, not
+    an Exception, so no check's handler takes it for a failed line."""
+
+
+def stop_point():
+    """End the job here if the bridge has been told to stop: called
+    between the steps of a job's checks and set-up, and never once the job
+    is announced, since from then on it ends with done whenever a stop
+    comes. Never inside git, a take-back or anything after the agent."""
+    if STOPS:
+        raise Stopped('the bridge was told to stop before the job started')
+
+
+def group_left(group):
+    """Whether anything of a process group is left. Sending it signal 0
+    asks the system and sends nothing; a group the bridge may not signal
+    is left too."""
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def end_group(child, grace=0):
+    """End child_run's child and everything in its process group (its
+    own): TERM, then KILL once grace seconds pass (KILL alone with no
+    grace), then reap the child. It never waits on the child's output,
+    which a helper the child started can hold open (git's https remote,
+    say): waiting on it waited for the helper (review of 8048d42). The
+    group is signalled even after the child has ended, for a helper that
+    outlived it: while any of the group runs, its number stays the group's
+    own. Once the child is reaped and nothing of the group is left, the
+    number may be given to another group, so once it is seen gone it is
+    never asked about or sent anything again (Codex, on #142). A helper still cleaning up after TERM when the child
+    has ended gets the rest of the grace too, never KILL the moment the
+    child is reaped (CodeRabbit, on #142)."""
+    gone = False  # once seen gone, never asked about or signalled again
+
+    def seen_gone():
+        nonlocal gone
+        gone = gone or (child.returncode is not None and not group_left(child.pid))
+        return gone
+
+    def send(sig):
+        nonlocal gone
+        if seen_gone():
+            return  # reaped, and its group gone: the number is no longer its own
+        try:
+            os.killpg(child.pid, sig)
+        except ProcessLookupError:  # the whole group has ended: seen gone too
+            gone = True
+        except OSError:  # a group the bridge may not signal
+            pass
+
+    if grace:
+        deadline = time.monotonic() + grace
+        send(signal.SIGTERM)
+        try:
+            child.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
+        while (child.returncode is not None and not seen_gone()
+               and time.monotonic() < deadline):
+            time.sleep(min(STOP_SLICE / 4, max(0, deadline - time.monotonic())))
+    send(signal.SIGKILL)
+    child.wait()
+
+
+def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
+    """subprocess.run with the output kept and stdin closed (or given
+    input), for a step that can wait (on the network, on an agent's own
+    command, on the guard, or on ps while the agent runs) and must give
+    way to a stop: a job's checks and set-up, `status`'s questions, and a
+    look at what the agent runs (process_table). The child runs
+    in a session of its own, so a terminal's Ctrl-C or hangup reaches the
+    bridge alone, which notes it (note_stop) and ends the child itself,
+    and says it was told to stop (review of 8048d42). The child is waited
+    on in slices of STOP_SLICE seconds: a stop noted meanwhile ends it and
+    its group (end_group: TERM, then KILL after 5 seconds) and the job
+    (Stopped) at once, even when the child ended in the same slice, when
+    what it left in its group is ended all the same, with the same TERM
+    and grace (Codex, on this pull request). Past timeout the group is
+    killed and
+    subprocess.TimeoutExpired raised, as subprocess.run does."""
+    stop_point()
+    deadline = None if timeout is None else time.monotonic() + timeout
+    stdin = subprocess.DEVNULL if input is None else subprocess.PIPE
+    with subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=text, env=env, cwd=cwd,
+                          start_new_session=True) as child:
+        try:
+            pending = input
+            while True:
+                left = STOP_SLICE if deadline is None else deadline - time.monotonic()
+                try:
+                    out, err = child.communicate(pending,
+                                                 timeout=max(0.0, min(STOP_SLICE, left)))
+                    if STOPS:  # noted as the child ended: what it left in its group ends too
+                        end_group(child, grace=5)
+                        stop_point()
+                    return subprocess.CompletedProcess(command, child.returncode, out, err)
+                except subprocess.TimeoutExpired:
+                    pending = None  # sent once; communicate keeps sending it
+                if STOPS:
+                    end_group(child, grace=5)
+                    stop_point()
+                if deadline is not None and time.monotonic() >= deadline:
+                    end_group(child)
+                    raise subprocess.TimeoutExpired(command, timeout)
+        except BaseException:
+            if child.returncode is None:  # never left running, whatever ended the wait
+                end_group(child)
+            raise
+
+
+def due(stopped, now, look_at, deadline):
+    """What run()'s wait for the agent does next, once a wait on it ends
+    with the agent still running: a stop first, then the time limit, and a
+    look at what the agent runs only while there is time left before the
+    limit, never once it has passed (CodeRabbit, on #142)."""
+    if stopped:
+        return 'stop'
+    if now >= deadline:
+        return 'time-out'
+    if now >= look_at:
+        return 'look'
+    return 'wait'
 
 
 def run(command, cwd, out, timeout_minutes):
     """Run command with stdin closed, in a process group of its own,
-    writing stdout and stderr to files. If the bridge is told to stop
-    (Ctrl-C, SIGTERM, SIGHUP), the agent's group is stopped first, so the
-    checkout's lock is never released while the agent still runs.
-    Returns the exit code (None if it timed out or was stopped), the
-    seconds taken and whether the bridge was interrupted."""
+    writing stdout and stderr to files. A stop the bridge was given before
+    the agent starts, up to the moment it is started, means it never
+    starts; one given while it runs is
+    read within STOP_SLICE seconds, and the agent's group is stopped first,
+    so the checkout's lock is never released while the agent still runs.
+    Returns the exit code (None if it timed out, was stopped or never
+    started), the seconds taken and whether the bridge was told to stop:
+    'not-started' when that was before the agent started."""
     started = time.time()
-    previous = {sig: signal.signal(sig, interrupt) for sig in SIGNALS}
+    if STOPS:
+        LEFT_RUNNING[str(out)] = 'none'
+        return None, 0.0, 'not-started'
     interrupted = False
-    try:
-        with open(out / 'output.txt', 'w') as stdout, open(out / 'stderr.txt', 'w') as stderr:
-            try:
-                process = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
-                                           stdout=stdout, stderr=stderr, start_new_session=True,
-                                           env=job_environment(out))
-            except OSError as error:  # not installed, or not runnable
-                stderr.write(f'could not start {command[0]}: {error}\n')
-                return 127, round(time.time() - started, 1), False
-            processes = AgentProcesses(process.pid)
-            deadline = time.monotonic() + timeout_minutes * 60
-            pause = LOOKS[0]
-            try:
-                while True:
-                    try:
-                        code = process.wait(timeout=max(0.0, min(pause,
-                                                                 deadline - time.monotonic())))
+    with open(out / 'output.txt', 'w') as stdout, open(out / 'stderr.txt', 'w') as stderr:
+        try:
+            environment = job_environment(out)
+            if STOPS:  # noted while the environment was made (Codex, on this pull request)
+                LEFT_RUNNING[str(out)] = 'none'
+                return None, 0.0, 'not-started'
+            process = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
+                                       stdout=stdout, stderr=stderr, start_new_session=True,
+                                       env=environment)
+        except OSError as error:  # not installed, or not runnable
+            stderr.write(f'could not start {command[0]}: {error}\n')
+            return 127, round(time.time() - started, 1), False
+        processes = AgentProcesses(process.pid)
+        deadline = time.monotonic() + timeout_minutes * 60
+        look_at = time.monotonic() + LOOKS[0]
+        try:
+            while True:
+                now = time.monotonic()
+                try:
+                    code = process.wait(timeout=max(0.0, min(STOP_SLICE, look_at - now,
+                                                             deadline - now)))
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                # A stop that came as the agent was started is read here too.
+                step = due(bool(STOPS), time.monotonic(), look_at, deadline)
+                if step == 'look':
+                    # A stop noted meanwhile ends it at once, and so does the
+                    # time limit; either is read right after it.
+                    processes.look(give_way=True, within=deadline - time.monotonic())
+                    look_at = time.monotonic() + LOOKS[1]
+                    code = process.poll()  # ended during the look: it ended, never timed out
+                    if code is not None:
                         break
-                    except subprocess.TimeoutExpired:
-                        if time.monotonic() >= deadline:
-                            code = None
-                            break
-                    processes.look()
-                    pause = LOOKS[1]
-            except Interrupted:
-                code, interrupted = None, True
-            finally:
-                # Nothing cuts the clean-up short. A stop that arrives
-                # during it is noted: a Codex write job then commits
-                # nothing and an agy job ends as stopped (cubic, on #109).
-                # Nothing reads the note in a Codex read-only or review
-                # job, so there the stop is dropped, as it was before.
-                for sig in SIGNALS:
-                    signal.signal(sig, note_stop)
-                processes.look()  # the last look, before anything is stopped
-                stop_group(process)
-                LEFT_RUNNING[str(out)] = processes.stop()
-    finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+                    step = due(bool(STOPS), time.monotonic(), look_at, deadline)
+                if step == 'stop':
+                    code, interrupted = None, True
+                    break
+                if step == 'time-out':
+                    code = None
+                    break
+        finally:
+            # A stop that comes during the clean-up is noted like any other
+            # (note_stop): nothing cuts it short.
+            processes.look()  # the last look, before anything is stopped
+            stop_group(process)
+            note = processes.stop()
+            if process.poll() is None:  # the agent itself outlived stop_group
+                note = ('' if note == 'none' else f'{note}; ') + ('the agent itself was sent a '
+                                                                  'stop, but was not seen to end')
+            LEFT_RUNNING[str(out)] = note
+            if processes.may_still_run or process.poll() is None:
+                MAY_STILL_RUN.add(str(out))
     return code, round(time.time() - started, 1), interrupted
+
+
+def left_running(out):
+    """('left-running', words) when the stop at the end of the job may have
+    left something the agent started running, or None. Its work is never
+    committed: what still runs could go on changing it (CodeRabbit, on
+    #140's last push)."""
+    if str(out) in MAY_STILL_RUN:
+        return ('left-running', 'something the agent started may still be running (left_running '
+                                'says what)')
+    return None
 
 
 # How a job can end, most serious first. summary.json's `outcome` is the
 # first of these that applies, and its `ok` is true only for `finished`:
 # a job with any other outcome needs the thread to read why.
 OUTCOMES = ('stopped', 'guard-changed', 'wrong-folder', 'changed-read-only', 'privacy-check',
-            'unsafe-settings', 'not-signed-in', 'quota-exhausted', 'timed-out', 'failed',
+            'unsafe-settings', 'left-running', 'not-signed-in', 'quota-exhausted', 'timed-out', 'failed',
             'unreadable', 'connectors-on', 'server-missing', 'ended-by-permission',
             'not-committed', 'empty-answer', 'model-not-confirmed', 'no-thinking', 'refused',
             'finished')
@@ -1490,11 +1827,19 @@ def finish(out, checkout, before, run_result, extra, problems=()):
         unread = True
         problems.append(('unreadable', f'the bridge could not read the checkout after the job '
                                        f'({error})'))
+    if STOPS and not interrupted and not any(kind == 'stopped' for kind, _text in problems):
+        # Told to stop after the agent ended, up to the reads just above
+        # (Codex, on this pull request): the job ends stopped all the same,
+        # so whoever stopped it knows it did not run to its end.
+        agent = 'agy' if extra.get('agent') == 'agy' else 'Codex'
+        problems.insert(0, ('stopped', f'stopped: the bridge was told to stop after {agent} '
+                                       'ended'))
     status = 'finished' if code == 0 else ('timed out' if code is None else f'failed (exit {code})')
     summary = {'status': status, 'exit_code': code, 'seconds': seconds,
                'branch': after['branch'], 'commits': commits,
                'changed_files': after['changed'], **extra,
-               'left_running': LEFT_RUNNING.get(str(out))}
+               'left_running': LEFT_RUNNING.get(str(out)),
+               'may_still_run': str(out) in MAY_STILL_RUN}
     # A checkout moved to another commit or branch changes files without
     # leaving a changed file or a new commit behind.
     moved = before['head'] != after['head'] or before['branch'] != after['branch']
@@ -1507,8 +1852,10 @@ def finish(out, checkout, before, run_result, extra, problems=()):
         summary['status'] = words if code == 0 else f'{status}; {words}'
     outcomes = [outcome for outcome, _text in problems]
     if interrupted:
-        summary['status'] = ('stopped: the bridge was told to stop, and stopped the agent'
-                             + (f'; {words}' if words else ''))
+        summary['status'] = ('stopped: the bridge was told to stop before the agent started'
+                             if interrupted == 'not-started'
+                             else 'stopped: the bridge was told to stop, and stopped the agent'
+                             ) + (f'; {words}' if words else '')
         outcomes.append('stopped')
     elif code is None:
         outcomes.append('timed-out')
@@ -1578,8 +1925,8 @@ def note_end(out, text):
                                     'summary_sha256': digest(text.encode()),
                                     'result_sha256': WRITTEN.get((str(out), 'result.md'))}))
     except OSError as error:
-        print(f'agent-bridge: the record that this job ended could not be written ({error})',
-              file=sys.stderr)
+        say(f'agent-bridge: the record that this job ended could not be written ({error})',
+            sys.stderr)
 
 
 def write_command(out, command, cwd):
@@ -1664,11 +2011,12 @@ def brief_text(args, folder, branch, write=WRITE, place=''):
 
 def run_quiet(command, seconds=PREFLIGHT_SECONDS, cwd=None):
     """Run one of an agent's own commands that asks, never acts (sign-in,
-    models, usage, servers), without the thread's tokens, stdin closed."""
+    models, usage, servers), without the thread's tokens, stdin closed. A
+    stop ends it at once (child_run): only a job's checks, and `status`,
+    ask these."""
     try:
-        return subprocess.run(command, capture_output=True, text=True, timeout=seconds,
-                              stdin=subprocess.DEVNULL, env=plain_environment(),
-                              cwd=str(cwd) if cwd else None)
+        return child_run(command, timeout=seconds, env=plain_environment(),
+                         cwd=str(cwd) if cwd else None)
     except FileNotFoundError:
         raise Stop(f'{command[0]} is not installed (not on PATH)')
     except subprocess.TimeoutExpired:
@@ -1970,8 +2318,8 @@ def keep_hook_check(seen):
                 os.unlink(temp)
             except OSError:
                 pass
-        print(f'agent-bridge: Codex passed its hook check, but the bridge could not keep its pass '
-              f'({error}); the next job checks again', file=sys.stderr)
+        say(f'agent-bridge: Codex passed its hook check, but the bridge could not keep its pass '
+            f'({error}); the next job checks again', sys.stderr)
 
 
 def codex_runs_its_hook(checkout, model, effort, servers):
@@ -2013,8 +2361,16 @@ def codex_runs_its_hook(checkout, model, effort, servers):
     finally:
         shutil.rmtree(answer, ignore_errors=True)
     where = home_path(out)
-    # A stop during the clean-up after Codex ended is noted, not raised
-    # (run()): no job starts after either (CodeRabbit, on #140).
+    if str(out) in MAY_STILL_RUN:
+        # What the check's Codex started may still run, outside any job
+        # (CodeRabbit, on #140's last push), stop or no stop (review of
+        # 8048d42).
+        told = 'the bridge was told to stop, and ' if interrupted or STOPS else ''
+        raise Stop(f'{told}Codex\'s guard hook check may have left something running '
+                   f'({LEFT_RUNNING.get(str(out))}); find it with `ps` and end it, then hand the '
+                   f'job off again ({where})')
+    # A stop before, during or after the check is noted (note_stop), and no
+    # job starts after it (CodeRabbit, on #140).
     if interrupted or STOPS:
         raise Stop('the bridge was told to stop while Codex checked its guard hook')
     thread = read_codex_stream(out / 'output.txt')['thread']
@@ -2329,15 +2685,19 @@ def privacy_check(checkout, message, commits):
     message, author and committer, as git keeps them) and on message, for
     at most 15 minutes, ending it at once if the bridge is told to stop
     (STOPS). Returns its output and exit code (None if it could not run,
-    did not finish or was stopped)."""
+    did not finish or was stopped). It runs in a session of its own, so a
+    terminal's Ctrl-C reaches the bridge alone, and is ended with all it
+    started, never waiting on its output (end_group)."""
     try:
         process = subprocess.Popen([sys.executable, '-I', str(PRIVACY_CHECK), '--outgoing',
                                     '--commits', commits, '--text', '-', str(checkout)],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, cwd=str(checkout),
-                                   env=own_environment(checkout))
+                                   env=own_environment(checkout), start_new_session=True)
     except OSError as error:
         return f'the privacy check could not run: {type(error).__name__}\n', None
+    except Stop:  # git's filters could not be read (filters_off)
+        return 'the privacy check could not run: git\'s settings could not be read\n', None
     deadline, pending = time.monotonic() + 900, message
     while True:
         try:
@@ -2346,8 +2706,7 @@ def privacy_check(checkout, message, commits):
         except subprocess.TimeoutExpired:
             pending = None  # sent once; communicate keeps sending it
             if STOPS or time.monotonic() > deadline:
-                process.kill()
-                process.communicate()
+                end_group(process)
                 return ('the privacy check was stopped\n' if STOPS
                         else 'the privacy check did not finish in 15 minutes\n'), None
 
@@ -2388,10 +2747,11 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
     added = False  # whether the bridge has begun to stage the job's files
 
     def unstage():
-        """Clear what is staged; False when git could not."""
+        """Clear what is staged; False when git could not, or could not
+        start (CodeRabbit, on #142)."""
         try:
             git(checkout, 'reset', '-q')
-        except Stop:
+        except (Stop, OSError):
             return False
         return True
 
@@ -2436,7 +2796,13 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
     message = commit_message(answer, branch, out.name, agent)
     try:
         added = True  # a git add that fails may have staged some of them
-        git(checkout, '--literal-pathspecs', 'add', '--', *names)
+        # The names on git's stdin, each ended by a NUL, never in its
+        # arguments: a job can change so many files that their names pass
+        # the system's limit on a command's length
+        # (docs/log/2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
+        git(checkout, '--literal-pathspecs', 'add', '--pathspec-from-file=-',
+            '--pathspec-file-nul', raw=True,
+            input=b''.join(os.fsencode(name) + b'\0' for name in names))
         staged = git(checkout, 'diff', '--cached', '--name-only', '-z', raw=True).split(b'\0')
         if any(os.fsdecode(name).startswith('build/') for name in staged):
             return refused('something under build/ was staged, which is never committed')
@@ -2467,13 +2833,23 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
         if returncode != 0:
             return refused('the privacy check could not run, or has no private list '
                            '(privacy-check.txt says why)')
+        # The last look for a stop comes after git's environment is made
+        # (filters_off runs `git config`), right before git moves the
+        # branch: a stop noted while it was made still moved the branch
+        # (Codex, on this pull request).
+        environment = own_environment(checkout)
         if STOPS:
             return stopped()
         # Only if the branch is still where it was; the index already holds
         # the commit's tree, so the folder shows nothing left to commit.
         git(checkout, 'update-ref', '-m', f'agent-bridge: commit for job {out.name}', ref, new,
-            old)
-    except Stop as error:
+            old, environment=environment)
+    except (Stop, OSError) as error:
+        # A file the bridge cannot write (a full disk) or a git it cannot
+        # start is refused like any failed step: the work unstaged, the
+        # branch where it was, and the job still ending with done
+        # (CodeRabbit, on #140's last push;
+        # docs/log/2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
         return refused(str(error))
     try:
         name = git(checkout, 'rev-parse', '--short', new)
@@ -2533,19 +2909,23 @@ def codex_results(args, out, model, effort, sandbox, final, code):
     extra, problems = codex_outcome(args, model, effort, sandbox, stream, record, path, final,
                                     refusals, code)
     extra['refusals'] = refusals
-    return extra, problems
+    return extra, problems + [left_running(out)]
 
 
 def codex_review(args):
     args.mcp, args.write = [], False
     checkout = brickson_checkout(args.worktree or os.getcwd())
-    model, effort, servers, _lowest = codex_preflight(args, checkout)
+    # Held before anything runs in it, so a review refused as busy runs
+    # nothing there (codex_job).
     hold_checkout(checkout)
+    model, effort, servers, _lowest = codex_preflight(args, checkout)
     with SetUp() as setup:
         out = make_job_folder(checkout, 'codex', 'review')
         setup.made(functools.partial(drop_job_folder, out))
         answer = answer_folder(checkout)
-        setup.made(functools.partial(shutil.rmtree, answer, ignore_errors=True))
+        # Without ignore_errors: a folder that cannot be taken back is named,
+        # like every other (Codex, on this pull request).
+        setup.made(functools.partial(shutil.rmtree, answer))
         command = ['codex', 'exec', 'review', '--base', args.base,
                    *codex_switches(args, model, effort, servers),
                    '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"',
@@ -2560,7 +2940,9 @@ def codex_review(args):
         write_in(out, 'result.md', final)
     finally:
         shutil.rmtree(answer, ignore_errors=True)
-    extra, problems = codex_results(args, out, model, effort, 'read-only', final, result[0])
+    # A Codex that never started left nothing to read (run()).
+    extra, problems = (codex_results(args, out, model, effort, 'read-only', final, result[0])
+                       if result[2] != 'not-started' else ({}, []))
     return out, finish(out, checkout, before, result,
                        {'agent': 'codex', 'kind': 'review', 'read_only': True, **extra}, problems)
 
@@ -2572,8 +2954,8 @@ def undo_new_worktree(here, folder):
     try:
         git(here, 'worktree', 'remove', '--force', str(folder))
     except Stop as error:
-        print(f'agent-bridge: could not take away the job\'s new worktree {folder} ({error}); '
-              'remove it by hand', file=sys.stderr)
+        say(f'agent-bridge: could not take away the job\'s new worktree {folder} ({error}); '
+            'remove it by hand', sys.stderr)
 
 
 def undo_new_branch(here, branch):
@@ -2584,8 +2966,8 @@ def undo_new_branch(here, branch):
     try:
         git(here, 'branch', '-D', branch)
     except Stop as error:
-        print(f'agent-bridge: could not take away the job\'s new branch {branch} ({error}); '
-              'remove it by hand', file=sys.stderr)
+        say(f'agent-bridge: could not take away the job\'s new branch {branch} ({error}); '
+            'remove it by hand', sys.stderr)
 
 
 def branch_worktree(checkout, branch):
@@ -2664,8 +3046,8 @@ def undo_branch(checkout, held, branch):
         try:
             git(checkout, *command)
         except Stop as error:
-            print(f'agent-bridge: could not put {checkout} back as it was ({error}); do it by '
-                  'hand', file=sys.stderr)
+            say(f'agent-bridge: could not put {checkout} back as it was ({error}); do it by '
+                'hand', sys.stderr)
 
 
 def codex_job(args):
@@ -2682,6 +3064,13 @@ def codex_job(args):
         here = brickson_checkout(os.getcwd() if new else folder)
     else:
         here = brickson_checkout(args.worktree or os.getcwd())
+    if not new:
+        # A checkout the job works in is held before anything runs in it:
+        # Codex's questions read its settings, and asking the guard runs its
+        # guard code outside any sandbox. A job refused as busy runs none of
+        # them (CodeRabbit, on #140's last push). A new worktree is held once
+        # made.
+        hold_checkout(here)
     model, effort, servers, lowest = codex_preflight(args, here)
     kind = 'write' if args.write else 'read'
     # Until the job starts, a check that refuses it, or a step that fails,
@@ -2689,7 +3078,7 @@ def codex_job(args):
     # again (CodeRabbit, on #140).
     with SetUp() as setup:
         if new:
-            git(here, 'fetch', '-q', 'origin', 'main')
+            git(here, 'fetch', '-q', 'origin', 'main', stoppable=True)
             refuse_taken_branch(here, branch)
             # The branch first, then the worktree, each taken back on its
             # own: `worktree add -b` keeps the branch it made when the
@@ -2712,8 +3101,7 @@ def codex_job(args):
                            'job that holds them (remove both by hand if that job does not use '
                            'them)') from error
         else:
-            checkout = here
-            hold_checkout(checkout)
+            checkout = here  # held above
             if args.write:
                 require_clean(checkout)
                 held = git(checkout, 'symbolic-ref', '-q', '--short', 'HEAD', check=False)
@@ -2737,7 +3125,9 @@ def codex_job(args):
         write_in(out, 'brief.md', prompt)
         sandbox = 'workspace-write' if args.write else 'read-only'
         answer = answer_folder(checkout)
-        setup.made(functools.partial(shutil.rmtree, answer, ignore_errors=True))
+        # Without ignore_errors: a folder that cannot be taken back is named,
+        # like every other (Codex, on this pull request).
+        setup.made(functools.partial(shutil.rmtree, answer))
         command = ['codex', 'exec', '--sandbox', sandbox, '-c', 'approval_policy="never"',
                    *codex_switches(args, model, effort, servers), '-C', str(checkout),
                    '--json', '-o', str(answer / 'result.md'), prompt]
@@ -2745,36 +3135,29 @@ def codex_job(args):
         before = git_state(checkout)
         start_output(out)
         announce_job(out, 'codex', kind)
-    previous = {}
     try:
-        try:
-            # For a write job, a stop after the agent ends is noted
-            # (note_stop) until done is written: run() puts this back when
-            # the agent ends.
-            if args.write:
-                previous = {sig: signal.signal(sig, note_stop) for sig in SIGNALS}
-            result = run(command, checkout, out, args.timeout)
-            final = read_answer(answer / 'result.md')
-            write_in(out, 'result.md', final)
-        finally:
-            shutil.rmtree(answer, ignore_errors=True)
-        extra, problems = codex_results(args, out, model, effort, sandbox, final, result[0])
-        extra = {'agent': 'codex', 'kind': kind,
-                 'read_only': not args.write, **extra}
-        if args.write:  # before finish(), so the summary reads the commit
-            held = held_work(problems, confirmed=extra.get('sandbox_ran') is not None)
-            if held:
-                extra['bridge_commit'] = held
-            else:
-                extra['bridge_commit'], problem = commit_work(checkout, out, branch, final, result,
-                                                              privacy_kept)
-                if problem:
-                    problems.append(('stopped' if problem.startswith('stopped')
-                                     else 'not-committed', problem))
-        return out, finish(out, checkout, before, result, extra, problems)
+        result = run(command, checkout, out, args.timeout)
+        final = read_answer(answer / 'result.md')
+        write_in(out, 'result.md', final)
     finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+        shutil.rmtree(answer, ignore_errors=True)
+    started = result[2] != 'not-started'  # one that never started left nothing to read
+    extra, problems = (codex_results(args, out, model, effort, sandbox, final, result[0])
+                       if started else ({}, []))
+    extra = {'agent': 'codex', 'kind': kind,
+             'read_only': not args.write, **extra}
+    if args.write:  # before finish(), so the summary reads the commit
+        held = (held_work(problems, confirmed=extra.get('sandbox_ran') is not None) if started
+                else 'not committed: Codex never started')
+        if held:
+            extra['bridge_commit'] = held
+        else:
+            extra['bridge_commit'], problem = commit_work(checkout, out, branch, final, result,
+                                                          privacy_kept)
+            if problem:
+                problems.append(('stopped' if problem.startswith('stopped')
+                                 else 'not-committed', problem))
+    return out, finish(out, checkout, before, result, extra, problems)
 
 
 # agy -------------------------------------------------------------------------
@@ -3099,7 +3482,12 @@ def agy_commits_checked(checkout, out, start):
     if not start or head == start:
         return 'no commits', None
     report, code = privacy_check(checkout, '', f'{start}..{head}')
-    write_in(out, 'privacy-check-branch.txt', report)
+    try:
+        write_in(out, 'privacy-check-branch.txt', report)
+    except OSError as error:  # a full disk: what the check found is nowhere a reader can see
+        return 'not kept', ('privacy-check', f'the bridge could not keep the privacy check\'s '
+                                             f'report on agy\'s commits ({error}): never push '
+                                             'them until the check has run on them again')
     if code == 0:
         return 'passed', None
     if code == 1:
@@ -3164,67 +3552,62 @@ def agy_job(args):
         before = git_state(checkout)
         start_output(out)
         announce_job(out, 'agy', kind)
-    # A stop after agy has exited is noted (note_stop), never fatal, until
-    # done is written, so the put-backs below always run: run() puts this
-    # handler back when the agent ends.
-    previous = {sig: signal.signal(sig, note_stop) for sig in SIGNALS}
+    # A stop is noted (note_stop), never fatal, until done is written, so
+    # the put-backs below always run.
     try:
+        result = run(command, checkout, out, seconds / 60 + 1)
+        stream = read_agy_stream(out / 'output.txt')
+        write_in(out, 'result.md', str((stream['result'] or {}).get('response') or ''))
+    finally:  # an error in reading agy's output never skips these
         try:
-            result = run(command, checkout, out, seconds / 60 + 1)
-            stream = read_agy_stream(out / 'output.txt')
-            write_in(out, 'result.md', str((stream['result'] or {}).get('response') or ''))
-        finally:  # an error in reading agy's output never skips these
+            guard_hook, guard_problem = restore_agy_guard(checkout, guard)
+        finally:
             try:
-                guard_hook, guard_problem = restore_agy_guard(checkout, guard)
+                guard_code, code_problem = restore_guard_code(checkout, code, before['head'])
             finally:
-                try:
-                    guard_code, code_problem = restore_guard_code(checkout, code, before['head'])
-                finally:
-                    guard_cache, cache_problem = clear_guard_caches(checkout)
-        extra, problems = agy_outcome(checkout, slug, level, stream,
-                                      agy_transcript(stream['conversation']),
-                                      read_answer(out / 'stderr.txt'), result[0])
-        extra = {'agent': 'agy', 'kind': kind,
-                 'read_only': not args.write, 'model_name': display, 'settings': settings,
-                 **extra, 'guard_hook': guard_hook, 'guard_code': guard_code,
-                 'guard_cache': guard_cache}
-        problems += [('guard-changed', problem) for problem in (guard_problem, code_problem,
-                                                                 cache_problem) if problem]
-        try:
-            extra['project'] = agy_project(checkout)
-            if extra['project'] is None:
-                problems.append(('unsafe-settings', 'agy made no project for its folder'))
-        except Stop as error:
-            extra['project'] = None
-            problems.append(('unsafe-settings', str(error)))
-        if args.write:
-            # The bridge commits what agy left, then checks every commit on
-            # the branch, agy's own included. Only when agy's transcript was
-            # read and the job ended with nothing held_work() refuses: never
-            # after a job that changed the guard's code (the folder keeps
-            # the put-back as a change, so the next job is refused until a
-            # thread has read it), ran a command outside its sandbox, or
-            # stopped at an approval part way.
-            held = held_work(problems,
-                             confirmed=extra.get('unsandboxed_commands') is not None)
-            if held:
-                extra['bridge_commit'] = held
-            else:
-                extra['bridge_commit'], problem = commit_work(
-                    checkout, out, branch, str((stream['result'] or {}).get('response') or ''),
-                    result, privacy_kept, agent='agy')
-                if problem:
-                    problems.append(('stopped' if problem.startswith('stopped')
-                                     else 'not-committed', problem))
-            extra['privacy_check'], problem = agy_commits_checked(checkout, out, before['head'])
-            problems.append(problem)
-            extra['fetch'] = f'git fetch {AGY_FOLDER} {branch}'
-        if STOPS and not result[2]:
-            problems.insert(0, ('stopped', 'stopped: the bridge was told to stop after agy ended'))
-        return out, finish(out, checkout, before, result, extra, problems)
-    finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+                guard_cache, cache_problem = clear_guard_caches(checkout)
+    started = result[2] != 'not-started'  # one that never started left nothing to read
+    extra, problems = (agy_outcome(checkout, slug, level, stream,
+                                   agy_transcript(stream['conversation']),
+                                   read_answer(out / 'stderr.txt'), result[0])
+                       if started else ({}, []))
+    extra = {'agent': 'agy', 'kind': kind,
+             'read_only': not args.write, 'model_name': display, 'settings': settings,
+             **extra, 'guard_hook': guard_hook, 'guard_code': guard_code,
+             'guard_cache': guard_cache}
+    problems += [('guard-changed', problem) for problem in (guard_problem, code_problem,
+                                                             cache_problem) if problem]
+    problems.append(left_running(out))
+    try:
+        extra['project'] = agy_project(checkout)
+        if extra['project'] is None and started:
+            problems.append(('unsafe-settings', 'agy made no project for its folder'))
+    except Stop as error:
+        extra['project'] = None
+        problems.append(('unsafe-settings', str(error)))
+    if args.write:
+        # The bridge commits what agy left, then checks every commit on
+        # the branch, agy's own included. Only when agy's transcript was
+        # read and the job ended with nothing held_work() refuses: never
+        # after a job that changed the guard's code (the folder keeps
+        # the put-back as a change, so the next job is refused until a
+        # thread has read it), ran a command outside its sandbox, or
+        # stopped at an approval part way.
+        held = (held_work(problems, confirmed=extra.get('unsandboxed_commands') is not None)
+                if started else 'not committed: agy never started')
+        if held:
+            extra['bridge_commit'] = held
+        else:
+            extra['bridge_commit'], problem = commit_work(
+                checkout, out, branch, str((stream['result'] or {}).get('response') or ''),
+                result, privacy_kept, agent='agy')
+            if problem:
+                problems.append(('stopped' if problem.startswith('stopped')
+                                 else 'not-committed', problem))
+        extra['privacy_check'], problem = agy_commits_checked(checkout, out, before['head'])
+        problems.append(problem)
+        extra['fetch'] = f'git fetch {AGY_FOLDER} {branch}'
+    return out, finish(out, checkout, before, result, extra, problems)
 
 
 # status, jobs, result, wait --------------------------------------------------
@@ -3235,11 +3618,24 @@ def status(_args):
     checked now. Prints as it goes; a check that fails says why and the
     rest still run."""
     def show(label, check):
+        # A stop is noted (note_stop), as in a job: a question under way
+        # ends at once with all it started (child_run's Stopped), and
+        # status ends there, with no line for it. Raised where it landed, a
+        # stop could come as a question had just been started and leave it
+        # running (Codex, on this pull request).
         try:
             text = check()
         except Stop as error:
             text = f'NOT READY: {error}'
-        print(f'{label}: {text}', flush=True)
+        if STOPS:  # noted during the check, which then ended at once: never a NOT READY line
+            raise StatusStopped()
+        # An output nobody reads any more (a hangup closes the terminal)
+        # takes the line and ends nothing in a Python error (say); a stop
+        # noted as it is printed still ends status stopped (CodeRabbit, on
+        # #142).
+        say(f'{label}: {text}')
+        if STOPS:
+            raise StatusStopped()
 
     def version(tool):
         said = run_quiet([tool, '--version'])
@@ -3370,7 +3766,9 @@ def status(_args):
     show('agy folder', agy_folder)
     show('agy guard hook', agy_guard)
     show('agy project', agy_project_line)
-    print('recent jobs:' + (''.join(f'\n  {line}' for line in recent_jobs()) or ' none'))
+    say('recent jobs:' + (''.join(f'\n  {line}' for line in recent_jobs()) or ' none'))
+    if STOPS:  # noted after the last check: a stopped status never ends as if it had not been
+        raise StatusStopped()
     return 0
 
 
@@ -3421,10 +3819,20 @@ def ended_files(folder):
 
 
 def outcome_of(summary):
+    """A job's outcome as `jobs` and `status` list it. Something that may
+    still run is said even when another outcome came first (`stopped`), so
+    whoever reads the list checks before using the checkout again (Codex,
+    on this pull request)."""
     try:
-        return f'done: {json.loads(summary).get("outcome")}'
+        read = json.loads(summary)
     except ValueError:
         return 'done, but summary.json cannot be read'
+    outcome = read.get('outcome') if isinstance(read, dict) else None
+    if isinstance(read, dict) and read.get('may_still_run') is True \
+            and outcome != 'left-running':
+        return (f'done: {outcome}; something it started may still be running (left_running '
+                'says what)')
+    return f'done: {outcome}'
 
 
 def job_state(folder, pid=None):
@@ -3579,8 +3987,13 @@ def parse(argv):
         parser.error('--write needs --branch <topic>, lowercase letters, digits and dashes')
     if getattr(args, 'branch', None) and not getattr(args, 'write', False):
         parser.error('--branch is only for --write')
-    if getattr(args, 'timeout', 1) <= 0:
-        parser.error('--timeout must be more than 0 minutes')
+    # Python reads "nan" and "inf" as numbers too: with either, Codex would
+    # run with no limit and agy's set-up would end in a Python error
+    # (CodeRabbit, on #140's last push). So does a number of minutes that is
+    # too large to be a number of seconds (CodeRabbit, on #142).
+    timeout = getattr(args, 'timeout', 1)
+    if not (math.isfinite(timeout) and math.isfinite(timeout * 60)) or timeout <= 0:
+        parser.error('--timeout must be a number of minutes more than 0')
     if args.kind == 'agy' and args.timeout < 1:
         # agy gets the limit itself (--print-timeout), and the bridge once
         # raised a shorter one to a minute without saying so.
@@ -3644,11 +4057,28 @@ def main(argv=None):
         return start_background(args, argv)
     handlers = {'codex-review': codex_review, 'codex': codex_job, 'agy': agy_job,
                 'status': status, 'jobs': jobs, 'result': result_command, 'wait': wait_command}
+    # For a job's whole run, from its first check to its done, and for
+    # `status`, a stop is noted, never raised where it lands (note_stop):
+    # each step reads the note, and a question or check under way ends at
+    # once with all it started (child_run), which runs in a session of its
+    # own that a stop for the bridge alone never reaches (Codex, on this
+    # pull request). `jobs`, `result`, `wait` and a background job's
+    # launcher keep Python's own handling, so Ctrl-C ends them at once.
+    if args.kind in ('codex-review', 'codex', 'agy', 'status'):
+        previous = {sig: signal.signal(sig, note_stop) for sig in SIGNALS}
+    else:
+        previous = {}
     try:
         answer = handlers[args.kind](args)
     except Stop as error:
         say(f'agent-bridge: {error}', sys.stderr)
         return 2
+    except StatusStopped:
+        say('agent-bridge: status was told to stop', sys.stderr)
+        return 2
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
     if isinstance(answer, int):
         return answer
     _out, summary = answer

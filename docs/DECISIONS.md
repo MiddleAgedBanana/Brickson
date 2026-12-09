@@ -8524,9 +8524,9 @@ it.
   stopping only the agent's process group, because Codex runs each
   command in a session of its own and a real timed-out job left one
   running. A command that moves to a group of its own between two looks,
-  after its parent ended, can still be missed, and so can a helper a
-  command starts as it is stopped when the command then ends at once
-  (docs/HANDOFF.md, "Known gaps").
+  after its parent ended, can still be missed
+  ([`docs/AGENT-BRIDGE.md`](AGENT-BRIDGE.md), *Known limits*); a job
+  where something may still run ends `left-running` (below).
 - **A named MCP server that never arrived is a problem.** A brief's
   server with no tools in Codex's record ends `server-missing`, because a
   real job that named one got none and guessed its tools' names.
@@ -8580,7 +8580,9 @@ it.
   it was refreshed to, each without the new branch. Of what the job made
   in the checkout, only the empty, git-ignored `build/agent-bridge`
   folder (and `build/`, if it made that too) and the lock file in its git
-  folder can stay; a newer `origin/main` fetched for it, and the bridge's
+  folder can stay, unless a take-back fails: each says what it could not
+  take back, to be removed by hand, and the rest still run; a newer
+  `origin/main` fetched for it, and the bridge's
   own records outside the checkout, stay too. The job is listed, and its
   folder printed, only as the last step of the set-up, so a job refused
   by a check or an earlier step is never listed; one whose folder cannot
@@ -8619,8 +8621,8 @@ it.
   runs on, and the command that started it exits 0 and, where it can,
   says the folder could not be printed and that `jobs` lists it, over
   stopping a job that was set up because the command that started it
-  can no longer print. A stop signal during set-up is not yet one of these
-  (docs/HANDOFF.md, "Known gaps").
+  can no longer print. A stop signal during set-up is one of these
+  since 2026-12-08 (below).
   Taken back nothing when another job holds a new worktree by the time
   this job holds it, over removing it, because that would remove the
   other job's checkout under it; the refusal names the worktree and
@@ -8692,3 +8694,154 @@ it.
   says on the job's error output (its log, for a background job); `wait`
   already waits on such a job, and `wait`, its tests and the guide key on
   those words.
+- **Stops are acted on at set points, never where they land** (the
+  follow-up to #140, 2026-12-08). From a job's checks to its end, INT,
+  TERM and HUP are only noted, and the bridge acts on a noted stop where
+  it can do so cleanly: before each step of the set-up, so what was made
+  is taken back and the job is refused (exit 2); inside a fetch, a
+  question to the guard or a check that runs an agent's command, which
+  is ended at once with everything it started (TERM to its process
+  group, then KILL after 5 s), never waiting on its output, which a
+  helper it started can hold open (git's https remote, say); before the
+  agent starts, which then never starts; and while it runs, when it is
+  stopped. Every process the bridge starts (its own git, `ps`, the
+  privacy check, and such a fetch, question or check) runs in a session
+  of its own, so a terminal's Ctrl-C reaches the bridge alone, which
+  ends what it must and says it was told to stop, over sharing the
+  bridge's group, where Ctrl-C ended them first: the bridge then
+  reported the guard broken or the fetch failed, and git cut off as it
+  made a job's branch or worktree, or put a checkout back, left them
+  behind (Codex, on this pull request). A fetch can then never ask for
+  a password at the terminal, which the bridge already turns off for
+  https. Only steps a stop cuts short may wait on the network (the
+  fetch, and the privacy check, which reads git's objects): every other
+  git the bridge runs through `git()` runs with `GIT_NO_LAZY_FETCH` (its
+  two reads of git's settings run outside it, and read no objects), so
+  in a partial clone a step no stop cuts short fails at once for an
+  object it lacks, and the job is taken back, over fetching it on demand
+  from a remote that can stall (Codex, on #142). A stop
+  noted as such a step's command ends still ends what it left in its
+  group, and one noted before the bridge's last look for a stop, right
+  before the agent is started, means it never starts. A job once listed
+  ends `stopped` with `done` however many stops come, including one
+  after its agent ended, up to the moment its verdict is chosen, which
+  now ends Codex jobs `stopped` as it did agy's. Each look for a stop
+  has a last instant after it, since no look can be made at the same
+  moment as the step after it, and each is named (CodeRabbit and cubic,
+  on #142): the last look before the job is listed is the cutoff for
+  taking a job back, so a stop noted as it is listed ends the listed job
+  `stopped` (exit 1), never taken back, even when its folder can then
+  not be printed, as after a hangup that closes the terminal (Codex, on
+  #142); one noted between the last look
+  and the agent's start is read at the first wait on the agent, within a
+  fifth of a second, which stops it with whatever it started; and one
+  noted between the last look and git moving a write job's branch still
+  commits, with the job ending `stopped` and `bridge_commit` naming the
+  commit, which the privacy check has already passed and nothing has
+  pushed. `status`, which makes nothing, notes a stop the same
+  way and ends at the line under way, with the question it was asking
+  ended, never with a line that reads the stop as a failed check.
+  Chose this over raising an exception from
+  the signal handler, because one raised where a signal lands can come
+  between any two steps: inside a take-back, or while the agent is
+  being started, which left a branch behind, a Python error with no
+  `done`, or the agent running (the four gaps docs/HANDOFF.md recorded
+  after #140), or as `status` had just started a question, which it
+  left running. A stop waits at most a fifth of a second to be read
+  while the bridge waits on a child, including a look at what the agent
+  runs, which gives way to it and counts as never taken, as it does to
+  the job's time limit (CodeRabbit, on #142). An agent's exit is read up
+  to that limit, in the wait and after a look alike; one that comes in
+  the few milliseconds the bridge takes to end and reap the look's `ps`
+  at the limit is read as the agent having ended, not timed out, since
+  `poll()` gives no time of exit and a check of the clock there would
+  call an agent that ended during the look timed out (cubic and Codex,
+  on #142). What a stop then stops gets TERM and up to 5 s before KILL,
+  and a helper still ending after its command has ended is given that
+  time too (CodeRabbit, on #142). After KILL the bridge waits with no
+  limit for a check it started (a fetch, a question to the guard or to
+  an agent's own command, a look at `ps`) to end, over giving up the
+  wait, because a process held inside the system (a read that cannot be
+  interrupted) ends only when that read returns, and a take-back, or
+  the checkout given up, while it may still hold the checkout is what
+  stopping it is for (CodeRabbit, on #142). The agent itself is given
+  5 s after KILL, as on `main`; if it has not ended, `may_still_run` is
+  true (below). Every other step a stop lets finish is short (git on
+  the Mac's own disk, the bridge's own files). The one reading of `ps`
+  a stop takes before it signals the agent's group is let finish, at
+  most 10 seconds and normally a few hundredths, over signalling first,
+  because it finds what the agent started while their parents still
+  lead to it.
+- **A job that may have left something running is not committed.** A
+  stop that may have left a process running (one it could not send a
+  stop, one sent a stop but not seen to end, one seen that no stop
+  reached, or the agent itself), or any reading of `ps` that failed,
+  ends the job `left-running`, with `ok` false and the bridge committing
+  nothing (commits the agent made stay, and `commits` lists them),
+  and Codex's hook check refuses in the same case. A job told to stop
+  ends `stopped`, which comes first, but its summary's `may_still_run`
+  is true and `jobs` and `status` say so beside its outcome, so whoever
+  reads the list checks before using the checkout again (Codex, on this
+  pull request). Chose this over
+  committing with a note in `left_running`, because what still runs can
+  change the checkout after the commit; a failed reading counts even
+  when every later one was clean, because what ran between readings is
+  unknown.
+- **Stopping names only what a signal reached.** Processes are kept by
+  number and start time; `left_running` calls stopped only those a
+  signal reached and a later reading showed gone, and names apart those
+  gone before any signal reached them and those it could not send one.
+  A process group the bridge saw is followed from the reading that
+  first sees a member of it until one more reading after its last member
+  it saw, as long as its leader is the one seen or no leader runs, so a
+  helper a command starts as it is stopped (in a TERM trap) is found by
+  its group, even when the command was seen at one reading only (Codex,
+  on this pull request), or only once it had ended and was not yet
+  reaped, which still holds its group's number (Codex, on #142), and a
+  group number given to something else later is not followed. Once a
+  stopped check's command is reaped and its group is seen gone, or a
+  signal finds it gone, that number is never asked about or signalled
+  again (Codex, on #142). Two instants remain, as after every look: a
+  group can end, and its number go to a new group, between the question
+  whether it is left and the signal after it; and a number given out
+  again within the one reading a group is followed past its last
+  member, to a new group whose leader has already ended, is taken for
+  the group seen, whose members are then stopped. Codex asked, on #142,
+  for proof that such a group is the one seen before its members are
+  stopped; no reading of `ps` can always give it, since a helper started
+  in a TERM trap looks the same, and following the group for that
+  reading is what finds the helper, so the instant is named instead.
+  cubic asked, on #142, the same of the first instant: for the agent's
+  own group it is `main`'s (`stop_group` is unchanged), and for a
+  check's group it is new, since `main` never signalled a check's group
+  once its first process was reaped. Both are rare: in XNU's published
+  source (`forkproc` in `bsd/kern/kern_fork.c`) a new process number is
+  the one after the last given out, up to 99998 and then from 100,
+  skipping any number still in use by a process (one not yet reaped
+  included), a process group or a session, and the owner's Mac gives them out in order, so the counter
+  has to come round to exactly that number in that instant. Rare is not
+  never: over a long job the counter can come most of the way round.
+  *Avery's decision of 2026-12-08*: both instants are accepted as named,
+  over closing them, which would leave what the bridge cannot prove is
+  the job's running and named, and the job's work uncommitted (for a
+  check, keeping its first process unreaped until its last signal
+  would close the first instant, in a pull request of its own).
+  A look goes over the whole process table again for each group it
+  finds, over indexing the table by group first (CodeRabbit, on #142),
+  because the change would only make the look faster, in code that
+  decides what to stop, and nothing the look finds is wrong.
+- **agy's adapter is the one Codex's hook runs.** Before an agy job asks
+  the adapter in agy's folder anything, and in `status`, its bytes must
+  be those of `~/.codex/hooks/brickson_guard_adapter.py`, as the setup
+  installs them, over checking only that it is a plain file and asking
+  it two questions: an adapter an agent changed could answer both, let
+  the rest through and start the next job once its put-back failed, and
+  the bridge runs it outside any sandbox (review of #140). Chose
+  comparing with Codex's copy over pinning a hash in the bridge, because
+  the tests' stand-in adapters would need a way round a security check,
+  and a hash would refuse every agy job after the owner reinstalls the
+  adapter until a pull request changed it. Cost: agy jobs need Codex's
+  adapter installed, and a change to both copies together is not
+  caught. Codex's copy is outside every job's folder, and in a real agy
+  write job agy's sandbox refused a terminal command that wrote there
+  (2026-12-08); whether agy's own file tools can has not been shown.
