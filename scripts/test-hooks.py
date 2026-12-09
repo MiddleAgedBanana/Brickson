@@ -849,6 +849,38 @@ class GuardTests(unittest.TestCase):
         self.assertDenied("echo '\n# literal text\n'; git add -A")
         self.assertAllowed("cat <<EOF\n\\$(git add -A)\nEOF")
 
+    def test_a_here_document_after_a_quoted_word_that_spans_lines_is_read(self):
+        # A here-document can start on the line that closes a quoted word
+        # opened lines before it (python3 -c "...", then python3 - <<'EOF').
+        # The guard reads that line with the lines its quote opened on. Read
+        # alone, the line ended the guard in a Python error, which blocked
+        # the command with a traceback in place of a reason.
+        self.assertAllowed('python3 -c "\nprint(1)\n"; python3 - x.txt <<\'EOF\'\n'
+                           'print("a b")\nEOF')
+        self.assertDenied('echo "\nx"; bash <<\'EOF\'\ngit add -A\nEOF')
+        self.assertDenied('python3 -c "\nprint(1)\n"; cat <<\'EOF\'\nx\nEOF\ngit add -A')
+        # A shell given such a here-document is read as the line's command
+        # run with -c and the document as its script, which a line read with
+        # the lines before it cannot be rewritten as: it stays refused.
+        for command in ['bash -s "\nx" <<\'EOF\'\ngit add -A\nEOF',
+                        'bash -c "\necho x\n" <<\'EOF\'\ngit status\nEOF']:
+            with self.subTest(command=command):
+                output = guard_output('Bash', {'command': command}, self.repo)
+                self.assertEqual(output and output['permissionDecision'], 'deny')
+                self.assertIn('cannot inspect', output['permissionDecisionReason'])
+
+    def test_a_quoted_substitution_whose_command_quotes_a_word_is_read(self):
+        # Inside "$(...)" the shell reads the command afresh, so its own
+        # quotes ("a b") do not end the outer ones. The guard reads it the
+        # same way: it neither refuses such a command as one it cannot read
+        # nor misses what the command inside runs.
+        self.assertAllowed('echo "left: $(ps -A | grep "a b" | wc -l)"')
+        self.assertAllowed('echo "$(git log -1 --format="%h %s")"')
+        output = guard_output('Bash', {'command': 'echo "$(git add -A && echo "a b")"'},
+                              self.repo)
+        self.assertEqual(output and output['permissionDecision'], 'deny')
+        self.assertIn('Stage only your own changes', output['permissionDecisionReason'])
+
     def test_here_document_substitutions_keep_outer_repository_context(self):
         with tempfile.TemporaryDirectory(dir=self.repo) as folder:
             init_repository(folder, 'main')
@@ -2940,6 +2972,46 @@ class PrivacyGuardTests(unittest.TestCase):
                         f'cd {config}/gh && cat hosts.yml', 'cd .. && ls']:
             with self.subTest(command=command):
                 self.assertAllowed(command)
+
+    def test_a_pattern_that_only_looks_like_a_dot_folder_glob_is_not_the_list(self):
+        # A regular expression's .* or .*? (in grep, sed or Python), or such
+        # a pattern in a here-document's text, names no folder: a glob at
+        # the start of a word matches in the folder the command runs in,
+        # which the guard places as it places any relative read (here, the
+        # repository, which holds no config folder).
+        loose = ["grep -n 'ran .* tests in' log.txt",
+                 "sed -e 's/<details>.*//' notes.txt",
+                 "python3 -c \"import re; print(re.sub(r'<p>.*?</p>', '', 'x'))\"",
+                 "python3 - <<'EOF'\nimport re\nprint(re.sub(r'<b>.*?</b>', '', 'x'))\nEOF",
+                 "cat >> notes.md <<'EOF'\nA `.*?` regex, and **bold**.**\nEOF",
+                 'ls .*']
+        for command in loose:
+            with self.subTest(command=command):
+                self.assertAllowed(command)
+        # Where such a glob reaches a config folder, it is still refused:
+        # under the home folder or another folder, also in a program's own
+        # text, or placed there by a cd.
+        for command in ['grep -r x ~/.*', 'cat ~/.*', 'ls $HOME/.c*', 'cd ~ && grep -r x .*',
+                        "python3 -c \"import glob, os; print(glob.glob(os.path.expanduser('~/.*')))\"",
+                        "python3 -c \"import glob; print(glob.glob(HOME + '/.c*'))\"",
+                        'cd ~ && cat .c*', 'cd "$HOME" && grep -r x .??????',
+                        "cd ~ && python3 -c \"import glob; print(glob.glob('.*'))\"",
+                        "cd ~ && python3 - <<'EOF'\nimport glob\nprint(glob.glob('.c*'))\nEOF",
+                        "cd ~ && grep -n 'ran .* tests in' log.txt",
+                        "cd ~ && python3 -c \"import re; print(re.sub(r'<p>.*?</p>', '', 'x'))\" .*"]:
+            with self.subTest(command=command):
+                self.assertIn('--status', self.assertDenied(command))
+        # Run in a folder that holds a config folder, is one or is in one,
+        # the text alone decides as before: a program there may glob it.
+        home = self.folder / 'home'
+        (home / '.config' / 'gh').mkdir(parents=True)
+        environment = {**self.env, 'HOME': str(home)}
+        for folder in [home, home / '.config', home / '.config' / 'gh']:
+            for command in loose:
+                with self.subTest(folder=folder.name, command=command):
+                    output = guard_output('Bash', {'command': command}, folder, environment)
+                    self.assertEqual(output and output['permissionDecision'], 'deny')
+                    self.assertIn('--status', output['permissionDecisionReason'])
 
     def test_a_read_is_placed_however_the_shell_writes_its_folder(self):
         # cd's options, a folder named through $HOME, $XDG_CONFIG_HOME or

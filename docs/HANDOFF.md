@@ -2009,7 +2009,10 @@ settings, date) and summarise it here.
   alone. It also refuses a commit or a post that holds a
   personal detail, a push from a checkout whose pushes skip the privacy
   hook or whose branch has none, and a command or file tool that names
-  the private list or the config folder that holds it.
+  the private list or the config folder that holds it. A regular
+  expression's `.*` counts as a glob of that folder only where the
+  command runs near a config folder or reaches one
+  ([record](log/2026-12-09-guard-wrong-refusals.md)).
   The privacy check (`scripts/privacy-check.py`) runs in git's pre-push
   hook, in the guard, by hand and in CI's "Privacy check" job, which
   "Unit tests" waits for (docs/DECISIONS.md,
