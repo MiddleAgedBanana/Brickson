@@ -6,13 +6,15 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-08: `main` is at `a40b99f`, pull request #140,
-rebuilding the agent bridge and proving it with real Codex and agy jobs
+**State as of 2026-12-09: `main` is at `6e74340`, pull request #141,
+which records the owner's choice to remove SonarQube Cloud and Graphify
+([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)),
+merged 2026-12-08, after #140, rebuilding the agent bridge and proving
+it with real Codex and agy jobs
 ([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)),
-merged 2026-12-08, after #139, following held-look chains through
-setup's later steps
+and #139, following held-look chains through setup's later steps
 ([`log/2026-12-07-later-setup-steps.md`](log/2026-12-07-later-setup-steps.md)),
-the same day, and #138, Dependabot's update of the dependency review
+both the same day, and #138, Dependabot's update of the dependency review
 action, on 2026-12-02.** Before those, #135 (the design review sheet's
 README), #134 (`docs/DECISIONS-INDEX.md`, one line per decision), #133
 (Settings resets only after use), #120, #132, #115 and #136 (when agents
@@ -21,9 +23,8 @@ ask each reviewer,
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message,
-and #141, which records the owner's choice to remove SonarQube Cloud
-and Graphify
-([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)).
+and #142, which closes the gaps #140 left in how the bridge stops a job
+([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)).
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today

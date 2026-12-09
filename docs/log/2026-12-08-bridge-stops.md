@@ -278,9 +278,10 @@ In the order they were made:
 - `ddf19ac` Correct the records the verifier found untrue or wider than the code
 - `8e18050` Answer the reviews of 9f59476
 - `e178f81` Answer CodeRabbit's review of 8e18050
-- The commit that adds this line: the owner's decision on the two
-  named process-group instants, the reviews of `e178f81` and CI on the
-  last two pushes
+- `2b84cb3` Record the owner's decision on the two process-group instants
+- `3d190b8` Merge `main` (#141, which removed SonarQube Cloud and Graphify)
+- The commit that adds this line: docs/HANDOFF.md's opening state
+  after #141 merged, and these last lines of the record
 
 ## Verified
 
@@ -445,7 +446,7 @@ runner: 186 passed in 581.9 s on `8e18050`, and 188 in 576.1 s on
   the wait for Emergency to be selected at the largest text ran out in
   `HomeAccessibilityOrderTests/testQuickControlsComeFirstInEveryStateAtTheLargestText`
   (the part's 25 tests passed on `8e18050` in 985 s, and took 1,303 s
-  here). The commit that adds this line runs CI again; its result is in
+  here). The last push runs CI again; its result is in
   the pull request.
 
 - A stop in the moment a real agent is being started, a second stop as
