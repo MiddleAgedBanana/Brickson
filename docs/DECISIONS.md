@@ -8508,23 +8508,16 @@ it.
   writing `FETCH_HEAD`, resolves the expected tip once to a full commit
   ID, and binds the review record to the target's base, that tip and every
   ordered full commit ID. It shows every commit and the complete diff with
-  external diff and text conversion off. Before checkout it refuses any
-  commit, including merges and intermediate changes later reverted, that
-  changes `.githooks/`, `scripts/privacy-check.py` or the bridge that owns
-  conflict continuation; its case-insensitive path match and raw-tree
-  check include modes and symlinks. The matching `integrate` command
-  accepts only those recorded IDs and sends merge, cherry-pick and conflict
-  continuation through the bridge's Git wrapper with hooks, fsmonitor and
-  filters off. Before continuation it compares trusted paths in both the
-  index and working tree with the reviewed base, including object IDs,
-  executable modes and symlink types, and refuses staged, unstaged,
-  untracked or ignored replacements; `python3 -I` also excludes
-  repository-local startup modules.
-  Chose a bridge-owned, commit-bound workflow over commands
-  using mutable `FETCH_HEAD`: an agent cannot replace the trusted hook as
-  Git writes its work into the owner's checkout, while the per-command
-  override leaves `core.hooksPath` unchanged so the privacy pre-push hook
-  remains on for ordinary work and later pushes.
+  external diff and text conversion off. Judge changes since the job's
+  recorded start, because the destination and main can each have owner
+  edits. Protect hooks, agent configuration, the bridge, the checker and
+  standard-library import names. Both commands require isolated Python.
+  Choose unsigned integration commits over prompting for an owner's key
+  in an unattended job. Keep signing and privacy hooks configured for
+  ordinary work. Finish each Git command under the checkout lock before
+  honoring a stop. Save progress so the owner can continue or abort.
+  Record empty picks dropped during conflict resolution. This keeps the
+  reviewed order without relying on a mutable Git sequence.
 - **One outcome word.** `summary.json`'s `outcome`, the most serious
   problem first, with `ok` true only for `finished`, and exit 0 only
   then, over the agent's exit code, because `agy -p` exits 0 after

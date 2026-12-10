@@ -282,8 +282,9 @@ and show what they checked. Read `summary.json` first:
   there, and read the job's changes with that in mind. The
   job then ends `left-running`, unless an outcome that comes first wins
   (`stopped`, when the bridge was told to stop); `jobs` and `status` say
-  so beside any outcome. And for
-  a write job `bridge_commit`,
+  so beside any outcome. Write jobs also record `bridge_commit` and
+  `privacy_check`. An agy write job adds `integration` (source, branch,
+  starting commit and tip) and `review` (the command to inspect that job).
 
 The bridge exits 0 for `finished`, 1 for any other outcome, 2 when the
 job was refused before it started (nothing ran), and 3 from `result` or
@@ -335,14 +336,16 @@ python3 -I scripts/agent-bridge.py review JOB
 The bridge fetches to a temporary private ref without writing
 `FETCH_HEAD`, checks that the branch still ends at the job's recorded full
 commit ID, then uses that ID for every review and integration step. Before
-anything enters the worktree, it refuses every branch where any commit —
-including a merge or a change later reverted — changes `.githooks/` or
-the `scripts/privacy-check.py` they run, or replaces
-`scripts/agent-bridge.py`, which owns conflict continuation. Paths are
-matched as the Mac's case-insensitive filesystem sees them, and raw tree
-comparisons include executable modes and symlinks. This is a hard
-boundary: agent work cannot replace the trusted privacy check or the
-integration command while integration is in progress.
+anything enters the worktree, it verifies that the recorded job start is
+an ancestor of the tip. It checks every commit since that start,
+including a merge or a change later reverted. Changes to `.githooks/`,
+`.claude/`, `.codex/`, `.gemini/`, `.mcp.json`, the bridge or its privacy
+checker stop review. So do files and packages under `scripts/` named for
+Python standard library modules. Path comparisons ignore case and check
+executable modes and symlinks. Changes already on main when the job
+started and changes on the destination branch are reviewed separately
+from the agent's work. Only job commits are offered for cherry-picking.
+Use Python 3.10 or later with `-I` for both commands.
 
 `review` prints every full commit ID, every commit's patch and the complete
 branch diff with external diff and text-conversion programs disabled. Read
@@ -373,19 +376,30 @@ files, then continue the same recorded operation through the bridge:
 python3 -I scripts/agent-bridge.py integrate REVIEW --continue
 ```
 
-Continuation checks the branch, current commit and exact conflicting
-commit. It refuses a separate Git sequence. After aborting, start a new
-review. Jobs recorded before the bridge stored the tip need a fresh job.
+The bridge waits for the current Git step to finish on Ctrl-C, TERM or
+HUP. It keeps the checkout locked and records progress before stopping.
+Use `--continue` to resume. A resolved pick with no staged change is
+skipped and its ID appears in the output and saved receipt. The bridge
+checks the branch, HEAD and pending operation before resuming.
+
+To discard conflict resolutions and undo this integration, run
+`python3 -I scripts/agent-bridge.py integrate REVIEW --abort`. Save any
+work you want to keep first. Abort returns the branch to its recorded
+base. Start a fresh job for older summaries missing the job start or tip.
+
+Integration commits are unsigned. The bridge disables signing only for
+its own Git commands, so a configured signing key can stay locked.
 
 Initial integration and every continuation use the bridge's Git wrapper,
 which turns hooks, fsmonitor and configured filters off for that command
 only. Before continuing a conflict, it also requires every trusted hook,
 the privacy check and the bridge in both the index and working tree to
-match the reviewed base, including their paths, contents, executable modes
+match the expected owner files, including their paths, contents, executable modes
 and symlink types; staged, unstaged, untracked and ignored replacements are
 refused. Python's `-I` starts the bridge without repository-local startup
 modules, including after a conflict has written fetched files into the
-worktree. The bridge never changes `core.hooksPath`, so the trusted privacy
+worktree. For merges the expected files include changes inherited from main.
+The bridge never changes `core.hooksPath`, so the trusted privacy
 hook still protects later pushes. Then check the integrated change and run
 the checks yourself before pushing from your own branch: a commit the
 bridge made says so in its last line.
@@ -393,6 +407,20 @@ bridge made says so in its last line.
 `summary.json` and the job's files name full paths with your home folder,
 so never paste them into a pull request or comment as they are;
 `scripts/privacy-check.py --text -` checks what you will post.
+
+### Older reviews
+
+Reviews made at `6113af1` lack the job start. Finish or unwind them before
+upgrading. If already upgraded, save local work and conflict resolutions
+outside the checkout. Check the branch, HEAD and pending operation against
+the old review record in `~/.cache/brickson-agent-bridge/reviews/`. Stop if
+they disagree. For a matching pending merge run
+`git -c core.hooksPath=/dev/null merge --abort`. For a matching pending
+pick run `git -c core.hooksPath=/dev/null cherry-pick --abort`. These commands
+leave earlier completed picks in place. Keep that branch as a backup,
+inspect the commits since the recorded base, and start a clean thread
+branch at the base if you need to undo the whole series. Run a fresh job
+and review before integrating again.
 
 ## Setting up the agy folder
 

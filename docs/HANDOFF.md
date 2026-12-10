@@ -1991,18 +1991,15 @@ settings, date) and summarise it here.
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
-  The 2026-12-09 security remediation makes agy integration part of that
-  bridge too: `review` pins the fetched tip and every full commit ID,
-  refuses any intermediate or final change to tracked Git hooks or their
-  privacy-check dependency, or to the bridge that owns continuation
-  (including case, mode and symlink changes), and
-  `integrate` uses only that record for merges, cherry-picks and conflict
-  continuations with hooks off per command. A continuation first requires
-  the trusted paths in both the index and working tree to match the reviewed
-  base, so a conflict resolution cannot stage or leave a replacement for a
-  later push. It never changes `core.hooksPath`, so the privacy hook remains
-  on for later pushes. The tests exercise these paths in temporary Git repositories
-  ([record](log/2026-12-09-review-agent-work-before-integration.md)).
+  PR #143 adds `review` and `integrate` for agy write jobs. Use
+  `python3 -I` for both. Review checks the agent's commits since the
+  recorded start, including merges, case changes and reverted edits.
+  Integration pins the destination and full IDs, protects hooks, agent
+  settings and Python imports, and makes unsigned commits. After a stop
+  or conflict use the same review ID with `--continue` or `--abort`.
+  Older jobs without the start ID need a fresh run. See the
+  [guide](AGENT-BRIDGE.md#after-a-write-job) and
+  [test record](log/2026-12-09-review-agent-work-before-integration.md).
   Jules, Google's cloud coding agent, is no longer one of Brickson's
   agents: Google made it read-only after 2026-11-11 and shuts it down on
   2026-12-31, so the documents no longer name it, and no other agent
