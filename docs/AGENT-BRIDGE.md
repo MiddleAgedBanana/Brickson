@@ -33,9 +33,9 @@ job that would fail on
 one of these is refused before it starts anyway (exit 2), with the same
 reason, before any folder or branch exists (a Codex job asks its guard
 and has Codex run its hook only in the checkout it runs in, once that is
-at the commit the job starts from, through the clean copy below; a write
-job's checkout starts from `origin/main`; if refused, it takes away what
-it made).
+ready for the job, through a clean copy of `origin/main`'s guard (below);
+a write job's checkout starts from `origin/main`; if refused, it takes
+away what it made).
 
 The checks before every job:
 
@@ -65,26 +65,33 @@ The checks before every job:
   otherwise says the next job will. Codex's
   hook runs the clean copy of the guard below, so a Codex job asks the
   guard only through it, in the checkout the job runs in.
-- **The clean copy of the guard.** Before every Codex job, once its
-  checkout is at the commit the job starts from, the bridge copies the
-  guard's code (`.claude/hooks/guard.py` and the `privacy-check.py` it
-  loads) from that commit into
+- **The clean copy of the guard.** Before every Codex job, the bridge
+  copies the guard's code (`.claude/hooks/guard.py` and the
+  `privacy-check.py` it loads) from `origin/main`, as the checkout last
+  fetched it, into
   `~/.cache/brickson-agent-bridge/guard/copies/<commit>/`, read-only,
-  and registers it for the checkout. Codex's hook then runs that copy
-  for every call of a Codex session started in the checkout, whatever
-  the job does to the checkout's own guard code. The bridge asks the
-  adapter which guard it would run for a call in the checkout and for
-  one naming another folder it makes to look like a checkout, then asks
-  the guard through that second call: both must be the copy, and the
-  other folder's code must never run. After the job it puts back the
-  checkout's guard code, removes the bytecode caches beside it, checks
-  the copy is as it was made (one that changed is removed, and the job
-  ends `guard-changed`), and removes the registration, except while
-  something the job started may still run, or when the guard's code
-  could not be put back: Codex sessions there then go on running the
-  copy until the next Codex job there replaces it. `status` registers a
-  copy for the moment it asks and removes it after; when an earlier job
-  left one, `status` names it and leaves it.
+  and registers it for the checkout. It never takes the guard from the
+  checkout's own branch or files, which a job, a thread or a pull
+  request under review may have changed. A read job or a review does not
+  fetch for it, so fetch first for main's newest guard; a write job's
+  checkout is already at the latest `origin/main`. Codex's hook then
+  runs that copy for every call of a Codex session started in the
+  checkout, whatever the job does to the checkout's own guard code. The
+  bridge asks the adapter which guard it would run for a call in the
+  checkout and for one naming another folder it makes to look like a
+  checkout, and asks the guard through that second call before one in
+  the checkout: both must be the copy, and the other folder's code must
+  never run. After the job it puts back the checkout's guard code (after
+  a write job only: see above), removes the bytecode caches beside it,
+  checks the copy is as it was made (one that changed is removed, and
+  the job ends `guard-changed`), and removes the registration, unless
+  something the job started may still run, the guard's code could not
+  be put back, a cache could not be removed, or a registration was
+  already there when the job began. The job's `guard_registration` then
+  says why it stays, and Codex sessions there go on running a clean copy
+  until you remove it by hand once that has passed (`status` gives the
+  command). `status` registers a copy for the moment it asks and removes
+  it after; when one is left, `status` names it and leaves it.
 - **Codex runs the hook.** Codex runs a hook only once the owner has
   trusted it, and stops trusting it when `hooks.json` changes; `codex
   exec` then runs without the guard and says nothing. So whenever the
@@ -184,16 +191,18 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   branch in the worktree it is given, then checks there, and only there,
   that the MCP servers the brief names are present, the guard asked
   directly, and that Codex runs its hook, since Codex reads that
-  checkout's own settings and its hook runs the clean copy of that
-  checkout's guard. (The
+  checkout's own settings and its hook runs the clean copy of the
+  guard there. (The
   starting checkout's server list is still read first, to refuse a list
   that fails or a server whose name the bridge cannot turn off safely.)
-- While a job runs in a checkout, leave that checkout alone: after the
-  job the bridge puts back the guard's code as it was when the job
-  started, and a change to a file that runs outside the sandbox made
-  meanwhile (by you, or by Claude Code saving a permission to
-  `.claude/settings.local.json`) is counted as the job's, and ends it
-  `guard-changed`.
+- While a job runs in a checkout, leave that checkout alone: a change
+  made meanwhile to the guard's code, or to a file that runs outside the
+  sandbox (by you, or by Claude Code saving a permission to
+  `.claude/settings.local.json`), is counted as the job's and ends it
+  `guard-changed`. After a write job the bridge puts the guard's code
+  back as it was when the job started; after a read job or a review,
+  which ran read-only, it leaves any change as it is, since it may be
+  yours.
 - Every job then makes what it needs before its agent starts: its job
   folder, `brief.md` (not for a Codex review, which reads the diff),
   `command.json`, the agent's empty output files, the folder that keeps
@@ -329,7 +338,7 @@ job was refused before it started (nothing ran), and 3 from `result` or
 |---|---|---|
 | `finished` | The agent ended normally and every check passed. | Read `result.md`, then the commits. |
 | `stopped` | The bridge was told to stop; work is left as it is. | Read the folder before another job. If `may_still_run` is true, something the agent started may still run: find it with `ps` on the Mac and stop it first. |
-| `guard-changed` | The job changed the guard hook, the guard's own code or the clean copy of it, or a job of any kind changed a file that runs outside any sandbox or decides what does (anything in `.claude/hooks/`, `.githooks/`, `.codex/` or `.agents/`, or `.claude/settings.json` or `.claude/settings.local.json`), or the bridge could not remove a bytecode cache beside the guard's code. The bridge puts back what it can; commits that change the code stay, unpushed, and nothing more is committed. | Read those commits and the job's `status`, then each of `guard_hook`, `guard_code`, `guard_cache` and, for Codex, `guard_copy` and `guard_registration`, and repair what one says was not put back: a hook is reinstalled (*Setting up the agy folder*), and the next agy job is refused until it is; the guard's code is restored from `origin/main`, and until a thread has done so the work it shows as uncommitted in agy's folder refuses the next agy job; a cache is removed by hand, and the next agy job tries first and is refused if it cannot. A file the status names that runs outside the sandbox is left where the job put it: read it before anything else runs in that checkout, and put it back from `origin/main` (or as it was before the job, for one git ignores: `.agents/` and `.claude/settings.local.json`), or remove it where it was not there before. Of the files git ignores, only agy's hook itself (`.agents/hooks.json` and its adapter) holds the next agy job back, so repair agy's folder before the next agy job. Until then, never run agy, Codex or Claude Code in that folder yourself: its guard, hooks or settings may be the ones the job left. |
+| `guard-changed` | The job changed the guard hook, the guard's own code or the clean copy of it, or a job of any kind changed a file that runs outside any sandbox or decides what does (anything in `.claude/hooks/`, `.githooks/`, `.codex/` or `.agents/`, or `.claude/settings.json` or `.claude/settings.local.json`), or the bridge could not remove a bytecode cache beside the guard's code. After a write job or an agy job the bridge puts back what it can; after a Codex read job or review it leaves the guard's code as it is, since a change there may be the thread's own. Commits that change the code stay, unpushed, and nothing more is committed. | Read those commits and the job's `status`, then each of `guard_hook`, `guard_code`, `guard_cache` and, for Codex, `guard_copy` and `guard_registration`, and repair what one says was not put back: a hook is reinstalled (*Setting up the agy folder*), and the next agy job is refused until it is; the guard's code is restored from `origin/main`, and until a thread has done so the work it shows as uncommitted in agy's folder refuses the next agy job; a cache is removed by hand, and the next agy job tries first and is refused if it cannot. A file the status names that runs outside the sandbox is left where the job put it: read it before anything else runs in that checkout, and put it back from `origin/main` (or as it was before the job, for one git ignores: `.agents/` and `.claude/settings.local.json`), or remove it where it was not there before. Of the files git ignores, only agy's hook itself (`.agents/hooks.json` and its adapter) holds the next agy job back, so repair agy's folder before the next agy job. Until then, never run agy, Codex or Claude Code in that folder yourself: its guard, hooks or settings may be the ones the job left. |
 | `wrong-folder` | agy ran somewhere other than its folder. | Read what it did; check agy's project. |
 | `changed-read-only` | A read-only job changed files. | Read the change; nothing is committed. |
 | `privacy-check` | The privacy check found personal details in agy's commits, could not run, or ran but its report could not be kept (`privacy_check` is then `not kept`, and the status says why). | Read `privacy-check-branch.txt` (place and kind only), fix before any push; where there is none, or `privacy_check` is `not kept`, run the check on the commits again before any push, whatever file is there. |

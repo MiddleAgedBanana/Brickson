@@ -1934,13 +1934,16 @@ settings, date) and summarise it here.
   exited, and a write job
   whose commits change that code leaves the folder unclean, so the next
   agy job is refused until a thread has dealt with them. Since #146, a
-  Codex job runs the guard from a clean copy of the commit it starts at,
+  Codex job runs the guard from a clean copy of `origin/main`'s, never
+  the guard of the branch or files it works in,
   kept read-only outside every checkout and registered for the job's
   checkout, so Codex's hook runs that copy whatever the job does to the
   checkout's own guard code (Codex's sandbox keeps `.git`, `.agents` and
   `.codex` read-only but not `.claude/`); `status` asks the guard
-  through such a copy too. After the job the bridge puts back the
-  checkout's guard code, as it does for agy, and a job that changed it,
+  through such a copy too. After a write job the bridge puts back the
+  checkout's guard code, as it does for agy (after a read job or a
+  review it leaves it as it is, since a change there may be a thread's
+  own), and a job that changed it,
   or any file that runs outside the sandbox, ends `guard-changed`, with
   nothing of a write job committed (Codex's security review, on
   #140; docs/DECISIONS.md, "The guard from a clean copy";

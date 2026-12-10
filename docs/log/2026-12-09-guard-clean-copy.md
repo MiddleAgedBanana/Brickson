@@ -21,10 +21,10 @@ can write (Codex keeps `.git`, `.agents` and `.codex` read-only, not
 own change for the rest of the job, and the change could be committed
 with its work. Now (docs/DECISIONS.md, "The guard from a clean copy"):
 
-- **A clean copy for each job.** Before every Codex job, once its
-  checkout is at the commit the job starts from, the bridge copies the
-  guard's code (`.claude/hooks/guard.py` and the `privacy-check.py` it
-  loads) from that commit into a read-only folder of its own outside
+- **A clean copy for each job.** Before every Codex job, the bridge
+  copies the guard's code (`.claude/hooks/guard.py` and the
+  `privacy-check.py` it loads) from `origin/main`, never from the branch
+  or files the job works in, into a read-only folder of its own outside
   every checkout, and registers it for the checkout. `status` does the
   same for the moment it asks the guard.
 - **The adapter runs the registered copy.** The guard adapter Codex's
@@ -46,11 +46,15 @@ with its work. Now (docs/DECISIONS.md, "The guard from a clean copy"):
   for one naming another folder made to look like a checkout, then asks
   the guard through that second call, before it asks through a call in
   the checkout itself, which may hold a thread's own guard code: both
-  must be the copy, and the other folder's code must never run. After the job it puts back the
-  checkout's guard code (as it already did for agy), clears the
-  bytecode caches beside it, checks the copy is unchanged, and removes
+  must be the copy, and the other folder's code must never run. After a
+  write job it puts back the checkout's guard code (as it already did
+  for agy); after a read job or a review it leaves a change there as it
+  is, since it may be a thread's own. It then clears the bytecode
+  caches beside that code, checks the copy is unchanged, and removes
   the registration, keeping it while something the job started may
-  still run. The guard checks and Codex's hook check now run inside the
+  still run, while the guard's code or a cache beside it could not be
+  put right, or when one was there before the job, whose reason the
+  job cannot tell has passed. The guard checks and Codex's hook check now run inside the
   job's set-up, after the copy is registered, for every kind of Codex
   job: before, they ran the checkout's own code.
 - **Nothing that runs outside the sandbox is committed.** A Codex or agy
@@ -59,8 +63,8 @@ with its work. Now (docs/DECISIONS.md, "The guard from a clean copy"):
   files, ends `guard-changed`, with nothing of a write job committed; a
   thread can still make such a change after reading what the job
   proposes. git ignores `.agents/` and `.claude/settings.local.json`, so
-  the bridge reads those files itself before and after every job, read
-  jobs and reviews too, as well as asking git after a write job, and
+  the bridge reads those files itself, with their permissions, before
+  and after every job, read jobs and reviews too, as well as asking git after a write job, and
   its commit step refuses to stage one whatever was read before it.
   Such a file left in agy's folder does not yet hold the next agy job
   back (*Known limits* in docs/AGENT-BRIDGE.md).
@@ -77,6 +81,16 @@ with its work. Now (docs/DECISIONS.md, "The guard from a clean copy"):
   to it is reviewed and tested in CI. Installing it stays the owner's
   step (docs/AGENT-BRIDGE.md, "Installing the guard adapter"); until it
   is installed, every Codex job is refused before it starts.
+
+Codex's own review of this branch, before it opened, found six things
+to put right, all done here: the copy was taken from the commit the job
+started at, which for a read job or a review is a branch's, not
+`origin/main`'s; a read job put back a guard edit a thread made while it
+ran; a registration was taken away when a cache beside the guard could
+not be removed, or when an earlier job's was there before; two jobs
+making the same copy at once could remove it under each other, and a
+copy in use for days could be pruned; and a change to a file's
+permissions alone was not seen.
 
 This covers the Codex jobs the bridge starts. A Codex session started
 by hand, and agy's hook, still run the guard code of their own folder:
@@ -166,14 +180,17 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   six adapter tests on the adapter as installed, and five more once a
   job could delete the checkout's guard; the ignored settings files
   (three cases), and the same files left by read jobs and reviews (four
-  cases); and the Codex settings file that adds a folder its sandbox may
-  write.
+  cases); the Codex settings file that adds a folder its sandbox may
+  write; and Codex's six findings (a read job, a review and `status` on
+  a branch whose guard lets everything through; a read job's guard edit;
+  a cache that stays and an earlier registration; a copy another job
+  made; a permission change).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 8 of 9 of the adapter's first change (the
   one left is a defence the adapter's own paths never need, since both
-  already come resolved), 4 of 4 of its second, and 18 of 18 of the
-  bridge's side. Three of those first survived: each led to a new test,
+  already come resolved), 4 of 4 of its second, and 31 of 31 of the
+  bridge's side, Codex's six findings included. Three of those first survived: each led to a new test,
   and one of the new tests found that the guard was asked through a call
   in the checkout before the look-alike question, now the other way
   round.
@@ -195,7 +212,7 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
 - **Real git.** Homebrew's git and Apple's git both refuse a fetch on
   demand, in about a tenth of a second each.
 - **Real Codex jobs.** REAL-JOBS
-- **The suites.** `scripts/test-agent-bridge.py` whole: 221 tests pass.
+- **The suites.** `scripts/test-agent-bridge.py` whole: 227 tests pass.
   `scripts/test-hooks.py` whole: 235 tests pass. The other checks in
   AGENTS.md, *Build and test*, that run on any machine all pass:
   `test-docs.py` (81 tests), `test-privacy.py` (153),

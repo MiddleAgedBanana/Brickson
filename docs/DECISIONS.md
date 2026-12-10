@@ -8564,9 +8564,8 @@ it.
   outside any sandbox and the job never runs that code (Codex's security
   review, on #140); a refusal there takes away the new worktree or
   branch. Since 2026-12-09 every kind of Codex job asks them only there,
-  through a clean copy of the guard from the commit the job starts at,
-  which Codex's hook then runs for the whole job ("The guard from a
-  clean copy").
+  through a clean copy of the guard from `origin/main`, which Codex's
+  hook then runs for the whole job ("The guard from a clean copy").
 - **A job that cannot be set up is taken back**, over taking
   back only what a failed check made, because a step after the checks
   could fail too and leave a branch, a listed job that never ran, or a
@@ -8875,8 +8874,9 @@ owner objects, and the owner decides on the merge
 
 **Decision.** Before every Codex job, and in `status`, the bridge copies
 the guard's code (`.claude/hooks/guard.py` and the
-`scripts/privacy-check.py` it loads) from the commit the job starts at
-into a folder of its own outside every checkout, read-only, and
+`scripts/privacy-check.py` it loads) from `origin/main`, as the
+checkout last fetched it, into a folder of its own outside every
+checkout, read-only, and
 registers that copy for the job's checkout. The guard adapter Codex's
 hook runs (`scripts/agent-hooks/brickson_guard_adapter.py`, installed
 in Codex's own hooks folder) then runs the copy for every call of a
@@ -8886,6 +8886,15 @@ file that runs outside the sandbox or decides what does, ends
 `guard-changed`, and nothing of a write job's work is committed: a job
 can still propose such a change in words, for a thread to make.
 
+- **Why `origin/main`'s guard.** Only the owner merges to `main`. A
+  read job or a review runs in a thread's worktree, whose branch, or a
+  pull request's under review, may change the guard; taking the copy
+  from there would let the work under review choose the guard it is
+  judged by (Codex's review of this decision's pull request, before it
+  opened). A write job's checkout is already at the latest
+  `origin/main`; a read job, a review and `status` do not fetch for it,
+  so they run the guard as last fetched there. A branch that fixes a
+  wrong refusal is judged by `main`'s guard until it merges.
 - **Why a registered copy.** Chose it over Codex's permission profiles,
   because a profile stops only the job's own commands from writing,
   while the hook and `status` run outside the sandbox and would still
@@ -8912,8 +8921,10 @@ can still propose such a change in words, for a thread to make.
   library's place.
 - **The copy never changes.** Its files and folders are read-only, so
   not even Python's bytecode cache is written there; a new copy is made
-  beside the others and renamed into place, and a copy no registration
-  names is removed after seven days. After the job the bridge reads the
+  beside the others and renamed into place, one another job already
+  made that holds the same is used as it is, never removed under that
+  job, and a copy no registration names is removed seven days after it
+  was last used. After the job the bridge reads the
   copy back: one that changed is removed, and the job ends
   `guard-changed`.
 - **The bridge checks the installed adapter before every Codex job.** It
@@ -8947,11 +8958,15 @@ can still propose such a change in words, for a thread to make.
   decides what runs, outside any sandbox on the owner's Mac. git ignores
   some of them (`.agents/`, the personal settings file), so the bridge
   reads each of these files itself before and after every job, read-only
-  ones too, as well as asking git after a write job, and refuses to
+  ones too, with their permissions (taking a hook's run permission away
+  stops it running), as well as asking git after a write job, and refuses to
   stage one when it commits. The line drawn: a file is in the list when
   it runs, or decides what runs, from where the job left it, with no
   person reading it first. The guard's own code is handled as before
-  (put back, and the job ends `guard-changed`). The bridge itself, the
+  (put back, and the job ends `guard-changed`), except after a Codex
+  read job or review: those ran read-only, in a thread's worktree, so a
+  change there while they ran may be the thread's own, and is left as
+  it is (Codex's review, before this pull request opened). The bridge itself, the
   adapter's source in `scripts/agent-hooks/` and the app run only after a
   person has read the change, merged it and run or installed it, so a
   job's change to them is committed for review like any other. That is
@@ -8959,9 +8974,13 @@ can still propose such a change in words, for a thread to make.
   agent's work is brought in; whichever of the two merges second says
   how they fit together.
 - **The registration is kept** when something the job started may still
-  run, or when the guard's code could not be put back, so those sessions
-  go on running the copy; `status` names it, and the next Codex job in
-  that checkout replaces it.
+  run, when the guard's code could not be put back, or when a bytecode
+  cache beside it could not be removed, so those sessions go on running
+  the copy; and a later job there, which cannot tell whether that
+  reason has passed, keeps its own in its place rather than taking it
+  away, even when it never starts. One is removed only by hand, once
+  its reason has passed: the job's `guard_registration` says why it
+  stays, and `status` names it with the command.
 - **The adapter's source is in the repository**, at
   `scripts/agent-hooks/`, with its tests in CI, over keeping it only on
   the Mac (as the 2026-11-08 setup did), because a safety check that
