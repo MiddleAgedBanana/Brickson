@@ -16,19 +16,33 @@ It fails closed: when it cannot read the call, find or run the guard, or
 understand the guard's answer, it refuses. Neither agent offers Claude
 Code's onFailure: block, and Codex lets a tool run when its hook fails.
 
+    python3 brickson_guard_adapter.py --format codex --which-guard
+
+The guard always runs isolated (python -I): a module an agent left beside
+it never loads in the standard library's place.
+
 Antigravity: the guard is the one in the worktree that holds this file
 (<worktree>/.agents/hooks/), and every call is checked.
-Codex: the hook is global, so it acts only when the call's folder, or the
-session's folder that Codex runs the hook in, is inside a Brickson
-checkout (one with .claude/hooks/guard.py and scripts/privacy-check.py),
-using that checkout's own guard. Elsewhere it says nothing. One deadline
-(20 s) covers every guard run in a call, under the hook's own 30 s. BRICKSON_GUARD_FOR_ALL_FOLDERS=<guard.py> adds that guard
-outside Brickson checkouts too (the tests use it); it never replaces the
-guard of a Brickson checkout.
+Codex: the hook is global. The folder Codex was started in, where Codex
+runs the hook, chooses the guard; a folder a call names (the folder a
+command runs in, which the agent chooses) never does. Started inside a
+Brickson checkout (one with .claude/hooks/guard.py and
+scripts/privacy-check.py), Codex gets that checkout's own guard, or,
+while the agent bridge runs a job there, the clean copy of the guard the
+bridge registered for it (agent_bridge_copy). Started anywhere else, it
+gets no opinion, except that a call that runs in a Brickson checkout is
+refused, as no guard from that folder is run. --which-guard prints which
+guard a call would get, as JSON, so the bridge can check it. One deadline
+(20 s) covers every guard run in a call, under the hook's own 30 s.
+BRICKSON_GUARD_FOR_ALL_FOLDERS=<guard.py> adds that guard outside Brickson
+checkouts too (the tests use it); it never replaces the guard of a
+Brickson checkout.
 
 A guard against mistakes, not a sandbox, like the guard itself. Standard
-library only.
+library only. The source is kept in the repository, at
+scripts/agent-hooks/; docs/AGENT-BRIDGE.md says how to install it.
 """
+import hashlib
 import json
 import os
 import re
@@ -38,6 +52,11 @@ import time
 from pathlib import Path
 
 GUARD_RELATIVE = Path('.claude') / 'hooks' / 'guard.py'
+CHECKER_RELATIVE = Path('scripts') / 'privacy-check.py'
+# Where the agent bridge keeps clean copies of the guard, by commit, and
+# which one each checkout a job of its runs in gets (agent_bridge_copy).
+BRIDGE_GUARDS = Path('.cache') / 'brickson-agent-bridge' / 'guard'
+COMMIT = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
 TIMEOUT_CEILING = 20  # seconds for the whole call; the hook's own timeout is 30
 STARTED = time.monotonic()
 FILE_TOOLS = ('Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Grep', 'Glob')
@@ -92,7 +111,7 @@ def ask_guard(guard, tool_name, tool_input, cwd):
     call = {'hook_event_name': 'PreToolUse', 'tool_name': tool_name,
             'tool_input': tool_input, 'cwd': str(cwd)}
     try:
-        result = subprocess.run([sys.executable or 'python3', str(guard)],
+        result = subprocess.run([sys.executable or 'python3', '-I', str(guard)],
                                 input=json.dumps(call), capture_output=True, text=True,
                                 timeout=time_left(), cwd=str(cwd))
     except subprocess.TimeoutExpired:
@@ -208,9 +227,52 @@ def brickson_root(cwd):
         candidates.append(Path(top.stdout.strip()))
     candidates += [Path(cwd), *Path(cwd).parents]
     for folder in candidates:
-        if (folder / GUARD_RELATIVE).is_file() and \
-                (folder / 'scripts' / 'privacy-check.py').is_file():
+        if (folder / GUARD_RELATIVE).is_file() and (folder / CHECKER_RELATIVE).is_file():
             return folder
+    return None
+
+
+def agent_bridge_copy(root):
+    """The clean copy of the guard the agent bridge registered for the
+    checkout root while a job of its runs there, or None when it
+    registered none. The registration names a commit, never a path: the
+    copy is <home>/.cache/brickson-agent-bridge/guard/copies/<commit>/,
+    where no job can write. One that names no commit, or a copy that is
+    not all there, refuses the call, never the checkout's own guard in its
+    place."""
+    home = Path.home() / BRIDGE_GUARDS
+    key = hashlib.sha256(os.fsencode(os.path.realpath(root))).hexdigest()
+    try:
+        text = (home / 'checkouts' / key).read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise Refuse(f'the agent bridge\'s record of the guard to run in {root} could not be '
+                     f'read ({error.strerror})')
+    commit = text.decode('ascii', 'replace').strip()
+    if not COMMIT.fullmatch(commit):
+        raise Refuse(f'the agent bridge\'s record of the guard to run in {root} names no '
+                     'commit')
+    copy = home / 'copies' / commit
+    if not ((copy / GUARD_RELATIVE).is_file() and (copy / CHECKER_RELATIVE).is_file()):
+        raise Refuse(f'the clean copy of the guard the agent bridge set up for {root} is not '
+                     'all there')
+    return copy / GUARD_RELATIVE
+
+
+def codex_guard(call):
+    """The guard for a Codex call, or None for no opinion. The folder the
+    hook runs in, which Codex sets to the one it was started in, chooses
+    it; the call's cwd, which the agent chooses, never does."""
+    root = brickson_root(os.getcwd())
+    if root is not None:
+        return agent_bridge_copy(root) or root / GUARD_RELATIVE
+    if os.environ.get('BRICKSON_GUARD_FOR_ALL_FOLDERS'):
+        return Path(os.environ['BRICKSON_GUARD_FOR_ALL_FOLDERS'])
+    cwd = call.get('cwd')
+    if isinstance(cwd, str) and cwd and brickson_root(cwd) is not None:
+        raise Refuse(f'Codex was started outside a Brickson checkout, and this call runs in one '
+                     f'({cwd}); start Codex in that checkout to work there')
     return None
 
 
@@ -233,11 +295,16 @@ def codex_checks(call, cwd):
     return []
 
 
+def read_codex_call(raw):
+    call = json.loads(raw)
+    if not isinstance(call, dict):
+        raise ValueError
+    return call
+
+
 def run_codex(raw):
     try:
-        call = json.loads(raw)
-        if not isinstance(call, dict):
-            raise ValueError
+        call = read_codex_call(raw)
     except ValueError:
         # Codex runs hooks in the session's folder: refuse only there.
         if brickson_root(os.getcwd()) is None and \
@@ -248,16 +315,15 @@ def run_codex(raw):
         return 2
     try:
         cwd = call.get('cwd') or os.getcwd()
-        # The call's cwd can be a command's own folder; the hook runs in
-        # the session's, so either one inside Brickson brings the guard.
-        root = brickson_root(cwd) or brickson_root(os.getcwd())
-        if root is not None:
-            guard = root / GUARD_RELATIVE
-        elif os.environ.get('BRICKSON_GUARD_FOR_ALL_FOLDERS'):
-            guard = Path(os.environ['BRICKSON_GUARD_FOR_ALL_FOLDERS'])
-        else:
+        if brickson_root(os.getcwd()) is None and \
+                not os.environ.get('BRICKSON_GUARD_FOR_ALL_FOLDERS') and \
+                not (isinstance(call.get('cwd'), str) and brickson_root(call['cwd'])):
             return 0  # not Brickson: no opinion
-        reason = first_refusal(guard, codex_checks(call, cwd))
+        checks = codex_checks(call, cwd)
+        if not checks:
+            return 0  # a tool the guard never judges
+        guard = codex_guard(call)
+        reason = first_refusal(guard, checks) if guard is not None else None
     except Refuse as error:
         print(f'Brickson guard adapter: {error}, so the call is refused.', file=sys.stderr)
         return 2
@@ -268,13 +334,31 @@ def run_codex(raw):
     return 0
 
 
+def which_codex_guard(raw):
+    """--which-guard: the guard a Codex call would get, as JSON."""
+    try:
+        guard = codex_guard(read_codex_call(raw))
+    except ValueError:
+        print('Brickson guard adapter: the hook call could not be read, so it is refused.',
+              file=sys.stderr)
+        return 2
+    except Refuse as error:
+        print(f'Brickson guard adapter: {error}, so the call is refused.', file=sys.stderr)
+        return 2
+    print(json.dumps({'guard': None if guard is None else str(guard)}))
+    return 0
+
+
 def main():
     if sys.argv[1:] == ['--format', 'antigravity']:
         run = run_antigravity
     elif sys.argv[1:] == ['--format', 'codex']:
         run = run_codex
+    elif sys.argv[1:] == ['--format', 'codex', '--which-guard']:
+        run = which_codex_guard
     else:
-        print('usage: brickson_guard_adapter.py --format antigravity|codex', file=sys.stderr)
+        print('usage: brickson_guard_adapter.py --format antigravity|codex [--which-guard]',
+              file=sys.stderr)
         return 2
     try:
         raw = sys.stdin.read()

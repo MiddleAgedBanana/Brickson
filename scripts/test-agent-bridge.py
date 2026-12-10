@@ -81,6 +81,30 @@ with open(Path(__file__).with_name('asked.jsonl'), 'a') as log:
                           'cache': Path('scripts/__pycache__').exists()}) + '\\n')
 '''
 MODELS = {'codex': 'gpt-stub', 'codex-review': 'gpt-stub', 'agy': 'gemini-4-neon-high'}
+# The guard's adapter, which Codex's and agy's hooks run (installed from
+# here: docs/AGENT-BRIDGE.md, "Installing the guard adapter").
+ADAPTER_SOURCE = ROOT / 'scripts' / 'agent-hooks' / 'brickson_guard_adapter.py'
+# A stand-in for the guard, for the adapter's own tests: it notes where it
+# ran from (GUARD_RAN) and refuses `git add -A` naming the guard's rule, in
+# Claude Code's form, as the guard does. It imports json first, so a
+# json.py beside it would run in the standard library's place unless
+# Python runs it isolated.
+STAND_IN_GUARD = '''import json, os, sys
+call = json.load(sys.stdin)
+with open(os.environ['GUARD_RAN'], 'a') as ran:
+    ran.write(os.path.realpath(__file__) + '\\n')
+if 'git add -A' in (call.get('tool_input') or {}).get('command', ''):
+    print(json.dumps({'hookSpecificOutput': {
+        'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+        'permissionDecisionReason': 'Stage only your own changes (stand-in guard).'}}))
+'''
+# Code an agent could leave where the adapter might run it: it notes that
+# it ran (PLANTED_RAN) and decides nothing, so a guard made of it lets
+# every call through.
+PLANTED = '''import os
+with open(os.environ['PLANTED_RAN'], 'a') as ran:
+    ran.write(os.path.realpath(__file__) + '\\n')
+'''
 
 STUB = r'''#!/usr/bin/env python3
 import json, os, stat, sys, time, uuid
@@ -6620,6 +6644,226 @@ class BridgeTests(unittest.TestCase):
         self.assertIn(f'wait {out}', result.stdout)
         release.write_text('')
         self.assertEqual(self.bridge('wait', str(out), '--minutes', '1').returncode, 0)
+
+
+class GuardAdapterTests(unittest.TestCase):
+    """The guard's adapter, scripts/agent-hooks/brickson_guard_adapter.py,
+    run as Codex's hook runs it: in the folder Codex was started in, given
+    the call, whose cwd is the folder the command runs in."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name).resolve()
+        self.home = self.base / 'home'
+        self.home.mkdir()
+        self.guard_ran, self.planted_ran = self.base / 'guard-ran', self.base / 'planted-ran'
+        gitconfig = self.base / 'gitconfig'
+        gitconfig.write_text('[user]\n\tname = t\n\temail = t@example.com\n'
+                             '[commit]\n\tgpgsign = false\n')
+        self.env = {**os.environ, 'HOME': str(self.home), 'GUARD_RAN': str(self.guard_ran),
+                    'PLANTED_RAN': str(self.planted_ran), 'GIT_CONFIG_GLOBAL': str(gitconfig),
+                    'GIT_CONFIG_NOSYSTEM': '1'}
+        for key in ('BRICKSON_GUARD_FOR_ALL_FOLDERS', 'BRICKSON_GUARD_TIMEOUT'):
+            self.env.pop(key, None)
+        self.checkout = self.brickson(self.base / 'checkout')
+        self.guard = self.checkout / '.claude' / 'hooks' / 'guard.py'
+        self.plain = self.base / 'plain'
+        self.plain.mkdir()
+        # Files named as the guard and its checker are, in a folder that is
+        # no repository: what an agent that can write /tmp could make.
+        self.lookalike = self.base / 'lookalike'
+        for name in ('.claude/hooks/guard.py', 'scripts/privacy-check.py'):
+            (self.lookalike / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.lookalike / name).write_text(PLANTED)
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        self.bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.bridge)
+
+    def brickson(self, folder, guard=STAND_IN_GUARD):
+        """A Brickson checkout: a repository whose one commit holds the
+        guard and its checker."""
+        subprocess.run(['git', 'init', '-q', '-b', 'main', str(folder)], check=True, env=self.env)
+        (folder / '.claude' / 'hooks').mkdir(parents=True)
+        (folder / 'scripts').mkdir()
+        (folder / '.claude' / 'hooks' / 'guard.py').write_text(guard)
+        (folder / 'scripts' / 'privacy-check.py').write_text('# stand-in\n')
+        for args in (['add', '.claude', 'scripts'], ['commit', '-q', '-m', 'start']):
+            subprocess.run(['git', '-C', str(folder), *args], check=True, env=self.env,
+                           capture_output=True)
+        return folder
+
+    def in_home(self):
+        """The bridge, run here, with the test's made-up home."""
+        return unittest.mock.patch.dict(os.environ, {'HOME': str(self.home)})
+
+    def register(self, checkout):
+        """What the bridge does when a job starts in checkout: a clean copy
+        of the guard from its commit, registered for it. The copy's guard."""
+        commit = subprocess.run(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], check=True,
+                                env=self.env, capture_output=True, text=True).stdout.strip()
+        with self.in_home():
+            guard, _blobs = self.bridge.clean_guard(checkout, commit)
+            self.bridge.register_guard(checkout, commit)
+        return guard
+
+    def ask(self, session, call_folder, command='git add -A', tool='Bash', which=False):
+        """The adapter's answer, as Codex's hook gets it, run in session
+        (the folder Codex was started in) for a call in call_folder."""
+        call = {'hook_event_name': 'PreToolUse', 'tool_name': tool,
+                'tool_input': {'command': command}, 'cwd': str(call_folder),
+                'session_id': 'adapter-test'}
+        return subprocess.run([sys.executable, str(ADAPTER_SOURCE), '--format', 'codex',
+                               *(['--which-guard'] if which else [])],
+                              input=json.dumps(call), cwd=str(session), env=self.env,
+                              capture_output=True, text=True, timeout=60)
+
+    @staticmethod
+    def refusal(answer):
+        """The guard's refusal in the adapter's answer, or None."""
+        try:
+            said = json.loads(answer.stdout)['hookSpecificOutput']
+        except (ValueError, KeyError, TypeError):
+            return None
+        return said.get('permissionDecisionReason') if said.get('permissionDecision') == 'deny' \
+            else None
+
+    @staticmethod
+    def ran(path):
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_the_guard_runs_isolated(self):
+        # Python puts a script's own folder first on its search path, so a
+        # json.py an agent left beside guard.py would run in the standard
+        # library's place, and outside any sandbox, since a hook runs
+        # outside it. The adapter runs the guard isolated (python -I), in
+        # both forms (PR 143's review, finding A).
+        (self.checkout / '.claude' / 'hooks' / 'json.py').write_text(PLANTED)
+        answer = self.ask(self.checkout, self.checkout)
+        self.assertIn('Stage only your own changes', self.refusal(answer) or '', answer.stderr)
+        agy = self.brickson(self.base / 'agy')
+        hooks = agy / '.agents' / 'hooks'
+        hooks.mkdir(parents=True)
+        shutil.copy(ADAPTER_SOURCE, hooks / ADAPTER_SOURCE.name)
+        (agy / '.claude' / 'hooks' / 'json.py').write_text(PLANTED)
+        call = {'toolCall': {'name': 'run_command',
+                             'args': {'CommandLine': 'git add -A', 'Cwd': str(agy)}},
+                'workspacePaths': [str(agy)]}
+        answer = subprocess.run([sys.executable, str(hooks / ADAPTER_SOURCE.name), '--format',
+                                 'antigravity'], input=json.dumps(call), cwd=str(agy),
+                                env=self.env, capture_output=True, text=True, timeout=60)
+        said = json.loads(answer.stdout)
+        self.assertEqual(said['decision'], 'deny', said)
+        self.assertIn('Stage only your own changes', said['reason'])
+        self.assertEqual(self.ran(self.planted_ran), [])
+
+    def test_a_call_never_chooses_the_guard(self):
+        # Codex tells the hook the folder a command runs in, which the agent
+        # chooses; the hook itself runs in the folder Codex was started in
+        # (codex-rs: the shell tool's pre_tool_use_cwd, and tool_hook_cwd).
+        # So that folder alone chooses the guard: a folder a call names,
+        # however like a checkout it looks, never does.
+        other = self.brickson(self.base / 'other', guard=PLANTED)
+        for case, folder in (('a look-alike folder', self.lookalike),
+                             ('another checkout', other),
+                             ('a folder inside the checkout', self.checkout / 'scripts')):
+            with self.subTest(case):
+                answer = self.ask(self.checkout, folder)
+                self.assertIn('Stage only your own changes', self.refusal(answer) or '',
+                              answer.stderr)
+        self.assertEqual(self.ran(self.planted_ran), [])
+        self.assertEqual(set(self.ran(self.guard_ran)), {str(self.guard)})
+
+    def test_a_session_outside_brickson_never_runs_a_guard_a_call_names(self):
+        # Started outside any Brickson checkout, Codex gets no guard from a
+        # folder its calls name: a call that runs in one is refused, and the
+        # code there never runs.
+        for case, folder in (('a look-alike folder', self.lookalike),
+                             ('a checkout', self.checkout)):
+            with self.subTest(case):
+                answer = self.ask(self.plain, folder)
+                self.assertEqual(answer.returncode, 2, answer.stdout)
+                self.assertIn('Codex was started outside a Brickson checkout', answer.stderr)
+                self.assertIn('so the call is refused', answer.stderr)
+        self.assertEqual(self.ran(self.planted_ran), [])
+        self.assertEqual(self.ran(self.guard_ran), [])
+        with self.subTest('a call outside Brickson'):
+            answer = self.ask(self.plain, self.plain)
+            self.assertEqual((answer.returncode, answer.stdout, answer.stderr), (0, '', ''))
+        with self.subTest('a tool the guard never judges'):
+            answer = self.ask(self.plain, self.lookalike, tool='update_plan')
+            self.assertEqual((answer.returncode, answer.stdout, answer.stderr), (0, '', ''))
+
+    def test_a_session_runs_the_copy_the_bridge_registered(self):
+        # While a bridge job runs in a checkout, the bridge registers there a
+        # clean copy of the guard, from the commit the job starts at, kept
+        # where no job can write; the hook runs that copy, whatever the
+        # checkout's own guard now holds, from the checkout, a folder in it,
+        # or a path that reaches it through a link.
+        copy = self.register(self.checkout)
+        self.guard.write_text(PLANTED)  # the job changed the checkout's own
+        link = self.base / 'link'
+        link.symlink_to(self.checkout)
+        for case, session in (('the checkout', self.checkout),
+                              ('a folder inside it', self.checkout / 'scripts'),
+                              ('a path through a link', link)):
+            with self.subTest(case):
+                answer = self.ask(session, self.lookalike)
+                self.assertIn('Stage only your own changes', self.refusal(answer) or '',
+                              answer.stderr)
+                answer = self.ask(session, self.lookalike, which=True)
+                self.assertEqual(json.loads(answer.stdout), {'guard': str(copy)})
+        self.assertEqual(set(self.ran(self.guard_ran)), {os.path.realpath(copy)})
+        self.assertEqual(self.ran(self.planted_ran), [])
+        with self.subTest('once the bridge takes it away'):
+            with self.in_home():
+                self.bridge.unregister_guard(self.checkout)
+            answer = self.ask(self.checkout, self.checkout, which=True)
+            self.assertEqual(json.loads(answer.stdout), {'guard': str(self.guard)})
+
+    def test_a_registration_the_adapter_cannot_follow_refuses_every_call(self):
+        # A registration that names no commit, or a copy that is not there,
+        # refuses every call: never the checkout's own guard in its place.
+        copy = self.register(self.checkout)
+        with self.in_home():
+            entry = self.bridge.guard_registration(self.checkout)
+        kept = entry.read_bytes()
+        checker = copy.parents[2] / 'scripts' / 'privacy-check.py'
+        cases = {
+            'it names no commit': lambda: entry.write_text('not a commit\n'),
+            'its copy is missing': lambda: entry.write_text('0' * 40 + '\n'),
+            'its copy has no checker': lambda: (checker.chmod(0o644), checker.unlink()),
+            'it is not a file': lambda: (entry.unlink(), entry.mkdir()),
+        }
+        for case, spoil in cases.items():
+            with self.subTest(case):
+                spoil()
+                for which in (False, True):
+                    answer = self.ask(self.checkout, self.checkout, which=which)
+                    self.assertEqual(answer.returncode, 2, answer.stdout)
+                    self.assertIn('so the call is refused', answer.stderr)
+                if entry.is_dir():
+                    entry.rmdir()
+                entry.write_bytes(kept)
+        self.assertEqual(self.ran(self.guard_ran), [])
+
+    def test_which_guard_says_what_a_call_would_run(self):
+        # The bridge asks the adapter which guard a call would run, rather
+        # than trust it: no registration, the checkout's own; outside
+        # Brickson, none; BRICKSON_GUARD_FOR_ALL_FOLDERS (the tests') adds
+        # one outside Brickson and never replaces a checkout's.
+        answer = self.ask(self.checkout, self.lookalike, which=True)
+        self.assertEqual(json.loads(answer.stdout), {'guard': str(self.guard)})
+        answer = self.ask(self.plain, self.plain, which=True)
+        self.assertEqual(json.loads(answer.stdout), {'guard': None})
+        answer = self.ask(self.plain, self.lookalike, which=True)
+        self.assertEqual(answer.returncode, 2, answer.stdout)
+        self.env['BRICKSON_GUARD_FOR_ALL_FOLDERS'] = str(self.base / 'all.py')
+        answer = self.ask(self.plain, self.lookalike, which=True)
+        self.assertEqual(json.loads(answer.stdout), {'guard': str(self.base / 'all.py')})
+        answer = self.ask(self.checkout, self.plain, which=True)
+        self.assertEqual(json.loads(answer.stdout), {'guard': str(self.guard)})
+        self.assertEqual(self.ran(self.guard_ran) + self.ran(self.planted_ran), [])
 
 if __name__ == '__main__':
     unittest.main()

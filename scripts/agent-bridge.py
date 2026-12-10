@@ -85,6 +85,7 @@ Never the owner's own checkout, never a danger or skip-permissions mode.
 Standard library only; Python 3.9. Its tests are scripts/test-agent-bridge.py.
 """
 import argparse
+import contextlib
 import datetime
 import fcntl
 import functools
@@ -841,6 +842,91 @@ def restore_agy_guard(checkout, saved):
                 'as docs/log/2026-11-08-codex-antigravity-setup.md shows')
     return (f'changed by the job ({names}) and put back',
             f'changed its own guard hook ({names}); the bridge put it back')
+
+
+def guard_home():
+    """Where the bridge keeps clean copies of the guard's code (CACHE/guard/):
+    outside every checkout, where no job's sandbox lets it write. copies/
+    holds one folder per commit, laid out as a checkout is (GUARD_CODE),
+    since the guard finds its checker beside itself; checkouts/ holds one
+    file per checkout a Codex job runs in, naming the commit whose copy
+    the guard's adapter runs there (scripts/agent-hooks/)."""
+    return Path(os.path.expanduser(CACHE)) / 'guard'
+
+
+def guard_registration(checkout):
+    """The file that tells the guard's adapter which copy to run in
+    checkout: named by the checkout's real path, as the adapter finds it
+    from the folder Codex runs its hook in."""
+    key = hashlib.sha256(os.fsencode(os.path.realpath(checkout))).hexdigest()
+    return guard_home() / 'checkouts' / key
+
+
+def copy_holds(folder, blobs):
+    """Whether folder holds exactly blobs (GUARD_CODE's bytes), each a
+    plain file, with no bytecode cache beside them."""
+    for name, data in blobs.items():
+        if read_regular(folder / name) != data:
+            return False
+    return not any(os.path.lexists(folder / name) for name in GUARD_CACHES)
+
+
+def clean_guard(checkout, commit):
+    """A clean copy of the guard's code as commit holds it, made once per
+    commit and never changed: the copy's guard.py, and the bytes it holds
+    (GUARD_CODE: bytes), to tell after a job whether it changed. A folder
+    of that name that holds anything else is set aside and made again; a
+    new one is made beside it and renamed into place, so the adapter never
+    sees half a copy."""
+    blobs = {name: git(checkout, 'cat-file', 'blob', f'{commit}:{name}', raw=True)
+             for name in GUARD_CODE}
+    copies = guard_home() / 'copies'
+    copies.mkdir(parents=True, exist_ok=True)
+    final = copies / commit
+    if not copy_holds(final, blobs):
+        new = Path(tempfile.mkdtemp(prefix='.new-', dir=copies))
+        try:
+            for name, data in blobs.items():
+                (new / name).parent.mkdir(parents=True, exist_ok=True)
+                (new / name).write_bytes(data)
+                (new / name).chmod(0o444)
+            if os.path.lexists(final):
+                aside = Path(tempfile.mkdtemp(prefix='.old-', dir=copies))
+                os.rename(final, aside / 'copy')
+                shutil.rmtree(aside)
+            try:
+                os.rename(new, final)
+            except OSError:  # another job made it first: used if it holds the same
+                if not copy_holds(final, blobs):
+                    raise
+                shutil.rmtree(new)
+        except BaseException:
+            shutil.rmtree(new, ignore_errors=True)
+            raise
+    return final / GUARD_CODE[0], blobs
+
+
+def register_guard(checkout, commit):
+    """Tell the guard's adapter to run commit's clean copy in checkout,
+    replacing whatever it named there before, in one step."""
+    entry = guard_registration(checkout)
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    handle, staged = tempfile.mkstemp(prefix='.new-', dir=entry.parent)
+    try:
+        with os.fdopen(handle, 'w') as file:
+            file.write(commit + '\n')
+        os.replace(staged, entry)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(staged)
+        raise
+
+
+def unregister_guard(checkout):
+    """Take the registration away: the adapter runs the checkout's own
+    guard there again."""
+    with contextlib.suppress(FileNotFoundError):
+        guard_registration(checkout).unlink()
 
 
 def keep_guard_code(checkout):
