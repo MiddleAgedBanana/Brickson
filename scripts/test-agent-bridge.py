@@ -51,12 +51,27 @@ AGY_ORIGIN = 'https://github.com/MiddleAgedBanana/Brickson.git'  # agy's folder'
 # The guard's adapter, which Codex's and agy's hooks run (installed from
 # here: docs/AGENT-BRIDGE.md, "Installing the guard adapter").
 ADAPTER_SOURCE = ROOT / 'scripts' / 'agent-hooks' / 'brickson_guard_adapter.py'
+# The lines with which the adapter takes its own folder off Python's search
+# path before it imports anything (agy's copy sits in a folder an agy job can
+# write). An adapter without them is older than the bridge.
+SELF_PROTECTION = '''import sys
+
+if __name__ == '__main__' and not (sys.flags.isolated or getattr(sys.flags, 'safe_path', False)):
+    # Python put the folder holding this file first on its search path. A
+    # job may write there (agy's hook folder): never import from it.
+    del sys.path[0]
+
+'''
+assert SELF_PROTECTION in ADAPTER_SOURCE.read_text()
 # Asked which guard it runs (--which-guard), a stand-in adapter answers as
-# the real one decides, by running it: the bridge registers a clean copy of
-# the guard for each Codex job and checks the hook will run it.
-WHICH = f'''import runpy, sys
+# the real one decides, by running it as Python runs a script, its folder
+# first on the search path: the bridge registers a clean copy of the guard
+# for each Codex job and checks the hook will run it. Like the real one, it
+# never imports from its own folder.
+WHICH = SELF_PROTECTION + f'''import runpy
 if '--which-guard' in sys.argv:
     sys.argv = [{str(ADAPTER_SOURCE)!r}, '--format', 'codex', '--which-guard']
+    sys.path.insert(0, {str(ADAPTER_SOURCE.parent)!r})
     runpy.run_path({str(ADAPTER_SOURCE)!r}, run_name='__main__')
 '''
 # A stand-in for the guard's adapter. It refuses `git add -A`, naming the
@@ -1383,6 +1398,43 @@ class BridgeTests(unittest.TestCase):
         result = self.bridge('agy', '--brief', str(self.brief))
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertFalse(ran.exists())
+
+    def test_an_agy_adapter_older_than_the_bridge_is_refused(self):
+        # agy's adapter must never load a module from its own folder, which
+        # an agy job can write. One older than the bridge does, so status
+        # and every agy job refuse it before the bridge runs it in agy's
+        # folder, saying to install it again, as Codex jobs wait for the
+        # owner's install (Codex, on this pull request before it opened).
+        self.real_guard()
+        self.git(self.agy_folder, 'pull', '-q', 'origin', 'main')
+        self.point_agy_at(self.agy_folder)
+        old = ADAPTER_SOURCE.read_text().replace(SELF_PROTECTION, 'import sys\n')
+        self.assertNotEqual(old, ADAPTER_SOURCE.read_text())
+        self.install_codex_hook(adapter=old)
+        self.install_agy_hook(adapter=old)
+        ran = Path(self.temp.name) / 'planted-ran'
+        for name in ('json', 're', 'subprocess', 'hashlib', 'pathlib', 'time'):
+            (self.agy_folder / '.agents' / 'hooks' / f'{name}.py').write_text(
+                f'open({str(ran)!r}, "a").write({name!r})\n')
+        result = self.bridge('status')
+        self.assertIn('agy guard hook: NOT READY: ', result.stdout)
+        self.assertIn('loads modules from its own folder, which an agy job can write',
+                      result.stdout)
+        self.assertIn('install the adapter again as docs/AGENT-BRIDGE.md, "Installing the guard '
+                      'adapter", shows', result.stdout)
+        result = self.bridge('agy', '--brief', str(self.brief))
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('"Installing the guard adapter"', result.stderr + result.stdout)
+        self.assertFalse(ran.exists(), ran.read_text() if ran.exists() else '')
+        with self.subTest('installed again'):
+            self.install_codex_hook(adapter=ADAPTER_SOURCE.read_text())
+            self.install_agy_hook(adapter=ADAPTER_SOURCE.read_text())
+            result = self.bridge('status')
+            self.assertIn('agy guard hook: installed exactly; refuses `git add -A` when asked',
+                          result.stdout)
+            result = self.bridge('agy', '--brief', str(self.brief))
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertFalse(ran.exists(), ran.read_text() if ran.exists() else '')
 
     def test_agy_needs_exactly_the_guard_hook(self):
         # Every one of these still names the guard's adapter, so the old
@@ -3588,9 +3640,24 @@ class BridgeTests(unittest.TestCase):
             "    elif sys.argv[1:] == ['--format', 'codex', '--which-guard']:\n"
             "        run = which_codex_guard\n", '')
         self.assertNotEqual(old, ADAPTER_SOURCE.read_text())
-        for case, adapter in (('status, with an adapter too old to use it', old),
-                              ('status, with the adapter that uses it',
-                               ADAPTER_SOURCE.read_text())):
+        # status asks the installed adapter which guard such a call gets,
+        # from a folder outside every checkout, rather than say it.
+        own = ADAPTER_SOURCE.read_text().replace(
+            "        return outside_copy(call['cwd'])\n",
+            "        return brickson_root(call['cwd']) / GUARD_RELATIVE\n")
+        self.assertNotEqual(own, ADAPTER_SOURCE.read_text())
+        for case, adapter, words in (
+                ('status, with an adapter too old to use it', old,
+                 'NOT READY: the bridge keeps the clean copy of the guard from origin/main at '
+                 f'{main[:12]} for them, but the installed Codex adapter does not use it yet: '
+                 'install the adapter again as docs/AGENT-BRIDGE.md, "Installing the guard '
+                 'adapter", shows'),
+                ("status, with an adapter that runs the folder's own guard", own,
+                 'NOT READY: the bridge keeps the clean copy of the guard from origin/main at '
+                 f'{main[:12]} for them, but the installed Codex adapter does not use it yet'),
+                ('status, with the adapter that uses it', ADAPTER_SOURCE.read_text(),
+                 'their commands in a Brickson checkout run the clean copy of the guard from '
+                 f'origin/main at {main[:12]}')):
             with self.subTest(case):
                 self.install_codex_hook(adapter=adapter)
                 with contextlib.suppress(FileNotFoundError):
@@ -3599,10 +3666,9 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(record.read_text(), main + '\n')
                 self.assertTrue(guard.is_file())
-                self.assertIn('codex sessions started elsewhere: their commands in a Brickson '
-                              'checkout run the clean copy of the guard from origin/main at '
-                              f'{main[:12]}', result.stdout)
+                self.assertIn(f'codex sessions started elsewhere: {words}', result.stdout)
         with self.subTest('a Codex job'):
+            self.install_codex_hook(adapter=ADAPTER_SOURCE.read_text())
             record.unlink()
             result = self.bridge('codex', '--brief', str(self.brief))
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -7778,8 +7844,14 @@ class GuardAdapterTests(unittest.TestCase):
                         self.assertIn('Codex was started outside a Brickson folder',
                                       answer.stderr)
                         self.assertIn('so the call is refused. To put it right, run '
-                                      '`python3 scripts/agent-bridge.py status` in any Brickson '
-                                      'folder, then try again.', answer.stderr)
+                                      '`python3 scripts/agent-bridge.py status` yourself in '
+                                      'Terminal, in any Brickson folder, then try again.',
+                                      answer.stderr)
+                # Codex cannot run it for the person: in a checkout, that
+                # command is refused too, with no copy to judge it.
+                answer = self.ask(self.plain, self.checkout,
+                                  command='python3 scripts/agent-bridge.py status')
+                self.assertEqual(answer.returncode, 2, answer.stdout)
                 if entry.is_dir():
                     entry.rmdir()
                 entry.write_bytes(kept)

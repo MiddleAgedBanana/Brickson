@@ -308,8 +308,8 @@ def outside_copy(cwd):
     said = (f'Codex was started outside a Brickson folder, and this command runs in one '
             f'({cwd}), where it is checked by the copy of Brickson\'s guard that the agent '
             'bridge keeps for that')
-    fix = ('To put it right, run `python3 scripts/agent-bridge.py status` in any Brickson '
-           'folder, then try again.')
+    fix = ('To put it right, run `python3 scripts/agent-bridge.py status` yourself in '
+           'Terminal, in any Brickson folder, then try again.')
     try:
         text = (Path.home() / BRIDGE_GUARDS / 'outside').read_bytes()
     except FileNotFoundError:

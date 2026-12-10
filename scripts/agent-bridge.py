@@ -85,6 +85,7 @@ Never the owner's own checkout, never a danger or skip-permissions mode.
 Standard library only; Python 3.9. Its tests are scripts/test-agent-bridge.py.
 """
 import argparse
+import ast
 import contextlib
 import datetime
 import fcntl
@@ -828,6 +829,53 @@ def agy_hook_problem(checkout, files):
     return None
 
 
+def agy_adapter_problem(data):
+    """None when agy's guard adapter (data, its bytes), run as agy's hook
+    line runs it, loads no module from its own folder; otherwise what is
+    wrong. agy's copy sits in agy's folder, which an agy job can write, and
+    Python looks in a script's own folder before the standard library, so
+    an adapter older than this bridge, which does not take that folder off
+    its search path, would run a module a job left beside it, outside any
+    sandbox (Codex, on #146 before it opened). The bridge runs these bytes
+    from a folder of its own, beside a stand-in for each module they
+    import, and runs the copy in agy's folder only once they pass."""
+    try:
+        tree = ast.parse(data)
+    except (SyntaxError, ValueError) as error:
+        return f'{AGY_GUARD[1]} is not Python the bridge can read ({error})'
+    names = sorted({alias.name.split('.')[0] for node in ast.walk(tree)
+                    if isinstance(node, ast.Import) for alias in node.names}
+                   | {node.module.split('.')[0] for node in ast.walk(tree)
+                      if isinstance(node, ast.ImportFrom) and node.module and not node.level})
+    base = Path(tempfile.mkdtemp(prefix='agent-bridge-adapter-check-'))
+    try:
+        adapter = base / AGY_GUARD[1]
+        adapter.parent.mkdir(parents=True)
+        adapter.write_bytes(data)
+        loaded = base / 'loaded'
+        for name in names:
+            (adapter.parent / f'{name}.py').write_text(
+                f'open({str(loaded)!r}, "a").write({name!r} + "\\n")\n')
+        call = {'toolCall': {'name': 'run_command',
+                             'args': {'CommandLine': HARMLESS, 'Cwd': str(base)}},
+                'workspacePaths': [str(base)]}
+        try:
+            child_run(['python3', str(adapter), '--format', 'antigravity'],
+                      input=json.dumps(call), timeout=25, cwd=str(base), env=plain_environment())
+        except subprocess.TimeoutExpired:
+            return f'{AGY_GUARD[1]} took longer than 25 s to answer when checked'
+        except OSError as error:
+            return f'{AGY_GUARD[1]} could not run to be checked ({error})'
+        if loaded.exists():
+            found = sorted(set(loaded.read_text().split()))
+            return (f'{AGY_GUARD[1]} loads modules from its own folder, which an agy job can '
+                    f'write, in the place of Python\'s own ({", ".join(found)}): it is older than '
+                    'this bridge')
+        return None
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
 def agy_guard_snapshot(checkout):
     """agy's guard hook files, checked and kept before a job, so the bridge
     can put them back after it."""
@@ -837,6 +885,10 @@ def agy_guard_snapshot(checkout):
         raise Stop(f'{checkout} does not hold exactly the guard hook the bridge expects: '
                    f'{problem}; reinstall it as docs/AGENT-BRIDGE.md, '
                    '"Setting up the agy folder", shows')
+    problem = agy_adapter_problem(files[AGY_GUARD[1]][0])
+    if problem:
+        raise Stop(f'{problem}; install the adapter again as docs/AGENT-BRIDGE.md, "Installing '
+                   'the guard adapter", shows')
     return files
 
 
@@ -983,6 +1035,27 @@ def outside_commit():
     """The commit outside_guard_record names, or None."""
     data = read_regular(outside_guard_record())
     return None if data is None else data.decode('ascii', 'replace').strip()
+
+
+def outside_guard_said(checkout):
+    """The guard Codex's installed adapter says a call in checkout gets from
+    a session started outside every Brickson checkout (it is asked from a
+    folder the bridge makes), or None when it names none or cannot say."""
+    place = Path(tempfile.mkdtemp(prefix='agent-bridge-outside-'))
+    call = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
+            'tool_input': {'command': HARMLESS}, 'cwd': str(checkout),
+            'session_id': 'agent-bridge-guard-check'}
+    try:
+        answer = child_run(['python3', os.path.expanduser(CODEX_ADAPTER), '--format', 'codex',
+                            '--which-guard'], input=json.dumps(call), timeout=25,
+                           cwd=str(place), env=plain_environment())
+        said = json.loads(answer.stdout) if answer.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    finally:
+        shutil.rmtree(place, ignore_errors=True)
+    return said.get('guard') if isinstance(said, dict) and isinstance(said.get('guard'), str) \
+        else None
 
 
 def registered_commits():
@@ -4599,7 +4672,9 @@ def status(_args):
         """The clean copy that Codex sessions started outside every
         Brickson checkout run for their calls into one: made again from
         origin/main and noted, whatever adapter is installed, so it is
-        there before the adapter that uses it is."""
+        there before the adapter that uses it is; then the installed
+        adapter is asked, from a folder outside every checkout, which guard
+        such a call into this one gets."""
         if here is None:
             kept = outside_commit()
             if not kept:
@@ -4610,10 +4685,16 @@ def status(_args):
                     'Brickson worktree')
         commit = main_commit(here)
         try:
-            clean_guard(here, commit)
+            guard, _blobs = clean_guard(here, commit)
             record_outside_guard(commit)
         except OSError as error:
             raise Stop(f'the clean copy of the guard could not be made ({error})') from error
+        said = outside_guard_said(here)
+        if said is None or os.path.realpath(said) != os.path.realpath(guard):
+            raise Stop(f'the bridge keeps the clean copy of the guard from origin/main at '
+                       f'{commit[:12]} for them, but the installed Codex adapter does not use it '
+                       'yet: install the adapter again as docs/AGENT-BRIDGE.md, "Installing the '
+                       'guard adapter", shows')
         return ('their commands in a Brickson checkout run the clean copy of the guard from '
                 f'origin/main at {commit[:12]}')
 
