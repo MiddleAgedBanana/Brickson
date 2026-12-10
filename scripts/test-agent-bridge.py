@@ -3244,16 +3244,74 @@ class BridgeTests(unittest.TestCase):
         # removed may hold other code than the guard's: Codex sessions
         # there go on running the clean copy (Codex, on this pull request
         # before it opened).
+        # A read job or review clears them only where Codex's record shows
+        # its sandbox could write (test_a_read_job_leaves_the_threads_caches
+        # _alone), and then keeps, or makes again, the registration too.
         commits = self.real_guard()
         driver = self.driver('cache-stays', (
             'bridge.clear_guard_caches = lambda checkout: (\n'
             '    "not removed", "could not remove .claude/hooks/__pycache__ (a stand-in)")\n'))
-        result = self.drive(driver, 'codex', '--brief', str(self.brief))
+        brief = ('--brief', str(self.brief))
+        for case, args, mode in (('a write job', ('codex', *brief, '--write', '--branch', 'cache'),
+                                  'work'),
+                                 ('a read job that could write', ('codex', *brief), 'unsafe')):
+            with self.subTest(case):
+                result = self.drive(driver, *args, env={'STUB_MODE': mode})
+                summary = self.summary(result)
+                if 'unsafe' not in mode:
+                    self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+                self.assertIn('could not remove', summary['status'])
+                self.assertIn('kept registered', summary['guard_registration'])
+                self.assertIn('a bytecode cache beside the guard', summary['guard_registration'])
+                self.assertEqual(self.registrations(), [commits[self.owner]])
+                for entry in (self.guard_store() / 'checkouts').iterdir():
+                    entry.unlink()
+        # A read job that could not write leaves the caches as they are,
+        # so nothing it could not remove holds its registration.
+        result = self.drive(driver, 'codex', *brief, env={'STUB_MODE': 'askhook'})
         summary = self.summary(result)
-        self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
-        self.assertIn('kept registered', summary['guard_registration'])
-        self.assertIn('a bytecode cache beside the guard', summary['guard_registration'])
-        self.assertEqual(self.registrations(), [commits[self.owner]])
+        self.assertEqual(summary['outcome'], 'finished', summary['status'])
+        self.assertEqual(summary['guard_registration'], 'removed')
+        self.assertEqual(self.registrations(), [])
+
+    def test_a_read_job_leaves_the_threads_caches_alone(self):
+        # A read job or review runs in a thread's worktree, where Python
+        # writes caches beside the guard's code and the scripts as the
+        # thread works. Given the checkout read-only, the job cannot have
+        # written them, so they are left as they are; where Codex's record
+        # shows its sandbox could write, they are removed, as after a write
+        # job (Codex, on this pull request before it opened).
+        self.real_guard()
+        caches = [self.worktree / 'scripts' / '__pycache__' / 'thread-own.cpython-315.pyc',
+                  self.worktree / '.claude' / 'hooks' / '__pycache__' / 'guard.cpython-315.pyc']
+        brief = ('--brief', str(self.brief))
+        for case, args in (('a read job', ('codex', *brief)), ('a review', ('codex-review',))):
+            with self.subTest(case):
+                for cache in caches:
+                    cache.parent.mkdir(parents=True, exist_ok=True)
+                    cache.write_bytes(b'the thread\'s own cache')
+                result = self.bridge(*args, env={'STUB_MODE': 'askhook'})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'finished', summary['status'])
+                self.assertIn('left as they are', summary['guard_cache'])
+                for cache in caches:
+                    self.assertEqual(cache.read_bytes(), b'the thread\'s own cache')
+                self.assertEqual(self.registrations(), [])
+        with self.subTest('a read job that could write'):
+            outside = Path(self.temp.name) / 'outside-unsafe-pyc'
+            outside.mkdir()
+            result = self.bridge('codex', *brief, env={'STUB_MODE': 'unsafe plantpyc',
+                                                       'STUB_PYC': 'file',
+                                                       'STUB_OUTSIDE': str(outside),
+                                                       'STUB_PYTHON': sys.executable})
+            self.assertTrue((outside / 'planted.py').exists(), result.stderr)  # it ran
+            summary = self.summary(result)
+            self.assertIn('removed', summary['guard_cache'])
+            self.assertIn('scripts/__pycache__', summary['guard_cache'])
+            for cache in caches:
+                self.assertFalse(os.path.lexists(cache.parent), cache)
+            self.assertEqual(self.registrations(), [])
 
     def test_a_codex_job_needs_a_hook_that_runs_the_clean_copy(self):
         # Before a job, the bridge asks the installed adapter which guard
