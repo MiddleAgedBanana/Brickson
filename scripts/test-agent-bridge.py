@@ -2062,6 +2062,87 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(asked, [child.pid] * 4)
         self.assertEqual(sent, [signal.SIGKILL, signal.SIGKILL])
 
+    # Runs the bridge's own git in a folder, a step at a time, and prints a
+    # line for each: "ran", or "stopped:" and the bridge's words on one
+    # line. The step
+    # "promisor" makes the folder's origin a promisor remote between two
+    # steps, as an agent could. Last, what the bridge found of this git
+    # (lazy_fetch_problem).
+    OWN_GIT = ('import importlib.util, json, subprocess, sys\n'
+               'from pathlib import Path\n'
+               'spec = importlib.util.spec_from_file_location("bridge", sys.argv[1])\n'
+               'bridge = importlib.util.module_from_spec(spec)\n'
+               'spec.loader.exec_module(bridge)\n'
+               'folder = Path(sys.argv[2])\n'
+               'for step in json.loads(sys.argv[3]):\n'
+               '    if step == "promisor":\n'
+               '        subprocess.run(["git", "-C", str(folder), "config", '
+               '"remote.origin.promisor", "true"], check=True)\n'
+               '        continue\n'
+               '    if step == "stop":\n'
+               '        bridge.note_stop(15, None)\n'
+               '        continue\n'
+               '    try:\n'
+               '        bridge.git(folder, *step)\n'
+               '        print("ran")\n'
+               '    except bridge.Stop as error:\n'
+               '        print("stopped:", " ".join(str(error).split()))\n'
+               'print("problem:", bridge.lazy_fetch_problem())\n')
+
+    def own_git(self, folder, steps, path=None):
+        """The lines OWN_GIT prints for steps in folder, with path as the
+        PATH the bridge finds its git on, and what it wrote to stderr."""
+        env = {**self.git_env, **({'PATH': path} if path else {})}
+        result = subprocess.run([sys.executable, '-c', self.OWN_GIT, str(BRIDGE), str(folder),
+                                 json.dumps(steps)],
+                                capture_output=True, text=True, env=env, timeout=20)
+        return result.stdout.splitlines(), result.stderr
+
+    def partial_clone_of_origin(self, name='partial', slow=True):
+        """A clone of origin.git holding none of its files' contents (a
+        partial clone), and the path of a mark its remote leaves when it is
+        asked for one; with slow, the remote then waits 30 s before it
+        answers."""
+        base = Path(self.temp.name)
+        origin = base / 'origin.git'
+        self.git(origin, 'config', 'uploadpack.allowFilter', 'true')
+        self.git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true')
+        partial = base / name
+        subprocess.run(['git', 'clone', '-q', '--filter=blob:none', '--no-checkout',
+                        f'file://{origin}', str(partial)], check=True, env=self.git_env,
+                       capture_output=True)
+        asked = base / f'{name}-remote-asked'
+        remote = base / f'{name}-upload-pack'
+        remote.write_text(f'#!/bin/sh\ntouch {shlex.quote(str(asked))}\n'
+                          + ('sleep 30\n' if slow else '') + 'exec git-upload-pack "$@"\n')
+        remote.chmod(0o755)
+        self.git(partial, 'config', 'remote.origin.uploadpack', str(remote))
+        return partial, asked
+
+    def git_stand_in(self, drops_setting=True, fails=None):
+        """A PATH whose git is the real one, run without GIT_NO_LAZY_FETCH
+        (drops_setting), as a git that ignores the setting runs, and failing
+        every command fails names (clone, say, so the bridge cannot test
+        it)."""
+        real = shutil.which('git', path=self.git_env['PATH'])
+        folder = Path(self.temp.name) / f'git-{int(drops_setting)}-{fails}'
+        folder.mkdir()
+        lines = ['#!/bin/sh']
+        if fails:
+            lines.append(f'for word; do [ "$word" = {fails} ] && exit 128; done')
+        if drops_setting:
+            lines.append('unset GIT_NO_LAZY_FETCH')
+        lines.append(f'exec {shlex.quote(real)} "$@"')
+        (folder / 'git').write_text('\n'.join(lines) + '\n')
+        (folder / 'git').chmod(0o755)
+        return f'{folder}{os.pathsep}{self.git_env["PATH"]}'
+
+    def full_clone_of_origin(self, name='full'):
+        full = Path(self.temp.name) / name
+        subprocess.run(['git', 'clone', '-q', str(Path(self.temp.name) / 'origin.git'),
+                        str(full)], check=True, env=self.git_env, capture_output=True)
+        return full
+
     def test_the_bridges_own_git_never_fetches_on_demand(self):
         # In a partial clone, git fetches a missing object when a command
         # needs it, and the bridge's own git (a reset or a switch as it
@@ -2069,31 +2150,144 @@ class BridgeTests(unittest.TestCase):
         # that stalls would hold the bridge there. It never fetches on
         # demand, so such a step fails at once and the job is taken back
         # (Codex's third review of this round, on #142). The remote here
-        # waits 30 s before it answers.
-        base = Path(self.temp.name)
-        origin = base / 'origin.git'
-        self.git(origin, 'config', 'uploadpack.allowFilter', 'true')
-        partial = base / 'partial'
-        subprocess.run(['git', 'clone', '-q', '--filter=blob:none', '--no-checkout',
-                        f'file://{origin}', str(partial)], check=True, env=self.git_env,
-                       capture_output=True)
-        slow = base / 'slow-upload-pack'
-        slow.write_text('#!/bin/sh\nsleep 30\nexec git-upload-pack "$@"\n')
-        slow.chmod(0o755)
-        self.git(partial, 'config', 'remote.origin.uploadpack', str(slow))
-        code = ('import importlib.util, sys\n'
-                'from pathlib import Path\n'
-                'spec = importlib.util.spec_from_file_location("bridge", sys.argv[1])\n'
-                'bridge = importlib.util.module_from_spec(spec)\n'
-                'spec.loader.exec_module(bridge)\n'
-                'try:\n'
-                '    bridge.git(Path(sys.argv[2]), "reset", "-q", "--hard", "origin/main")\n'
-                '    print("reset")\n'
-                'except bridge.Stop:\n'
-                '    print("stopped")\n')
-        result = subprocess.run([sys.executable, '-c', code, str(BRIDGE), str(partial)],
-                                capture_output=True, text=True, env=self.git_env, timeout=20)
-        self.assertEqual(result.stdout, 'stopped\n', result.stderr)
+        # waits 30 s before it answers. On a git that does not refuse to
+        # fetch on demand the bridge refuses the partial clone instead
+        # (CodeRabbit, on #142), which this test tells apart: it tests this
+        # machine's git itself, never through the bridge.
+        partial, asked = self.partial_clone_of_origin()
+        lines, errors = self.own_git(partial, [['reset', '-q', '--hard', 'origin/main']])
+        self.assertFalse(asked.exists(), errors)
+        self.assertEqual(len(lines), 2, errors)
+        if self.git_refuses_to_fetch_on_demand():
+            self.assertTrue(lines[0].startswith(
+                'stopped: git reset -q --hard origin/main failed in '), lines)
+            self.assertNotIn('partial clone', lines[0])
+            self.assertEqual(lines[1], 'problem: None')
+        else:  # an older git: the bridge's refusal, tested below with a stand-in
+            self.assertTrue(lines[0].startswith(f'stopped: {partial} is a partial clone'), lines)
+
+    def git_refuses_to_fetch_on_demand(self):
+        """Whether this machine's git refuses to fetch a missing object
+        under GIT_NO_LAZY_FETCH, tried in a partial clone of its own: the
+        reset fails with the setting and works without it."""
+        partial, _asked = self.partial_clone_of_origin('refuses', slow=False)
+        command = ['git', '-C', str(partial), 'reset', '-q', '--hard', 'origin/main']
+        refused = subprocess.run(command, capture_output=True,
+                                 env={**self.git_env, 'GIT_NO_LAZY_FETCH': '1'}, timeout=20)
+        env = {key: value for key, value in self.git_env.items() if key != 'GIT_NO_LAZY_FETCH'}
+        fetched = subprocess.run(command, capture_output=True, env=env, timeout=20)
+        return refused.returncode != 0 and fetched.returncode == 0
+
+    def test_a_git_that_fetches_on_demand_is_refused_in_a_partial_clone(self):
+        # A git that ignores GIT_NO_LAZY_FETCH (one without git's April 2024
+        # security fixes) would wait on the remote in a step a stop never
+        # cuts short: the bridge refuses such a step in a partial clone
+        # before it runs, saying why, and the remote is never asked
+        # (CodeRabbit, on #142).
+        partial, asked = self.partial_clone_of_origin()
+        lines, errors = self.own_git(partial, [['reset', '-q', '--hard', 'origin/main']],
+                                     path=self.git_stand_in())
+        self.assertFalse(asked.exists(), errors)
+        self.assertEqual(len(lines), 2, errors)
+        self.assertTrue(lines[0].startswith(
+            f'stopped: {partial} is a partial clone, and a test of this git did not see it '
+            'refuse to fetch on demand with GIT_NO_LAZY_FETCH set'), lines)
+        self.assertTrue(lines[1].startswith('problem: a test of this git'), lines)
+
+    def test_a_git_that_fetches_on_demand_still_works_in_a_full_clone(self):
+        # Only a partial clone lacks objects, so a full clone keeps working
+        # whatever the git (CodeRabbit, on #142).
+        full = self.full_clone_of_origin()
+        lines, errors = self.own_git(full, [['reset', '-q', '--hard', 'origin/main'],
+                                            ['rev-parse', 'HEAD']], path=self.git_stand_in())
+        self.assertEqual(len(lines), 3, errors)
+        self.assertEqual(lines[:2], ['ran', 'ran'])
+        self.assertTrue(lines[2].startswith('problem: a test of this git'), lines)
+
+    def test_a_stop_never_cuts_the_test_of_git_short(self):
+        # The test of git runs at the bridge's first git step that no stop
+        # cuts short, which may be a take-back after a stop. It is such a
+        # step itself: it runs to its end however many stops come, so the
+        # step still runs in a full clone, and in a partial clone the
+        # verdict is the git's, never that the test was cut short.
+        full = self.full_clone_of_origin()
+        lines, errors = self.own_git(full, ['stop', ['rev-parse', 'HEAD']])
+        self.assertEqual(len(lines), 2, errors)
+        self.assertEqual(lines[0], 'ran')
+        self.assertNotIn('could not test', lines[1])
+        partial, asked = self.partial_clone_of_origin()
+        lines, errors = self.own_git(partial, ['stop', ['reset', '-q', '--hard', 'origin/main']],
+                                     path=self.git_stand_in())
+        self.assertFalse(asked.exists(), errors)
+        self.assertEqual(len(lines), 2, errors)
+        self.assertTrue(lines[0].startswith(
+            f'stopped: {partial} is a partial clone, and a test of this git did not see it '
+            'refuse'), lines)
+
+    def test_a_clone_that_turns_partial_is_refused_at_its_next_step(self):
+        # An agent can change the settings every worktree shares while its
+        # job runs, so whether a clone is partial is read at each step: on
+        # a git that fetches on demand, the step after the change is
+        # refused at once.
+        full = self.full_clone_of_origin()
+        lines, errors = self.own_git(full, [['rev-parse', 'HEAD'], 'promisor',
+                                            ['rev-parse', 'HEAD']], path=self.git_stand_in())
+        self.assertEqual(len(lines), 3, errors)
+        self.assertEqual(lines[0], 'ran')
+        self.assertTrue(lines[1].startswith(f'stopped: {full} is a partial clone'), lines)
+
+    def test_a_git_the_bridge_cannot_test_counts_as_one_that_fetches_on_demand(self):
+        # A test that cannot be made says nothing about the git, so a
+        # partial clone is refused all the same, with the reason, even with
+        # a git that keeps the setting.
+        partial, asked = self.partial_clone_of_origin()
+        lines, errors = self.own_git(partial, [['reset', '-q', '--hard', 'origin/main']],
+                                     path=self.git_stand_in(drops_setting=False, fails='clone'))
+        self.assertFalse(asked.exists(), errors)
+        self.assertEqual(len(lines), 2, errors)
+        self.assertTrue(lines[0].startswith(
+            f'stopped: {partial} is a partial clone, and the bridge could not test whether '
+            'this git refuses to fetch on demand (git clone failed'), lines)
+
+    def test_a_reset_that_fails_both_ways_says_nothing_of_the_git(self):
+        # The test's reset must fail with the setting and work without it:
+        # a git whose every reset fails, for whatever reason, has not been
+        # seen to refuse, so a partial clone is refused.
+        partial, asked = self.partial_clone_of_origin()
+        lines, errors = self.own_git(partial, [['rev-parse', 'HEAD']],
+                                     path=self.git_stand_in(drops_setting=False, fails='reset'))
+        self.assertFalse(asked.exists(), errors)
+        self.assertEqual(len(lines), 2, errors)
+        self.assertTrue(lines[0].startswith(
+            f'stopped: {partial} is a partial clone, and a test of this git did not see it '
+            'refuse'), lines)
+
+    def test_a_partial_clone_is_read_as_git_reads_it(self):
+        # git takes a repository for a partial clone when a remote is its
+        # promisor, by extensions.partialClone or by remote.<name>.promisor
+        # set to anything git reads as true. A value the bridge cannot read
+        # as false counts, so a step is refused rather than left to wait.
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        full = self.full_clone_of_origin()
+        config = full / '.git' / 'config'
+        plain = config.read_text()
+        cases = [('', False),
+                 ('[remote "origin"]\n\tpromisor = false\n', False),
+                 ('[remote "origin"]\n\tpromisor = No\n', False),
+                 ('[remote "origin"]\n\tpromisor = 0\n', False),
+                 ('[remote "origin"]\n\tpromisor =\n', False),
+                 ('[remote "origin"]\n\tpromisor = true\n', True),
+                 ('[remote "origin"]\n\tpromisor\n', True),
+                 ('[remote "other"]\n\tpromisor = yes\n', True),
+                 ('[remote "origin"]\n\tpromisor = perhaps\n', True),
+                 ('[extensions]\n\tpartialClone = origin\n', True)]
+        for added, partial in cases:
+            with self.subTest(added=added):
+                config.write_text(plain + added)
+                self.assertIs(bridge.partial_clone(full, self.git_env), partial)
+        config.write_text(plain)
 
     def test_an_agent_that_ends_during_a_look_has_ended_not_timed_out(self):
         # An agent that ends while a slow look runs into the time limit has

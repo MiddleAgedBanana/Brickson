@@ -171,7 +171,9 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   guard still waiting is ended at once, with whatever it started, and
   the bridge's own git, which a terminal's Ctrl-C never reaches, always
   finishes its step and never waits on the network: in a partial clone
-  it fails for an object it lacks rather than fetch it), the
+  it fails for an object it lacks rather than fetch it, and where the
+  Mac's git was not seen to refuse such a fetch, it refuses the step
+  instead; see *Known limits*), the
   job is refused (exit 2) and what was made for it is taken back: its
   job folder; a new worktree and its branch; a worktree it was given
   back on what it held, losing only the new branch; agy's folder left at
@@ -425,6 +427,19 @@ origin/main` after removing the job's files, and delete its
   it (CodeRabbit, on #142). The agent itself is given 5 s after KILL; if
   it has not ended, `may_still_run` is true and the job ends
   `left-running`, or `stopped` when it was told to stop.
+- The bridge's own git, in each step no stop cuts short, runs with
+  `GIT_NO_LAZY_FETCH`, which only a git with the fixes of git's April
+  2024 security releases obeys on every path. So once a run, before a
+  command makes anything, the bridge tests the git it runs in a
+  throwaway partial clone (about a tenth of a second). If that git was
+  not seen to refuse a fetch on demand, or the test could not be made,
+  every such step in a partial clone (one with `extensions.partialClone`
+  set, or a `remote.<name>.promisor` that is not plainly false, read
+  before each step) is refused before it runs; a full clone works as
+  ever. Use a full clone, or a newer git. The test is run only with
+  `reset --hard`, the path the bridge's own steps take; Homebrew's git
+  and Apple's git on the Mac passed it on 2026-12-09 (CodeRabbit, on
+  #142).
 - The check that agy's adapter is Codex's rests on no job being able to
   write `~/.codex/hooks`, outside every job's folder. agy's sandbox
   refused a terminal command that tried, in a real write job; whether

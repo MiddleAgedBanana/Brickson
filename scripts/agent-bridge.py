@@ -332,6 +332,110 @@ def own_environment(folder):
     return env
 
 
+# How long the test of whether git fetches on demand may take: a few
+# throwaway git commands on this machine, under a second when nothing is
+# wrong.
+LAZY_FETCH_TEST_SECONDS = 60
+
+
+@functools.cache
+def lazy_fetch_problem():
+    """None when the git the bridge runs refuses to fetch a missing object
+    on demand while GIT_NO_LAZY_FETCH is set, as git() sets it for every
+    step a stop never cuts short; otherwise why that cannot be relied on.
+    Tested once a run, never read from git's version: git refuses on every
+    path only from the releases with its April 2024 security fixes; older
+    ones fetch on some paths or all, and a vendor's build can carry the
+    fixes under an older number (git's source, read on 2026-12-09). The
+    test: in a throwaway partial clone, `reset --hard`, the path the
+    bridge's own steps take, must fail with the setting and work without
+    it. Anything else, a test that could not be made or did not end in
+    time among it, counts as a git that may fetch (CodeRabbit, on #142).
+    It is itself a step no stop cuts short, since it may run first in a
+    take-back after a stop: it runs to its end, or its time limit, when
+    everything it started is ended (child_run, not stoppable)."""
+    class Untested(Exception):
+        """A step of the test that failed: what it says of git is nothing."""
+
+    env = {key: value for key, value in plain_environment().items()
+           if key != 'GIT_NO_LAZY_FETCH'}
+    env.update({'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'})
+    deadline = time.monotonic() + LAZY_FETCH_TEST_SECONDS
+
+    def run(*args, refuse=False):
+        command = ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
+                   '-c', 'protocol.file.allow=always', *args]
+        return child_run(command, timeout=max(0.0, deadline - time.monotonic()), text=False,
+                         env={**env, 'GIT_NO_LAZY_FETCH': '1'} if refuse else env,
+                         stoppable=False)
+
+    def step(name, *args):
+        result = run(*args)
+        if result.returncode != 0:
+            error = first_line(result.stderr.decode('utf-8', 'replace'))
+            raise Untested(f'git {name} failed: {error}')
+
+    untested = 'the bridge could not test whether this git refuses to fetch on demand'
+    try:
+        temp = Path(tempfile.mkdtemp(prefix='agent-bridge-lazy-fetch-'))
+    except OSError as error:
+        return f'{untested} ({error})'
+    source, clone = temp / 'source', temp / 'clone'
+    try:
+        step('init', 'init', '-q', str(source))
+        (source / 'file').write_text('test\n')
+        with open(source / '.git' / 'config', 'a') as settings:  # the remote gives what is asked
+            settings.write('[uploadpack]\n\tallowFilter = true\n\tallowAnySHA1InWant = true\n')
+        step('add', '-C', str(source), 'add', 'file')
+        step('commit', '-C', str(source), '-c', 'user.name=agent-bridge',
+             '-c', 'user.email=agent-bridge@invalid', '-c', 'commit.gpgsign=false',
+             'commit', '-q', '-m', 'test')
+        step('clone', 'clone', '-q', '--no-checkout', '--filter=blob:none', f'file://{source}',
+             str(clone))  # holds no file's contents
+        refused = run('-C', str(clone), 'reset', '-q', '--hard', 'HEAD', refuse=True)
+        fetched = run('-C', str(clone), 'reset', '-q', '--hard', 'HEAD')
+    except (Untested, OSError) as error:
+        return f'{untested} ({error})'
+    except subprocess.TimeoutExpired:
+        return f'{untested} (it took over {LAZY_FETCH_TEST_SECONDS} s)'
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)  # a throwaway in the system's temp folder
+    if refused.returncode != 0 and fetched.returncode == 0:
+        return None
+    return ('a test of this git did not see it refuse to fetch on demand with '
+            'GIT_NO_LAZY_FETCH set')
+
+
+def partial_clone(folder, env):
+    """Whether git takes folder's repository for a partial clone, one that
+    fetches a missing object from a promisor remote: one named by
+    extensions.partialClone, or by a remote.<name>.promisor git reads as
+    true (git's promisor-remote.c). Read at each step, since an agent can
+    change the settings every worktree shares while its job runs. A value
+    not plainly false counts as true, so a step is refused rather than left
+    to wait; a git config that fails stops, as filters_off does."""
+    try:
+        found = subprocess.run(['git', '-C', str(folder), 'config', '-z', '--get-regexp',
+                                r'^(extensions\.partialclone|remote\..*\.promisor)$'],
+                               capture_output=True, stdin=subprocess.DEVNULL, env=env,
+                               start_new_session=True)
+    except OSError as error:
+        raise Stop(f'could not read whether {folder} is a partial clone: git could not start '
+                   f'({error})') from error
+    if found.returncode not in (0, 1):
+        error = found.stderr.decode('utf-8', 'replace').strip()
+        raise Stop(f'could not read whether {folder} is a partial clone: {error}')
+    for entry in os.fsdecode(found.stdout).split('\0'):
+        name, has_value, value = entry.partition('\n')
+        if not name:
+            continue
+        if (name.endswith('.promisor') and has_value
+                and value.strip().lower() in ('false', 'no', 'off', '0', '')):
+            continue
+        return True
+    return False
+
+
 def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=False,
         environment=None):
     """The bridge's own git, without the thread's GitHub tokens and with
@@ -355,13 +459,22 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=
     short, may go to the network: every other runs with GIT_NO_LAZY_FETCH,
     so in a partial clone a step no stop cuts short never waits on a
     remote for an object it lacks; it fails at once instead (Codex, on
-    #142)."""
+    #142). Where this git was not seen to obey that setting
+    (lazy_fetch_problem, tested at the first such step, before a command
+    makes anything), such a step in a partial clone is refused before it
+    runs, and a full clone works as ever (CodeRabbit, on #142)."""
     command = ['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
                '-C', str(folder), *args]
     if environment is None:
         environment = own_environment(folder)
     if not stoppable:
         environment = {**environment, 'GIT_NO_LAZY_FETCH': '1'}
+        problem = lazy_fetch_problem()
+        if problem and partial_clone(folder, environment):
+            raise Stop(f'{folder} is a partial clone, and {problem}: a step the bridge never '
+                       'cuts short could wait there on the network for an object the clone '
+                       'lacks. Use a full clone, or a newer git (docs/AGENT-BRIDGE.md, '
+                       '"Known limits")')
     try:
         if stoppable:
             result = child_run(command, text=not raw, env=environment)
@@ -1711,7 +1824,7 @@ def end_group(child, grace=0):
         send(signal.SIGKILL)
 
 
-def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
+def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None, stoppable=True):
     """subprocess.run with the output kept and stdin closed (or given
     input), for a step that can wait (on the network, on an agent's own
     command, on the guard, or on ps while the agent runs) and must give
@@ -1726,8 +1839,12 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
     what it left in its group is ended all the same, with the same TERM
     and grace (Codex, on this pull request). Past timeout the group is
     killed and
-    subprocess.TimeoutExpired raised, as subprocess.run does."""
-    stop_point()
+    subprocess.TimeoutExpired raised, as subprocess.run does. With
+    stoppable false, for a step no stop cuts short (the test of git,
+    lazy_fetch_problem), the child runs to its end or its timeout whatever
+    stops come, and the next look reads them."""
+    if stoppable:
+        stop_point()
     deadline = None if timeout is None else time.monotonic() + timeout
     stdin = subprocess.DEVNULL if input is None else subprocess.PIPE
     with subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE,
@@ -1740,13 +1857,13 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
                 try:
                     out, err = child.communicate(pending,
                                                  timeout=max(0.0, min(STOP_SLICE, left)))
-                    if STOPS:  # noted as the child ended: what it left in its group ends too
+                    if stoppable and STOPS:  # noted as it ended: what it left ends too
                         end_group(child, grace=5)
                         stop_point()
                     return subprocess.CompletedProcess(command, child.returncode, out, err)
                 except subprocess.TimeoutExpired:
                     pending = None  # sent once; communicate keeps sending it
-                if STOPS:
+                if stoppable and STOPS:
                     end_group(child, grace=5)
                     stop_point()
                 if deadline is not None and time.monotonic() >= deadline:

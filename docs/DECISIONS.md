@@ -8716,10 +8716,22 @@ it.
   https. Only steps a stop cuts short may wait on the network (the
   fetch, and the privacy check, which reads git's objects): every other
   git the bridge runs through `git()` runs with `GIT_NO_LAZY_FETCH` (its
-  two reads of git's settings run outside it, and read no objects), so
+  reads of git's settings run outside it, and read no objects), so
   in a partial clone a step no stop cuts short fails at once for an
   object it lacks, and the job is taken back, over fetching it on demand
-  from a remote that can stall (Codex, on #142). A stop
+  from a remote that can stall (Codex, on #142). Only a git with the
+  fixes of git's April 2024 security releases obeys that setting on
+  every path (read in git's source), so the bridge tests the git it
+  runs, once a run and before a command makes anything: in a throwaway
+  partial clone, `reset --hard` must fail with the setting and work
+  without it. Where it was not seen to, a test that could not be made
+  or that took over 60 s among it, each such step in a partial clone
+  (`extensions.partialClone`, or a `remote.<name>.promisor` not plainly
+  false, read before every step, since an agent can change them) is
+  refused before it runs, and a full clone works as ever (CodeRabbit,
+  on #142). Chose a test over reading git's version, which a vendor's
+  build need not match, and over refusing every partial clone, which a
+  git that obeys the setting runs safely. A stop
   noted as such a step's command ends still ends what it left in its
   group, and one noted before the bridge's last look for a stop, right
   before the agent is started, means it never starts. A job once listed

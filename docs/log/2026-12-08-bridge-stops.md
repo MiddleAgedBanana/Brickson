@@ -131,7 +131,8 @@ last round that were left for a pull request of their own
   or a switch as it makes a job's checkout, which no stop cuts short)
   could fetch a missing object from a stalled remote and hold the bridge
   there (every git the bridge runs through `git()` that no stop cuts
-  short now runs with `GIT_NO_LAZY_FETCH` and fails at once; the fetch
+  short now runs with `GIT_NO_LAZY_FETCH` and fails at once, with a git
+  that obeys that setting, which a later pull request tests; the fetch
   and the privacy check, which a stop does cut short, may still fetch,
   and the two reads of git's settings outside `git()` read no objects);
   and a TERM that found a stopped check's group already gone did not
