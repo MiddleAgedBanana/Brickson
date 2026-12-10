@@ -113,7 +113,7 @@ struct BackupReadingTests {
         var original = category
         original.phrases = []
         let baseline = LibrarySnapshot(categories: [moved, original])
-        let part = try recovery.part(at: 0, matching: baseline).snapshot
+        let part = try recovery.part(at: 0, matching: RecoveryIdentities(baseline)).snapshot
         #expect(part.categories[0].id == original.id)
         #expect(part.categories[0].phrases[0].id == moved.phrases[0].id)
     }
@@ -244,7 +244,7 @@ struct RestoreChoicesTests {
             Issue.record("Expected bounded recovery for 513 phrases")
             return
         }
-        let recovery = RecoveryRestore(id: F.id(998), backup: backup, baseline: F.library)
+        let recovery = await RecoveryRestore.prepare(id: F.id(998), backup: backup, baseline: F.library)
 
         let firstResult = await RestoreChoices.planRecoveryPart(
             0,
@@ -292,7 +292,7 @@ struct RestoreChoicesTests {
             Issue.record("Expected bounded recovery for the oversized phrase")
             return
         }
-        let recovery = RecoveryRestore(id: F.id(997), backup: backup, baseline: F.library)
+        let recovery = await RecoveryRestore.prepare(id: F.id(997), backup: backup, baseline: F.library)
         let planned = await RestoreChoices.planRecoveryPart(
             0,
             from: recovery,

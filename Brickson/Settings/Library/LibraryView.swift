@@ -249,33 +249,36 @@ private struct LibraryContent: View {
                 library.backupResult = library.readFailure
                 return
             }
+            library.backupResult = String(localized: "Checking the backup…")
+            let choices: RestoreChoices?
+            let recovery: RecoveryRestore?
             switch contents {
             case .ordinary(let backup):
-                library.backupResult = String(localized: "Checking the backup…")
-                let choices = await RestoreChoices.prepare(
+                recovery = nil
+                choices = await RestoreChoices.prepare(
                     id: requestID,
                     backup: backup,
                     library: current,
                     starter: library.starter,
                     restBoard: setup.record.restBoardCategory
                 )
-                guard restoreRequestID == requestID else { return }
-                guard path.last == .library else {
-                    isReading = false
-                    library.backupResult = nil
-                    return
-                }
-                guard library.snapshot == current else {
-                    isReading = false
-                    library.backupResult = LibraryEditError.libraryChanged.message
-                    return
-                }
-                library.restore = choices
-                library.recovery = nil
             case .recovery(let backup):
-                library.restore = nil
-                library.recovery = RecoveryRestore(id: requestID, backup: backup, baseline: current)
+                choices = nil
+                recovery = await RecoveryRestore.prepare(id: requestID, backup: backup, baseline: current)
             }
+            guard restoreRequestID == requestID else { return }
+            guard path.last == .library else {
+                isReading = false
+                library.backupResult = nil
+                return
+            }
+            guard library.snapshot == current else {
+                isReading = false
+                library.backupResult = LibraryEditError.libraryChanged.message
+                return
+            }
+            library.restore = choices
+            library.recovery = recovery
             isReading = false
             library.backupResult = nil
             library.askedFrom = askedFrom

@@ -277,7 +277,7 @@ struct RestoreChoices {
     ) async -> Result<LibraryPlan, Refusal> {
         let incoming: LibrarySnapshot
         do {
-            incoming = try recovery.backup.part(at: part, matching: recovery.baseline).snapshot
+            incoming = try recovery.backup.part(at: part, matching: recovery.identities).snapshot
         } catch {
             return .failure(.damagedBackup)
         }

@@ -38,10 +38,12 @@ parts, encoded-result refusal, Replace, persistence, reopen and re-export.
 
 ## Commits
 
-- The commit that added this file applied saved revision 4 after #142.
-- The commit that adds this line preserves matching identities and complete
+- `8c04c52` applied saved revision 4 after #142.
+- `5e3377c` preserves matching identities and complete
   accessibility labels, corrects version and scalar refusals, invalidates
   pending reads on navigation and checks the entire reopened snapshot.
+
+- The commit that adds this line indexes baseline identities once per recovery session off the main thread.
 
 ## Verified
 

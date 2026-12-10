@@ -72,7 +72,7 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
     /// Decodes one bounded part. The index was validated when the file was
     /// opened, so a failure means the retained bytes and index disagree and
     /// the part is refused rather than guessed at.
-    func part(at requested: Int, matching baseline: LibrarySnapshot? = nil) throws(BackupDecodeError) -> Part {
+    func part(at requested: Int, matching identities: RecoveryIdentities = .init()) throws(BackupDecodeError) -> Part {
         guard let position = position(of: requested),
               let location = location(of: requested)
         else { throw .damaged }
@@ -84,13 +84,7 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
         let sourceCategoryID: UUID = try category.uuid.decode(from: originalData)
         // Match items already present before recovery, even after a move.
         // New items still need stable per-position IDs for repeated source IDs.
-        let matchesCategory = baseline?.categories.contains {
-            $0.id == sourceCategoryID && $0.name.utf8.elementsEqual(name.utf8)
-        } == true
-        var existing: [UUID: String] = [:]
-        for local in baseline?.categories ?? [] {
-            for phrase in local.phrases { existing[phrase.id] = phrase.text }
-        }
+        let matchesCategory = identities.names[sourceCategoryID]?.utf8.elementsEqual(name.utf8) == true
         let categoryID = matchesCategory ? sourceCategoryID : Self.recoveryID(
             source: sourceCategoryID,
             category: location.category,
@@ -101,7 +95,7 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
             let text: String = try reference.text.decode(from: originalData)
             let sourceID: UUID = try reference.uuid.decode(from: originalData)
             return LibrarySnapshot.Phrase(
-                id: existing[sourceID]?.utf8.elementsEqual(text.utf8) == true ? sourceID : Self.recoveryID(
+                id: identities.words[sourceID]?.utf8.elementsEqual(text.utf8) == true ? sourceID : Self.recoveryID(
                     source: sourceID,
                     category: location.category,
                     phrase: range.lowerBound + offset,
@@ -189,6 +183,19 @@ nonisolated enum BackupContents: Equatable, Sendable {
     case recovery(BackupRecovery)
 }
 
+/// Built once off the main thread. Strings share storage with the snapshot.
+nonisolated struct RecoveryIdentities: Equatable, Sendable {
+    private(set) var names: [UUID: String] = [:]
+    private(set) var words: [UUID: String] = [:]
+
+    init(_ baseline: LibrarySnapshot? = nil) {
+        for category in baseline?.categories ?? [] {
+            names[category.id] = category.name
+            for phrase in category.phrases { words[phrase.id] = phrase.text }
+        }
+    }
+}
+
 /// A recovery session and the library that existed before any of its parts
 /// were added. The baseline keeps duplicate words in later parts just as one
 /// whole-file Add would, while stable part identities keep repeats harmless.
@@ -196,6 +203,12 @@ nonisolated struct RecoveryRestore: Equatable, Sendable {
     let id: UUID
     let backup: BackupRecovery
     let baseline: LibrarySnapshot
+    let identities: RecoveryIdentities
+
+    @concurrent
+    static func prepare(id: UUID, backup: BackupRecovery, baseline: LibrarySnapshot) async -> Self {
+        Self(id: id, backup: backup, baseline: baseline, identities: RecoveryIdentities(baseline))
+    }
 }
 
 // MARK: - Bounded byte index
