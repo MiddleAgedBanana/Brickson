@@ -275,8 +275,11 @@ Nothing of either is built here.
 - 806df3c: Codex's fourth review: every clean copy from the owner's
   clone, `status`'s fetch, the refusal's command, and hook files by
   their exact names.
-- The commit after it: the bridge's tests on a machine whose temporary
-  folder is `/tmp`.
+- cec22a0: the bridge's tests on a machine whose temporary folder is
+  `/tmp`.
+- c035366: a test that a tool the guard never judges goes through for a
+  session started outside Brickson while no copy is kept, as it does
+  everywhere else.
 
 ## Verified
 
@@ -323,9 +326,10 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 8 of 9 of the adapter's first change (the
   one left is a defence the adapter's own paths never need, since both
-  already come resolved), 4 of 4 of its second, ADAPTER-BREAKAGES of the
-  adapter as it now stands, and BREAKAGES of the
-  bridge's side, the findings of Codex's four reviews included. Three of those first survived: each led to a new test,
+  already come resolved), 4 of 4 of its second, 19 of 20 of the
+  adapter as it now stands (the one left is that same defence), and
+  BREAKAGES of the bridge's side, the findings of Codex's four reviews
+  included. Four of those first survived: each led to a new test,
   and one of the new tests found that the guard was asked through a call
   in the checkout before the look-alike question, now the other way
   round.
