@@ -4145,6 +4145,128 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('agy project:', result.stdout)
         self.assertNotIn('recent jobs', result.stdout)
 
+    # The output's reader holds it open and reads nothing more (a pipe, or a
+    # terminal paused with Ctrl-S): the bridge's next line waits for room
+    # that never comes. Python, run in the driver: fills_the_output(marker)
+    # fills the bridge's output to the brim, then writes marker.
+    FILLS = ('import fcntl\n'
+             'def fills_the_output(marker):\n'
+             '    sys.stdout.flush()\n'
+             '    flags = fcntl.fcntl(1, fcntl.F_GETFL)\n'
+             '    fcntl.fcntl(1, fcntl.F_SETFL, flags | os.O_NONBLOCK)\n'
+             '    try:\n'
+             '        while True:\n'
+             '            os.write(1, b"x" * 65536)\n'
+             '    except BlockingIOError:\n'
+             '        pass\n'
+             '    finally:\n'
+             '        fcntl.fcntl(1, fcntl.F_SETFL, flags)\n'
+             '    Path(marker).write_text("full")\n')
+
+    def stopped_while_output_waits(self, driver, marker, *args, errors_too=False, env=None,
+                                   while_waiting=None):
+        """Run the bridge through driver, its output a pipe the test holds
+        open and never reads, which the driver fills (FILLS) and then writes
+        marker; send TERM once marker is written, and return the bridge's
+        exit code and errors once it ends, or None for the code if it still
+        runs 30 seconds later. With errors_too its errors go to the same
+        pipe (and none are returned). while_waiting, if given, runs once the
+        output is full and before the stop."""
+        marker.unlink(missing_ok=True)
+        reader, writer = os.pipe()
+        bridge = subprocess.Popen([sys.executable, str(driver), str(BRIDGE), *args],
+                                  stdout=writer, stderr=writer if errors_too else subprocess.PIPE,
+                                  text=True, start_new_session=True, cwd=str(self.worktree),
+                                  env={**os.environ, **self.env, **(env or {})})
+        os.close(writer)
+        try:
+            deadline = time.monotonic() + 60
+            while not marker.exists() and bridge.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(marker.exists(), 'the bridge never reached the line its output holds')
+            time.sleep(0.3)  # into the write that waits; a stop just before it must end it too
+            if while_waiting:
+                while_waiting()
+            os.kill(bridge.pid, signal.SIGTERM)
+            try:
+                _out, errors = bridge.communicate(timeout=30)
+            except subprocess.TimeoutExpired:
+                return None, ''
+            return bridge.returncode, errors or ''
+        finally:
+            if bridge.poll() is None:
+                os.killpg(bridge.pid, signal.SIGKILL)
+            bridge.communicate()
+            os.close(reader)
+
+    def agy_folder_free(self):
+        """Whether agy's folder's lock, which `status` and agy jobs hold, is
+        free: taken and given back at once if so."""
+        import fcntl
+        with open(self.agy_folder / '.git' / 'agent-bridge.lock', 'a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            return True
+
+    def test_a_stop_ends_status_while_its_output_waits_and_gives_agys_folder_back(self):
+        # A stop is noted, never raised where it lands (note_stop). Status's
+        # write to an output whose reader holds it open and reads nothing
+        # waited for room, so a stop then waited with it, and status kept
+        # agy's folder, refusing every agy job, until someone read; on main
+        # before #142 a TERM ended it at once (CodeRabbit, on #142). The
+        # driver fills the output just before the list of recent jobs,
+        # once status holds agy's folder. A stop ends status at once, and
+        # its own last line never waits either, even on the same output.
+        marker = Path(self.temp.name) / 'output-full'
+        patch = self.FILLS + ('original = bridge.recent_jobs\n'
+                              'def recent_jobs(*args):\n'
+                              f'    fills_the_output({str(marker)!r})\n'
+                              '    return original(*args)\n'
+                              'bridge.recent_jobs = recent_jobs\n')
+        driver = self.driver('status-output-waits', patch)
+        for case, errors_too in (('its errors go elsewhere', False),
+                                 ('its errors go to the same output', True)):
+            with self.subTest(case):
+                held = []
+                code, errors = self.stopped_while_output_waits(
+                    driver, marker, 'status', errors_too=errors_too,
+                    while_waiting=lambda: held.append(not self.agy_folder_free()))
+                self.assertEqual(held, [True], 'status never held agy\'s folder')
+                self.assertEqual(code, 2, f'status still waits on its output ({errors})')
+                if not errors_too:
+                    self.assertIn('status was told to stop', errors)
+                    self.assertNotIn('Traceback', errors)
+                self.assertTrue(self.agy_folder_free(), 'agy\'s folder was not given back')
+
+    def test_a_stop_ends_a_job_whose_output_waits_as_it_prints_its_folder(self):
+        # The same wait in a job: once listed, it prints its folder, and a
+        # stop that came while that line waited for room waited with it,
+        # the job never ending and keeping its checkout. Listed by then, it
+        # ends stopped with done, as any job told to stop once listed does.
+        marker = Path(self.temp.name) / 'output-full'
+        patch = self.FILLS + ('original_note_job = bridge.note_job\n'
+                              'def note_job(*args, **named):\n'
+                              '    original_note_job(*args, **named)\n'
+                              f'    fills_the_output({str(marker)!r})\n'
+                              'bridge.note_job = note_job\n')
+        self.install_codex_hook()
+        code, errors = self.stopped_while_output_waits(
+            self.driver('job-output-waits', patch), marker, 'codex', '--model',
+            MODELS['codex'], '--brief', str(self.brief), '--write', '--branch', 'output-waits',
+            env={'STUB_MODE': 'work'})
+        self.assertEqual(code, 1, f'the job still waits on its output ({errors})')
+        self.assertNotIn('Traceback', errors)
+        listed = self.home / '.cache' / 'brickson-agent-bridge' / 'jobs.jsonl'
+        [entry] = [json.loads(line) for line in listed.read_text().splitlines()]
+        out = Path(entry['folder'])
+        summary = json.loads((out / 'summary.json').read_text())
+        self.assertEqual(summary['outcome'], 'stopped')
+        self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
+        self.assertEqual(self.calls(), [])
+
     def asking(self, adapter):
         """The processes running adapter."""
         found = subprocess.run(['pgrep', '-f', str(adapter)], capture_output=True, text=True)

@@ -94,6 +94,7 @@ import math
 import os
 import re
 import secrets
+import select
 import shutil
 import signal
 import stat
@@ -1084,16 +1085,63 @@ def announce_job(folder, agent, kind):
     try:
         # At once, so a thread waiting on a background job learns where it
         # is.
-        print(f'Job folder: {folder}', flush=True)
-    except OSError:
+        write_line(f'Job folder: {folder}', sys.stdout)
+    except (OSError, OutputStopped):
         # What the output still holds goes nowhere, or Python's own flush on
         # exit fails on it again and the bridge ends with exit 120 and
         # Python's error, not its own (Python's documentation, the signal
-        # module's "Note on SIGPIPE"; review of #140 before its last push).
+        # module's "Note on SIGPIPE"; review of #140 before its last push),
+        # or, an output nobody reads, waits on it again.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         if STOPS:  # past the cutoff: the stop, not the closed output, ends the job
             return
         raise
+
+
+class OutputStopped(BaseException):
+    """The bridge was told to stop while a line waited for room on its
+    output (write_line). Like KeyboardInterrupt, not an Exception, so no
+    handler takes it for a failed step."""
+
+
+# The most characters write_line writes at once: at most 512 bytes in UTF-8,
+# which a pipe or terminal that select() says has room takes without
+# waiting (a pipe has room for PIPE_BUF bytes, 512 on macOS, once select
+# says so).
+WRITE_CHUNK = 128
+
+
+def has_room(stream, seconds):
+    """Whether stream has room for WRITE_CHUNK characters, waiting up to
+    seconds for it. One that is not a file (a test's capture) always has."""
+    try:
+        number = stream.fileno()
+    except (OSError, ValueError):
+        return True
+    return bool(select.select([], [number], [], seconds)[1])
+
+
+def write_line(text, stream, end='\n'):
+    """print(text, end=end, flush=True), but never waiting on an output once
+    the bridge is told to stop. A stop is noted (note_stop), and Python
+    retries a write a signal cuts short once the handler returns (PEP 475),
+    so a stop that came while a line waited for room on an output whose
+    reader holds it open and reads nothing (a pipe, or a terminal paused
+    with Ctrl-S) waited with it, and the bridge kept what it held, agy's
+    folder say, until someone read (CodeRabbit, on #142). The line is
+    written WRITE_CHUNK characters at a time, each once select() says the
+    output has room for it, waited for in slices of STOP_SLICE seconds:
+    once a stop is noted, an output with no room ends the line with
+    OutputStopped, and the caller makes that output go nowhere (say,
+    announce_job), since what Python holds for it would wait again at exit.
+    An output with room still takes the line, stop or not. An output whose
+    reader is gone raises OSError, as print does."""
+    line = text + end
+    for start in range(0, len(line), WRITE_CHUNK):
+        while not has_room(stream, STOP_SLICE):
+            if STOPS:
+                raise OutputStopped()
+        print(line[start:start + WRITE_CHUNK], file=stream, end='', flush=True)
 
 
 def say(text, stream=None, end='\n'):
@@ -1101,12 +1149,13 @@ def say(text, stream=None, end='\n'):
     any more takes nothing from the bridge: what it holds goes nowhere, so
     Python's own flush on exit cannot fail on it again and end the bridge
     with exit 120 and Python's error, not its own (as announce_job; review
-    of #140 before its last push)."""
+    of #140 before its last push); nor does one whose reader reads nothing
+    keep a stopped bridge waiting (write_line)."""
     stream = stream or sys.stdout
     try:
-        print(text, file=stream, end=end, flush=True)
+        write_line(text, stream, end)
         return True
-    except OSError:
+    except (OSError, OutputStopped):
         os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
         return False
 
