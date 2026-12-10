@@ -1420,8 +1420,8 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('agy guard hook: NOT READY: ', result.stdout)
         self.assertIn('loads modules from its own folder, which an agy job can write',
                       result.stdout)
-        self.assertIn('install the adapter again as docs/AGENT-BRIDGE.md, "Installing the guard '
-                      'adapter", shows', result.stdout)
+        self.assertIn('install the adapter from scripts/agent-hooks/ (docs/AGENT-BRIDGE.md, '
+                      '"Installing the guard adapter")', result.stdout)
         result = self.bridge('agy', '--brief', str(self.brief))
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn('"Installing the guard adapter"', result.stderr + result.stdout)
@@ -3650,8 +3650,8 @@ class BridgeTests(unittest.TestCase):
                 ('status, with an adapter too old to use it', old,
                  'NOT READY: the bridge keeps the clean copy of the guard from origin/main at '
                  f'{main[:12]} for them, but the installed Codex adapter does not use it yet: '
-                 'install the adapter again as docs/AGENT-BRIDGE.md, "Installing the guard '
-                 'adapter", shows'),
+                 'install the adapter from scripts/agent-hooks/ (docs/AGENT-BRIDGE.md, '
+                 '"Installing the guard adapter")'),
                 ("status, with an adapter that runs the folder's own guard", own,
                  'NOT READY: the bridge keeps the clean copy of the guard from origin/main at '
                  f'{main[:12]} for them, but the installed Codex adapter does not use it yet'),

@@ -887,8 +887,7 @@ def agy_guard_snapshot(checkout):
                    '"Setting up the agy folder", shows')
     problem = agy_adapter_problem(files[AGY_GUARD[1]][0])
     if problem:
-        raise Stop(f'{problem}; install the adapter again as docs/AGENT-BRIDGE.md, "Installing '
-                   'the guard adapter", shows')
+        raise Stop(f'{problem}; {INSTALL_ADAPTER}')
     return files
 
 
@@ -1035,27 +1034,6 @@ def outside_commit():
     """The commit outside_guard_record names, or None."""
     data = read_regular(outside_guard_record())
     return None if data is None else data.decode('ascii', 'replace').strip()
-
-
-def outside_guard_said(checkout):
-    """The guard Codex's installed adapter says a call in checkout gets from
-    a session started outside every Brickson checkout (it is asked from a
-    folder the bridge makes), or None when it names none or cannot say."""
-    place = Path(tempfile.mkdtemp(prefix='agent-bridge-outside-'))
-    call = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
-            'tool_input': {'command': HARMLESS}, 'cwd': str(checkout),
-            'session_id': 'agent-bridge-guard-check'}
-    try:
-        answer = child_run(['python3', os.path.expanduser(CODEX_ADAPTER), '--format', 'codex',
-                            '--which-guard'], input=json.dumps(call), timeout=25,
-                           cwd=str(place), env=plain_environment())
-        said = json.loads(answer.stdout) if answer.returncode == 0 else None
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return None
-    finally:
-        shutil.rmtree(place, ignore_errors=True)
-    return said.get('guard') if isinstance(said, dict) and isinstance(said.get('guard'), str) \
-        else None
 
 
 def registered_commits():
@@ -4689,12 +4667,20 @@ def status(_args):
             record_outside_guard(commit)
         except OSError as error:
             raise Stop(f'the clean copy of the guard could not be made ({error})') from error
-        said = outside_guard_said(here)
+        # Asked from a folder outside every checkout, as such a session
+        # would run it.
+        adapter = codex_hook_adapter()
+        place = Path(tempfile.mkdtemp(prefix='agent-bridge-outside-'))
+        try:
+            said = adapter_guard(adapter, place, here)
+        except Stop:
+            said = None
+        finally:
+            shutil.rmtree(place, ignore_errors=True)
         if said is None or os.path.realpath(said) != os.path.realpath(guard):
             raise Stop(f'the bridge keeps the clean copy of the guard from origin/main at '
                        f'{commit[:12]} for them, but the installed Codex adapter does not use it '
-                       'yet: install the adapter again as docs/AGENT-BRIDGE.md, "Installing the '
-                       'guard adapter", shows')
+                       f'yet: {INSTALL_ADAPTER}')
         return ('their commands in a Brickson checkout run the clean copy of the guard from '
                 f'origin/main at {commit[:12]}')
 
