@@ -251,6 +251,7 @@ struct LibraryEditorTests {
         let plan = try makePlan(.merge(incoming), in: container)
         _ = try LibraryEditor.apply(plan, to: container)
         let reopened = try LibraryEditor.read(container)
+        #expect(reopened == plan.after)
         #expect(reopened.categories[0].phrases.count == F.basics.phrases.count + 510)
         #expect(try BackupCodec.encode(reopened).count <= BackupCodec.maximumByteCount)
         #expect(!container.mainContext.hasChanges)

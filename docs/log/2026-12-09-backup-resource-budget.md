@@ -1,7 +1,6 @@
 # A resource budget before backup restore planning
 
-*2026-12-09. Security finding remediation at the pinned revision; edits are
-left uncommitted for the host to capture.*
+*2026-12-09. Backup recovery in pull request #144.*
 
 ## What changed and why
 
@@ -39,7 +38,10 @@ parts, encoded-result refusal, Replace, persistence, reopen and re-export.
 
 ## Commits
 
-None. The host requested an uncommitted working-tree patch.
+- The commit that added this file applied saved revision 4 after #142.
+- The commit that adds this line preserves matching identities and complete
+  accessibility labels, corrects version and scalar refusals, invalidates
+  pending reads on navigation and checks the entire reopened snapshot.
 
 ## Verified
 
@@ -56,11 +58,17 @@ pinned `6e743402` checkout used the iPhone 18 Pro iOS 27.2 simulator. The full
 had 1,124 tests and the same 178 known issues. The patch applied to `331f9d7`,
 including #142, also passed all 81 documentation tests.
 
+The review changes passed 143 focused tests on the iPhone 18 Pro simulator,
+81 documentation tests and 7 site tests. The local full iPad unit run passed.
+The local UI run on iPad and iPhone had one failure on each, waiting for
+Speaking to disappear in the largest-text test. The same timeout reproduced
+on unchanged main at 331f9d7 on iPad and on a fresh iPad simulator with
+the changes. No assertions were relaxed.
+
 ## Not verified
 
-This static source review did not itself run the repository's build, unit,
-responsiveness or simulator checks. No physical-device or interactive-UI
-verification was performed.
+Physical-device performance and hands-on assistive technology checks remain
+outstanding. See PR #144 for results on the final commit.
 
 ## Follow-ups
 

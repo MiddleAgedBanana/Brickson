@@ -500,15 +500,12 @@ private struct MessageText: View {
                             .lineLimit(fit.lines.map { max($0.count, 1) })
                             .minimumScaleFactor(fit.smallestScale)
                             .textSize(fit.cap)
-                            // The bounded words without the line breaks, for
-                            // VoiceOver, Voice Control and the UI tests. The
-                            // complete stored phrase remains in SpeechService
-                            // for speech and Again.
-                            .accessibilityLabel(Text(verbatim: text))
+                            // Only visual layout uses the shortened preview.
+                            .accessibilityLabel(Text(verbatim: completeText))
                             .accessibilityHint(
                                 text == completeText
                                     ? Text(verbatim: "")
-                                    : Text("The complete phrase was spoken. Again speaks all of it.")
+                                    : Text("The display shows part of the phrase. Again uses the full phrase.")
                             )
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -1144,7 +1141,7 @@ private struct CategoryCell: View {
 
 /// The bounded words Home lays out for an exceptionally long recovered
 /// phrase. The stored words still go to speech on first activation; bounding
-/// only the visible/accessibility label prevents one valid v1 field from
+/// only the visible label prevents one valid v1 field from
 /// making `FittedLabel` repeatedly shape megabytes of text while Home opens.
 nonisolated enum HomePhraseLabel {
     static let maximumScalarCount = 256
@@ -1208,6 +1205,7 @@ private struct PhraseGrid: View {
                     // Lets the UI tests tell phrase tiles from controls
                     // (LaunchTests' accessibility audit). Not spoken.
                     .accessibilityIdentifier("phraseTile")
+                    .accessibilityLabel(Text(verbatim: phrase.text))
                     .accessibilityHint(
                         visibleText == phrase.text
                             ? Text(verbatim: "")

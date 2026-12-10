@@ -106,6 +106,16 @@ struct BackupReadingTests {
         }
         #expect(recovery.originalData == bytes)
         #expect(recovery.partCount == 9)
+        var moved = category
+        moved.id = F.id(900)
+        moved.name = "Moved"
+        moved.phrases = [category.phrases[0]]
+        var original = category
+        original.phrases = []
+        let baseline = LibrarySnapshot(categories: [moved, original])
+        let part = try recovery.part(at: 0, matching: baseline).snapshot
+        #expect(part.categories[0].id == original.id)
+        #expect(part.categories[0].phrases[0].id == moved.phrases[0].id)
     }
 }
 

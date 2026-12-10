@@ -100,6 +100,12 @@ private struct LibraryContent: View {
             choose(picked)
         }
         .holdsSettingsIdleReset(isPicking || isReading)
+        .onChange(of: path) { _, routes in
+            guard routes.last != .library, isReading else { return }
+            restoreRequestID = nil
+            isReading = false
+            library.backupResult = nil
+        }
         .accessibilityIdentifier("libraryRestore")
         LibraryResultLine(text: library.backupResult, alternatives: backupLines, identifier: "libraryBackupResult")
     }
@@ -227,8 +233,8 @@ private struct LibraryContent: View {
         _ read: Result<BackupContents, BackupDecodeError>,
         requestID: UUID
     ) async {
-        activity?.recordActivity()
         guard restoreRequestID == requestID else { return }
+        activity?.recordActivity()
         // The family went elsewhere while the file was read or planned.
         guard path.last == .library else {
             isReading = false

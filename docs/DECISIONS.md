@@ -1647,7 +1647,7 @@ One JSON file, read and written by `BackupCodec`:
   show their ordinary refusal instead of rewriting a source word.
 - Home sends an exceptionally long recovered phrase through the unchanged
   first-activation speech path, but its tile and spoken-message preview lay out
-  and expose only 256 scalars ending in an ellipsis. This keeps `FittedLabel`
+  only 256 scalars followed by an ellipsis. Accessibility labels retain the full words. This keeps `FittedLabel`
   and `MessageFit` from repeatedly shaping megabytes; the recovery question
   explains the shortened label before anything is added. Again retains the
   complete stored phrase, and ordinary phrase labels remain unchanged.
@@ -1659,7 +1659,7 @@ One JSON file, read and written by `BackupCodec`:
   neither deleted nor rewritten. The starter library, exact one-step
   boundaries, 513-phrase and 65-KiB recovery, repeated parts, persistence and
   re-export paths are pinned in test source.
-- A file over 8 MB, a file that is not JSON, JSON that is not a backup, a
+- A file over 8 MiB, a file that is not JSON, JSON that is not a backup, a
   backup from a newer version, and a damaged backup are each refused with
   their own sentence ending "Nothing was changed." A newer version is
   never read on a best guess.

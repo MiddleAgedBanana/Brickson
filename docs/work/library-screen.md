@@ -54,7 +54,7 @@ and docs/DECISIONS.md holds what was decided.*
   - Invariant 1: standard `Button`s and `NavigationLink`s, at least
     Settings' 64-point rows; the text fields are standard `TextField`s.
   - Invariant 2: every phrase still speaks in full on the first activation.
-    Recovery bounds only the visible label of an exceptionally long phrase;
+    Home bounds the visible tile and message previews of exceptionally long phrases;
     no edit mode is added to Home (docs/DECISIONS.md, "Editing the library":
     a Library screen inside Settings for 1.0).
   - Invariant 3: changes happen only on these screens. Delete, Add from

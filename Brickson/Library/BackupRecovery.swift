@@ -72,7 +72,7 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
     /// Decodes one bounded part. The index was validated when the file was
     /// opened, so a failure means the retained bytes and index disagree and
     /// the part is refused rather than guessed at.
-    func part(at requested: Int) throws(BackupDecodeError) -> Part {
+    func part(at requested: Int, matching baseline: LibrarySnapshot? = nil) throws(BackupDecodeError) -> Part {
         guard let position = position(of: requested),
               let location = location(of: requested)
         else { throw .damaged }
@@ -82,7 +82,16 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
         let symbolName: String = try category.symbolName.decode(from: originalData)
         let isEmergency: Bool = try category.isEmergency.decode(from: originalData)
         let sourceCategoryID: UUID = try category.uuid.decode(from: originalData)
-        let categoryID = Self.recoveryID(
+        // Match items already present before recovery, even after a move.
+        // New items still need stable per-position IDs for repeated source IDs.
+        let matchesCategory = baseline?.categories.contains {
+            $0.id == sourceCategoryID && $0.name.utf8.elementsEqual(name.utf8)
+        } == true
+        var existing: [UUID: String] = [:]
+        for local in baseline?.categories ?? [] {
+            for phrase in local.phrases { existing[phrase.id] = phrase.text }
+        }
+        let categoryID = matchesCategory ? sourceCategoryID : Self.recoveryID(
             source: sourceCategoryID,
             category: location.category,
             phrase: nil,
@@ -92,7 +101,7 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
             let text: String = try reference.text.decode(from: originalData)
             let sourceID: UUID = try reference.uuid.decode(from: originalData)
             return LibrarySnapshot.Phrase(
-                id: Self.recoveryID(
+                id: existing[sourceID]?.utf8.elementsEqual(text.utf8) == true ? sourceID : Self.recoveryID(
                     source: sourceID,
                     category: location.category,
                     phrase: range.lowerBound + offset,
@@ -300,10 +309,10 @@ nonisolated extension BackupRecovery {
             skipWhitespace()
             guard index < bytes.count else { throw ParseFailure.syntax }
             guard bytes[index] == Byte.leftBrace else {
-                if bytes[index] == Byte.leftBracket || bytes[index] == Byte.minus || Byte.isDigit(bytes[index]) {
-                    throw ParseFailure.notObject
-                }
-                throw ParseFailure.syntax
+                try skipValue(depth: 0)
+                skipWhitespace()
+                guard index == bytes.count else { throw ParseFailure.syntax }
+                throw ParseFailure.notObject
             }
             index += 1
 
@@ -311,7 +320,7 @@ nonisolated extension BackupRecovery {
             var formatWasPresent = false
             var version: Int?
             var versionWasPresent = false
-            var categories: [CategoryReference]?
+            var categoriesStart: Int?
 
             skipWhitespace()
             if consume(Byte.rightBrace) {
@@ -338,12 +347,10 @@ nonisolated extension BackupRecovery {
                         try skipValue(depth: 0)
                     }
                 case "categories":
-                    guard categories == nil else { throw ParseFailure.damaged }
-                    guard peek() == Byte.leftBracket else {
-                        try skipValue(depth: 0)
-                        throw ParseFailure.damaged
-                    }
-                    categories = try categoryArray()
+                    guard categoriesStart == nil else { throw ParseFailure.damaged }
+                    // A future version may use a different payload shape.
+                    categoriesStart = index
+                    try skipValue(depth: 0)
                 default:
                     hasUnknownFields = true
                     try skipValue(depth: 0)
@@ -358,7 +365,10 @@ nonisolated extension BackupRecovery {
             guard versionWasPresent, let version, version >= 1 else { throw ParseFailure.damaged }
             guard version <= BackupCodec.formatVersion else { throw BackupDecodeError.newerVersion }
             guard !hasUnknownFields else { throw ParseFailure.damaged }
-            guard let categories else { throw ParseFailure.damaged }
+            guard let categoriesStart else { throw ParseFailure.damaged }
+            index = categoriesStart
+            guard peek() == Byte.leftBracket else { throw ParseFailure.damaged }
+            let categories = try categoryArray()
 
             var partStarts: [Int] = []
             partStarts.reserveCapacity(categories.count)

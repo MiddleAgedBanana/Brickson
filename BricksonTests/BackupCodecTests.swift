@@ -353,6 +353,10 @@ struct BackupCodecTests {
     @Test func jsonThatIsNotABackupIsSaidToBeSo() {
         #expect(refusal("[]") == .notABackup)
         #expect(refusal("42") == .notABackup)
+        for scalar in ["true", "false", "null", #""words""#] {
+            #expect(refusal(scalar) == .notABackup)
+        }
+        #expect(refusal("true false") == .unreadable)
         #expect(refusal("{}") == .notABackup)
         #expect(refusal(#"{"format": "something.else", "formatVersion": 1, "categories": []}"#) == .notABackup)
         #expect(refusal(#"{"format": 7, "formatVersion": 1, "categories": []}"#) == .notABackup)
@@ -361,6 +365,7 @@ struct BackupCodecTests {
     /// Fails if a newer file is read on a best guess.
     @Test func aBackupFromANewerVersionIsNotGuessedAt() {
         #expect(refusal(#"{"format": "brickson.library", "formatVersion": 2, "categories": []}"#) == .newerVersion)
+        #expect(refusal(#"{"categories": {}, "format": "brickson.library", "formatVersion": 2}"#) == .newerVersion)
         #expect(refusal(#"{"format": "brickson.library", "formatVersion": 2, "pages": {}}"#) == .newerVersion)
     }
 

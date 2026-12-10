@@ -151,7 +151,7 @@ and restores one from the file picker, adding to the library or
 replacing it where that removes nothing the person wrote. Before a backup
 can reach either ordinary restore plan, its decoded categories, phrases and
 UTF-8 text must fit the one-step resource budget in docs/DECISIONS.md,
-"Backup file format". A valid v1 file under the original 8 MiB encoded limit
+"Backup file format". A valid v1 file within the original 8 MiB encoded limit
 but over that budget opens paged recovery instead of being refused: its exact
 bytes stay intact, the screen explains the limits, and Previous Part, Add This
 Part and Next Part expose one category, at most 64 phrases and at most 2 MiB
