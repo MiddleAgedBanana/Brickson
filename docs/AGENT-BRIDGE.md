@@ -430,8 +430,18 @@ place of `HOME`:
 
 ```json
 {"brickson-guard": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
-  "command": "python3 'HOME/code/brickson-agy/.agents/hooks/brickson_guard_adapter.py' --format antigravity",
+  "command": "python3 -I 'HOME/code/brickson-agy/.agents/hooks/brickson_guard_adapter.py' --format antigravity",
   "timeout": 30}]}]}}
+```
+
+`python3 -I` runs the adapter isolated: Python then never loads a
+module left beside it, in a folder an agy job can write, in the place
+of one of its own. A hooks.json written before this line had `-I`
+(before #146) is refused until it is changed; one command changes it,
+once, however often it runs:
+
+```sh
+command sed -i '' "s|\"python3 '|\"python3 -I '|" ~/code/brickson-agy/.agents/hooks.json
 ```
 
 `status` then shows the folder clean and the hook refusing `git add -A`.

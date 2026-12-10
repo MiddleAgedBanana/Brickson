@@ -930,12 +930,15 @@ class BridgeTests(unittest.TestCase):
         (self.home / '.gemini' / 'config' / 'projects' / f'{name}.json').write_text(
             json.dumps(project))
 
-    def agy_hook(self):
+    def agy_hook(self, isolated=True):
         """agy's .agents/hooks.json as installed on the Mac
-        (docs/log/2026-11-08-codex-antigravity-setup.md), for this folder."""
+        (docs/log/2026-11-08-codex-antigravity-setup.md), for this folder:
+        the adapter run isolated (`python3 -I`), since this pull request;
+        without it as installed before."""
         adapter = self.agy_folder.resolve() / '.agents' / 'hooks' / 'brickson_guard_adapter.py'
+        python = 'python3 -I' if isolated else 'python3'
         return {'brickson-guard': {'PreToolUse': [{'matcher': '*', 'hooks': [{
-            'type': 'command', 'command': f"python3 '{adapter}' --format antigravity",
+            'type': 'command', 'command': f"{python} '{adapter}' --format antigravity",
             'timeout': 30}]}]}}
 
     def install_agy_hook(self, text=None, adapter=ADAPTER):
@@ -1362,6 +1365,23 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(summary['status'], 'changed files in a read-only job')
         self.assertIn('?? stray.txt', summary['changed_files'])
 
+    def test_a_module_beside_agys_adapter_never_loads(self):
+        # agy's adapter sits in agy's folder, which an agy job can write.
+        # Run isolated, by agy's hook and by the bridge asking it, it never
+        # loads a module left beside it in the standard library's place
+        # (Codex, on this pull request before it opened).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        ran = Path(self.temp.name) / 'planted-ran'
+        (self.agy_folder / '.agents' / 'hooks' / 'json.py').write_text(
+            f'open({str(ran)!r}, "w").write("loaded")\n')
+        result = self.bridge('status')
+        self.assertIn('agy guard hook: installed exactly; refuses `git add -A` when asked',
+                      result.stdout)
+        result = self.bridge('agy', '--brief', str(self.brief))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertFalse(ran.exists())
+
     def test_agy_needs_exactly_the_guard_hook(self):
         # Every one of these still names the guard's adapter, so the old
         # check, which looked only for its name, let each one through
@@ -1408,7 +1428,11 @@ class BridgeTests(unittest.TestCase):
                  'a hook beside the guard': config(hook_beside),
                  "a second hook in the guard's entry": config(second_hook),
                  'no timeout': config(no_timeout),
-                 'the guard twice, the first one broken': twice}
+                 'the guard twice, the first one broken': twice,
+                 # A module beside the adapter, in a folder an agy job can
+                 # write, would load in the standard library's place
+                 # (Codex, on this pull request before it opened).
+                 'the adapter run without isolation': json.dumps(self.agy_hook(isolated=False))}
         for case, text in texts.items():
             with self.subTest(case):
                 self.install_agy_hook(text)
