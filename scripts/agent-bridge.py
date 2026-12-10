@@ -1017,7 +1017,7 @@ def sandbox_reaches_copies(policy, checkout, tmpdir):
     guard (guard_home()), as words; empty when none does. An entry that
     writes (access write, or a mode this bridge does not know; read and
     deny never) reaches them when its folder is theirs, above them or
-    inside them, by real path. The root, Codex's minimal set, a special
+    inside them (reaches). The root, Codex's minimal set, a special
     folder this bridge does not know, a $TMPDIR it was not told and an
     entry it cannot read all count as reaching them: unknown is never
     safe. Special folders as codex-rs's protocol names them
@@ -1026,7 +1026,7 @@ def sandbox_reaches_copies(policy, checkout, tmpdir):
     if not isinstance(policy, dict) or policy.get('kind') != 'restricted' or \
             not isinstance(policy.get('entries'), list):
         return [f'a sandbox that is not a restricted list ({str(policy)[:80]})']
-    store = os.path.realpath(guard_home())
+    store = guard_home()
     found = []
     for entry in policy['entries']:
         if not isinstance(entry, dict) or not isinstance(entry.get('path'), dict):
@@ -1049,10 +1049,39 @@ def sandbox_reaches_copies(policy, checkout, tmpdir):
         if not where:
             found.append(f'{entry.get("access")} access to {str(place)[:80]}')
             continue
-        real = os.path.realpath(where)
-        if os.path.commonpath([real, store]) in (real, store):
+        if reaches(where, store):
             found.append(f'{entry.get("access")} access to {where}')
     return found
+
+
+def file_identity(path):
+    """What the file or folder at path is, (device, inode), whatever name
+    reaches it; None where nothing is."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_dev, info.st_ino
+
+
+def reaches(where, store, identity=file_identity):
+    """Whether writing where reaches store: where is store, inside it or
+    above it. By real path first; then by what each folder is, since on a
+    volume that does not tell capitals apart, as macOS sets up APFS,
+    another spelling names the same folder (Codex, on this pull request
+    before it opened): where reaches store when where, or a folder it sits
+    in, is store, or when where is a folder store sits in. A folder that
+    is not there yet is judged by the folders above it that are."""
+    real, store = os.path.realpath(where), os.path.realpath(store)
+    if os.path.commonpath([real, store]) in (real, store):
+        return True
+    mine = identity(store)
+    if mine is not None and any(identity(str(folder)) == mine
+                                for folder in (Path(real), *Path(real).parents)):
+        return True
+    above = {identity(str(folder)) for folder in (Path(store), *Path(store).parents)}
+    above.discard(None)
+    return identity(real) in above
 
 
 def keep_guard_code(checkout, agent='agy'):

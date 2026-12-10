@@ -7825,6 +7825,57 @@ class GuardStoreTests(unittest.TestCase):
         with self.subTest('no restricted list'):
             self.assertTrue(self.bridge.sandbox_reaches_copies({'kind': 'unrestricted'},
                                                                checkout, str(tmp)))
+        # On a volume that does not tell capitals apart, as macOS sets up
+        # APFS, another spelling names the same folder: the store is found
+        # by what each folder is, not by its name alone (Codex, on this
+        # pull request before it opened).
+        other = Path(*[part.swapcase() if index > 1 else part
+                       for index, part in enumerate(self.store.parts)])
+        try:
+            folds = os.path.samefile(other, self.store)
+        except OSError:
+            folds = False
+        for case, where in (('the store, spelled otherwise', other),
+                            ('inside the store, spelled otherwise', other / 'copies'),
+                            ('above the store, spelled otherwise', other.parent.parent)):
+            with self.subTest(case):
+                if not folds:
+                    self.skipTest('this volume tells capitals apart, so the spelling names '
+                                  'another folder (the table below covers the rule)')
+                found = self.bridge.sandbox_reaches_copies(
+                    {'kind': 'restricted', 'entries': [{'path': path(where), 'access': 'write'}]},
+                    checkout, str(tmp))
+                self.assertTrue(found, where)
+
+    def test_a_folder_reaches_the_store_by_what_it_is(self):
+        # The rule, with a stand-in for the file system that folds capitals
+        # as APFS does: by name first, then by each folder's identity.
+        root = '/brickson-test-root'  # never on disk, so realpath leaves it alone
+        store = f'{root}/Home/.cache/brickson-agent-bridge/guard'
+        existing = {path.casefold() for path in (
+            '/', root, f'{root}/Home', f'{root}/Home/.cache',
+            f'{root}/Home/.cache/brickson-agent-bridge', store, f'{store}/copies',
+            f'{root}/Home/code', f'{root}/Home/code/brickson',
+            f'{root}/Home/.cache/brickson-agent-bridge/guard-other')}
+
+        def identity(path):
+            return path.casefold() if path.casefold() in existing else None
+
+        for where, reaches in (
+                (store, True),
+                (f'{store}/copies', True),
+                (f'{root}/HOME/.CACHE/brickson-agent-bridge/GUARD', True),
+                (f'{root}/home/.cache/Brickson-Agent-Bridge/guard/copies', True),
+                (f'{root}/HOME/.cache/brickson-agent-bridge/guard/not-made/deeper', True),
+                (f'{root}/hOME', True),
+                ('/', True),
+                (f'{root}/Home/code/brickson', False),
+                (f'{root}/HOME/CODE/BRICKSON', False),
+                (f'{root}/Home/.cache/brickson-agent-bridge/guard-other', False),
+                (f'{root}/Home/.cache/brickson-agent-bridge/GUARD-OTHER', False),
+                ('/elsewhere/not-made', False)):
+            with self.subTest(where):
+                self.assertEqual(self.bridge.reaches(where, store, identity=identity), reaches)
 
 if __name__ == '__main__':
     unittest.main()
