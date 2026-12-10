@@ -3066,6 +3066,51 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn('Stage only your own changes', asked['canary']['out'])
         self.assertEqual(self.registrations(), [])
 
+    def test_a_replaced_object_never_changes_the_clean_copy(self):
+        # git reads a replacement (`git replace`, refs/replace/) in place of
+        # the object it stands for. The clean copy is read with replacements
+        # off, so one for the guard's file, or for main's commit, never puts
+        # other code in the copy (Codex, on this pull request before it
+        # opened).
+        commits = self.real_guard()
+        main = self.git_out(self.worktree, 'rev-parse', 'refs/remotes/origin/main').decode().strip()
+        self.assertEqual(main, commits[self.owner])
+        real = self.git_out(self.worktree, 'show', f'{main}:.claude/hooks/guard.py')
+        planted_file = Path(self.temp.name) / 'planted-guard.py'
+        planted_file.write_text(PLANTED)
+        planted_blob = self.git_out(self.worktree, 'hash-object', '-w',
+                                    str(planted_file)).decode().strip()
+        guard = self.worktree / '.claude' / 'hooks' / 'guard.py'
+        guard.write_text(PLANTED)
+        self.git(self.worktree, 'commit', '-q', '-am', 'A guard that lets everything through')
+        planted_commit = self.git_out(self.worktree, 'rev-parse', 'HEAD').decode().strip()
+        self.git(self.worktree, 'reset', '-q', '--hard', 'HEAD~1')
+        real_blob = self.git_out(self.worktree, 'rev-parse',
+                                 f'{main}:.claude/hooks/guard.py').decode().strip()
+        ran = Path(self.temp.name) / 'replaced-guard-ran'
+        brief = ('--brief', str(self.brief))
+        for case, replaced, replacement in (('the guard\'s file', real_blob, planted_blob),
+                                            ('main\'s commit', main, planted_commit)):
+            for kind, args in (('a read job', ('codex', *brief)), ('a review', ('codex-review',))):
+                with self.subTest(case=case, kind=kind):
+                    self.git(self.worktree, 'replace', replaced, replacement)
+                    try:
+                        self.assertEqual(self.git_out(
+                            self.worktree, 'show', f'{main}:.claude/hooks/guard.py').decode(),
+                            PLANTED)  # what git reads with the replacement on
+                        result = self.bridge(*args, env={'STUB_MODE': 'askhook',
+                                                         'PLANTED_RAN': str(ran)})
+                    finally:
+                        self.git(self.worktree, 'replace', '-d', replaced)
+                    self.assertFalse(ran.exists(), result.stdout + result.stderr)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    summary = self.summary(result)
+                    self.assertEqual(summary['guard_copy'], main)
+                    copy = self.guard_store() / 'copies' / main / '.claude' / 'hooks' / 'guard.py'
+                    self.assertEqual(copy.read_bytes(), real)
+                    (asked,) = self.hook_asked()
+                    self.assertIn('Stage only your own changes', asked['canary']['out'])
+
     def test_a_codex_job_that_changes_the_guard_is_refused(self):
         # A Codex job may describe a change to the guard in words, never
         # make it: one that changes, deletes or adds to the guard's code,
@@ -3103,7 +3148,10 @@ class BridgeTests(unittest.TestCase):
         # A read job or a review runs read-only in a thread's worktree, so
         # a change there while it runs may be the thread's own: it is
         # reported, never undone (Codex, on this pull request before it
-        # opened), even when the record shows the job could write.
+        # opened), even when the record shows the job could write. Codex
+        # sessions there keep running the clean copy until a thread has
+        # read the change: the registration stays, and says why (Codex, on
+        # this pull request before it opened).
         guard = self.worktree / '.claude' / 'hooks' / 'guard.py'
         for case, args, mode in (('a read job', ('codex', *brief), 'guardedit'),
                                  ('a review', ('codex-review',), 'guardedit'),
@@ -3119,8 +3167,17 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn('.claude/hooks/guard.py', summary['guard_code'])
                 self.assertIn('left as it is', summary['guard_code'])
                 self.assertTrue(guard.read_text().endswith('# changed by the agent\n'))
-                self.assertEqual(self.registrations(), [])
+                self.assertEqual(self.registrations(), [commits[self.owner]])
+                self.assertIn('kept registered', summary['guard_registration'])
+                self.assertIn('the guard\'s code changed while the job ran and was left for a '
+                              'thread to read', summary['guard_registration'])
                 self.git(self.worktree, 'checkout', '--', '.claude/hooks/guard.py')
+                for entry in (self.guard_store() / 'checkouts').iterdir():
+                    entry.unlink()  # what a thread does once it has read the change
+        # With the guard's code as it was, the next job takes its own away.
+        result = self.bridge('codex', *brief, env={'STUB_MODE': 'askhook'})
+        self.assertEqual(self.summary(result)['guard_registration'], 'removed', result.stderr)
+        self.assertEqual(self.registrations(), [])
 
     def test_a_job_that_changes_the_clean_copy_is_refused_and_the_copy_removed(self):
         # The copy is kept where no job's sandbox lets it write, and read
@@ -5302,11 +5359,24 @@ class BridgeTests(unittest.TestCase):
             self.assertIn('done: stopped; something it started may still be running', listed[0])
         (self.home / '.cache' / 'brickson-agent-bridge' / 'codex-hook-check.json').unlink()
         self.log.unlink()
+        for entry in (self.home / '.cache' / 'brickson-agent-bridge' / 'guard' /
+                      'checkouts').iterdir():
+            entry.unlink()  # none left by the jobs above, so this job's own is judged
         result = self.bridge('codex', *brief)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('Codex\'s guard hook check may have left something running', result.stderr)
         self.assertNotIn('Job folder', result.stdout)
         self.assertEqual(self.calls(), [])
+        # What the check started may still run in the checkout, so its
+        # registration stays, and since a job that never starts has no
+        # summary, the bridge says so where the refusal is read (Codex, on
+        # this pull request before it opened).
+        (kept,) = (self.home / '.cache' / 'brickson-agent-bridge' / 'guard' /
+                   'checkouts').iterdir()
+        self.assertIn('stays registered', result.stderr)
+        self.assertIn('something the job started may still run', result.stderr)
+        self.assertIn('`rm ', result.stderr)
+        self.assertIn(f'{kept.name}`', result.stderr)
 
     def test_a_refusal_or_stop_that_cannot_unstage_the_jobs_files_says_so(self):
         # The bridge clears what it staged when it refuses to commit, or is
@@ -7554,22 +7624,26 @@ class GuardStoreTests(unittest.TestCase):
     def test_a_registration_is_kept_while_any_reason_holds(self):
         # One choice decides whether a Codex job's registration goes when
         # the job ends: it stays while something the job started may still
-        # run, its guard code was not put back, a cache beside that code
-        # was not removed, or a registration was there before the job,
-        # whose reason this job cannot tell has passed.
+        # run, its guard code was not put back or was left changed for a
+        # thread to read, a cache beside that code was not removed, or a
+        # registration was there before the job, whose reason this job
+        # cannot tell has passed.
         keep = self.bridge.registration_kept
-        plain = {'may_still_run': False, 'put_back': True, 'caches_cleared': True,
+        plain = {'may_still_run': False, 'guard_code': 'as it was', 'caches_cleared': True,
                  'earlier': False}
         self.assertEqual(keep(**plain), [])
-        for flag, words in (('may_still_run', 'something the job started may still run'),
-                            ('put_back', "the guard's code could not be put back"),
-                            ('caches_cleared', 'a bytecode cache beside the guard'),
-                            ('earlier', 'an earlier job had left one here')):
-            with self.subTest(flag):
-                reasons = keep(**{**plain, flag: not plain[flag]})
+        for flag, value, words in (
+                ('may_still_run', True, 'something the job started may still run'),
+                ('guard_code', 'not put back', "the guard's code could not be put back"),
+                ('guard_code', 'left', "the guard's code changed while the job ran and was "
+                                       'left for a thread to read'),
+                ('caches_cleared', False, 'a bytecode cache beside the guard'),
+                ('earlier', True, 'an earlier job had left one here')):
+            with self.subTest(flag=flag, value=value):
+                reasons = keep(**{**plain, flag: value})
                 self.assertEqual(len(reasons), 1, reasons)
                 self.assertIn(words, reasons[0])
-        self.assertEqual(len(keep(may_still_run=True, put_back=False, caches_cleared=False,
+        self.assertEqual(len(keep(may_still_run=True, guard_code='left', caches_cleared=False,
                                   earlier=True)), 4)
 
     def test_a_permission_change_alone_changes_the_snapshot(self):

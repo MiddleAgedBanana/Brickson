@@ -333,8 +333,12 @@ def own_environment(folder):
     define there turned off (filters_off). The settings go in as
     GIT_CONFIG_COUNT entries, which git reads after every settings file;
     nothing inherited outranks them, since plain_environment() drops
-    GIT_CONFIG_PARAMETERS."""
+    GIT_CONFIG_PARAMETERS. Replacement objects (`git replace`) are off as
+    well: with them on, git reads another object in place of the one a
+    commit names, so the guard's clean copy could hold code origin/main
+    does not (Codex, on this pull request before it opened)."""
     env = plain_environment()
+    env['GIT_NO_REPLACE_OBJECTS'] = '1'
     entries = filters_off(folder, env)
     for number, (key, value) in enumerate(entries):
         env[f'GIT_CONFIG_KEY_{number}'] = key
@@ -1076,16 +1080,17 @@ def restore_guard_code(checkout, saved, start, agent='agy', restore=True):
     read the checkout; the job then says its commits could not be
     checked, and still ends with done. Returns summary.json's guard_code,
     the job's status when the guard's code was changed or could not be
-    checked, and whether what changed was put back. Without restore (a
-    Codex read job or review, whose sandbox does not write the checkout,
-    a thread's own worktree), a change is reported and left as it is,
-    since it may be the thread's own edit (Codex, on this pull request
-    before it opened). (A Codex job cannot commit: its sandbox keeps git's
-    folder read-only.)"""
+    checked, and how the code stands: 'as it was' (unchanged, or put
+    back), 'not put back', or 'left'. Without restore (a Codex read job or
+    review, whose sandbox does not write the checkout, a thread's own
+    worktree), a change is reported and left as it is, since it may be
+    the thread's own edit (Codex, on this pull request before it opened).
+    (A Codex job cannot commit: its sandbox keeps git's folder read-only.)"""
     next_job = f'the next {agent} job there'
-    notes, problems, put_back = [], [], True
+    notes, problems, standing = [], [], 'as it was'
     changed = [name for name in GUARD_CODE if read_plain(checkout, name) != saved[name]]
     if changed and not restore:
+        standing = 'left'
         names = ', '.join(changed)
         notes.append(f'changed while the job ran ({names}); left as it is: the job was given '
                      'the checkout read-only, so the change may be a thread\'s own')
@@ -1102,7 +1107,7 @@ def restore_guard_code(checkout, saved, start, agent='agy', restore=True):
             notes.append(f'changed by the job ({names}) and put back')
             problems.append(f'changed the guard\'s code ({names}); the bridge put it back')
         except Exception as error:  # whatever stops it, the job still ends with done
-            put_back = False
+            standing = 'not put back'
             notes.append(f'changed by the job ({names}); not put back: {error}')
             problems.append(f'changed the guard\'s code ({names}), and the bridge could not put '
                             f'it back ({error}): {checkout} holds a changed guard until it is '
@@ -1128,7 +1133,7 @@ def restore_guard_code(checkout, saved, start, agent='agy', restore=True):
                         f'guard\'s code ({error}); read its commits before {next_job}')
     else:
         committed = sorted(os.fsdecode(name) for name in listed.split(b'\0') if name)
-        if committed and put_back:
+        if committed and standing == 'as it was':
             names = ', '.join(committed)
             notes.append(f'the job\'s commits change it ({names}); the working tree has the '
                          'earlier code')
@@ -1149,7 +1154,7 @@ def restore_guard_code(checkout, saved, start, agent='agy', restore=True):
             problems.append(f'commits the job added change the guard\'s code ({names}), though '
                             'the branch ends with the code it began with; read them before '
                             'they are pushed')
-    return '; '.join(notes) or 'unchanged', '; '.join(problems) or None, put_back
+    return '; '.join(notes) or 'unchanged', '; '.join(problems) or None, standing
 
 
 def remove_entry(folder, name):
@@ -2767,28 +2772,44 @@ def use_clean_guard(setup, checkout):
             'code': keep_guard_code(checkout, agent='Codex'), 'hooks': hook_snapshot(checkout)}
 
 
-def registration_kept(may_still_run, put_back, caches_cleared, earlier):
+def registration_kept(may_still_run, guard_code, caches_cleared, earlier):
     """Why a Codex job's registration stays when the job ends, or [] when
     it is taken away: while something the job started may still run, the
-    guard's code it changed could not be put back, or a bytecode cache
-    beside that code could not be removed, Codex sessions in the checkout
-    go on running the clean copy; and a registration that was there before
-    the job (an earlier job's, kept for one of these reasons, which this
-    job cannot tell has passed) is never taken away, here or when the job
-    never starts (Codex, on this pull request before it opened)."""
+    guard's code it changed could not be put back (guard_code, as
+    restore_guard_code says how it stands), or was left changed for a
+    thread to read (a read job or review: the change may be the thread's
+    own, and until a thread has read it, it is never run), or a bytecode
+    cache beside that code could not be removed, Codex sessions in the
+    checkout go on running the clean copy; and a registration that was
+    there before the job (an earlier job's, kept for one of these reasons,
+    which this job cannot tell has passed) is never taken away, here or
+    when the job never starts (Codex, on this pull request before it
+    opened)."""
     return [why for why, holds in (
         ('something the job started may still run', may_still_run),
-        ('the guard\'s code could not be put back', not put_back),
+        ('the guard\'s code could not be put back', guard_code == 'not put back'),
+        ('the guard\'s code changed while the job ran and was left for a thread to read',
+         guard_code == 'left'),
         ('a bytecode cache beside the guard\'s code could not be removed', not caches_cleared),
         ('an earlier job had left one here', earlier)) if holds]
 
 
 def take_back_registration(checkout, earlier):
-    """A job that never started takes its registration away, unless one
-    was there before it (registration_kept): its own then stays, a clean
-    copy as well."""
-    if not earlier:
+    """A job that never started takes its registration away, unless
+    registration_kept says why it stays: one was there before it, or
+    something the bridge started while checking (Codex's guard hook check)
+    may still run, which goes on running the clean copy. A job that never
+    starts leaves no summary, so a registration kept for the second
+    reason is said where its refusal is read, with how to remove it
+    (Codex, on this pull request before it opened)."""
+    kept = registration_kept(bool(MAY_STILL_RUN), 'as it was', True, earlier)
+    if not kept:
         unregister_guard(checkout)
+    elif not earlier:
+        say(f'agent-bridge: the clean copy of the guard stays registered for '
+            f'{home_path(checkout)}, since {"; ".join(kept)}, so Codex sessions there go on '
+            f'running it; remove it by hand (`rm {home_path(guard_registration(checkout))}`) '
+            'once that has passed', sys.stderr)
 
 
 def end_clean_guard(checkout, clean, out, restore=True):
@@ -2800,10 +2821,11 @@ def end_clean_guard(checkout, clean, out, restore=True):
     stays. Without restore (a read job or review), a change to the guard's
     code is reported, never undone (restore_guard_code). Returns
     summary.json's fields and the job's problems."""
-    problems, notes, put_back = [], {'guard_copy': clean['commit']}, True
+    # Unknown until restore_guard_code says, so never taken for "as it was".
+    problems, notes, standing = [], {'guard_copy': clean['commit']}, 'not put back'
     cache_problem = None
     try:
-        notes['guard_code'], problem, put_back = restore_guard_code(
+        notes['guard_code'], problem, standing = restore_guard_code(
             checkout, clean['code'], clean['head'], agent='Codex', restore=restore)
         problems.append(problem)
     finally:
@@ -2823,7 +2845,7 @@ def end_clean_guard(checkout, clean, out, restore=True):
                                f'while the job ran, and could not be removed ({error}); remove '
                                f'{home_path(copy)} by hand before the next Codex job')
                 problems.append(problem)
-            kept = registration_kept(str(out) in MAY_STILL_RUN, put_back, cache_problem is None,
+            kept = registration_kept(str(out) in MAY_STILL_RUN, standing, cache_problem is None,
                                      clean['earlier'])
             if kept:
                 notes['guard_registration'] = (
@@ -4406,8 +4428,8 @@ def status(_args):
                     f'of the guard from {left[:12]} (its summary\'s guard_registration says why); '
                     'Codex jobs here keep it, so remove it by hand (`rm '
                     f'{home_path(guard_registration(here))}`) once nothing such a job started '
-                    'still runs and the guard\'s code here, and the caches beside it, are as '
-                    'origin/main has them')
+                    'still runs and a thread has read any change to the guard\'s code here, '
+                    'and the caches beside it')
         # The guard is asked through a clean copy of origin/main's,
         # registered for the moment it is asked: never the checkout's own
         # guard code, which a job may have changed, run outside any sandbox.
