@@ -6799,11 +6799,13 @@ class GuardAdapterTests(unittest.TestCase):
         # clean copy of the guard, from the commit the job starts at, kept
         # where no job can write; the hook runs that copy, whatever the
         # checkout's own guard now holds, from the checkout, a folder in it,
-        # or a path that reaches it through a link.
-        copy = self.register(self.checkout)
-        self.guard.write_text(PLANTED)  # the job changed the checkout's own
+        # or a path that reaches it through a link. The bridge may name the
+        # checkout by a path through a link (macOS's /var is one) that Codex
+        # never reports, so both sides name it by its real path.
         link = self.base / 'link'
         link.symlink_to(self.checkout)
+        copy = self.register(link)
+        self.guard.write_text(PLANTED)  # the job changed the checkout's own
         for case, session in (('the checkout', self.checkout),
                               ('a folder inside it', self.checkout / 'scripts'),
                               ('a path through a link', link)):
@@ -6820,6 +6822,45 @@ class GuardAdapterTests(unittest.TestCase):
                 self.bridge.unregister_guard(self.checkout)
             answer = self.ask(self.checkout, self.checkout, which=True)
             self.assertEqual(json.loads(answer.stdout), {'guard': str(self.guard)})
+
+    def test_a_registered_copy_holds_when_the_checkout_loses_its_guard(self):
+        # A write job can delete or move the checkout's own guard code, or
+        # put a folder in its place: the registration is still found, by
+        # the folder Codex was started in, and its copy still judges every
+        # call there. Without one, a checkout with no guard is no Brickson
+        # checkout to the adapter (no opinion), which is why the bridge
+        # registers a copy for every job (PR review of 2ca12e8).
+        checker = self.checkout / 'scripts' / 'privacy-check.py'
+        copy = self.register(self.checkout)
+        cases = {
+            'its guard deleted': lambda: self.guard.unlink(),
+            'its checker deleted': lambda: checker.unlink(),
+            'its guard a folder': lambda: (self.guard.unlink(), self.guard.mkdir()),
+            'both deleted': lambda: (self.guard.unlink(), checker.unlink()),
+        }
+        def mend():
+            if self.guard.is_dir():
+                self.guard.rmdir()
+            self.guard.write_text(STAND_IN_GUARD)
+            checker.write_text('# stand-in\n')
+        for case, spoil in cases.items():
+            with self.subTest(case):
+                spoil()
+                try:
+                    for session in (self.checkout, self.checkout / 'scripts'):
+                        answer = self.ask(session, self.checkout)
+                        self.assertIn('Stage only your own changes',
+                                      self.refusal(answer) or '', answer.stderr)
+                        answer = self.ask(session, self.checkout, which=True)
+                        self.assertEqual(json.loads(answer.stdout), {'guard': str(copy)})
+                    answer = subprocess.run([sys.executable, str(ADAPTER_SOURCE), '--format',
+                                             'codex'], input='not json', cwd=str(self.checkout),
+                                            env=self.env, capture_output=True, text=True,
+                                            timeout=60)
+                    self.assertEqual(answer.returncode, 2, answer.stdout)
+                finally:
+                    mend()
+        self.assertEqual(set(self.ran(self.guard_ran)), {os.path.realpath(copy)})
 
     def test_a_registration_the_adapter_cannot_follow_refuses_every_call(self):
         # A registration that names no commit, or a copy that is not there,
