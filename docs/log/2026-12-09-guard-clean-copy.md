@@ -181,6 +181,23 @@ committed; files now count by their exact names, and a folder by its
 name or as the folder a file sits in. Its other finding, on the guard's
 `.*` narrowing, is the owner's decision (above).
 
+### Codex's fifth review
+
+The last review, on the code above, before this pull request opened.
+The bridge checks the origin the owner's clone names, not the address
+git would fetch from after a rewrite in git's settings; that is kept,
+and docs/DECISIONS.md, "The guard from a clean copy", says why. A
+command from a Codex session started outside Brickson, run in a job's
+worktree whose guard file the job has removed, is not checked, as on
+`main` (the installed adapter and this one answer it alike): the
+adapter knowing a checkout by its registration stays with the bridge's
+next pull request, as after the third review. The `.*` narrowing is the
+owner's decision (above). And the bridge's tests failed on a machine
+whose temporary folder is `/tmp` (on Linux, say), where every write
+sandbox may write, so the bridge rightly refused to keep its copy in the
+made-up home there: the tests now make that home in `/var/tmp` when the
+temporary folder is `/tmp`, and nothing in the bridge changed.
+
 ### The six gaps from #142's last review
 
 - **A stop while output waits.** A stop that came while `status`, or a
@@ -258,6 +275,8 @@ Nothing of either is built here.
 - 806df3c: Codex's fourth review: every clean copy from the owner's
   clone, `status`'s fetch, the refusal's command, and hook files by
   their exact names.
+- The commit after it: the bridge's tests on a machine whose temporary
+  folder is `/tmp`.
 
 ## Verified
 
@@ -296,7 +315,10 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   clone's own guard; `status`'s fetch online, offline and hanging; each
   check on the owner's clone; the refusal's command; a copy removed
   under a kept record; `status` run from the home folder and from the
-  owner's checkout; and files beside the hook files).
+  owner's checkout; and files beside the hook files); and, for the
+  fifth, three of the bridge's tests run with `TMPDIR=/tmp`, which failed
+  at the check that keeps the copies out of a sandbox's reach (one
+  passes on `main` that way) and pass now.
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 8 of 9 of the adapter's first change (the
@@ -353,6 +375,9 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   the next `status` run or write job, each of which fetches `main`
   there, it is the guard `main` had before.
   `status` names its commit.
+- A command from a session started outside Brickson, run in a job's
+  worktree whose guard file the job has removed, is not checked, as on
+  `main`; the bridge's next pull request (*Follow-ups*).
 - The command the refusal names runs the bridge in `~/code/brickson`,
   so it makes the copy only once the owner has pulled `main` there
   after this merges; until then the copy this branch's own `status`

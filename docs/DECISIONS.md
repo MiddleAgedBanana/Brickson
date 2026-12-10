@@ -8909,7 +8909,15 @@ can still propose such a change in words, for a thread to make.
   reached without a link; a Brickson checkout; a repository of its own,
   its git folder inside it, which no job's sandbox reaches (a Codex job
   writes only in its own worktree, agy only in its own clone); and a
-  clone of the public repository. Otherwise no copy is made and no
+  clone of the public repository, by the origin the clone names. It
+  does not check the address git would fetch from after a rewrite in
+  git's settings: those settings are the owner's own or in that clone's
+  git folder, where no job can write, and whatever could write there
+  could as well change `main` there or the copies themselves; and
+  checking the rewritten address would refuse the owner's clone after an
+  ordinary switch to reaching GitHub over SSH. The bridge's check of
+  agy's clone reads its origin the same way (Codex's fifth review,
+  before this pull request opened). Otherwise no copy is made and no
   Codex job starts. `status` fetches `main` there first, within 20
   seconds, so running it brings every copy up to date; when the fetch
   fails or runs out of time, it says so and makes the copies from
@@ -8958,7 +8966,10 @@ can still propose such a change in words, for a thread to make.
   review). The adapter knows a checkout by its guard and checker; knowing a
   registered one by its registration as well belongs to the pull request
   for every Codex session (docs/HANDOFF.md, *Next steps, in order*;
-  Codex's third review).
+  Codex's third and fifth reviews). Until then, a command from a session
+  started outside every checkout, run in a job's worktree whose guard
+  file the job has removed, is not checked, as on `main` before this
+  pull request: the installed adapter and this one answer it alike.
 - **The registration is looked for first**, before the checkout's own
   guard, so a job that deletes or moves that guard cannot switch the
   guard off for its later calls. One the adapter cannot follow (a copy

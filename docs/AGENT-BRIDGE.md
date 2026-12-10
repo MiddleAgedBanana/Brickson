@@ -580,7 +580,10 @@ origin/main` after removing the job's files, and delete its
   there by `main`'s guard until it merges. There is one such copy per
   Mac, from `main` as last fetched in `~/code/brickson`: between a merge
   and the next `status` run or write job (each fetches `main` there) it
-  is the guard `main` had before, and `status` names its commit. For an agy job the bridge puts the code back
+  is the guard `main` had before, and `status` names its commit. Such a
+  session's command in a job's worktree whose guard file the job has
+  removed is not checked, as before this change, until the next pull
+  request for the bridge. For an agy job the bridge puts the code back
   afterwards, and the job ends `guard-changed`. Moving both to a clean
   copy is the next pull request for the bridge (docs/HANDOFF.md, *Next
   steps, in order*).

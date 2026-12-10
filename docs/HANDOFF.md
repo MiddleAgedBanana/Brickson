@@ -1634,10 +1634,15 @@ or any file that runs outside the sandbox, is not committed
 ([`log/2026-12-09-guard-clean-copy.md`](log/2026-12-09-guard-clean-copy.md)).
 Codex jobs need the adapter from that pull request installed (step 5).
 The agent bridge's next pull request covers every Codex session started
-in a Brickson folder, and agy's hook, once #143 and #145 have merged;
-from Codex's third review of #146, its adapter also knows a registered
-checkout by its registration, and the bridge reads the hook folders
-without following a link anywhere in their path.
+in a Brickson folder, and agy's hook, once #143 and #145 have merged.
+It also closes two gaps Codex's reviews of #146 found. The adapter will
+know a checkout the bridge registered by that registration alone, so a
+command from a Codex session started outside Brickson, run in a job's
+worktree whose guard file the job has removed, is still checked (today
+it is not, on `main` as with #146); and the bridge will read the hook
+folders without following a link anywhere in their path. That pull
+request changes the adapter, so the owner copies it into place once
+more, with the same commands (step 5).
 Until then, a Codex session the owner starts by hand in a Brickson
 folder still runs the guard code of that folder, and agy's hook that of
 agy's folder, so if the agent there changes that code, its later
