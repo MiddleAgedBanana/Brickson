@@ -62,9 +62,10 @@ import string
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
-from urllib.parse import unquote as percent_decoded, urlsplit
+from urllib.parse import unquote as percent_decoded
 import zipfile
 import zlib
 
@@ -3038,87 +3039,90 @@ def working_changes(checker, root, tally):
     return findings + untracked_files(checker, root, tally)
 
 
-# git's scp-like address, [user@]host:path, with no slash before the colon;
-# a host in brackets is kept as written.
-SCP_ADDRESS = re.compile(r'(?:([^@/:]+)@)?(\[[^\]/]*\]|[^/:\[\]]+):(?!//)(.+)')
-# The port a scheme uses when a URL names none, where the scheme fixes it.
-# ssh is not here: with no port, ssh takes the one its own settings give.
-DEFAULT_PORTS = {'https': 443, 'http': 80, 'git': 9418, 'ftp': 21, 'ftps': 990}
-SSH_SCHEMES = ('ssh', 'git+ssh', 'ssh+git')
+REMOTE_CONNECTION_CONFIG = ('credential.', 'http.', 'protocol.')
+REMOTE_CONNECTION_KEYS = {'core.gitproxy', 'core.sshcommand', 'ssh.variant'}
+GIT_REPOSITORY_VARIABLES = {
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_DIR', 'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY', 'GIT_PREFIX', 'GIT_WORK_TREE'
+}
 
 
-def repository_address(root, url):
-    """A repository's address written one way, so that two ways git
-    accepts of writing one repository compare equal and two repositories
-    never do: where that is not certain, they count as two, which only
-    makes a push read more. A path, relative or file://, is the folder it
-    resolves to. A host's address is what git sends: its scheme (ssh,
-    git+ssh and the scp-like [user@]host:path are one), user, host (in
-    lower case, an IPv6 host's port kept apart from it), a port the
-    scheme does not use by default (any port written for ssh), and its
-    path as written (git sends ssh://host/~/path as ~/path), as a server
-    can map each user's paths apart and hold app and app.git as two
-    repositories. On github.com, the scheme and user only name the way
-    in, owner and repository names are compared in lower case, and a
-    trailing / or .git names the same repository."""
-    url = url.strip()
-    if '://' in url:
-        parts = urlsplit(url)
-        scheme, user, path = parts.scheme.lower(), parts.username or '', parts.path
-        try:
-            host, port = (parts.hostname or '').lower(), parts.port
-        except ValueError:  # a port that is not a number: kept as written
-            host, port = parts.netloc.rpartition('@')[2].lower(), None
-        port = '' if port is None or port == DEFAULT_PORTS.get(scheme) else str(port)
-        if scheme == 'file':
-            host = ''
-        elif scheme in SSH_SCHEMES:
-            # git gives ssh://host/~/path to the server as ~/path.
-            scheme, path = 'ssh', path[1:] if path.startswith('/~') else path
-    else:
-        scp = SCP_ADDRESS.fullmatch(url)
-        if scp:
-            scheme, user, host, port, path = 'ssh', scp[1] or '', scp[2].lower(), '', scp[3]
-        else:
-            host, path = '', url
-    if not host:
-        try:
-            return ('', str(Path(root, os.path.expanduser(path)).resolve()))
-        except (OSError, RuntimeError):
-            return ('', path)
-    if host == 'github.com':
-        path = path.rstrip('/')
-        path = path[:-4] if path.endswith('.git') else path
-        return ('github.com', port, path.strip('/').lower())
-    return (scheme, user, host, port, path)
+def exact_remote_advertisement(root, remote_location):
+    """Ask exactly ``remote_location`` without resolving it as a Git name again.
+
+    The pre-push hook receives the location after the pushing Git process has
+    resolved remote aliases, push URLs and URL rewrites. A second ordinary
+    ``ls-remote`` could resolve that result again and ask another repository.
+    Run it with an isolated bare Git directory and copy only connection and
+    authentication settings, never remote, URL-rewrite or include settings.
+    None means possession could not be established, so the caller excludes
+    nothing from this lookup. Existing tips supplied by Git still count.
+    """
+    try:
+        raw_config = git(root, 'config', '--null', '--list', binary=True)
+    except SetupError:
+        return None
+    connection_config = []
+    for item in raw_config.split(b'\0'):
+        if not item:
+            continue
+        key, separator, value = item.partition(b'\n')
+        if not separator:
+            return None
+        key = key.decode('utf-8', 'surrogateescape')
+        folded = key.casefold()
+        if folded in REMOTE_CONNECTION_KEYS or folded.startswith(REMOTE_CONNECTION_CONFIG):
+            connection_config.append((key, value.decode('utf-8', 'surrogateescape')))
+
+    environment = {key: value for key, value in os.environ.items()
+                   if key != 'GIT_CONFIG' and not key.startswith('GIT_CONFIG_')
+                   and key not in GIT_REPOSITORY_VARIABLES}
+    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+    try:
+        with tempfile.TemporaryDirectory(prefix='brickson-privacy-') as temporary:
+            template = Path(temporary, 'template')
+            git_directory = Path(temporary, 'repository.git')
+            template.mkdir()
+            initialized = subprocess.run(
+                [*GIT, 'init', '--bare', '-q', f'--template={template}', str(git_directory)],
+                cwd=root, capture_output=True, timeout=60, env=environment)
+            if initialized.returncode:
+                return None
+            environment['GIT_DIR'] = str(git_directory)
+            environment['GIT_CONFIG_COUNT'] = str(len(connection_config))
+            for number, (key, value) in enumerate(connection_config):
+                environment[f'GIT_CONFIG_KEY_{number}'] = key
+                environment[f'GIT_CONFIG_VALUE_{number}'] = value
+            result = subprocess.run(
+                [*GIT, 'ls-remote', '--refs', '--', remote_location], cwd=root,
+                capture_output=True, timeout=300, env=environment)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode:
+        return None
+    return result.stdout.decode('utf-8', 'replace')
 
 
-def remote_exclusion(root, remote):
-    """The remote-tracking refs whose commits the repository pushed to
-    already has. Tracking refs record what a remote's fetch address held,
-    so a remote counts only where it fetches from: a push by a remote's
-    name goes to its push addresses (a pushurl, or its url), and a push to
-    a URL to that address, however it is written (repository_address).
-    Every remote that fetches from all of them is left out; with none,
-    nothing is, as a remote that only pushes there, or one that fetches
-    elsewhere, may never have reached it."""
-    names = git(root, 'remote', check=False).split()
+def advertised_exclusions(root, remote_location):
+    """Locally present commits the exact push destination demonstrably has.
 
-    def addresses(name, *push):
-        found = set()
-        for url in git(root, 'remote', 'get-url', *push, '--all', name,
-                       check=False).splitlines():
-            if url.strip():
-                found.add(repository_address(root, url))
-        return found
-
-    if remote in names:
-        wanted = addresses(remote, '--push')
-    else:
-        wanted = {repository_address(root, remote)}
-    if not wanted:
+    Local remote-tracking refs are mutable cache state, not evidence that
+    the destination has an object. A failed or malformed exact advertisement
+    adds no exclusions beyond the existing tips supplied by Git.
+    """
+    advertisement = exact_remote_advertisement(root, remote_location)
+    if advertisement is None:
         return []
-    return [f'--remotes={name}' for name in names if wanted <= addresses(name)]
+    exclusions = []
+    for line in advertisement.splitlines():
+        words = line.split()
+        if len(words) != 2 or not COMMIT_ID.fullmatch(words[0]) or \
+                not words[1].startswith('refs/'):
+            return []
+        sha = words[0]
+        if git_succeeds(root, 'cat-file', '-e', sha + '^{commit}'):
+            exclusions.append('^' + sha)
+    return list(dict.fromkeys(exclusions))
 
 
 def outgoing(checker, root, tally):
@@ -3137,7 +3141,7 @@ def outgoing(checker, root, tally):
 ZERO = re.compile(r'^0+$')
 
 
-def pre_push(checker, root, remote, lines, tally):
+def pre_push(checker, root, remote_location, lines, tally):
     """git's pre-push hook: each line names a local ref and object being
     pushed, and the remote ref and object it replaces. What is published:
     the ref names, the commits the remote does not have yet, and the
@@ -3161,8 +3165,9 @@ def pre_push(checker, root, remote, lines, tally):
                                                         remote_sha + '^{commit}'):
             known.append('^' + remote_sha)
     if sources:
-        findings += commits(checker, root, [*sources, *known, '--not',
-                                            *remote_exclusion(root, remote)], tally)
+        findings += commits(checker, root, [*sources, *known,
+                                            *advertised_exclusions(root, remote_location)],
+                            tally)
         findings += tags(checker, root, sources)
     return findings
 
@@ -3427,7 +3432,9 @@ def run(options, environ, stdin):
     checker = Checker(entries, support)
     tally = Tally()
     if options.pre_push is not None:
-        findings += pre_push(checker, root, options.pre_push, stdin.read().splitlines(), tally)
+        _remote, remote_location = options.pre_push
+        findings += pre_push(checker, root, remote_location,
+                             stdin.read().splitlines(), tally)
     elif options.outgoing:
         findings += outgoing(checker, root, tally)
     elif not options.text or options.commits or options.history or options.ci:
@@ -3468,7 +3475,7 @@ def main(argv=None, environ=None, stdin=None):
                              'entry matches, and whether pushes run the hook')
     parser.add_argument('--outgoing', action='store_true',
                         help='check what the next commit and push would publish')
-    parser.add_argument('--pre-push', metavar='REMOTE',
+    parser.add_argument('--pre-push', nargs=2, metavar=('REMOTE', 'LOCATION'),
                         help="git's pre-push hook: check the pushes named on stdin")
     parser.add_argument('--commits', action='append', default=[], metavar='RANGE',
                         help='also check the commits of a revision range')

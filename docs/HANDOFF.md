@@ -6,7 +6,9 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-09: `main` is at `6e74340`, pull request #141,
+**State as of 2026-12-09: `main` is at `331f9d7` after #142
+([bridge shutdown and guard checks](log/2026-12-08-bridge-stops.md)).
+Before that, pull request #141 (`6e74340`),
 which records the owner's choice to remove SonarQube Cloud and Graphify
 ([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)),
 merged 2026-12-08, after #140, rebuilding the agent bridge and proving
@@ -2015,6 +2017,7 @@ settings, date) and summarise it here.
   "Unit tests" waits for (docs/DECISIONS.md,
   "Personal details stay out of the repository";
   [`log/2026-11-07-privacy-check.md`](log/2026-11-07-privacy-check.md)).
+  The [push check](log/2026-12-09-pre-push-remote-advertisement.md) verifies exclusions against the destination.
   Its six follow-ups from #86's last review are closed: RTF formatting,
   a block in minified HTML, and a PDF line of level text no longer hide a
   list word (text a PDF rotates still can, when it is shown in pieces

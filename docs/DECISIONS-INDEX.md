@@ -135,7 +135,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "A design review sheet in debug builds": A debug-only sheet rendering the real Palette, so the owner picks colours from real renders.
 
 ## Privacy and personal details
-- "Personal details stay out of the repository": Chose a local check against an owner-kept list over an outside service; it never prints the words.
+- "Personal details stay out of the repository": Chose a local check against an owner-kept list over an outside service; it never prints the words. Push checks verify exclusions against the destination.
 - "Avery's decision of 2026-11-08": Avery's name, their brother's first name, Avery's emails and session links may be public; other family and private details stay out.
 
 ## Reviews and GitHub

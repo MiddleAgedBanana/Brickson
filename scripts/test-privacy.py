@@ -623,17 +623,17 @@ class GitTests(unittest.TestCase):
         dirty = self.commit('d.md', f'{NICK}\n')
         clean = self.commit('d.md', 'clean\n')
         line = f'refs/heads/feature {clean} refs/heads/feature {zero}\n'
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=line)
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=line)
         self.assertEqual(status, 1)
         self.assertIn(dirty[:12], out)
         # The remote already has the dirty commit: only what is new is read.
         line = f'refs/heads/feature {clean} refs/heads/feature {dirty}\n'
         git(self.repo, 'push', '-q', 'origin', f'{dirty}:refs/heads/feature')
-        self.assertEqual(self.run_here('--pre-push', 'origin', stdin=line)[0], 0)
+        self.assertEqual(self.run_here('--pre-push', 'origin', str(self.remote), stdin=line)[0], 0)
         # A deletion publishes nothing; a new remote name is read.
-        self.assertEqual(self.run_here('--pre-push', 'origin', stdin=(
+        self.assertEqual(self.run_here('--pre-push', 'origin', str(self.remote), stdin=(
             f'(delete) {zero} refs/heads/{NICK} {base}\n'))[0], 0)
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=(
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=(
             f'refs/heads/feature {clean} refs/heads/{NICK.lower()} {zero}\n'))
         self.assertIn('the names in pushed line 1: ' + privacy.KIND_PRIVATE, out)
         self.assertSilent(out)
@@ -641,7 +641,7 @@ class GitTests(unittest.TestCase):
     def test_pre_push_reads_an_annotated_tag(self):
         git(self.repo, 'tag', '-a', 'v1', '-m', f'For {NAME}')
         tag = git(self.repo, 'rev-parse', 'v1').strip()
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=(
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=(
             f'refs/tags/v1 {tag} refs/tags/v1 {"0" * 40}\n'))
         self.assertEqual(status, 1)
         self.assertRegex(out, r'tag object [0-9a-f]{12} message:1:5: ' + privacy.KIND_PRIVATE)
@@ -880,7 +880,7 @@ class GitOutputTests(unittest.TestCase):
         # An accented spelling in a quoted name is still the listed name.
         before = git(self.repo, 'rev-parse', 'HEAD').strip()
         after = self.commit('Quillon Vassmère "notes".md', 'fine\n')
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=(
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=(
             f'refs/heads/feature {after} refs/heads/feature {before}\n'))
         self.assertEqual(status, 1)
         self.assertIn(privacy.KIND_PRIVATE + privacy.IN_NAME, out)
@@ -1002,7 +1002,7 @@ class GitHistoryTests(unittest.TestCase):
         first, last = NAME.split()
         self.on_main('doc.md', f'Intro\n{first}\n{last}\n{ADDRESS}\nold\nend\n')
         new = self.commit('doc.md', f'Intro\n{first}\n{last}\n{ADDRESS}\nnew\nend\n')
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=(
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=(
             f'refs/heads/feature {new} refs/heads/feature {"0" * 40}\n'))
         self.assertEqual((status, 'No personal details' in out), (0, True), out)
 
@@ -1061,7 +1061,8 @@ class GitHistoryTests(unittest.TestCase):
         status, out, _ = self.run_here('--commits', 'HEAD~1..HEAD', environ=environ)
         self.assertEqual((status, found(out, 'commit ')), (1, sorted(wide)), out)
         self.assertRegex(out, r'long\.txt \(commit [0-9a-f]{12}\):10:1: ' + privacy.KIND_PRIVATE)
-        status, out, _ = self.run_here('--pre-push', 'origin', environ=environ, stdin=(
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote),
+                                       environ=environ, stdin=(
             f'refs/heads/feature {git(self.repo, "rev-parse", "HEAD").strip()} '
             f'refs/heads/feature {"0" * 40}\n'))
         self.assertEqual((status, found(out, 'commit ')), (1, sorted(wide)), out)
@@ -1118,7 +1119,8 @@ class GitHistoryTests(unittest.TestCase):
             return sorted(line.split(f' ({label}')[0] for line in out.splitlines()
                           if f'({label}' in line and line.endswith(privacy.KIND_PRIVATE))
 
-        status, out, _ = self.run_here('--pre-push', 'origin', environ=environ, stdin=(
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote),
+                                       environ=environ, stdin=(
             f'refs/heads/feature {git(self.repo, "rev-parse", "HEAD").strip()} '
             f'refs/heads/feature {"0" * 40}\n'))
         self.assertEqual((status, found(out, 'commit ')), (1, sorted(after)), out)
@@ -1137,7 +1139,7 @@ class GitHistoryTests(unittest.TestCase):
         tree = git(self.repo, 'rev-parse', 'main^{tree}').strip()
         clean = git(self.repo, 'commit-tree', tree, '-p', 'main', '-m', 'Notes').strip()
         git(self.repo, 'replace', dirty, clean)
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=(
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=(
             f'refs/heads/feature {dirty} refs/heads/feature {"0" * 40}\n'))
         self.assertEqual(status, 1)
         self.assertRegex(out, r'a\.txt \(commit [0-9a-f]{12}\):1:8: ' + privacy.KIND_PRIVATE)
@@ -1165,7 +1167,7 @@ class GitHistoryTests(unittest.TestCase):
         git(self.repo, 'tag', '-a', 'outer', '-m', 'Release', 'inner')
         git(self.repo, 'tag', '-d', 'inner')
         outer = git(self.repo, 'rev-parse', 'outer').strip()
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=(
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=(
             f'refs/tags/outer {outer} refs/tags/outer {"0" * 40}\n'))
         self.assertEqual(status, 1)
         self.assertRegex(out, r'tag object [0-9a-f]{12} message:1:13: ' + privacy.KIND_PRIVATE)
@@ -1177,7 +1179,7 @@ class GitHistoryTests(unittest.TestCase):
         git(self.repo, 'tag', 'visit', f'{NICK}-visit')
         git(self.repo, 'tag', '-d', f'{NICK}-visit')
         tag = git(self.repo, 'rev-parse', 'visit').strip()
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=(
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=(
             f'refs/tags/visit {tag} refs/tags/visit {"0" * 40}\n'))
         self.assertEqual(status, 1)
         self.assertRegex(out, r'tag object [0-9a-f]{12} name: ' + privacy.KIND_PRIVATE
@@ -1185,7 +1187,7 @@ class GitHistoryTests(unittest.TestCase):
         self.assertSilent(out)
 
 
-    def test_a_push_to_a_url_reads_what_another_remote_has(self):
+    def test_a_push_excludes_only_objects_advertised_by_its_destination(self):
         private = self.folder / 'private.git'
         subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(private)], check=True)
         git(self.repo, 'remote', 'add', 'private', str(private))
@@ -1194,22 +1196,64 @@ class GitHistoryTests(unittest.TestCase):
         git(self.repo, 'push', '-q', 'private', 'notes')
         line = f'refs/heads/notes {notes} refs/heads/notes {"0" * 40}\n'
         # Pushed by its name, origin has never had the private commit.
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=line)
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=line)
         self.assertEqual(status, 1)
         # Pushed to origin's URL rather than its name: the same.
-        status, out, _ = self.run_here('--pre-push', str(self.remote), stdin=line)
+        status, out, _ = self.run_here('--pre-push', str(self.remote), str(self.remote),
+                                       stdin=line)
         self.assertEqual(status, 1)
         self.assertRegex(out, r'n\.txt \(commit [0-9a-f]{12}\):1:8: ' + privacy.KIND_PRIVATE)
-        # A URL names the remotes that push there: what they have is not new.
-        self.assertEqual(privacy.remote_exclusion(self.repo, str(self.remote)),
-                         ['--remotes=origin'])
-        self.assertEqual(privacy.remote_exclusion(self.repo, str(private)),
-                         ['--remotes=private'])
-        self.assertEqual(self.run_here('--pre-push', str(private), stdin=line)[0], 0)
-        # A URL no remote names may have none of it.
+        # The other destination advertises the commit, so a new branch there
+        # does not rescan history that repository already holds.
+        self.assertEqual(self.run_here('--pre-push', 'private', str(private),
+                                       stdin=line)[0], 0)
+        # If possession cannot be established, nothing is excluded and the
+        # protected commit is still read.
         elsewhere = str(self.folder / 'elsewhere.git')
-        self.assertEqual(privacy.remote_exclusion(self.repo, elsewhere), [])
-        self.assertEqual(self.run_here('--pre-push', elsewhere, stdin=line)[0], 1)
+        status, out, err = self.run_here('--pre-push', elsewhere, elsewhere, stdin=line)
+        self.assertEqual(status, 1)
+        self.assertRegex(out, r'n\.txt \(commit [0-9a-f]{12}\):1:8: '
+                         + privacy.KIND_PRIVATE)
+        self.assertSilent(out, err)
+
+    def test_a_real_push_never_resolves_the_hook_location_a_second_time(self):
+        advertised = self.folder / 'advertised.git'
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(advertised)],
+                       check=True)
+        git(self.repo, 'checkout', '-q', '-b', 'notes', 'main')
+        protected = self.commit('protected.txt', f'Thanks {NAME}\n')
+        git(self.repo, 'push', '-q', str(advertised), 'notes')
+
+        # Git resolves this token to the real push destination once. Resolving
+        # that resulting path again would instead reach the repository that
+        # advertises the protected commit and incorrectly exclude it.
+        token = 'privacy-test-destination'
+        git(self.repo, 'remote', 'set-url', 'origin', token)
+        git(self.repo, 'config', f'url.{self.remote}.insteadOf', token)
+        git(self.repo, 'config', f'url.{advertised}.insteadOf', str(self.remote))
+        (self.repo / 'scripts').mkdir()
+        (self.repo / '.githooks').mkdir()
+        shutil.copy2(SCRIPT, self.repo / 'scripts' / SCRIPT.name)
+        shutil.copy2(HOOK, self.repo / '.githooks' / HOOK.name)
+        git(self.repo, 'config', 'core.hooksPath', '.githooks')
+        environment = {**os.environ, **self.environ}
+
+        refused = subprocess.run(['git', '-C', str(self.repo), 'push', '-q', 'origin', 'notes'],
+                                 capture_output=True, text=True, env=environment)
+
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(git(self.remote, 'rev-parse', '--verify', 'refs/heads/notes',
+                             check=False), '')
+        self.assertSilent(refused.stdout, refused.stderr)
+
+        # A clean new branch still passes through the same real hook and URL
+        # configuration, preserving an ordinary push.
+        git(self.repo, 'checkout', '-q', '-b', 'clean', 'main')
+        clean = self.commit('clean.txt', 'Nothing personal.\n')
+        allowed = subprocess.run(['git', '-C', str(self.repo), 'push', '-q', 'origin', 'clean'],
+                                 capture_output=True, text=True, env=environment)
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+        self.assertEqual(git(self.remote, 'rev-parse', 'refs/heads/clean').strip(), clean)
 
     def test_outgoing_reads_the_index_and_untracked_links(self):
         (self.repo / 'a.txt').write_text(f'Thanks {NAME}\n')
@@ -1234,7 +1278,8 @@ class GitHistoryTests(unittest.TestCase):
                          ['link:1:1: ' + privacy.KIND_HOME])
 
     def test_a_hook_without_a_list_says_how_to_set_one_up(self):
-        status, _, err = self.run_here('--pre-push', 'origin', environ=listed(),
+        status, _, err = self.run_here('--pre-push', 'origin', str(self.remote),
+                                       environ=listed(),
                                        stdin='')
         self.assertEqual(status, 2)
         self.assertIn('NOT checked', err)
@@ -1748,7 +1793,8 @@ class GitSettingTests(unittest.TestCase):
         for ref, sha in (('refs/tags/raw', blob), ('refs/tags/blobtag', tag)):
             with self.subTest(ref=ref):
                 status, out, err = self.run_here(
-                    '--pre-push', 'origin', stdin=f'{ref} {sha} {ref} {"0" * 40}\n')
+                    '--pre-push', 'origin', str(self.remote),
+                    stdin=f'{ref} {sha} {ref} {"0" * 40}\n')
                 self.assertEqual(status, 2, out + err)
                 self.assertIn('only commits', err)
 
@@ -1758,7 +1804,7 @@ class GitSettingTests(unittest.TestCase):
         root = self.commit('index.txt', f'Thanks {NAME}\n')
         line = f'refs/heads/pages {root} refs/heads/pages {"0" * 40}\n'
         with git_settings(log_showRoot='false'):
-            status, out, _ = self.run_here('--pre-push', 'origin', stdin=line)
+            status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=line)
         self.assertEqual(status, 1, out)
         self.assertRegex(out, r'index\.txt \(commit [0-9a-f]{12}\):1:8: ' + privacy.KIND_PRIVATE)
 
@@ -1831,120 +1877,35 @@ class GitSettingTests(unittest.TestCase):
                       privacy.advice([privacy.Finding('the commit message', 1, 1,
                                                       privacy.KIND_PRIVATE)]))
 
-    def test_a_remote_s_tracking_refs_count_only_where_it_fetches_from(self):
-        # Tracking refs record what a remote's fetch address held. A remote
-        # that pushes elsewhere (a pushurl) says nothing about what that
-        # other repository has, so its commits there are all new.
-        mirror = self.folder / 'mirror.git'
-        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(mirror)], check=True)
-        git(self.repo, 'checkout', '-q', '-b', 'notes', 'main')
-        notes = self.commit('n.txt', f'Thanks {NAME}\n')
-        git(self.repo, 'push', '-q', 'origin', 'notes')
-        line = f'refs/heads/notes {notes} refs/heads/notes {"0" * 40}\n'
-        self.assertEqual(self.run_here('--pre-push', 'origin', stdin=line)[0], 0)
-        git(self.repo, 'remote', 'set-url', '--push', 'origin', str(mirror))
-        self.assertEqual(privacy.remote_exclusion(self.repo, 'origin'), [])
-        status, out, _ = self.run_here('--pre-push', 'origin', stdin=line)
-        self.assertEqual(status, 1)
-        self.assertRegex(out, r'n\.txt \(commit [0-9a-f]{12}\):1:8: ' + privacy.KIND_PRIVATE)
-        self.assertSilent(out)
-        # Pushed to the mirror's URL: origin only pushes there, so the same.
-        self.assertEqual(privacy.remote_exclusion(self.repo, str(mirror)), [])
-        self.assertEqual(self.run_here('--pre-push', str(mirror), stdin=line)[0], 1)
-        # A remote that fetches from the mirror too is read for it.
-        git(self.repo, 'remote', 'add', 'copy', str(mirror))
-        self.assertEqual(privacy.remote_exclusion(self.repo, str(mirror)), ['--remotes=copy'])
-        # origin's fetch address is still origin's.
-        self.assertEqual(privacy.remote_exclusion(self.repo, str(self.remote)),
-                         ['--remotes=origin'])
+    def test_a_forged_remote_tracking_ref_cannot_hide_a_private_commit(self):
+        dirty = self.commit('private.txt', f'Thanks {NAME}\n')
+        git(self.repo, 'update-ref', 'refs/remotes/origin/mask', dirty)
+        line = f'refs/heads/feature {dirty} refs/heads/feature {"0" * 40}\n'
 
-    def test_a_push_to_another_spelling_of_a_remote_s_address_is_that_remote(self):
-        exclusion = lambda url: privacy.remote_exclusion(self.repo, url)  # noqa: E731
-        self.assertEqual(exclusion('file://' + str(self.remote)), ['--remotes=origin'])
-        self.assertEqual(exclusion(str(self.remote) + '/'), ['--remotes=origin'])
-        git(self.repo, 'remote', 'set-url', 'origin', 'https://github.com/example-owner/app')
-        for url in ('https://github.com/Example-Owner/App.git',
-                    'https://github.com/example-owner/app/',
-                    'git@github.com:Example-Owner/App.git',
-                    'ssh://git@github.com/example-owner/app.git',
-                    'git+ssh://git@github.com/example-owner/app.git',
-                    'https://github.com:443/example-owner/app',
-                    'https://GitHub.com/example-owner/app'):
-            self.assertEqual(exclusion(url), ['--remotes=origin'], url)
-        # With no port, ssh takes one from its own settings, which may name
-        # another: a port written for ssh, 22 included, is another server.
-        for url in ('https://github.com/example-owner/app-two',
-                    'https://github.com/other-owner/app',
-                    'https://gitlab.com/example-owner/app',
-                    'https://github.com:8443/example-owner/app',
-                    'ssh://git@github.com:22/example-owner/app.git'):
-            self.assertEqual(exclusion(url), [], url)
-        # Off GitHub, an address is that remote's only as git sends it:
-        # the same scheme, user, host, port and path. A port the scheme
-        # does not use by default is another server, which may never have
-        # had what this one has; a server can map each user's paths apart
-        # (a chroot, a command it runs for every push), and hold app and
-        # app.git as two repositories.
-        git(self.repo, 'remote', 'set-url', 'origin', 'ssh://git@example.org:2222/team/app.git')
-        for url in ('ssh://git@Example.ORG:2222/team/app.git',
-                    'git+ssh://git@example.org:2222/team/app.git'):
-            self.assertEqual(exclusion(url), ['--remotes=origin'], url)
-        for url in ('ssh://git@example.org:2223/team/app.git',
-                    'ssh://git@example.org/team/app.git',
-                    'ssh://git@example.org:22/team/app.git',
-                    'git@example.org:team/app.git',
-                    'https://example.org/team/app.git',
-                    'https://example.org:2222/team/app.git',
-                    'ssh://git@example.org:2222/team/app',
-                    'ssh://git@example.org:2222/team/app.git/',
-                    'ssh://deploy@example.org:2222/team/app.git'):
-            self.assertEqual(exclusion(url), [], url)
-        # An IPv6 host's port is not part of its address: [::1]:2222 is
-        # ::1's port 2222, and [::1:2222] another host.
-        git(self.repo, 'remote', 'set-url', 'origin', 'ssh://git@[::1]:2222/team/app.git')
-        self.assertEqual(exclusion('ssh+git://git@[::1]:2222/team/app.git'), ['--remotes=origin'])
-        for url in ('ssh://git@[::1:2222]/team/app.git', 'ssh://git@[::1]/team/app.git',
-                    'ssh://git@[::1]:2222/team/app'):
-            self.assertEqual(exclusion(url), [], url)
-        git(self.repo, 'remote', 'set-url', 'origin', 'https://[2001:db8::5]:8443/team/app')
-        self.assertEqual(exclusion('https://[2001:DB8::5]:8443/team/app'), ['--remotes=origin'])
-        for url in ('https://[2001:db8::5:8443]/team/app', 'https://[2001:db8::5]:8443/team/app.git'):
-            self.assertEqual(exclusion(url), [], url)
-        git(self.repo, 'remote', 'set-url', 'origin', 'https://example.org/team/app')
-        for url in ('https://EXAMPLE.org:443/team/app', 'HTTPS://example.org/team/app'):
-            self.assertEqual(exclusion(url), ['--remotes=origin'], url)
-        for url in ('https://build@example.org/team/app', 'https://example.org/team/app.git',
-                    'https://example.org/team/app/', 'http://example.org/team/app'):
-            self.assertEqual(exclusion(url), [], url)
-        # Over ssh, a path that does not start with / starts in the home of
-        # the user who signs in. git sends ssh://host/~/app as ~/app, but a
-        # command a server runs for every push can read ~/app and app apart.
-        git(self.repo, 'remote', 'set-url', 'origin', 'deploy@example.org:~/team/app.git')
-        for url in ('ssh://deploy@example.org/~/team/app.git',
-                    'ssh+git://deploy@Example.org/~/team/app.git'):
-            self.assertEqual(exclusion(url), ['--remotes=origin'], url)
-        for url in ('deploy@example.org:team/app.git', 'build@example.org:~/team/app.git',
-                    'example.org:~/team/app.git', 'deploy@example.org:~/team/app',
-                    'deploy@example.org:/team/app.git', 'https://example.org/team/app'):
-            self.assertEqual(exclusion(url), [], url)
-        git(self.repo, 'remote', 'set-url', 'origin', 'deploy@example.org:team/app.git')
-        self.assertEqual(exclusion('deploy@Example.org:team/app.git'), ['--remotes=origin'])
-        for url in ('build@example.org:team/app.git', 'ssh://deploy@example.org/team/app.git'):
-            self.assertEqual(exclusion(url), [], url)
-        git(self.repo, 'remote', 'set-url', 'origin', 'git@example.org:/team/app.git')
-        for url in ('ssh://git@example.org/team/app.git', 'git+ssh://git@EXAMPLE.org/team/app.git'):
-            self.assertEqual(exclusion(url), ['--remotes=origin'], url)
-        for url in ('build@example.org:/team/app.git', 'ssh://example.org/team/app.git',
-                    'git@example.org:/team/app', 'ssh://git@example.org/team/app/',
-                    'ssh://git@example.org/Team/App.git', 'git@example.org:team/app.git',
-                    'ssh://git@example.org/~team/app.git'):
-            self.assertEqual(exclusion(url), [], url)
-        # ~user names one user's home, but each user who signs in may be
-        # mapped apart, as above.
-        git(self.repo, 'remote', 'set-url', 'origin', 'ssh://git@example.org/~team/app.git')
-        self.assertEqual(exclusion('git@example.org:~team/app.git'), ['--remotes=origin'])
-        for url in ('build@example.org:~team/app.git', 'ssh://deploy@example.org/~team/app.git'):
-            self.assertEqual(exclusion(url), [], url)
+        status, out, _ = self.run_here('--pre-push', 'origin', str(self.remote), stdin=line)
+
+        self.assertEqual(status, 1)
+        self.assertRegex(out, r'private\.txt \(commit [0-9a-f]{12}\):1:8: '
+                         + privacy.KIND_PRIVATE)
+        self.assertSilent(out)
+
+    def test_only_destination_advertised_commit_capable_objects_become_exclusions(self):
+        commit = git(self.repo, 'rev-parse', 'refs/remotes/origin/main').strip()
+        git(self.repo, 'tag', '-a', 'published', '-m', 'Published', commit)
+        git(self.repo, 'push', '-q', 'origin', 'published')
+        unpublished = self.commit('local.txt', 'Local only\n')
+        git(self.repo, 'update-ref', 'refs/remotes/origin/forged', unpublished)
+
+        exclusions = privacy.advertised_exclusions(self.repo, str(self.remote))
+
+        tag = git(self.repo, 'rev-parse', 'published').strip()
+        self.assertCountEqual(exclusions, ('^' + commit, '^' + tag))
+
+    def test_a_malformed_remote_advertisement_excludes_nothing(self):
+        with mock.patch.object(privacy, 'exact_remote_advertisement',
+                               return_value='not an advertisement'):
+            self.assertEqual(privacy.advertised_exclusions(self.repo, str(self.remote)), [])
+
 
 class CiTests(unittest.TestCase):
     """The CI mode: a public log, secrets that forks and Dependabot never get."""
@@ -2061,7 +2022,7 @@ class RepositoryTests(unittest.TestCase):
     def test_the_pre_push_hook_runs_the_check_and_cannot_be_talked_out_of_it(self):
         self.assertTrue(os.access(HOOK, os.X_OK), 'the hook must be executable')
         text = HOOK.read_text()
-        self.assertIn('exec python3 scripts/privacy-check.py --pre-push "$1"', text)
+        self.assertIn('exec python3 scripts/privacy-check.py --pre-push "$1" "$2"', text)
         for weakened in ('|| true', '--no-list', 'exit 0'):
             self.assertNotIn(weakened, text)
 

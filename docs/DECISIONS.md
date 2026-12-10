@@ -6754,27 +6754,29 @@ outside service: nothing it reads leaves the computer it runs on.
   UTF-8 and as Windows' Latin, UTF-16 as UTF-16, and text with zero
   bytes also without them and as UTF-16 and UTF-32; a place that
   several readings find is reported once. A push of a tree or a blob, or of a tag of one, is
-  refused, as its files would go unread. A push leaves out only what the remotes that fetch
-  from where it goes already have: a remote's tracking refs record what
-  its fetch address held, so a remote that pushes elsewhere (a
-  `pushurl`) leaves out nothing there. Pushed to an address rather than
-  a remote's name, the address may be written another way and still be
-  that remote's: a local path relative, absolute or as `file://`; on
-  github.com, any scheme and user (`https://`, `git@github.com:`),
-  names in any case, and with or without a trailing `/` or `.git`;
-  elsewhere, `ssh://user@host/path` or `user@host:/path` (and
-  `ssh://host/~/path` or `host:~/path`), which git sends the server as
-  one path, and a host's name in any case. What may be another
-  repository counts as another, which leaves nothing out: off GitHub,
-  another scheme, another user or none (a server can map each user's
-  paths apart, with a chroot or a command it runs for every push), a
-  path written another way (with or without a trailing `/` or `.git`,
-  which a server can hold as two repositories, or `host:path` against
-  `host:~/path`, which such a command can read apart), and a port the
-  scheme does not use by default (for ssh, any port written, as ssh's
-  own settings give the port when none is). ssh's settings can also send
-  a host's name to another server; the check takes github.com to be
-  GitHub's. Push by the remote's name (`origin`) all the same.
+  refused, as its files would go unread. A push leaves out only commits
+  reachable from object IDs Git's pre-push protocol names for refs being
+  updated and object IDs the exact push destination advertises immediately
+  before the check. The hook passes both the remote name and the destination
+  location Git gives it. To keep Git from resolving that already-resolved
+  location a second time, the checker asks it with `git ls-remote --refs`
+  from an isolated bare Git directory. It copies only connection and
+  authentication settings, never remote aliases, URL rewrites or includes,
+  so `insteadOf`, `pushInsteadOf`, a chained rewrite or a remote whose name
+  matches the location cannot redirect the question to another repository.
+  It never treats mutable local `refs/remotes/*` names as evidence of what
+  the destination has. An advertised SHA-1 or SHA-256 object is left out
+  only when this checkout also has it and it resolves to a commit, including
+  an advertised annotated tag of a commit. An advertised object absent
+  locally is ignored. If the exact advertisement fails or is malformed,
+  the checker discards the advertisement without printing Git output. It
+  still skips history reachable from locally known commits Git named as
+  existing tips of updated refs. With only new refs, a failed lookup leaves
+  all reachable history to check. A successful lookup keeps an ordinary
+  new branch from rescanning history the destination demonstrably holds
+  while uncertain resolution, stale, deleted or forged tracking refs cannot
+  hide an unpublished commit. Push by the remote's name (`origin`) or by an
+  address follows the same exact location Git is about to push to.
 - **No exceptions.** No line can be marked as allowed, and the list has
   no allowances: an entry holds only what may appear nowhere, so leave
   out what the repository publishes on purpose, such as the developer's
