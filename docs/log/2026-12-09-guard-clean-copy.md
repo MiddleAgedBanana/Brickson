@@ -109,6 +109,20 @@ a thread's bytecode caches alone. The sixth asks how far the guard's
 narrowed refusal of `.*` (below) should go, which is the owner's to
 decide: OWNER-DECISION
 
+Its third review found five. Three are done here: every turn of Codex's
+record counts, a subagent's too, not only the first, so a read job
+whose later turn could write is not taken for read-only; a write job
+whose sandbox would write where the copies are kept, or whose `$TMPDIR`
+is not set, is refused before anything is made for it; and agy's
+adapter runs isolated (`python3 -I`), in agy's hook line and when the
+bridge asks it. That last one is older than this pull request, since
+main's hook line was the same, but it is of the same kind, and the
+owner installs this pull request's adapter anyway, so the line changes
+in the same sitting. The other two go to the bridge's next pull
+request: the adapter knowing a registered checkout by its registration
+as well as by its guard, and the bridge reading the hook folders
+without following a link anywhere in their path.
+
 This covers the Codex jobs the bridge starts. A Codex session started
 by hand, and agy's hook, still run the guard code of their own folder:
 moving them to a clean copy is the bridge's next pull request, after #143
@@ -206,13 +220,17 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   guard edit a read job leaves; a hook check that may still run; a
   folder spelled with other capitals, on this Mac's own disk and with a
   stand-in; a thread's own caches; and a read job or review that ends
-  in an error before its record is read).
+  in an error before its record is read); and the three of its third
+  (a later turn that could write, for a read job and a review, and
+  later turns with the network on or approvals asked for; a `$TMPDIR`
+  that holds the copies or is not set; agy's hook line without `-I`,
+  and a module beside agy's adapter).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 8 of 9 of the adapter's first change (the
   one left is a defence the adapter's own paths never need, since both
-  already come resolved), 4 of 4 of its second, and 31 of 31 of the
-  bridge's side, Codex's six findings included. Three of those first survived: each led to a new test,
+  already come resolved), 4 of 4 of its second, and BREAKAGES of the
+  bridge's side, the findings of Codex's three reviews included. Three of those first survived: each led to a new test,
   and one of the new tests found that the guard was asked through a call
   in the checkout before the look-alike question, now the other way
   round.
@@ -234,7 +252,7 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
 - **Real git.** Homebrew's git and Apple's git both refuse a fetch on
   demand, in about a tenth of a second each.
 - **Real Codex jobs.** REAL-JOBS
-- **The suites.** `scripts/test-agent-bridge.py` whole: 227 tests pass.
+- **The suites.** `scripts/test-agent-bridge.py` whole: SUITE-COUNT tests pass.
   `scripts/test-hooks.py` whole: 235 tests pass. The other checks in
   AGENTS.md, *Build and test*, that run on any machine all pass:
   `test-docs.py` (81 tests), `test-privacy.py` (153),
@@ -264,7 +282,8 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
 
 - The bridge's next pull request, after #143 and #145 merge: the clean
   copy for every Codex session started in a Brickson folder, and for
-  agy's hook (docs/HANDOFF.md, *Next steps, in order*). Owner: a thread
+  agy's hook (docs/HANDOFF.md, *Next steps, in order*), with the two
+  answers to Codex's third review left for it (above). Owner: a thread
   on the Mac, once the owner says to start it.
 - Then the stages in
   [`work/agent-bridge-next.md`](../work/agent-bridge-next.md), in order.

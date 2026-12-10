@@ -8915,6 +8915,10 @@ can still propose such a change in words, for a thread to make.
   outside the sandbox (found while building this, 2026-12-09, by asking
   the adapter directly; not shown with a real job). A session started
   outside every Brickson checkout is refused a call that runs in one.
+  The adapter knows a checkout by its guard and checker; knowing a
+  registered one by its registration as well belongs to the pull request
+  for every Codex session (docs/HANDOFF.md, *Next steps, in order*;
+  Codex's third review).
 - **The registration is looked for first**, before the checkout's own
   guard, so a job that deletes or moves that guard cannot switch the
   guard off for its later calls. One the adapter cannot follow (a copy
@@ -8922,6 +8926,16 @@ can still propose such a change in words, for a thread to make.
 - **The guard always runs isolated** (`python3 -I`), Codex's and agy's
   alike, so a module left beside it never loads in the standard
   library's place.
+- **agy's adapter runs isolated too**, in agy's hook line and when the
+  bridge asks it: it sits in agy's folder, which an agy job can write,
+  and Python loads a module from a script's own folder before the
+  standard library's. main's line was the same, but this is fixed here
+  rather than in the pull request for agy's hook: it is a gap of the
+  same kind as the guard's, the change is two characters in one line,
+  and the owner installs this pull request's adapter anyway, so the line
+  changes in the same sitting (Codex's third review). Codex's line stays
+  as it is: its folder is outside every job's sandbox, and a changed
+  line makes Codex ask the owner to trust its hook again.
 - **The copy never changes.** Its files and folders are read-only, so
   not even Python's bytecode cache is written there; a new copy is made
   beside the others and renamed into place, one another job already
@@ -8949,7 +8963,16 @@ can still propose such a change in words, for a thread to make.
   reads where each turn's sandbox let commands write from Codex's record:
   a turn that could write the copy's folder ends the job
   `unsafe-settings`, and a write job whose record does not say is not
-  committed. A folder reaches the copy's when it is that folder, a
+  committed. Every turn's settings count, a later one's and a
+  subagent's as much as the first's: turns that disagree on the model,
+  effort, sandbox, network or approvals name every value, which no job
+  asks for, so a read job whose later turn could write is not taken for
+  read-only (Codex's third review). The folders every write sandbox
+  writes whatever its settings, the folder Codex runs in, /tmp and
+  $TMPDIR, are known before the job and checked then: where one of them
+  would reach the copy's folder, or $TMPDIR is not set, the job is
+  refused before anything is made, copied or registered for it (Codex's
+  third review). A folder reaches the copy's when it is that folder, a
   folder inside it or one above it, by real path or by what each folder
   is on disk, since macOS's file system does not tell capitals apart and
   another spelling names the same folder (Codex's second review). A

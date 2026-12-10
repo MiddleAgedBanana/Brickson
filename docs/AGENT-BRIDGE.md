@@ -70,7 +70,10 @@ The checks before every job:
   `privacy-check.py` it loads) from `origin/main`, as the checkout last
   fetched it, into
   `~/.cache/brickson-agent-bridge/guard/copies/<commit>/`, read-only,
-  and registers it for the checkout. It never takes the guard from the
+  and registers it for the checkout. A write job whose sandbox would let
+  commands write there (the folder Codex runs in, `/tmp` or `$TMPDIR`
+  holding that folder, or `$TMPDIR` not set) is refused before any of
+  this. The bridge never takes the guard from the
   checkout's own branch or files, which a job, a thread or a pull
   request under review may have changed. A read job or a review does not
   fetch for it, so fetch first for main's newest guard; a write job's
@@ -352,7 +355,7 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `wrong-folder` | agy ran somewhere other than its folder. | Read what it did; check agy's project. |
 | `changed-read-only` | A read-only job changed files. | Read the change; nothing is committed. |
 | `privacy-check` | The privacy check found personal details in agy's commits, could not run, or ran but its report could not be kept (`privacy_check` is then `not kept`, and the status says why). | Read `privacy-check-branch.txt` (place and kind only), fix before any push; where there is none, or `privacy_check` is `not kept`, run the check on the commits again before any push, whatever file is there. |
-| `unsafe-settings` | The agent ran with settings the bridge does not allow: another sandbox or permission mode, a Codex sandbox that let commands write where the bridge keeps the clean copy of the guard, or an agy command outside its sandbox. Nothing is committed. | Read what ran; check the agent's settings, including any managed Codex settings on the Mac. |
+| `unsafe-settings` | The agent ran with settings the bridge does not allow, in any turn, a subagent's too: another sandbox or permission mode, a Codex sandbox that let commands write where the bridge keeps the clean copy of the guard, or an agy command outside its sandbox. Nothing is committed. | Read what ran; check the agent's settings, including any managed Codex settings on the Mac. |
 | `left-running` | Something the agent started may still be running: `left_running` names it, or says the process list could not be read. The bridge commits nothing; any commits `commits` lists stay as they are. | Find it with `ps` on the Mac and stop it before another job there; read the job's changes with that in mind. |
 | `not-signed-in` | The agent lost its sign-in. | The owner signs in on the Mac; a thread never does. |
 | `quota-exhausted` | The agent's usage limit was reached. | Wait for the reset `status` shows, or use the other agent. |
@@ -404,8 +407,9 @@ shasum -a 256 ~/code/brickson/scripts/agent-hooks/brickson_guard_adapter.py ~/.c
 ```
 
 Success: the three lines `shasum` prints start with the same long
-number. `hooks.json` does not change, so Codex goes on trusting the
-hook; the next Codex job has Codex run it once to show it does
+number. Once, for #146: agy's hook line gains `-I` (*Setting up the agy
+folder* gives the one command). Codex's `hooks.json` does not change,
+so Codex goes on trusting the hook; the next Codex job has Codex run it once to show it does
 (*Before a job*), and if Codex ran the command instead, the owner
 trusts the hook again under `/hooks` in `codex`. `python3 scripts/agent-bridge.py status` then shows
 Codex's guard hook refusing `git add -A` "through a clean copy of the
