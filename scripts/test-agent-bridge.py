@@ -3984,13 +3984,20 @@ class BridgeTests(unittest.TestCase):
         # https remote is a helper that shares git's output: the stop ends
         # it too, and never waits for it to let go of that output (review
         # of 8048d42).
+        # Whatever fails on the way, nothing the test starts outlives it:
+        # the wait, the stop and the reading all run inside the clean-up,
+        # which ends the stand-in fetch's whole group (it writes its group
+        # down) and its helper, and kills and reaps a bridge that has not
+        # ended (CodeRabbit, on #142).
         import signal
         started = Path(self.temp.name) / 'fetch-started'
         helper = Path(self.temp.name) / 'fetch-helper.pid'
+        group = Path(self.temp.name) / 'fetch-group'
         (self.bin / 'git').write_text(
             '#!/bin/sh\n'
             'for word in "$@"; do\n'
             '    if [ "$word" = fetch ]; then\n'
+            f'        echo $$ > \'{group}\'\n'  # git runs in a session, and group, of its own
             '        sleep 100 &\n'
             f'        echo $! > \'{helper}\'\n'
             f'        : > \'{started}\'\n'
@@ -3999,32 +4006,35 @@ class BridgeTests(unittest.TestCase):
             'done\n'
             f'exec \'{shutil.which("git")}\' "$@"\n')
         (self.bin / 'git').chmod(0o755)
-        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
-                                   '--brief', str(self.brief), '--write', '--branch', 'fetching'],
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                  env={**os.environ, **self.env, 'STUB_MODE': 'work'},
-                                  cwd=str(self.worktree))
-        deadline = time.monotonic() + 60
-        while not started.exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        self.assertTrue(started.exists(), 'the bridge never fetched')
-        stopped = time.monotonic()
-        bridge.send_signal(signal.SIGTERM)
-        _stdout, stderr = bridge.communicate(timeout=60)
-        # The fetch alone would take 100 s; a slow runner still ends well within 30.
-        self.assertLess(time.monotonic() - stopped, 30)
-        self.assertEqual(bridge.returncode, 2, stderr)
-        self.assertIn('told to stop before the job started', stderr)
-        self.assertNotIn('Traceback', stderr)
-        self.taken_back('codex', 'fetching')
-        pid = int(helper.read_text())
-        try:
-            self.assertTrue(self.ended(pid), 'the fetch\'s helper still runs')
-        finally:
+        with subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
+                               '--brief', str(self.brief), '--write', '--branch', 'fetching'],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              env={**os.environ, **self.env, 'STUB_MODE': 'work'},
+                              cwd=str(self.worktree)) as bridge:  # reaped as the block ends
             try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
+                deadline = time.monotonic() + 60
+                while not started.exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(started.exists(), 'the bridge never fetched')
+                stopped = time.monotonic()
+                bridge.send_signal(signal.SIGTERM)
+                _stdout, stderr = bridge.communicate(timeout=60)
+                # The fetch alone would take 100 s; a slow runner still ends well within 30.
+                self.assertLess(time.monotonic() - stopped, 30)
+                self.assertEqual(bridge.returncode, 2, stderr)
+                self.assertIn('told to stop before the job started', stderr)
+                self.assertNotIn('Traceback', stderr)
+                self.taken_back('codex', 'fetching')
+                self.assertTrue(self.ended(int(helper.read_text())),
+                                'the fetch\'s helper still runs')
+            finally:
+                if bridge.poll() is None:
+                    bridge.kill()
+                for end, written in ((os.killpg, group), (os.kill, helper)):
+                    try:
+                        end(int(written.read_text()), signal.SIGKILL)
+                    except (OSError, ValueError):  # never started, or already gone
+                        pass
 
     def test_a_stop_while_the_guard_is_asked_ends_the_job_at_once(self):
         # Asking the guard may take up to 25 s each time; a stop noted
