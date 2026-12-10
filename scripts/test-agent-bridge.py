@@ -3244,9 +3244,10 @@ class BridgeTests(unittest.TestCase):
         # removed may hold other code than the guard's: Codex sessions
         # there go on running the clean copy (Codex, on this pull request
         # before it opened).
-        # A read job or review clears them only where Codex's record shows
-        # its sandbox could write (test_a_read_job_leaves_the_threads_caches
-        # _alone), and then keeps, or makes again, the registration too.
+        # A read job or review clears them only where Codex's record does
+        # not show the read-only sandbox it was given (test_a_read_job_
+        # leaves_the_threads_caches_alone), and then keeps the
+        # registration too, with any other reason it has.
         commits = self.real_guard()
         driver = self.driver('cache-stays', (
             'bridge.clear_guard_caches = lambda checkout: (\n'
@@ -3254,7 +3255,10 @@ class BridgeTests(unittest.TestCase):
         brief = ('--brief', str(self.brief))
         for case, args, mode in (('a write job', ('codex', *brief, '--write', '--branch', 'cache'),
                                   'work'),
-                                 ('a read job that could write', ('codex', *brief), 'unsafe')):
+                                 ('a read job that could write', ('codex', *brief), 'unsafe'),
+                                 ('a review that could write', ('codex-review',), 'unsafe'),
+                                 ('a read job that could write and left a guard edit',
+                                  ('codex', *brief), 'unsafe guardedit')):
             with self.subTest(case):
                 result = self.drive(driver, *args, env={'STUB_MODE': mode})
                 summary = self.summary(result)
@@ -3263,6 +3267,9 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn('could not remove', summary['status'])
                 self.assertIn('kept registered', summary['guard_registration'])
                 self.assertIn('a bytecode cache beside the guard', summary['guard_registration'])
+                if 'guardedit' in mode:
+                    self.assertIn('left for a thread to read', summary['guard_registration'])
+                    self.git(self.worktree, 'checkout', '--', '.claude/hooks/guard.py')
                 self.assertEqual(self.registrations(), [commits[self.owner]])
                 for entry in (self.guard_store() / 'checkouts').iterdir():
                     entry.unlink()
@@ -3273,6 +3280,33 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(summary['outcome'], 'finished', summary['status'])
         self.assertEqual(summary['guard_registration'], 'removed')
         self.assertEqual(self.registrations(), [])
+
+    def test_a_registration_stays_when_a_job_ends_before_it_is_settled(self):
+        # The registration goes only once the bridge knows nothing calls
+        # for it: a read job's or review's once Codex's record is read,
+        # since whether the job could write decides its caches, and any
+        # job's once its guard's code is known to be as it was. A job that
+        # ends in an error before then leaves Codex sessions in the
+        # checkout running the clean copy, the safe side (Codex, on this
+        # pull request before it opened).
+        commits = self.real_guard()
+        brief = ('--brief', str(self.brief))
+        broken = 'def broken(*args, **named):\n    raise RuntimeError("a stand-in")\n'
+        for name, cases in (
+                ('codex_results', (('a read job', ('codex', *brief), 'askhook'),
+                                   ('a review', ('codex-review',), 'askhook'))),
+                ('restore_guard_code', (('a read job', ('codex', *brief), 'askhook'),
+                                        ('a write job', ('codex', *brief, '--write', '--branch',
+                                                         'unsettled'), 'work')))):
+            driver = self.driver(f'unsettled-{name}', f'{broken}bridge.{name} = broken\n')
+            for case, args, mode in cases:
+                with self.subTest(name=name, case=case):
+                    result = self.drive(driver, *args, env={'STUB_MODE': mode})
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn('a stand-in', result.stderr)
+                    self.assertEqual(self.registrations(), [commits[self.owner]])
+                    for entry in (self.guard_store() / 'checkouts').iterdir():
+                        entry.unlink()
 
     def test_a_read_job_leaves_the_threads_caches_alone(self):
         # A read job or review runs in a thread's worktree, where Python
@@ -3298,15 +3332,18 @@ class BridgeTests(unittest.TestCase):
                 for cache in caches:
                     self.assertEqual(cache.read_bytes(), b'the thread\'s own cache')
                 self.assertEqual(self.registrations(), [])
-        for number, (case, args) in enumerate((('a read job that could write', ('codex', *brief)),
-                                               ('a review that could write', ('codex-review',)))):
+        # A record that does not say is not taken to say read-only.
+        for number, (case, args, mode) in enumerate((
+                ('a read job that could write', ('codex', *brief), 'unsafe plantpyc'),
+                ('a review that could write', ('codex-review',), 'unsafe plantpyc'),
+                ('a read job with no record', ('codex', *brief), 'norecord plantpyc'))):
             with self.subTest(case):
                 for cache in caches:
                     cache.parent.mkdir(parents=True, exist_ok=True)
                     cache.write_bytes(b'the thread\'s own cache')
                 outside = Path(self.temp.name) / f'outside-unsafe-pyc-{number}'
                 outside.mkdir()
-                result = self.bridge(*args, env={'STUB_MODE': 'unsafe plantpyc',
+                result = self.bridge(*args, env={'STUB_MODE': mode,
                                                  'STUB_PYC': 'file',
                                                  'STUB_OUTSIDE': str(outside),
                                                  'STUB_PYTHON': sys.executable})

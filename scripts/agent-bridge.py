@@ -2851,9 +2851,10 @@ def end_clean_guard(checkout, clean, out, restore=True):
     code is reported, never undone (restore_guard_code), and the caches are
     left as they are: given the checkout read-only, the job cannot have
     written them, and they may be the thread's own (Codex, on this pull
-    request before it opened); where Codex's record then shows the job
-    could write, caches_after_a_read_job_that_could_write removes them.
-    Returns summary.json's fields and the job's problems."""
+    request before it opened). Its registration then stays until
+    end_read_registration has read Codex's record, so a job that ends in
+    an error before then leaves it, the safe side. Returns summary.json's
+    fields and the job's problems."""
     # Unknown until restore_guard_code says, so never taken for "as it was".
     problems, notes, standing = [], {'guard_copy': clean['commit']}, 'not put back'
     cache_problem = None
@@ -2882,20 +2883,26 @@ def end_clean_guard(checkout, clean, out, restore=True):
                                f'while the job ran, and could not be removed ({error}); remove '
                                f'{home_path(copy)} by hand before the next Codex job')
                 problems.append(problem)
-            kept = registration_kept(str(out) in MAY_STILL_RUN, standing, cache_problem is None,
-                                     clean['earlier'])
-            clean['kept'] = kept  # for caches_after_a_read_job_that_could_write
-            if kept:
-                notes['guard_registration'] = kept_registered(checkout, kept)
-            else:
-                try:
-                    unregister_guard(checkout)
-                    notes['guard_registration'] = 'removed'
-                except OSError as error:
-                    notes['guard_registration'] = (f'could not be removed ({error}): Codex '
-                                                   'sessions there run the clean copy until it is '
-                                                   'removed by hand')
+            clean['kept'] = registration_kept(str(out) in MAY_STILL_RUN, standing,
+                                              cache_problem is None, clean['earlier'])
+            if restore:
+                settle_registration(checkout, clean['kept'], notes)
     return notes, [('guard-changed', problem) for problem in problems if problem]
+
+
+def settle_registration(checkout, kept, notes):
+    """Keep a Codex job's registration, saying why (kept, from
+    registration_kept), or take it away. Updates notes, summary.json's
+    fields."""
+    if kept:
+        notes['guard_registration'] = kept_registered(checkout, kept)
+        return
+    try:
+        unregister_guard(checkout)
+        notes['guard_registration'] = 'removed'
+    except OSError as error:
+        notes['guard_registration'] = (f'could not be removed ({error}): Codex sessions there '
+                                       'run the clean copy until it is removed by hand')
 
 
 def kept_registered(checkout, reasons):
@@ -2905,27 +2912,22 @@ def kept_registered(checkout, reasons):
             '(docs/AGENT-BRIDGE.md, "Before a job")')
 
 
-def caches_after_a_read_job_that_could_write(checkout, clean, notes):
-    """After a read job or review whose Codex record does not show the
-    read-only sandbox it was given (it could have written the checkout),
-    remove the caches beside the guard's code, which end_clean_guard left,
-    as after a write job. Where one cannot be removed, Codex sessions in
-    the checkout go on running the clean copy (registration_kept), so the
-    checkout is registered again. Updates notes, summary.json's fields;
+def end_read_registration(checkout, clean, notes, could_write):
+    """After a read job or review, once Codex's record is read: where it
+    does not show the read-only sandbox the job was given (could_write: it
+    shows another, or says nothing), remove the caches beside the guard's
+    code, which end_clean_guard left, as after a write job; then settle
+    the registration, keeping it for end_clean_guard's reasons and for a
+    cache that could not be removed. Updates notes, summary.json's fields;
     returns the job's problems."""
-    notes['guard_cache'], problem = clear_guard_caches(checkout)
-    if problem is None:
-        return []
-    reason = 'a bytecode cache beside the guard\'s code could not be removed'
-    try:
-        register_guard(checkout, clean['commit'])
-    except OSError as error:
-        notes['guard_registration'] = f'could not be made again ({error}), though {reason}'
-        problem += (f'; and the clean copy could not be registered there again ({error}), so '
-                    f'remove the caches by hand before any Codex session runs in {checkout}')
-    else:
-        notes['guard_registration'] = kept_registered(checkout, [*clean.get('kept', []), reason])
-    return [('guard-changed', problem)]
+    kept, problems = list(clean['kept']), []
+    if could_write:
+        notes['guard_cache'], problem = clear_guard_caches(checkout)
+        if problem is not None:
+            kept.append('a bytecode cache beside the guard\'s code could not be removed')
+            problems.append(('guard-changed', problem))
+    settle_registration(checkout, kept, notes)
+    return problems
 
 
 def hook_files(names):
@@ -3741,8 +3743,9 @@ def codex_review(args):
     # A Codex that never started left nothing to read (run()).
     extra, problems = (codex_results(args, out, model, effort, 'read-only', final, result[0],
                                      checkout) if result[2] != 'not-started' else ({}, []))
-    if result[2] != 'not-started' and extra.get('sandbox_ran') != 'read-only':
-        guard_problems += caches_after_a_read_job_that_could_write(checkout, clean, guard_notes)
+    guard_problems += end_read_registration(
+        checkout, clean, guard_notes,
+        result[2] != 'not-started' and extra.get('sandbox_ran') != 'read-only')
     problems.append(hook_changes(checkout, clean['hooks'], False))
     return out, finish(out, checkout, before, result,
                        {'agent': 'codex', 'kind': 'review', 'read_only': True, **extra,
@@ -3952,8 +3955,9 @@ def codex_job(args):
     started = result[2] != 'not-started'  # one that never started left nothing to read
     extra, problems = (codex_results(args, out, model, effort, sandbox, final, result[0],
                                      checkout) if started else ({}, []))
-    if not args.write and started and extra.get('sandbox_ran') != 'read-only':
-        guard_problems += caches_after_a_read_job_that_could_write(checkout, clean, guard_notes)
+    if not args.write:
+        guard_problems += end_read_registration(
+            checkout, clean, guard_notes, started and extra.get('sandbox_ran') != 'read-only')
     extra = {'agent': 'codex', 'kind': kind,
              'read_only': not args.write, **extra, **guard_notes}
     problems += guard_problems
