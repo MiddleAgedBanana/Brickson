@@ -21,7 +21,8 @@ python3 scripts/agent-bridge.py status
 
 Each line is checked as it prints: each agent's version, sign-in, quota
 left, the models it offers now with their efforts, Codex's MCP servers,
-each agent's guard hook, the copy of the guard kept for Codex sessions
+where the clean copies of the guard are taken from (below), each
+agent's guard hook, the copy of the guard kept for Codex sessions
 started outside Brickson (below), and agy's folder and project. A line
 that starts `NOT READY` says what to do. While an agy job, or another `status`,
 holds agy's folder, the `agy folder` and `agy guard hook` lines say so
@@ -61,24 +62,32 @@ The checks before every job:
   refusal alone shows nothing. agy's guard runs the code in agy's folder,
   so a job asks it only once that folder is clean, at the latest
   `origin/main` (the job fetches it first), with no bytecode cache beside
-  the guard. `status` never fetches: it asks only when the folder is
+  the guard. `status` never fetches in agy's folder: it asks only when the folder is
   clean, at the `origin/main` it last fetched, with no cache, and
   otherwise says the next job will. Codex's
   hook runs the clean copy of the guard below, so a Codex job asks the
   guard only through it, in the checkout the job runs in.
 - **The clean copy of the guard.** Before every Codex job, the bridge
   copies the guard's code (`.claude/hooks/guard.py` and the
-  `privacy-check.py` it loads) from `origin/main`, as the checkout last
-  fetched it, into
+  `privacy-check.py` it loads) from `origin/main` in your own clone,
+  `~/code/brickson`, as last fetched there, into
   `~/.cache/brickson-agent-bridge/guard/copies/<commit>/`, read-only,
   and registers it for the checkout. A write job whose sandbox would let
   commands write there (the folder Codex runs in, `/tmp` or `$TMPDIR`
   holding that folder, or `$TMPDIR` not set) is refused before any of
   this. The bridge never takes the guard from the
   checkout's own branch or files, which a job, a thread or a pull
-  request under review may have changed. A read job or a review does not
-  fetch for it, so fetch first for main's newest guard; a write job's
-  checkout is already at the latest `origin/main`. Codex's hook then
+  request under review may have changed, and never from another clone,
+  a fork's say, even when the job runs in a worktree of one: it uses
+  `~/code/brickson` only when that is your own clone of the public
+  repository, not a link and not a worktree of another clone. A write
+  job fetches `main` first (its checkout is a worktree of that clone); a
+  read job or a review uses `main` as last fetched there; `status`
+  fetches it, within 20 seconds, so run `status` first for `main`'s
+  newest guard. Its `clean copies of the guard` line names the clone and
+  the commit, and says whether it fetched just now or could not (when
+  offline, say), in which case the copies come from `main` as last
+  fetched. Codex's hook then
   runs that copy for every call of a Codex session started in the
   checkout, whatever the job does to the checkout's own guard code. The
   bridge asks the adapter which guard it would run for a call in the
@@ -422,13 +431,17 @@ the bridge.
 every Brickson folder (in the home folder, say) has its commands in a
 Brickson folder checked by the clean copy of `origin/main`'s guard the
 bridge keeps for such sessions, never by the guard code of the folder a
-command names. The bridge makes that copy again, and notes it, on every
-Codex job and every `status` run in a Brickson folder; `status` names
-the commit it was made from. On a Mac where the bridge has never run,
-or after its cache folder was cleared, such a command is refused with a
-message saying to run `python3 scripts/agent-bridge.py status` yourself
-in Terminal, in any Brickson folder (Codex running it there would be
-refused too); once that has run, the same command works.
+command names. The bridge makes that copy again, from `main` in
+`~/code/brickson`, and notes it, on every Codex job and every `status`
+run, from any folder; `status` names the commit it was made from. On a
+Mac where the bridge has never run, after its cache folder was cleared,
+or after a job found the copy changed and removed it, such a command is
+refused with a message saying to run
+`python3 ~/code/brickson/scripts/agent-bridge.py status` yourself in
+Terminal (Codex running it in a Brickson folder would be refused too);
+once its `codex sessions started elsewhere` line says their commands run
+the clean copy, the same command works. That needs this bridge in
+`~/code/brickson`, so pull `main` there once this has merged.
 
 ## Setting up the agy folder
 
@@ -565,9 +578,9 @@ origin/main` after removing the job's files, and delete its
   every Brickson folder runs the bridge's copy of `main`'s guard for
   its commands in one, so a branch that changes the guard is judged
   there by `main`'s guard until it merges. There is one such copy per
-  Mac, from `origin/main` as last fetched in whichever checkout ran the
-  bridge last, so a run from a checkout fetched longer ago moves it back
-  to an older commit; `status` names the commit it holds. For an agy job the bridge puts the code back
+  Mac, from `main` as last fetched in `~/code/brickson`: between a merge
+  and the next `status` run or write job (each fetches `main` there) it
+  is the guard `main` had before, and `status` names its commit. For an agy job the bridge puts the code back
   afterwards, and the job ends `guard-changed`. Moving both to a clean
   copy is the next pull request for the bridge (docs/HANDOFF.md, *Next
   steps, in order*).

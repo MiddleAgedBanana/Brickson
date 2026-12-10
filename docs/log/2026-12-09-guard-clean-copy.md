@@ -132,12 +132,12 @@ have had to start Codex inside the checkout to work there, a workaround
 for the bridge's sake, so that is reversed. Such a call is now judged by
 the clean copy of `origin/main`'s guard that the bridge keeps for these
 sessions, which it makes again and notes on every Codex job and every
-`status` run in a Brickson folder. `status` asks the installed adapter,
+`status` run. `status` asks the installed adapter,
 from a folder outside every checkout, which guard such a call gets, and
 says when it is not that copy. With no copy kept (a Mac where the bridge
 has never run, or whose cache was cleared), the call is refused, and the
-refusal says to run `python3 scripts/agent-bridge.py status` in Terminal
-in any Brickson folder. The adapter only reads which copy to run and
+refusal says to run `python3 ~/code/brickson/scripts/agent-bridge.py
+status` in Terminal, and which of its lines shows it worked. The adapter only reads which copy to run and
 never makes one; docs/DECISIONS.md, "The guard from a clean copy", says
 why.
 
@@ -155,6 +155,31 @@ by hand in a Brickson folder, and agy's hook, still run the guard code
 of their own folder:
 moving them to a clean copy is the bridge's next pull request, after #143
 and #145 merge (docs/HANDOFF.md, *Next steps, in order*).
+
+### Codex's fourth review
+
+Codex's fourth review, on the code above, found that the copy kept for
+sessions started outside Brickson came from `origin/main` in whatever
+checkout a job or `status` ran in, which could be a worktree of another
+clone, a fork's say: that clone's guard would then judge every such
+session on the Mac, and a job run there would run that guard too. Every
+copy, a job's included, is now taken from `origin/main` in the owner's
+own clone, `~/code/brickson`, which the bridge first checks is the
+folder that name gives, reached without a link, a Brickson checkout, a
+repository of its own and a clone of the public repository. `status`
+fetches `main` there first, within 20 seconds, and when it cannot, says
+so and makes the copies from `main` as last fetched, so it works
+offline; the fetch moves only `origin/main` there, never the owner's
+branch or files. `status` now makes the copy and asks the adapter from
+any folder, so the command the refusal names works from the home folder
+or the owner's own checkout, and a copy that went is made again before
+anything says it works; the refusal names that command with its full
+path and the line of `status` that shows it worked. Its last finding: a
+file that only begins like one that runs outside the sandbox, such as
+`.claude/settings.json.example`, stopped a write job's work being
+committed; files now count by their exact names, and a folder by its
+name or as the folder a file sits in. Its other finding, on the guard's
+`.*` narrowing, is the owner's decision (above).
 
 ### The six gaps from #142's last review
 
@@ -230,6 +255,9 @@ Nothing of either is built here.
 - 990f501, 1ac8ed3, b727057: Codex sessions started outside Brickson
   run the copy the bridge keeps for them; the adapter never imports
   from its own folder, and the bridge refuses an agy adapter that does.
+- 806df3c: Codex's fourth review: every clean copy from the owner's
+  clone, `status`'s fetch, the refusal's command, and hook files by
+  their exact names.
 
 ## Verified
 
@@ -262,14 +290,20 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   and by a Codex job, and kept when old copies are pruned; the adapter
   run plainly, isolated and through a link beside modules planted in its
   folder; an agy adapter older than the bridge; and `status` asking the
-  adapter rather than saying what it does).
+  adapter rather than saying what it does); and those for Codex's
+  fourth review (a `status`, a review, a read job and a write job in a
+  worktree of another clone, where the read and write jobs ran that
+  clone's own guard; `status`'s fetch online, offline and hanging; each
+  check on the owner's clone; the refusal's command; a copy removed
+  under a kept record; `status` run from the home folder and from the
+  owner's checkout; and files beside the hook files).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 8 of 9 of the adapter's first change (the
   one left is a defence the adapter's own paths never need, since both
   already come resolved), 4 of 4 of its second, ADAPTER-BREAKAGES of the
   adapter as it now stands, and BREAKAGES of the
-  bridge's side, the findings of Codex's three reviews included. Three of those first survived: each led to a new test,
+  bridge's side, the findings of Codex's four reviews included. Three of those first survived: each led to a new test,
   and one of the new tests found that the guard was asked through a call
   in the checkout before the look-alike question, now the other way
   round.
@@ -290,6 +324,12 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   look-alike's code never ran.
 - **Real git.** Homebrew's git and Apple's git both refuse a fetch on
   demand, in about a tenth of a second each.
+- **The refusal's command, as the owner would run it.** This branch's
+  `status`, run with Homebrew's Python in an interactive shell from the
+  home folder and from `~/code/brickson`: it fetched `main` there
+  ("fetched just now"), kept the copy at 331f9d79184b, said the
+  installed adapter (main's) does not use it yet, and left
+  `~/code/brickson` on its branch with nothing changed.
 - **Real Codex jobs.** REAL-JOBS
 - **The suites.** `scripts/test-agent-bridge.py` whole: SUITE-COUNT tests pass.
   `scripts/test-hooks.py` whole: 235 tests pass. The other checks in
@@ -309,9 +349,14 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   gives that could write the copy is found after the job, from Codex's
   record, not prevented.
 - The copy kept for sessions started outside Brickson is one per Mac,
-  taken from `origin/main` as last fetched in whichever checkout ran the
-  bridge last, so a run from a checkout fetched longer ago moves it back
-  to an older commit; `status` names the commit it holds.
+  from `main` as last fetched in `~/code/brickson`: between a merge and
+  the next `status` run or write job, each of which fetches `main`
+  there, it is the guard `main` had before.
+  `status` names its commit.
+- The command the refusal names runs the bridge in `~/code/brickson`,
+  so it makes the copy only once the owner has pulled `main` there
+  after this merges; until then the copy this branch's own `status`
+  made (from `main` at 331f9d79184b) is there.
 - The guard is a guard against mistakes, not a sandbox: a program that
   changes folder itself (`os.chdir` in Python) and then globs `.*` from
   a repository was refused before only by the text check, and now is

@@ -8874,9 +8874,9 @@ owner objects, and the owner decides on the merge
 
 **Decision.** Before every Codex job, and in `status`, the bridge copies
 the guard's code (`.claude/hooks/guard.py` and the
-`scripts/privacy-check.py` it loads) from `origin/main`, as the
-checkout last fetched it, into a folder of its own outside every
-checkout, read-only, and
+`scripts/privacy-check.py` it loads) from `origin/main` in the owner's
+own clone, `~/code/brickson`, as last fetched there, into a folder of
+its own outside every checkout, read-only, and
 registers that copy for the job's checkout. The guard adapter Codex's
 hook runs (`scripts/agent-hooks/brickson_guard_adapter.py`, installed
 in Codex's own hooks folder) then runs the copy for every call of a
@@ -8891,13 +8891,35 @@ can still propose such a change in words, for a thread to make.
   pull request's under review, may change the guard; taking the copy
   from there would let the work under review choose the guard it is
   judged by (Codex's review of this decision's pull request, before it
-  opened). A write job's checkout is already at the latest
-  `origin/main`; a read job, a review and `status` do not fetch for it,
-  so they run the guard as last fetched there. A branch that fixes a
-  wrong refusal is judged by `main`'s guard until it merges. The bridge
+  opened). A write job has just fetched it, a read job and a review
+  run the guard as last fetched, and `status` fetches it first (the
+  next item). A branch that fixes a wrong refusal is judged by `main`'s
+  guard until it merges. The bridge
   reads that commit and the guard's files with git's replacement objects
   off, so a `git replace` in the checkout cannot put other code in their
   place (Codex's second review, before this pull request opened).
+- **Why the owner's clone.** Every copy, a job's, `status`'s and the
+  one kept for sessions started outside Brickson (below), is taken from
+  `origin/main` in `~/code/brickson`, never in the checkout a job, a
+  review or `status` runs in. That checkout may be a worktree of
+  another clone, a fork's say, whose `main` the owner never merged, and
+  the copy kept for sessions started elsewhere serves the whole Mac
+  (Codex's fourth review, before this pull request opened). The bridge
+  uses the clone only once it is the folder `~/code/brickson` names,
+  reached without a link; a Brickson checkout; a repository of its own,
+  its git folder inside it, which no job's sandbox reaches (a Codex job
+  writes only in its own worktree, agy only in its own clone); and a
+  clone of the public repository. Otherwise no copy is made and no
+  Codex job starts. `status` fetches `main` there first, within 20
+  seconds, so running it brings every copy up to date; when the fetch
+  fails or runs out of time, it says so and makes the copies from
+  `main` as last fetched, so it works offline. That fetch moves only
+  `origin/main` there, never the owner's branch or files: AGENTS.md
+  (*Build and test*) allows a fetch in `~/code/brickson`, and a pull
+  there is the owner's. This reverses "`status` does not fetch for it".
+  A copy is behind `main` only between a merge and the next fetch there
+  (every `status` run and every write job fetches), and then it is the
+  guard `main` had before, never code the owner did not merge.
 - **Why a registered copy.** Chose it over Codex's permission profiles,
   because a profile stops only the job's own commands from writing,
   while the hook and `status` run outside the sandbox and would still
@@ -8919,18 +8941,21 @@ can still propose such a change in words, for a thread to make.
   guard that the bridge keeps for such sessions, never by code from the
   folder the call names. The bridge notes which copy that is (a commit
   id in its folder, `guard/outside`) each time it makes one, for a
-  Codex job or for `status`, whatever adapter is installed, so it is
-  `main`'s guard as `origin/main` was last fetched in whichever
-  checkout ran the bridge last; one run from a checkout fetched longer
-  ago moves it back to an older commit, and `status` names the commit
-  it holds. This pull request first refused those
+  Codex job or for `status` run from any folder, whatever adapter is
+  installed, so it is `main`'s guard as last fetched in the owner's
+  clone (above), and `status` names its commit. This pull request first
+  refused those
   calls; that is reversed, because the owner would then have had to
   start Codex inside the checkout to work there, a workaround for the
   bridge's sake (the owner, before this pull request opened). Such a
   call is refused only while there is no copy to run (the bridge has
-  never run on that Mac, or its cache was cleared), and the refusal says
-  in plain words to run `python3 scripts/agent-bridge.py status` in any
-  Brickson folder. The adapter knows a checkout by its guard and checker; knowing a
+  never run on that Mac, its cache was cleared, or a job found the copy
+  changed and removed it, until the next job or `status` makes it
+  again), and the refusal says in plain words to run
+  `python3 ~/code/brickson/scripts/agent-bridge.py status` in Terminal,
+  and which of its lines shows the copy is there: the bridge in the
+  owner's clone, which makes the copy from any folder (Codex's fourth
+  review). The adapter knows a checkout by its guard and checker; knowing a
   registered one by its registration as well belongs to the pull request
   for every Codex session (docs/HANDOFF.md, *Next steps, in order*;
   Codex's third review).
@@ -9013,7 +9038,11 @@ can still propose such a change in words, for a thread to make.
   Claude Code's settings files, the shared one and the personal one
   (`HOOK_FILES` in the bridge), ends `guard-changed`, and a write job's
   work is not committed, over committing it for review: each of them runs, or
-  decides what runs, outside any sandbox on the owner's Mac. git ignores
+  decides what runs, outside any sandbox on the owner's Mac. A file
+  counts by its exact name, and a folder by its name or as the folder a
+  file sits in, so a file that only begins the same way, such as
+  `.claude/settings.json.example`, is the job's work (Codex's fourth
+  review, before this pull request opened). git ignores
   some of them (`.agents/`, the personal settings file), so the bridge
   reads each of these files itself before and after every job, read-only
   ones too, with their permissions (taking a hook's run permission away

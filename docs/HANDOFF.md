@@ -1405,9 +1405,9 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    adapter", says: until you do, the bridge refuses every Codex job, and
    every agy job, and says why. A Codex session you start outside every
    Brickson folder works there as before; if it ever says to run
-   `python3 scripts/agent-bridge.py status`, run that in Terminal in any
-   Brickson folder (the bridge has not yet kept a copy of the guard for
-   it).
+   `python3 ~/code/brickson/scripts/agent-bridge.py status`, run that in
+   Terminal (the bridge has no copy of the guard kept for it); that
+   command works once you have pulled `main` there after #146 merged.
 6. You can delete the `xcode-skills` folder in `~/code/brickson`: its
    skills are installed where agents load them.
 7. The privacy check is on main (pull request #86, merged 2026-11-08),
