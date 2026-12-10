@@ -629,10 +629,9 @@ def guard_refuses(adapter, form, checkout, call_folder=None):
     Codex always has: a hook that cannot run is no guard. The adapter runs
     with the same `python3` the hook command names, from the same PATH,
     within the time the adapter allows itself (20 s, under the hook's 30):
-    agy's isolated (`python3 -I`, agy_hook_config), Codex's as its
-    hooks.json names it, from a folder no job's sandbox can write."""
-
-    python = ['python3', '-I'] if form == 'antigravity' else ['python3']
+    as each hook line runs it (agy_hook_config). agy's copy sits in a
+    folder an agy job can write; the adapter never imports from its own
+    folder, so a module left beside it never loads."""
 
     def ask(command):
         """The adapter's answer to command: (refused, its reason), or a
@@ -648,7 +647,7 @@ def guard_refuses(adapter, form, checkout, call_folder=None):
         try:
             # child_run: a stop while the guard is asked ends the job at
             # once, rather than after up to 25 s for each question.
-            answer = child_run([*python, str(adapter), '--format', form],
+            answer = child_run(['python3', str(adapter), '--format', form],
                                input=json.dumps(call), timeout=25, cwd=str(checkout),
                                env=plain_environment())
         except subprocess.TimeoutExpired:
@@ -693,19 +692,15 @@ def guard_refuses(adapter, form, checkout, call_folder=None):
 
 
 def agy_hook_config(checkout):
-    """The one .agents/hooks.json the bridge accepts in agy's folder
-    (docs/AGENT-BRIDGE.md, "Setting up the agy folder"): the adapter in
-    this folder, run before every tool, isolated (`python3 -I`), and
-    nothing else. Isolated, Python never looks beside the adapter for the
-    modules it loads, and an agy job can write there (Codex, on this pull
-    request before it opened); as installed on 2026-11-08 it was not
-    (docs/log/2026-11-08-codex-antigravity-setup.md). A file that only names the guard can
-    still never run it, with a matcher that matches no tool, an adapter
+    """The one .agents/hooks.json the bridge accepts in agy's folder, as
+    installed on 2026-11-08 (docs/AGENT-BRIDGE.md, "Setting up the agy
+    folder"): the adapter in this folder, run before every tool, and
+    nothing else. A file that only names the guard can still never run it, with a matcher that matches no tool, an adapter
     elsewhere, or a hook beside it, and agy's folder is git-ignored there,
     so nothing else would notice (Codex's security review of #91)."""
     adapter = Path(checkout) / AGY_GUARD[1]
     return {'brickson-guard': {'PreToolUse': [{'matcher': '*', 'hooks': [{
-        'type': 'command', 'command': f"python3 -I '{adapter}' --format antigravity",
+        'type': 'command', 'command': f"python3 '{adapter}' --format antigravity",
         'timeout': 30}]}]}}
 
 
@@ -822,7 +817,7 @@ def agy_hook_problem(checkout, files):
         return f'{AGY_GUARD[0]} is not JSON the bridge can read ({error})'
     if config != agy_hook_config(checkout):
         return (f'{AGY_GUARD[0]} is not exactly the guard hook (matcher "*", this folder\'s '
-                f'{ADAPTER} run with `python3 -I`, timeout 30, and nothing else)')
+                f'{ADAPTER}, timeout 30, and nothing else)')
     codex = read_regular(Path(os.path.expanduser(CODEX_ADAPTER)))
     if codex is None:
         return (f'{CODEX_ADAPTER}, which Codex\'s guard hook runs, is missing or not a plain '
@@ -959,9 +954,41 @@ def clean_guard(checkout, commit):
     return final / GUARD_CODE[0], blobs
 
 
+def outside_guard_record():
+    """The file naming the commit of the clean copy that Codex sessions
+    started outside every Brickson checkout run for their calls into one
+    (the adapter's outside_copy). The bridge writes it each time it makes a
+    clean copy of origin/main's guard, for a job or for `status`."""
+    return guard_home() / 'outside'
+
+
+def record_outside_guard(commit):
+    """Name commit's clean copy as the one for Codex sessions started
+    outside every Brickson checkout, replacing the one named before, in
+    one step."""
+    entry = outside_guard_record()
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    handle, staged = tempfile.mkstemp(prefix='.new-', dir=entry.parent)
+    try:
+        with os.fdopen(handle, 'w') as file:
+            file.write(commit + '\n')
+        os.replace(staged, entry)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(staged)
+        raise
+
+
+def outside_commit():
+    """The commit outside_guard_record names, or None."""
+    data = read_regular(outside_guard_record())
+    return None if data is None else data.decode('ascii', 'replace').strip()
+
+
 def registered_commits():
-    """The commits the registrations name now, whatever checkout each is for."""
-    found = set()
+    """The commits the registrations name now, whatever checkout each is for,
+    and the one kept for Codex sessions started outside every checkout."""
+    found = {outside_commit()} - {None}
     with contextlib.suppress(OSError):
         for entry in (guard_home() / 'checkouts').iterdir():
             data = read_regular(entry)
@@ -2823,6 +2850,7 @@ def use_clean_guard(setup, checkout):
     earlier = registered_commit(checkout) is not None
     prune_guard_copies()
     guard, blobs = clean_guard(checkout, commit)
+    record_outside_guard(commit)
     register_guard(checkout, commit)
     setup.made(functools.partial(take_back_registration, checkout, earlier))
     codex_hook_runs_copy(checkout, guard)
@@ -4567,6 +4595,28 @@ def status(_args):
         return (f'{asked}; Codex\'s hook settings here changed since Codex was last seen refusing '
                 'it, or it never was: the next Codex job checks first, with one small model call')
 
+    def outside_guard():
+        """The clean copy that Codex sessions started outside every
+        Brickson checkout run for their calls into one: made again from
+        origin/main and noted, whatever adapter is installed, so it is
+        there before the adapter that uses it is."""
+        if here is None:
+            kept = outside_commit()
+            if not kept:
+                raise Stop('no clean copy of the guard kept for them yet; run status from a '
+                           'Brickson worktree')
+            return (f'their commands in a Brickson checkout run the clean copy of the guard '
+                    f'from origin/main at {kept[:12]}; not refreshed: run status from a '
+                    'Brickson worktree')
+        commit = main_commit(here)
+        try:
+            clean_guard(here, commit)
+            record_outside_guard(commit)
+        except OSError as error:
+            raise Stop(f'the clean copy of the guard could not be made ({error})') from error
+        return ('their commands in a Brickson checkout run the clean copy of the guard from '
+                f'origin/main at {commit[:12]}')
+
     def agy_quota():
         lines = []
         for group in agy_usage():
@@ -4654,6 +4704,7 @@ def status(_args):
     show('codex MCP servers (off in every job unless its brief names them)',
          lambda: ', '.join(codex_servers(argparse.Namespace(mcp=[]), here)) or 'none')
     show('codex guard hook', codex_guard)
+    show('codex sessions started elsewhere', outside_guard)
     show('agy', lambda: version('agy'))
     show('agy sign-in and quota', agy_quota)
     show('agy models', lambda: ', '.join(agy_models()))

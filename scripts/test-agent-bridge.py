@@ -930,15 +930,12 @@ class BridgeTests(unittest.TestCase):
         (self.home / '.gemini' / 'config' / 'projects' / f'{name}.json').write_text(
             json.dumps(project))
 
-    def agy_hook(self, isolated=True):
+    def agy_hook(self):
         """agy's .agents/hooks.json as installed on the Mac
-        (docs/log/2026-11-08-codex-antigravity-setup.md), for this folder:
-        the adapter run isolated (`python3 -I`), since this pull request;
-        without it as installed before."""
+        (docs/log/2026-11-08-codex-antigravity-setup.md), for this folder."""
         adapter = self.agy_folder.resolve() / '.agents' / 'hooks' / 'brickson_guard_adapter.py'
-        python = 'python3 -I' if isolated else 'python3'
         return {'brickson-guard': {'PreToolUse': [{'matcher': '*', 'hooks': [{
-            'type': 'command', 'command': f"{python} '{adapter}' --format antigravity",
+            'type': 'command', 'command': f"python3 '{adapter}' --format antigravity",
             'timeout': 30}]}]}}
 
     def install_agy_hook(self, text=None, adapter=ADAPTER):
@@ -1366,15 +1363,20 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('?? stray.txt', summary['changed_files'])
 
     def test_a_module_beside_agys_adapter_never_loads(self):
-        # agy's adapter sits in agy's folder, which an agy job can write.
-        # Run isolated, by agy's hook and by the bridge asking it, it never
-        # loads a module left beside it in the standard library's place
-        # (Codex, on this pull request before it opened).
+        # agy's adapter sits in agy's folder, which an agy job can write. It
+        # never loads a module left beside it in the standard library's
+        # place, run as agy's hook line runs it, unchanged since 2026-11-08
+        # (test_the_adapter_never_imports_from_its_own_folder; Codex, on
+        # this pull request before it opened): the bridge, asking the real
+        # adapter that way, finds it refusing by the guard's rule.
+        self.real_guard()
+        self.git(self.agy_folder, 'pull', '-q', 'origin', 'main')
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
+        self.install_agy_hook(adapter=ADAPTER_SOURCE.read_text())
         ran = Path(self.temp.name) / 'planted-ran'
-        (self.agy_folder / '.agents' / 'hooks' / 'json.py').write_text(
-            f'open({str(ran)!r}, "w").write("loaded")\n')
+        for name in ('json', 're', 'subprocess', 'hashlib', 'pathlib', 'time'):
+            (self.agy_folder / '.agents' / 'hooks' / f'{name}.py').write_text(
+                f'open({str(ran)!r}, "a").write({name!r})\n')
         result = self.bridge('status')
         self.assertIn('agy guard hook: installed exactly; refuses `git add -A` when asked',
                       result.stdout)
@@ -1428,11 +1430,7 @@ class BridgeTests(unittest.TestCase):
                  'a hook beside the guard': config(hook_beside),
                  "a second hook in the guard's entry": config(second_hook),
                  'no timeout': config(no_timeout),
-                 'the guard twice, the first one broken': twice,
-                 # A module beside the adapter, in a folder an agy job can
-                 # write, would load in the standard library's place
-                 # (Codex, on this pull request before it opened).
-                 'the adapter run without isolation': json.dumps(self.agy_hook(isolated=False))}
+                 'the guard twice, the first one broken': twice}
         for case, text in texts.items():
             with self.subTest(case):
                 self.install_agy_hook(text)
@@ -3427,9 +3425,9 @@ class BridgeTests(unittest.TestCase):
         # Right for a call naming another folder, wrong for one in its own
         # checkout: only the question about the checkout itself finds it.
         mine = ADAPTER_SOURCE.read_text().replace(
-            '    runs in a checkout is refused: no guard from that folder is run."""\n'
+            '    (outside_copy): no guard from that folder is run."""\n'
             '    if session is not None:\n',
-            '    runs in a checkout is refused: no guard from that folder is run."""\n'
+            '    (outside_copy): no guard from that folder is run."""\n'
             '    here = brickson_root(os.getcwd())\n'
             "    if here is not None and brickson_root(call.get('cwd') or '.') == here:\n"
             '        return here / GUARD_RELATIVE\n'
@@ -3573,6 +3571,54 @@ class BridgeTests(unittest.TestCase):
             self.assertIn('codex guard hook: not checked now: a bridge job is using this '
                           'checkout', result.stdout)
             self.assertEqual(self.registrations(), [])
+
+    def test_the_bridge_keeps_a_copy_for_codex_sessions_started_elsewhere(self):
+        # A Codex session started outside every Brickson checkout runs no
+        # guard code from the folders its calls name: its calls into a
+        # checkout run the clean copy of main's guard whose commit the
+        # bridge notes each time it makes one, for `status` or a Codex job.
+        # status notes it whatever adapter is installed, so it is there
+        # before the owner installs the one that uses it (the owner, on
+        # this pull request before it opened).
+        commits = self.real_guard()
+        main = commits[self.owner]
+        record = self.guard_store() / 'outside'
+        guard = self.guard_store() / 'copies' / main / '.claude' / 'hooks' / 'guard.py'
+        old = ADAPTER_SOURCE.read_text().replace(
+            "    elif sys.argv[1:] == ['--format', 'codex', '--which-guard']:\n"
+            "        run = which_codex_guard\n", '')
+        self.assertNotEqual(old, ADAPTER_SOURCE.read_text())
+        for case, adapter in (('status, with an adapter too old to use it', old),
+                              ('status, with the adapter that uses it',
+                               ADAPTER_SOURCE.read_text())):
+            with self.subTest(case):
+                self.install_codex_hook(adapter=adapter)
+                with contextlib.suppress(FileNotFoundError):
+                    record.unlink()
+                result = self.bridge('status')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(record.read_text(), main + '\n')
+                self.assertTrue(guard.is_file())
+                self.assertIn('codex sessions started elsewhere: their commands in a Brickson '
+                              'checkout run the clean copy of the guard from origin/main at '
+                              f'{main[:12]}', result.stdout)
+        with self.subTest('a Codex job'):
+            record.unlink()
+            result = self.bridge('codex', '--brief', str(self.brief))
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual(record.read_text(), main + '\n')
+            self.assertTrue(guard.is_file())
+        with self.subTest('status run outside a Brickson checkout says what it holds'):
+            result = self.bridge('status', cwd=self.home)
+            self.assertIn('codex sessions started elsewhere: their commands in a Brickson '
+                          'checkout run the clean copy of the guard from origin/main at '
+                          f'{main[:12]}; not refreshed: run status from a Brickson worktree',
+                          result.stdout)
+            record.unlink()
+            result = self.bridge('status', cwd=self.home)
+            self.assertIn('codex sessions started elsewhere: NOT READY: no clean copy of the '
+                          'guard kept for them yet; run status from a Brickson worktree',
+                          result.stdout)
 
     def test_a_job_refused_as_busy_runs_nothing_in_the_checkout(self):
         # The lock is taken before anything runs in the checkout: Codex's
@@ -7556,6 +7602,18 @@ class GuardAdapterTests(unittest.TestCase):
             self.bridge.register_guard(checkout, commit)
         return guard
 
+    def record_outside(self, checkout):
+        """What the bridge does each time it makes a clean copy of main's
+        guard: notes it as the copy that Codex sessions started outside
+        every Brickson checkout run for their calls into one. The copy's
+        guard."""
+        commit = subprocess.run(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], check=True,
+                                env=self.env, capture_output=True, text=True).stdout.strip()
+        with self.in_home():
+            guard, _blobs = self.bridge.clean_guard(checkout, commit)
+            self.bridge.record_outside_guard(commit)
+        return guard
+
     def test_a_copy_already_made_is_used_as_it_is(self):
         # Jobs in two checkouts can start from one commit: a copy another
         # job made, before this one looked or while this one built its own,
@@ -7658,25 +7716,114 @@ class GuardAdapterTests(unittest.TestCase):
         self.assertEqual(self.ran(self.planted_ran), [])
         self.assertEqual(set(self.ran(self.guard_ran)), {str(self.guard)})
 
-    def test_a_session_outside_brickson_never_runs_a_guard_a_call_names(self):
-        # Started outside any Brickson checkout, Codex gets no guard from a
-        # folder its calls name: a call that runs in one is refused, and the
-        # code there never runs.
+    def test_a_session_outside_brickson_runs_the_copy_the_bridge_keeps_for_it(self):
+        # Started outside every Brickson checkout (the home folder, a folder
+        # above one), Codex runs no guard code from a folder its calls name,
+        # however like a checkout it looks: a call that runs in one is
+        # judged by the clean copy of main's guard the bridge keeps for such
+        # sessions, and works as it did before (the owner, on this pull
+        # request before it opened).
+        copy = self.record_outside(self.checkout)
+        self.guard.write_text(PLANTED)  # the checkout's own: never run
         for case, folder in (('a look-alike folder', self.lookalike),
-                             ('a checkout', self.checkout)):
+                             ('a checkout', self.checkout),
+                             ('a folder inside a checkout', self.checkout / 'scripts')):
             with self.subTest(case):
                 answer = self.ask(self.plain, folder)
-                self.assertEqual(answer.returncode, 2, answer.stdout)
-                self.assertIn('Codex was started outside a Brickson checkout', answer.stderr)
-                self.assertIn('so the call is refused', answer.stderr)
+                self.assertEqual(answer.returncode, 0, answer.stderr)
+                self.assertIn('Stage only your own changes', self.refusal(answer) or '',
+                              answer.stderr)
+                answer = self.ask(self.plain, folder, command='git status')
+                self.assertEqual((answer.returncode, answer.stdout, answer.stderr), (0, '', ''))
+                answer = self.ask(self.plain, folder, which=True)
+                self.assertEqual(json.loads(answer.stdout), {'guard': str(copy)})
+        self.assertEqual(set(self.ran(self.guard_ran)), {os.path.realpath(copy)})
         self.assertEqual(self.ran(self.planted_ran), [])
-        self.assertEqual(self.ran(self.guard_ran), [])
+        with self.subTest('a session in a checkout still runs that checkout\'s'):
+            self.guard.write_text(STAND_IN_GUARD)
+            answer = self.ask(self.checkout, self.plain, which=True)
+            self.assertEqual(json.loads(answer.stdout), {'guard': str(self.guard)})
         with self.subTest('a call outside Brickson'):
             answer = self.ask(self.plain, self.plain)
             self.assertEqual((answer.returncode, answer.stdout, answer.stderr), (0, '', ''))
         with self.subTest('a tool the guard never judges'):
             answer = self.ask(self.plain, self.lookalike, tool='update_plan')
             self.assertEqual((answer.returncode, answer.stdout, answer.stderr), (0, '', ''))
+
+    def test_a_session_outside_brickson_with_no_copy_to_run_is_told_how_to_make_one(self):
+        # With no copy kept for sessions started elsewhere (the bridge never
+        # ran on this Mac, or its cache was cleared), or one that is not all
+        # there, a call into a Brickson checkout is refused, never judged by
+        # that folder's own code, and the refusal says in plain words what
+        # happened and the one command that puts it right.
+        copy = self.record_outside(self.checkout)
+        with self.in_home():
+            entry = self.bridge.outside_guard_record()
+        kept = entry.read_bytes()
+        checker = copy.parents[2] / 'scripts' / 'privacy-check.py'
+        cases = {
+            'none kept': lambda: entry.unlink(),
+            'it names no commit': lambda: entry.write_text('not a commit\n'),
+            'its copy is missing': lambda: entry.write_text('0' * 40 + '\n'),
+            'it is not a file': lambda: (entry.unlink(), entry.mkdir()),
+            'its copy has no checker': lambda: (checker.parent.chmod(0o755), checker.unlink()),
+        }
+        for case, spoil in cases.items():
+            with self.subTest(case):
+                spoil()
+                for folder in (self.checkout, self.lookalike):
+                    for which in (False, True):
+                        answer = self.ask(self.plain, folder, which=which)
+                        self.assertEqual(answer.returncode, 2, answer.stdout)
+                        self.assertIn('Codex was started outside a Brickson folder',
+                                      answer.stderr)
+                        self.assertIn('so the call is refused. To put it right, run '
+                                      '`python3 scripts/agent-bridge.py status` in any Brickson '
+                                      'folder, then try again.', answer.stderr)
+                if entry.is_dir():
+                    entry.rmdir()
+                entry.write_bytes(kept)
+        self.assertEqual(self.ran(self.guard_ran) + self.ran(self.planted_ran), [])
+
+    def test_the_adapter_never_imports_from_its_own_folder(self):
+        # agy's adapter sits in agy's folder, which an agy job can write,
+        # and Python puts a script's own folder first on its search path,
+        # so a json.py left beside the adapter would run in the standard
+        # library's place, outside any sandbox. The adapter takes its own
+        # folder off that path before it imports anything, so it is safe
+        # however its hook runs it: plainly, as agy's hook line has since
+        # 2026-11-08, isolated, or through a link (Codex, on this pull
+        # request before it opened).
+        agy = self.brickson(self.base / 'agy')
+        hooks = agy / '.agents' / 'hooks'
+        hooks.mkdir(parents=True)
+        adapter = hooks / ADAPTER_SOURCE.name
+        shutil.copy(ADAPTER_SOURCE, adapter)
+        for name in ('json', 're', 'subprocess', 'hashlib', 'os', 'time', 'pathlib'):
+            (hooks / f'{name}.py').write_text(PLANTED)
+        link = self.base / 'link-to-adapter.py'
+        link.symlink_to(adapter)
+        agy_call = {'toolCall': {'name': 'run_command',
+                                 'args': {'CommandLine': 'git add -A', 'Cwd': str(agy)}},
+                    'workspacePaths': [str(agy)]}
+        codex_call = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
+                      'tool_input': {'command': 'git add -A'}, 'cwd': str(agy)}
+        for case, argv in (("as agy's hook runs it", [sys.executable, str(adapter)]),
+                           ('isolated', [sys.executable, '-I', str(adapter)]),
+                           ('through a link', [sys.executable, str(link)])):
+            with self.subTest(case):
+                answer = subprocess.run([*argv, '--format', 'antigravity'],
+                                        input=json.dumps(agy_call), cwd=str(agy), env=self.env,
+                                        capture_output=True, text=True, timeout=60)
+                said = json.loads(answer.stdout)
+                self.assertEqual(said['decision'], 'deny', said)
+                self.assertIn('Stage only your own changes', said['reason'])
+                answer = subprocess.run([*argv, '--format', 'codex'],
+                                        input=json.dumps(codex_call), cwd=str(agy), env=self.env,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertIn('Stage only your own changes', self.refusal(answer) or '',
+                              answer.stderr)
+        self.assertEqual(self.ran(self.planted_ran), [])
 
     def test_a_session_runs_the_copy_the_bridge_registered(self):
         # While a bridge job runs in a checkout, the bridge registers there a
@@ -7775,8 +7922,10 @@ class GuardAdapterTests(unittest.TestCase):
     def test_which_guard_says_what_a_call_would_run(self):
         # The bridge asks the adapter which guard a call would run, rather
         # than trust it: no registration, the checkout's own; outside
-        # Brickson, none; BRICKSON_GUARD_FOR_ALL_FOLDERS (the tests') adds
-        # one outside Brickson and never replaces a checkout's.
+        # Brickson, none; into a checkout from a session started outside
+        # one, the copy the bridge keeps for that, refused while there is
+        # none; BRICKSON_GUARD_FOR_ALL_FOLDERS (the tests') adds one outside
+        # Brickson and never replaces a checkout's.
         answer = self.ask(self.checkout, self.lookalike, which=True)
         self.assertEqual(json.loads(answer.stdout), {'guard': str(self.guard)})
         answer = self.ask(self.plain, self.plain, which=True)
@@ -7784,8 +7933,13 @@ class GuardAdapterTests(unittest.TestCase):
         answer = self.ask(self.plain, self.lookalike, which=True)
         self.assertEqual(answer.returncode, 2, answer.stdout)
         self.env['BRICKSON_GUARD_FOR_ALL_FOLDERS'] = str(self.base / 'all.py')
-        answer = self.ask(self.plain, self.lookalike, which=True)
+        answer = self.ask(self.plain, self.plain, which=True)
         self.assertEqual(json.loads(answer.stdout), {'guard': str(self.base / 'all.py')})
+        answer = self.ask(self.plain, self.lookalike, which=True)
+        self.assertEqual(answer.returncode, 2, answer.stdout)
+        copy = self.record_outside(self.checkout)
+        answer = self.ask(self.plain, self.lookalike, which=True)
+        self.assertEqual(json.loads(answer.stdout), {'guard': str(copy)})
         answer = self.ask(self.checkout, self.plain, which=True)
         self.assertEqual(json.loads(answer.stdout), {'guard': str(self.guard)})
         self.assertEqual(self.ran(self.guard_ran) + self.ran(self.planted_ran), [])
@@ -7908,14 +8062,16 @@ class GuardStoreTests(unittest.TestCase):
         self.assertEqual(git('diff', '--cached', '--name-only'), '')
 
     def test_old_copies_no_registration_names_are_pruned(self):
-        old, named, fresh = 'a' * 40, 'b' * 40, 'c' * 40
-        for name, days in ((old, 8), (named, 30), (fresh, 1)):
+        # The copy kept for Codex sessions started elsewhere is named too.
+        old, named, fresh, outside = 'a' * 40, 'b' * 40, 'c' * 40, 'd' * 40
+        for name, days in ((old, 8), (named, 30), (fresh, 1), (outside, 30)):
             self.copy(name, days)
         (self.store / 'checkouts').mkdir(parents=True)
         (self.store / 'checkouts' / ('0' * 64)).write_text(named + '\n')
+        self.bridge.record_outside_guard(outside)
         self.bridge.prune_guard_copies()
         self.assertEqual(sorted(entry.name for entry in (self.store / 'copies').iterdir()),
-                         [named, fresh])
+                         [named, fresh, outside])
 
     def test_what_reaches_the_clean_copies(self):
         checkout, tmp = self.base / 'checkout', self.base / 'tmp'
