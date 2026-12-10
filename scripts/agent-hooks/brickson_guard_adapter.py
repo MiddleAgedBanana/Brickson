@@ -68,6 +68,10 @@ CHECKER_RELATIVE = Path('scripts') / 'privacy-check.py'
 # Where the agent bridge keeps clean copies of the guard, by commit, and
 # which one each checkout a job of its runs in gets (agent_bridge_copy).
 BRIDGE_GUARDS = Path('.cache') / 'brickson-agent-bridge' / 'guard'
+# The command that has the agent bridge make the copy for Codex sessions
+# started outside every checkout, from any folder: the bridge in the owner's
+# own clone (the bridge's OWNER_CHECKOUT).
+STATUS_COMMAND = 'python3 ~/code/brickson/scripts/agent-bridge.py status'
 COMMIT = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
 TIMEOUT_CEILING = 20  # seconds for the whole call; the hook's own timeout is 30
 STARTED = time.monotonic()
@@ -308,8 +312,9 @@ def outside_copy(cwd):
     said = (f'Codex was started outside a Brickson folder, and this command runs in one '
             f'({cwd}), where it is checked by the copy of Brickson\'s guard that the agent '
             'bridge keeps for that')
-    fix = ('To put it right, run `python3 scripts/agent-bridge.py status` yourself in '
-           'Terminal, in any Brickson folder, then try again.')
+    fix = (f'To put it right, run `{STATUS_COMMAND}` yourself in Terminal; once its line '
+           '"codex sessions started elsewhere" says their commands run the clean copy, try '
+           'again.')
     try:
         text = (Path.home() / BRIDGE_GUARDS / 'outside').read_bytes()
     except FileNotFoundError:

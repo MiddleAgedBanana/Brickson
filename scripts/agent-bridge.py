@@ -113,12 +113,15 @@ AGY_GUARD = ('.agents/hooks.json', f'.agents/hooks/{ADAPTER}')
 # the owner's checkout, because agy's terminal sandbox cannot reach a
 # worktree's git folder, which lives in the owner's checkout (2026-12-07).
 AGY_FOLDER = '~/code/brickson-agy'
-AGY_ORIGIN = 'https://github.com/MiddleAgedBanana/Brickson.git'
+# The public repository: the origin of agy's folder and of the owner's clone.
+PUBLIC_ORIGIN = 'https://github.com/MiddleAgedBanana/Brickson.git'
+AGY_ORIGIN = PUBLIC_ORIGIN
 AGY_PROJECTS = '~/.gemini/config/projects'
 AGY_CONFIG = '~/.gemini/config/config.json'
 AGY_BRAIN = '~/.gemini/antigravity-cli/brain'
 # agy's effort levels; a model name ending in one already sets it.
 AGY_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+# The owner's own clone, where every clean copy of the guard is taken from.
 OWNER_CHECKOUT = '~/code/brickson'
 CODEX_FOLDER = '~/code/brickson-codex-{topic}'
 CODEX_HOOKS = '~/.codex/hooks.json'
@@ -154,6 +157,8 @@ HOOK_CHECK = 'agent-bridge hook check'  # names the bridge's check in its prompt
 HOOK_CHECK_MINUTES = 3
 CACHE = '~/.cache/brickson-agent-bridge'  # background logs and the list of jobs
 PREFLIGHT_SECONDS = 60
+# How long `status` waits for its fetch of main in the owner's clone.
+STATUS_FETCH_SECONDS = 20
 TOPIC = re.compile(r'^[a-z0-9][a-z0-9-]{0,48}$')
 HELD = []  # locks held until the process ends
 FOLDERS = {}  # each job folder's handle, opened before its agent starts
@@ -455,7 +460,7 @@ def partial_clone(folder, env):
 
 
 def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=False,
-        environment=None):
+        environment=None, timeout=None):
     """The bridge's own git, without the thread's GitHub tokens and with
     core.fsmonitor, git hooks and every filter off (own_environment): an
     agent can change the checkout's git settings, and a command it names
@@ -480,7 +485,10 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=
     #142). Where this git was not seen to obey that setting
     (lazy_fetch_problem, tested at the first such step, before a command
     makes anything), such a step in a partial clone is refused before it
-    runs, and a full clone works as ever (CodeRabbit, on #142)."""
+    runs, and a full clone works as ever (CodeRabbit, on #142). timeout,
+    for a stoppable step (status's fetch, which must end however the
+    network behaves), ends it past that many seconds, in a Stop as a
+    failure is."""
     command = ['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
                '-C', str(folder), *args]
     if environment is None:
@@ -495,11 +503,13 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=
                        '"Known limits")')
     try:
         if stoppable:
-            result = child_run(command, text=not raw, env=environment)
+            result = child_run(command, timeout=timeout, text=not raw, env=environment)
         else:
             stdin = {'input': input} if input is not None else {'stdin': subprocess.DEVNULL}
             result = subprocess.run(command, capture_output=True, text=not raw,
                                     env=environment, start_new_session=True, **stdin)
+    except subprocess.TimeoutExpired:
+        raise Stop(f'git {" ".join(args)} took longer than {timeout} s in {folder}') from None
     except OSError as error:
         raise Stop(f'git {" ".join(args)} could not start in {folder}: {error}') from error
     if check and result.returncode != 0:
@@ -594,6 +604,39 @@ def agy_clone_problem(top, common):
     if origin != AGY_ORIGIN:
         return f'its origin is {origin or "not set"}, not {AGY_ORIGIN}'
     return None
+
+
+def owner_clone():
+    """The owner's own clone, OWNER_CHECKOUT, the one place every clean
+    copy of the guard is taken from (main_commit, clean_guard): never the
+    checkout a job, a review or status runs in, which may be a worktree of
+    another clone, a fork's say, whose main the owner never merged, while
+    the copy kept for Codex sessions started elsewhere serves the whole Mac
+    (Codex, on this pull request before it opened). Stop, saying why,
+    unless it is that folder, reached without a link; a Brickson checkout;
+    a repository of its own, its git folder inside it, which no job's
+    sandbox reaches (a Codex job writes only in its own worktree, agy only
+    in its own clone); and a clone of the public repository."""
+    expected = Path(os.path.expanduser(OWNER_CHECKOUT))
+    where = (f'the owner\'s clone, {OWNER_CHECKOUT}, which every clean copy of the guard is '
+             'taken from,')
+    for part in (expected, *expected.parents):
+        if part.is_symlink():
+            raise Stop(f'{where} is reached through a link ({part}); it is used only where it is')
+    if not expected.is_dir():
+        raise Stop(f'{where} is not there')
+    top = expected.resolve()
+    if not ((top / '.claude' / 'hooks' / 'guard.py').is_file()
+            and (top / 'scripts' / 'privacy-check.py').is_file()):
+        raise Stop(f'{where} is not a Brickson checkout')
+    common = Path(git(top, 'rev-parse', '--path-format=absolute', '--git-common-dir')).resolve()
+    if common != top / '.git':
+        raise Stop(f'{where} is not a repository of its own: its git folder is {common}')
+    origin = git(top, 'config', '--get', 'remote.origin.url', check=False)
+    if origin != PUBLIC_ORIGIN:
+        raise Stop(f'{where} names {origin or "no repository"} as its origin, not the public '
+                   f'repository, {PUBLIC_ORIGIN}')
+    return top
 
 
 def codex_guard_adapter():
@@ -958,9 +1001,9 @@ def remove_copy(folder):
         os.unlink(folder)
 
 
-def clean_guard(checkout, commit):
-    """A clean copy of the guard's code as commit holds it, made once per
-    commit and never changed: the copy's guard.py, and the bytes it holds
+def clean_guard(clone, commit):
+    """A clean copy of the guard's code as commit holds it in clone, the
+    owner's (owner_clone), made once per commit and never changed: the copy's guard.py, and the bytes it holds
     (GUARD_CODE: bytes), to tell after a job whether it changed. Its files
     and folders are read-only, so even Python cannot leave a bytecode cache
     in it (the guard loads its checker through importlib). A new one is
@@ -972,7 +1015,7 @@ def clean_guard(checkout, commit):
     opened); a folder of that name that holds anything else is removed
     first, and until the new one is in place a registration naming it
     refuses every call."""
-    blobs = {name: git(checkout, 'cat-file', 'blob', f'{commit}:{name}', raw=True)
+    blobs = {name: git(clone, 'cat-file', 'blob', f'{commit}:{name}', raw=True)
              for name in GUARD_CODE}
     copies = guard_home() / 'copies'
     copies.mkdir(parents=True, exist_ok=True)
@@ -2871,36 +2914,41 @@ def codex_hook_ignores_call_folder(checkout, guard):
         shutil.rmtree(place, ignore_errors=True)
 
 
-def main_commit(checkout):
-    """The commit origin/main names in checkout, as last fetched there.
-    The guard's clean copy is always taken from it, since only the owner
-    merges to main: never from the branch checkout is on, which a job, a
-    thread or a pull request under review may have changed, and never from
-    its working tree (Codex, on this pull request before it opened). A
-    write job's checkout is already at it; a read job, a review and
-    `status` never fetch for it. Named in full, so a tag or branch called
-    origin/main is never taken for it."""
+def main_commit(clone):
+    """The commit origin/main names in clone, the owner's (owner_clone),
+    as last fetched there. Every clean copy of the guard is taken from it,
+    since only the owner merges to main: never from the branch a checkout
+    is on, which a job, a thread or a pull request under review may have
+    changed, and never from a working tree (Codex, on this pull request
+    before it opened). `status` fetches it first (STATUS_FETCH_SECONDS); a
+    job takes it as last fetched, which a write job's own fetch has just
+    moved when it runs in a worktree of that clone, whose refs it shares.
+    Named in full, so a tag or branch called origin/main is never taken
+    for it."""
     try:
-        return git(checkout, 'rev-parse', '--verify', 'refs/remotes/origin/main^{commit}')
+        return git(clone, 'rev-parse', '--verify', 'refs/remotes/origin/main^{commit}')
     except Stop as error:
-        raise Stop(f'{checkout} has no origin/main to take a clean copy of the guard from '
+        raise Stop(f'{clone} has no origin/main to take a clean copy of the guard from '
                    f'({error}); fetch it there first') from error
 
 
 def use_clean_guard(setup, checkout):
     """Before a Codex job, inside its SetUp, once checkout is ready for the
-    job: make a clean copy of the guard's code from origin/main
-    (main_commit) where no job can write (clean_guard), register it for
+    job: make a clean copy of the guard's code from origin/main in the
+    owner's clone (owner_clone, main_commit) where no job can write
+    (clean_guard), note it as the copy for Codex sessions started
+    elsewhere (record_outside_guard), register it for
     checkout so Codex's hook runs it there whatever the job does to the
     checkout's own (taken back if the job does not start), and check the
     hook runs it (codex_hook_runs_copy). A registration an earlier job left
     is replaced, and this job's own then stays (registration_kept). Returns what end_clean_guard needs: the copy's commit,
     guard and bytes, and the checkout's own HEAD and guard code, to put
     back."""
-    commit = main_commit(checkout)
+    clone = owner_clone()
+    commit = main_commit(clone)
     earlier = registered_commit(checkout) is not None
     prune_guard_copies()
-    guard, blobs = clean_guard(checkout, commit)
+    guard, blobs = clean_guard(clone, commit)
     record_outside_guard(commit)
     register_guard(checkout, commit)
     setup.made(functools.partial(take_back_registration, checkout, earlier))
@@ -3041,9 +3089,14 @@ def end_read_registration(checkout, clean, notes, could_write):
 
 def hook_files(names):
     """The names among names that run outside any sandbox on the owner's
-    Mac, or decide what does (HOOK_FILES), sorted."""
+    Mac, or decide what does (HOOK_FILES), sorted: a file by its exact
+    name, a folder by its name (a link or file in its place) or as the
+    folder a file sits in, never a name that only begins the same way,
+    such as .claude/settings.json.example (Codex, on this pull request
+    before it opened)."""
     return sorted({name for name in names if name and any(
-        name == prefix or name.startswith(prefix) for prefix in HOOK_FILES)})
+        name == prefix.rstrip('/') or (prefix.endswith('/') and name.startswith(prefix))
+        for prefix in HOOK_FILES)})
 
 
 def hook_snapshot(checkout):
@@ -4590,6 +4643,40 @@ def status(_args):
     except Stop:
         here = None
 
+    source = {}
+
+    def guard_source():
+        """The owner's clone and the commit its origin/main names, fetched
+        once for every line that asks, within STATUS_FETCH_SECONDS, so
+        status brings the clean copies up to date; a fetch that fails or
+        runs out of time is said, and the copies are made from main as
+        last fetched there, so status works offline. A Stop when no copy
+        can be taken, the same for every line."""
+        if 'stop' in source:
+            raise Stop(source['stop'])
+        if 'commit' not in source:
+            try:
+                clone = owner_clone()
+                try:
+                    git(clone, 'fetch', '-q', 'origin', 'main', stoppable=True,
+                        timeout=STATUS_FETCH_SECONDS)
+                    source['fetched'] = 'fetched just now'
+                except Stopped:
+                    raise
+                except Stop as error:
+                    source['fetched'] = ('as last fetched there: it could not be fetched now '
+                                         f'({error})')
+                source['clone'], source['commit'] = clone, main_commit(clone)
+            except Stop as error:
+                source['stop'] = str(error)
+                raise
+        return source['clone'], source['commit']
+
+    def guard_copies():
+        clone, commit = guard_source()
+        return (f'taken from origin/main in {home_path(clone)} at {commit[:12]}, '
+                f'{source["fetched"]}')
+
     def codex_models_line():
         models = codex_models()
         return '; '.join(f'{slug} ({", ".join(codex_levels(entry))}; default '
@@ -4604,7 +4691,8 @@ def status(_args):
         if adapter is None:
             raise Stop('not in ~/.codex/hooks.json')
         if here is None:
-            return f'{home_path(adapter)} (canary not run: run status from a Brickson worktree)'
+            return (f'{home_path(adapter)} (its canary is asked only when status runs in a '
+                    'Brickson worktree)')
         # Held, not waited for: a job that holds the checkout has its own
         # clean copy registered there, which status must not take away.
         try:
@@ -4623,9 +4711,9 @@ def status(_args):
         # The guard is asked through a clean copy of origin/main's,
         # registered for the moment it is asked: never the checkout's own
         # guard code, which a job may have changed, run outside any sandbox.
-        commit = main_commit(here)
+        clone, commit = guard_source()
         try:
-            guard, _blobs = clean_guard(here, commit)
+            guard, _blobs = clean_guard(clone, commit)
             register_guard(here, commit)
         except OSError as error:
             raise Stop(f'the clean copy of the guard could not be made ({error})') from error
@@ -4649,21 +4737,16 @@ def status(_args):
     def outside_guard():
         """The clean copy that Codex sessions started outside every
         Brickson checkout run for their calls into one: made again from
-        origin/main and noted, whatever adapter is installed, so it is
-        there before the adapter that uses it is; then the installed
-        adapter is asked, from a folder outside every checkout, which guard
-        such a call into this one gets."""
-        if here is None:
-            kept = outside_commit()
-            if not kept:
-                raise Stop('no clean copy of the guard kept for them yet; run status from a '
-                           'Brickson worktree')
-            return (f'their commands in a Brickson checkout run the clean copy of the guard '
-                    f'from origin/main at {kept[:12]}; not refreshed: run status from a '
-                    'Brickson worktree')
-        commit = main_commit(here)
+        origin/main in the owner's clone (guard_source), so one that went
+        is there again, and noted, whatever adapter is installed and
+        whatever folder status runs in, so it is there before the adapter
+        that uses it is; then the installed adapter is asked, from a folder
+        outside every checkout, which guard such a call into the owner's
+        clone gets, so a copy the adapter would not run is never reported
+        as working (Codex, on this pull request before it opened)."""
+        clone, commit = guard_source()
         try:
-            guard, _blobs = clean_guard(here, commit)
+            guard, _blobs = clean_guard(clone, commit)
             record_outside_guard(commit)
         except OSError as error:
             raise Stop(f'the clean copy of the guard could not be made ({error})') from error
@@ -4672,7 +4755,7 @@ def status(_args):
         adapter = codex_hook_adapter()
         place = Path(tempfile.mkdtemp(prefix='agent-bridge-outside-'))
         try:
-            said = adapter_guard(adapter, place, here)
+            said = adapter_guard(adapter, place, clone)
         except Stop:
             said = None
         finally:
@@ -4770,6 +4853,7 @@ def status(_args):
     show('codex models', codex_models_line)
     show('codex MCP servers (off in every job unless its brief names them)',
          lambda: ', '.join(codex_servers(argparse.Namespace(mcp=[]), here)) or 'none')
+    show('clean copies of the guard', guard_copies)
     show('codex guard hook', codex_guard)
     show('codex sessions started elsewhere', outside_guard)
     show('agy', lambda: version('agy'))
