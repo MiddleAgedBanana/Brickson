@@ -766,9 +766,19 @@ sys.exit(1 if 'agyerror' in mode else 3 if 'fail' in mode else 0)
 '''
 
 
+def fixture_parent():
+    """Where a test's made-up home goes: the runner's temporary folder,
+    unless that is /tmp or inside it (as on Linux, or with TMPDIR=/tmp).
+    Every Codex write job's sandbox may write in /tmp, so there the bridge
+    would rightly refuse to keep its clean copy of the guard in the home;
+    /var/tmp then, which no sandbox the bridge starts may write."""
+    temp, tmp = Path(tempfile.gettempdir()).resolve(), Path('/tmp').resolve()
+    return '/var/tmp' if temp == tmp or tmp in temp.parents else None
+
+
 class BridgeTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(dir=fixture_parent())
         base = Path(self.temp.name).resolve()
         self.home = base / 'home'
         (self.home / '.codex').mkdir(parents=True)
