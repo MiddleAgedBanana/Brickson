@@ -2031,6 +2031,37 @@ class BridgeTests(unittest.TestCase):
             bridge.os.killpg = killpg
         self.assertEqual(sent, [signal.SIGTERM])
 
+    def test_a_stopped_checks_group_is_waited_for_until_it_is_seen_gone(self):
+        # Once end_group returns, a caller takes back what the stopped check
+        # was given (a new worktree, say). After KILL it waited for the
+        # check alone, so a member of its group that KILL had not ended yet
+        # (one held inside the system) could still be using what the
+        # take-back removed (CodeRabbit, on #142). It now returns only once
+        # the group is seen gone, sends KILL again each time it sees the
+        # group left, and never asks or signals once it is seen gone. The
+        # stand-in group is left for three questions, then gone, then left
+        # again, as a number given to a new group would be.
+        import signal
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        answers, asked, sent, killpg = iter([True, True, True, False, True, True]), [], [], os.killpg
+
+        def group_left(group):
+            asked.append(group)
+            return next(answers)
+
+        bridge.group_left = group_left
+        bridge.os.killpg = lambda _group, sig: sent.append(sig)
+        try:
+            child = subprocess.Popen(['true'], start_new_session=True)
+            child.wait()
+            bridge.end_group(child)
+        finally:
+            bridge.os.killpg = killpg
+        self.assertEqual(asked, [child.pid] * 4)
+        self.assertEqual(sent, [signal.SIGKILL, signal.SIGKILL])
+
     def test_the_bridges_own_git_never_fetches_on_demand(self):
         # In a partial clone, git fetches a missing object when a command
         # needs it, and the bridge's own git (a reset or a switch as it

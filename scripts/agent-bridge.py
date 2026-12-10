@@ -1667,7 +1667,11 @@ def end_group(child, grace=0):
     number may be given to another group, so once it is seen gone it is
     never asked about or sent anything again (Codex, on #142). A helper still cleaning up after TERM when the child
     has ended gets the rest of the grace too, never KILL the moment the
-    child is reaped (CodeRabbit, on #142)."""
+    child is reaped (CodeRabbit, on #142). It returns only once the group
+    is seen gone, with no time limit: its caller then takes back what the
+    check was given (a new worktree, say), which a member KILL has not
+    ended yet (one held inside the system) could otherwise still be using
+    (CodeRabbit, on #142)."""
     gone = False  # once seen gone, never asked about or signalled again
 
     def seen_gone():
@@ -1698,6 +1702,13 @@ def end_group(child, grace=0):
             time.sleep(min(STOP_SLICE / 4, max(0, deadline - time.monotonic())))
     send(signal.SIGKILL)
     child.wait()
+    # KILL again each time the group is seen left, which reaches a member the
+    # first KILL missed and does nothing more to one it reached. On macOS a
+    # group whose members have all ended answers as left (EPERM) until
+    # launchd has reaped them, a few milliseconds (measured on the Mac).
+    while not seen_gone():
+        time.sleep(STOP_SLICE / 4)
+        send(signal.SIGKILL)
 
 
 def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None):
