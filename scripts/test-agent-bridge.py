@@ -3298,20 +3298,25 @@ class BridgeTests(unittest.TestCase):
                 for cache in caches:
                     self.assertEqual(cache.read_bytes(), b'the thread\'s own cache')
                 self.assertEqual(self.registrations(), [])
-        with self.subTest('a read job that could write'):
-            outside = Path(self.temp.name) / 'outside-unsafe-pyc'
-            outside.mkdir()
-            result = self.bridge('codex', *brief, env={'STUB_MODE': 'unsafe plantpyc',
-                                                       'STUB_PYC': 'file',
-                                                       'STUB_OUTSIDE': str(outside),
-                                                       'STUB_PYTHON': sys.executable})
-            self.assertTrue((outside / 'planted.py').exists(), result.stderr)  # it ran
-            summary = self.summary(result)
-            self.assertIn('removed', summary['guard_cache'])
-            self.assertIn('scripts/__pycache__', summary['guard_cache'])
-            for cache in caches:
-                self.assertFalse(os.path.lexists(cache.parent), cache)
-            self.assertEqual(self.registrations(), [])
+        for number, (case, args) in enumerate((('a read job that could write', ('codex', *brief)),
+                                               ('a review that could write', ('codex-review',)))):
+            with self.subTest(case):
+                for cache in caches:
+                    cache.parent.mkdir(parents=True, exist_ok=True)
+                    cache.write_bytes(b'the thread\'s own cache')
+                outside = Path(self.temp.name) / f'outside-unsafe-pyc-{number}'
+                outside.mkdir()
+                result = self.bridge(*args, env={'STUB_MODE': 'unsafe plantpyc',
+                                                 'STUB_PYC': 'file',
+                                                 'STUB_OUTSIDE': str(outside),
+                                                 'STUB_PYTHON': sys.executable})
+                self.assertTrue((outside / 'planted.py').exists(), result.stderr)  # it ran
+                summary = self.summary(result)
+                self.assertIn('removed', summary['guard_cache'])
+                self.assertIn('scripts/__pycache__', summary['guard_cache'])
+                for cache in caches:
+                    self.assertFalse(os.path.lexists(cache.parent), cache)
+                self.assertEqual(self.registrations(), [])
 
     def test_a_codex_job_needs_a_hook_that_runs_the_clean_copy(self):
         # Before a job, the bridge asks the installed adapter which guard
