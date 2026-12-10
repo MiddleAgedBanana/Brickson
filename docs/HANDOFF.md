@@ -6,25 +6,31 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-09: `main` is at `6e74340`, pull request #141,
-which records the owner's choice to remove SonarQube Cloud and Graphify
+**State as of 2026-12-09: `main` is at `331f9d7`, pull request #142,
+which closes the gaps #140 left in how the bridge stops a job
+([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)),
+merged 2026-12-09, after #141, which records the owner's choice to
+remove SonarQube Cloud and Graphify
 ([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)),
-merged 2026-12-08, after #140, rebuilding the agent bridge and proving
-it with real Codex and agy jobs
+#140, rebuilding the agent bridge and proving it with real Codex and
+agy jobs
 ([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)),
 and #139, following held-look chains through setup's later steps
 ([`log/2026-12-07-later-setup-steps.md`](log/2026-12-07-later-setup-steps.md)),
-both the same day, and #138, Dependabot's update of the dependency review
-action, on 2026-12-02.** Before those, #135 (the design review sheet's
+all three on 2026-12-08, and #138, Dependabot's update of the dependency
+review action, on 2026-12-02.** Before those, #135 (the design review sheet's
 README), #134 (`docs/DECISIONS-INDEX.md`, one line per decision), #133
 (Settings resets only after use), #120, #132, #115 and #136 (when agents
 ask each reviewer,
 [`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md))
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
-requests: #137, which marks the word being spoken in Home's message,
-and #142, which closes the gaps #140 left in how the bridge stops a job
-([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)).
+requests: #137, which marks the word being spoken in Home's message;
+#143, #144 and #145, from Codex (reviewed commits before an agent's work
+is brought in, bounded backup restores, and the push destination check);
+and #146, which runs the guard of the bridge's Codex jobs from a clean
+copy no job can write to
+([`log/2026-12-09-guard-clean-copy.md`](log/2026-12-09-guard-clean-copy.md)).
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -1392,7 +1398,11 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    date, because Mac sessions run its copy of the guard (AGENTS.md,
    *Guardrails for agents*): `git -C ~/code/brickson pull --ff-only`
    while it is on `main` with nothing uncommitted. Success: it ends
-   with "Fast-forward" or "Already up to date".
+   with "Fast-forward" or "Already up to date". And whenever
+   `scripts/agent-hooks/brickson_guard_adapter.py` changes (#146 changed
+   it), install it again as [docs/AGENT-BRIDGE.md](AGENT-BRIDGE.md),
+   "Installing the guard adapter", says: until you do, the bridge
+   refuses every Codex job and says why.
 6. You can delete the `xcode-skills` folder in `~/code/brickson`: its
    skills are installed where agents load them.
 7. The privacy check is on main (pull request #86, merged 2026-11-08),
@@ -1613,11 +1623,21 @@ switched on the same day, [`log/2026-10-30-sizes-switched-on.md`](log/2026-10-30
 App Review build (owner, 2026-10-30); the phone on its side waits until
 that build has gone to App Review. The earlier order is in
 [`log/2026-10-21-phone-layout.md`](log/2026-10-21-phone-layout.md).
-The agent bridge's next pull request takes the guard that Codex's hook
-and `status` run from a clean copy no job can write to, and refuses a
-Codex job that changes the guard's code, the owner's choice of
-2026-12-08 ([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md),
-*Follow-ups*).
+Since #146, a Codex job the bridge gives runs the guard from a clean
+copy no job can write to, and a write job that changes the guard's code,
+or any file that runs outside the sandbox, is not committed
+([`log/2026-12-09-guard-clean-copy.md`](log/2026-12-09-guard-clean-copy.md)).
+Codex jobs need the adapter from that pull request installed (step 5).
+The agent bridge's next pull request covers every Codex session started
+in a Brickson folder, and agy's hook, once #143 and #145 have merged.
+Until then, a Codex session the owner starts by hand still runs the
+guard code of the folder it was started in, and agy's hook that of
+agy's folder, so if the agent there changes that code, its later
+commands are judged by its own change (docs/DECISIONS.md, "The guard
+from a clean copy"; for an agy job the bridge puts the code back
+afterwards). After that, the stages in
+[`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one
+pull request each.
 
 ## Checks that need a real device
 
@@ -1913,19 +1933,19 @@ settings, date) and summarise it here.
   removed), however the job ended, even after a stop once agy has
   exited, and a write job
   whose commits change that code leaves the folder unclean, so the next
-  agy job is refused until a thread has dealt with them. A Codex job's
-  change to that code is neither caught nor put back: Codex's sandbox
-  keeps `.git`, `.agents` and `.codex` read-only but not `.claude/`, and
-  Codex's hook runs the guard code of the checkout a job works in outside
-  that sandbox, so a write job's edit there would run unguarded on its
-  next call and could be committed with its work (Codex's documentation;
-  not shown with a real job). The bridge itself runs that code only where
-  Codex's hook would, and in `status`, which asks the guard of the
-  checkout it is run from with no job (docs/DECISIONS.md, "The agent
-  bridge"). The owner has chosen to close this (2026-12-08): the hook
-  and `status` are to take the guard from a clean copy no job can write
-  to, and a Codex job that changes that code is to be refused, in a pull
-  request of its own (Codex's security review, on #140).
+  agy job is refused until a thread has dealt with them. Since #146, a
+  Codex job runs the guard from a clean copy of the commit it starts at,
+  kept read-only outside every checkout and registered for the job's
+  checkout, so Codex's hook runs that copy whatever the job does to the
+  checkout's own guard code (Codex's sandbox keeps `.git`, `.agents` and
+  `.codex` read-only but not `.claude/`); `status` asks the guard
+  through such a copy too. After the job the bridge puts back the
+  checkout's guard code, as it does for agy, and a job that changed it,
+  or any file that runs outside the sandbox, ends `guard-changed`, with
+  nothing of a write job committed (Codex's security review, on
+  #140; docs/DECISIONS.md, "The guard from a clean copy";
+  [record](log/2026-12-09-guard-clean-copy.md)). A Codex session started
+  by hand is not covered yet (*Next steps, in order*).
   Codex keeps a
   worktree's git folder read-only in its sandbox on purpose, so a Codex
   write job leaves its work uncommitted and the bridge commits it, in one
@@ -2012,7 +2032,7 @@ settings, date) and summarise it here.
   the private list or the config folder that holds it. A regular
   expression's `.*` counts as a glob of that folder only where the
   command runs near a config folder or reaches one
-  ([record](log/2026-12-09-guard-wrong-refusals.md)).
+  ([record](log/2026-12-09-guard-clean-copy.md)).
   The privacy check (`scripts/privacy-check.py`) runs in git's pre-push
   hook, in the guard, by hand and in CI's "Privacy check" job, which
   "Unit tests" waits for (docs/DECISIONS.md,
