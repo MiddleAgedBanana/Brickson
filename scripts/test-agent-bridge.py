@@ -8080,6 +8080,10 @@ class GuardAdapterTests(unittest.TestCase):
                 # command is refused there too, with no copy to judge it.
                 answer = self.ask(self.plain, self.checkout, command=status)
                 self.assertEqual(answer.returncode, 2, answer.stdout)
+                # A tool the guard never judges goes through, as everywhere:
+                # with no copy there is still nothing a guard would check.
+                answer = self.ask(self.plain, self.checkout, tool='update_plan')
+                self.assertEqual((answer.returncode, answer.stdout, answer.stderr), (0, '', ''))
                 if entry.is_dir():
                     entry.rmdir()
                 entry.write_bytes(kept)
