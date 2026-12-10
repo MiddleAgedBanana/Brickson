@@ -1046,12 +1046,34 @@ def sandbox_reaches_copies(policy, checkout, tmpdir):
                 where = '/tmp'
             elif kind == 'tmpdir':
                 where = tmpdir
+                if not where:
+                    found.append(f'{entry.get("access")} access to $TMPDIR, which is not set')
+                    continue
         if not where:
             found.append(f'{entry.get("access")} access to {str(place)[:80]}')
             continue
         if reaches(where, store):
             found.append(f'{entry.get("access")} access to {where}')
     return found
+
+
+# The folders every write sandbox lets commands write, whatever
+# writable_roots says, as codex-rs names them: the folder Codex runs in,
+# /tmp and $TMPDIR.
+WRITE_SANDBOX = {'kind': 'restricted', 'entries': [
+    {'path': {'type': 'special', 'value': {'kind': kind}}, 'access': 'write'}
+    for kind in ('project_roots', 'slash_tmp', 'tmpdir')]}
+
+
+def write_sandbox_reaches_copies(checkout, tmpdir):
+    """sandbox_reaches_copies for the folders a write job's sandbox will
+    write before it starts (WRITE_SANDBOX), checkout being the folder
+    Codex will run in and tmpdir the $TMPDIR it will be given: known
+    before the job, so checked before anything is made, copied or
+    registered for it (Codex, on this pull request before it opened). The
+    record check after the job stays, for settings no one can know
+    before it (codex_outcome)."""
+    return sandbox_reaches_copies(WRITE_SANDBOX, checkout, tmpdir)
 
 
 def file_identity(path):
@@ -3275,9 +3297,10 @@ def codex_subagent_records(path, thread):
 def read_codex_records(path, thread):
     """read_codex_record for a session and every subagent session it
     started, as one record: tool calls, tool groups and refusals from all
-    of them, and the model, effort, sandbox, network and approvals their
-    turns agree on; where two turns disagree, the field names every value
-    (`several (a, b)`), which no job asked for."""
+    of them, and the model, effort, sandbox, network and approvals every
+    turn of them agrees on; where two turns disagree, the first or a later
+    one, the field names every value (`several (a, b)`), which no job
+    asked for (Codex, on this pull request before it opened)."""
     children = codex_subagent_records(path, thread)
     records = [record for record in [read_codex_record(path)] + [read_codex_record(child)
                                                                  for child in children]
@@ -3285,9 +3308,10 @@ def read_codex_records(path, thread):
     if not records:
         return None
     merged = dict(records[0])
-    turns = [record for record in records if record['turn']]
+    del merged['settings']
+    turns = [turn for record in records for turn in record['settings']]
     for key in ('model', 'effort', 'sandbox', 'network', 'approval'):
-        values = list(dict.fromkeys(record[key] for record in turns))
+        values = list(dict.fromkeys(turn[key] for turn in turns))
         merged[key] = (values[0] if len(values) == 1 else None if not values
                        else f'several ({", ".join(map(str, values))})')
     merged['turn'] = bool(turns)
@@ -3303,16 +3327,17 @@ def read_codex_records(path, thread):
 
 
 def read_codex_record(path):
-    """What Codex's own record (path, from codex_record) says ran: the model, effort, sandbox and
-    approval policy of its first turn; how many tools it called, counting
-    those inside code mode's `exec`, which the --json events leave out;
-    the MCP and connector tool groups it was offered; the calls the guard
-    refused, from their outputs; its last usage limits; and, for every
-    turn, where its sandbox let commands read and write
-    (file_system_sandbox_policy, None for a turn whose record has none)."""
-    found = {'model': None, 'effort': None, 'sandbox': None, 'network': None, 'approval': None,
-             'turn': False, 'tool_calls': 0, 'tool_groups': [], 'refusals': [], 'limits': None,
-             'writes': []}
+    """What Codex's own record (path, from codex_record) says ran: for every
+    turn, its model, effort, sandbox, network and approval policy
+    (settings) and where its sandbox let commands read and write
+    (file_system_sandbox_policy, None for a turn whose record has none),
+    since a later turn can run with other settings than the first; how
+    many tools it called, counting those inside code mode's `exec`, which
+    the --json events leave out; the MCP and connector tool groups it was
+    offered; the calls the guard refused, from their outputs; and its last
+    usage limits."""
+    found = {'settings': [], 'tool_calls': 0, 'tool_groups': [], 'refusals': [],
+             'limits': None, 'writes': []}
     if path is None or not path.is_file():
         return None
     for line in read_answer(path).splitlines():
@@ -3324,17 +3349,13 @@ def read_codex_record(path):
             continue
         kind, payload = entry.get('type'), entry['payload']
         if kind == 'turn_context':
-            # Every turn's, as Codex records it (None where it does not):
-            # a later turn can run with other settings.
-            found['writes'].append(payload.get('file_system_sandbox_policy'))
-        if kind == 'turn_context' and not found['turn']:
-            found['turn'] = True
-            found['model'], found['effort'] = payload.get('model'), payload.get('effort')
             sandbox = payload.get('sandbox_policy')
-            found['sandbox'] = sandbox.get('type') if isinstance(sandbox, dict) else sandbox
-            if isinstance(sandbox, dict):
-                found['network'] = sandbox.get('network_access')
-            found['approval'] = payload.get('approval_policy')
+            found['settings'].append({
+                'model': payload.get('model'), 'effort': payload.get('effort'),
+                'sandbox': sandbox.get('type') if isinstance(sandbox, dict) else sandbox,
+                'network': sandbox.get('network_access') if isinstance(sandbox, dict) else None,
+                'approval': payload.get('approval_policy')})
+            found['writes'].append(payload.get('file_system_sandbox_policy'))
         elif kind == 'response_item':
             if payload.get('type') in ('function_call', 'custom_tool_call', 'local_shell_call'):
                 found['tool_calls'] += 1
@@ -3876,6 +3897,15 @@ def codex_job(args):
         # them (CodeRabbit, on #140's last push). A new worktree is held once
         # made.
         hold_checkout(here)
+    if args.write:
+        # Codex is given this environment's $TMPDIR (job_environment).
+        reached = write_sandbox_reaches_copies(folder if new else here, os.environ.get('TMPDIR'))
+        if reached:
+            raise Stop('Codex\'s write sandbox would let commands write where the bridge keeps '
+                       f'the clean copy of the guard ({"; ".join(reached[:4])}), which '
+                       f'{home_path(guard_home())} holds: start the bridge with $TMPDIR set to '
+                       'a folder outside it, from a checkout outside it, and hand the job off '
+                       'again')
     model, effort, servers, lowest = codex_preflight(args, here)
     kind = 'write' if args.write else 'read'
     # Until the job starts, a check that refuses it, or a step that fails,

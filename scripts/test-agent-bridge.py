@@ -528,13 +528,13 @@ if entry['tool'] == 'codex':
         os.makedirs(folder, exist_ok=True)
         sandbox = 'workspace-write' if 'unsafe' in mode else opt('--sandbox') or setting('sandbox_mode')
 
-        def where_it_writes(wide=False):
+        def where_it_writes(wide=False, write=False):
             """Where the sandbox let commands read and write, as codex-cli
             0.175.0 records it: a write sandbox writes the folder it runs
             in, /tmp and $TMPDIR, never the folders Codex protects."""
             def special(kind):
                 return {'type': 'special', 'value': {'kind': kind}}
-            access = 'write' if sandbox == 'workspace-write' else 'read'
+            access = 'write' if write or sandbox == 'workspace-write' else 'read'
             folder = opt('-C') or os.getcwd()
             entries = [{'path': special('root'), 'access': 'read'}]
             if access == 'write':
@@ -569,6 +569,19 @@ if entry['tool'] == 'codex':
         if 'laterwide' in mode:  # a later turn, run with wider settings than the first
             later = json.loads(json.dumps(lines[1]))
             later['payload']['file_system_sandbox_policy'] = where_it_writes(wide=True)
+            lines.append(later)
+        if 'laterwrite' in mode:  # a later turn whose sandbox writes the folder it runs in alone
+            later = json.loads(json.dumps(lines[1]))
+            later['payload']['sandbox_policy'] = {'type': 'workspace-write',
+                                                  'network_access': False}
+            later['payload']['file_system_sandbox_policy'] = where_it_writes(write=True)
+            lines.append(later)
+        if 'laternet' in mode or 'laterapproval' in mode:  # a later turn, looser than the first
+            later = json.loads(json.dumps(lines[1]))
+            if 'laternet' in mode:
+                later['payload']['sandbox_policy']['network_access'] = True
+            if 'laterapproval' in mode:
+                later['payload']['approval_policy'] = 'on-request'
             lines.append(later)
         if 'blocked' in mode:  # as codex-cli 0.174.0 records a refused command
             lines.append({'type': 'response_item', 'payload': {
@@ -3332,11 +3345,19 @@ class BridgeTests(unittest.TestCase):
                 for cache in caches:
                     self.assertEqual(cache.read_bytes(), b'the thread\'s own cache')
                 self.assertEqual(self.registrations(), [])
-        # A record that does not say is not taken to say read-only.
-        for number, (case, args, mode) in enumerate((
-                ('a read job that could write', ('codex', *brief), 'unsafe plantpyc'),
-                ('a review that could write', ('codex-review',), 'unsafe plantpyc'),
-                ('a read job with no record', ('codex', *brief), 'norecord plantpyc'))):
+        # A record that does not say is not taken to say read-only, and
+        # every turn counts, a subagent's too: a later turn whose sandbox
+        # writes the checkout alone, never the clean copy, makes the job
+        # unsafe and its caches go (Codex, on this pull request before it
+        # opened).
+        for number, (case, args, mode, outcome) in enumerate((
+                ('a read job that could write', ('codex', *brief), 'unsafe plantpyc', None),
+                ('a review that could write', ('codex-review',), 'unsafe plantpyc', None),
+                ('a read job with no record', ('codex', *brief), 'norecord plantpyc', None),
+                ('a read job whose later turn could write', ('codex', *brief),
+                 'laterwrite plantpyc', 'unsafe-settings'),
+                ('a review whose later turn could write', ('codex-review',),
+                 'laterwrite plantpyc', 'unsafe-settings'))):
             with self.subTest(case):
                 for cache in caches:
                     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -3349,6 +3370,10 @@ class BridgeTests(unittest.TestCase):
                                                  'STUB_PYTHON': sys.executable})
                 self.assertTrue((outside / 'planted.py').exists(), result.stderr)  # it ran
                 summary = self.summary(result)
+                if outcome:
+                    self.assertEqual(summary['outcome'], outcome, summary['status'])
+                    self.assertIn('Codex ran with sandbox several (read-only, workspace-write)',
+                                  summary['status'])
                 self.assertIn('removed', summary['guard_cache'])
                 self.assertIn('scripts/__pycache__', summary['guard_cache'])
                 for cache in caches:
@@ -3449,6 +3474,17 @@ class BridgeTests(unittest.TestCase):
         summary = self.summary(result)
         self.assertEqual(summary['outcome'], 'unsafe-settings', summary['status'])
         self.assertIn('not committed', summary['bridge_commit'])
+        # So do every turn's network and approvals (Codex, on this pull
+        # request before it opened).
+        for mode, words in (('laternet', 'network_access several (False, True)'),
+                            ('laterapproval', 'approvals several (never, on-request)')):
+            with self.subTest(mode):
+                result = self.bridge('codex', *brief, '--write', '--branch', mode,
+                                     env={'STUB_MODE': f'work {mode}'})
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'unsafe-settings', summary['status'])
+                self.assertIn(words, summary['status'])
+                self.assertIn('not committed', summary['bridge_commit'])
         result = self.bridge('codex', *brief, '--write', '--branch', 'unsaid',
                              env={'STUB_MODE': 'work nowhere'})
         summary = self.summary(result)
@@ -3456,6 +3492,40 @@ class BridgeTests(unittest.TestCase):
         self.assertIn('does not say where its sandbox let it write', summary['status'])
         result = self.bridge('codex', *brief, env={'STUB_MODE': 'nowhere'})
         self.assertEqual(self.summary(result)['outcome'], 'finished', result.stderr)
+
+    def test_a_write_job_whose_sandbox_would_reach_the_clean_copy_never_starts(self):
+        # A write sandbox lets commands write the folder Codex runs in,
+        # /tmp and $TMPDIR, whatever writable_roots says. Where one of them
+        # holds the bridge's clean copies, or $TMPDIR is not set, so that
+        # where it points is not known, the job is refused before anything
+        # is made, copied or registered for it, and a registration an
+        # earlier job left is left as it was (Codex, on this pull request
+        # before it opened). The record check after a job stays, for
+        # settings no one can know before it.
+        import hashlib
+        self.real_guard()
+        key = hashlib.sha256(os.fsencode(os.path.realpath(self.worktree))).hexdigest()
+        earlier = self.guard_store() / 'checkouts' / key
+        earlier.parent.mkdir(parents=True)
+        earlier.write_text('0' * 40 + '\n')
+        for number, (case, tmpdir, words) in enumerate((
+                ('$TMPDIR holds the clean copies', str(self.home), f'write access to {self.home}'),
+                ('$TMPDIR not set', '', 'write access to $TMPDIR, which is not set'))):
+            with self.subTest(case):
+                branch = f'reach-{number}'
+                result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch',
+                                     branch, '--worktree', str(self.worktree),
+                                     env={'TMPDIR': tmpdir, 'STUB_MODE': 'work'})
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn('Codex\'s write sandbox would let commands write where the bridge '
+                              'keeps the clean copy of the guard', result.stderr)
+                self.assertIn(words, result.stderr)
+                self.assertEqual(self.calls(), [])
+                self.assertEqual(earlier.read_text(), '0' * 40 + '\n')
+                self.assertEqual(self.registrations(), ['0' * 40])
+                self.assertFalse((self.guard_store() / 'copies').exists())
+                self.assertEqual(self.git_out(self.worktree, 'branch', '--list',
+                                              f'codex/{branch}'), b'')
 
     def test_status_checks_the_guard_through_a_clean_copy(self):
         # status asks the guard through a clean copy of HEAD's, registered
@@ -7861,9 +7931,21 @@ class GuardStoreTests(unittest.TestCase):
                     {'kind': 'restricted', 'entries': [entry]}, checkout, str(tmp))
                 self.assertEqual(bool(found), reaches, found)
         with self.subTest('$TMPDIR unknown'):
-            self.assertTrue(self.bridge.sandbox_reaches_copies(
-                {'kind': 'restricted', 'entries': [{'path': special('tmpdir'),
-                                                    'access': 'write'}]}, checkout, None))
+            for unknown in (None, ''):
+                self.assertEqual(self.bridge.sandbox_reaches_copies(
+                    {'kind': 'restricted', 'entries': [{'path': special('tmpdir'),
+                                                        'access': 'write'}]}, checkout, unknown),
+                    ['write access to $TMPDIR, which is not set'])
+        with self.subTest('before a write job'):
+            # The folders every write sandbox writes, checked before the
+            # job: the folder Codex runs in, /tmp and $TMPDIR.
+            before = self.bridge.write_sandbox_reaches_copies
+            self.assertEqual(before(checkout, str(tmp)), [])
+            self.assertEqual(before(self.base / 'home', str(tmp)),
+                             [f'write access to {self.base / "home"}'])
+            self.assertEqual(before(checkout, str(self.store.parent)),
+                             [f'write access to {self.store.parent}'])
+            self.assertEqual(before(checkout, None), ['write access to $TMPDIR, which is not set'])
         with self.subTest('no restricted list'):
             self.assertTrue(self.bridge.sandbox_reaches_copies({'kind': 'unrestricted'},
                                                                checkout, str(tmp)))
