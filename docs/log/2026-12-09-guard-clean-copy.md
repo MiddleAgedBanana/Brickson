@@ -34,10 +34,11 @@ with its work. Now (docs/DECISIONS.md, "The guard from a clean copy"):
 - **The folder Codex was started in chooses the guard.** The adapter
   chose the guard from the folder a call names, which is the folder a
   command runs in, and so the agent's choice. It now uses the folder
-  Codex was started in, where Codex runs the hook; a session started
-  outside every Brickson checkout is refused a call that runs in one.
-  This was found while building the copy, by asking the adapter
-  directly, not with a real job.
+  Codex was started in, where Codex runs the hook. This was found while
+  building the copy, by asking the adapter directly, not with a real
+  job. A session started outside every Brickson checkout has its calls
+  into one judged by a copy the bridge keeps for that (*Codex sessions
+  started outside Brickson*, below).
 - **The guard runs isolated** (`python3 -I`), for Codex and agy alike,
   so a module left beside it never loads in the standard library's
   place.
@@ -114,17 +115,44 @@ record counts, a subagent's too, not only the first, so a read job
 whose later turn could write is not taken for read-only; a write job
 whose sandbox would write where the copies are kept, or whose `$TMPDIR`
 is not set, is refused before anything is made for it; and agy's
-adapter runs isolated (`python3 -I`), in agy's hook line and when the
-bridge asks it. That last one is older than this pull request, since
-main's hook line was the same, but it is of the same kind, and the
-owner installs this pull request's adapter anyway, so the line changes
-in the same sitting. The other two go to the bridge's next pull
+adapter never loads a module from its own folder, which an agy job can
+write (below). That last one is older than this pull request, but it is
+of the same kind, and the owner installs this pull request's adapter
+anyway. The other two go to the bridge's next pull
 request: the adapter knowing a registered checkout by its registration
 as well as by its guard, and the bridge reading the hook folders
 without following a link anywhere in their path.
 
+### Codex sessions started outside Brickson
+
+This pull request first refused a call into a Brickson checkout from a
+Codex session started outside every one, since the adapter no longer
+runs the guard code of the folder a call names. The owner would then
+have had to start Codex inside the checkout to work there, a workaround
+for the bridge's sake, so that is reversed. Such a call is now judged by
+the clean copy of `origin/main`'s guard that the bridge keeps for these
+sessions, which it makes again and notes on every Codex job and every
+`status` run in a Brickson folder. `status` asks the installed adapter,
+from a folder outside every checkout, which guard such a call gets, and
+says when it is not that copy. With no copy kept (a Mac where the bridge
+has never run, or whose cache was cleared), the call is refused, and the
+refusal says to run `python3 scripts/agent-bridge.py status` in Terminal
+in any Brickson folder. The adapter only reads which copy to run and
+never makes one; docs/DECISIONS.md, "The guard from a clean copy", says
+why.
+
+This pull request also first changed agy's hook line to run the adapter
+isolated (`python3 -I`), for the third review's finding. That is
+reversed too, so nothing in agy's folder changes: the adapter takes its
+own folder off Python's search path before it imports anything, however
+its hook line runs it, and before the bridge runs agy's adapter it runs
+the same file from a folder of its own, beside a stand-in for each
+module it imports, and refuses the job while any of them loads, as it
+would from an adapter older than this pull request's.
+
 This covers the Codex jobs the bridge starts. A Codex session started
-by hand, and agy's hook, still run the guard code of their own folder:
+by hand in a Brickson folder, and agy's hook, still run the guard code
+of their own folder:
 moving them to a clean copy is the bridge's next pull request, after #143
 and #145 merge (docs/HANDOFF.md, *Next steps, in order*).
 
@@ -199,6 +227,9 @@ Nothing of either is built here.
   runs the guard isolated, and runs a registered copy first.
 - The commits after them: the bridge's side of the clean copy, the
   files that run outside the sandbox, and these documents.
+- 990f501, 1ac8ed3, b727057: Codex sessions started outside Brickson
+  run the copy the bridge keeps for them; the adapter never imports
+  from its own folder, and the bridge refuses an agy adapter that does.
 
 ## Verified
 
@@ -223,13 +254,21 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   in an error before its record is read); and the three of its third
   (a later turn that could write, for a read job and a review, and
   later turns with the network on or approvals asked for; a `$TMPDIR`
-  that holds the copies or is not set; agy's hook line without `-I`,
-  and a module beside agy's adapter).
+  that holds the copies or is not set; and a module beside agy's
+  adapter); and those for sessions started outside Brickson (their calls
+  into a checkout, into a look-alike folder and into a folder inside a
+  checkout, with the copy kept and with none, each way it can be
+  missing; the copy noted by `status` with an old adapter and a new one,
+  and by a Codex job, and kept when old copies are pruned; the adapter
+  run plainly, isolated and through a link beside modules planted in its
+  folder; an agy adapter older than the bridge; and `status` asking the
+  adapter rather than saying what it does).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 8 of 9 of the adapter's first change (the
   one left is a defence the adapter's own paths never need, since both
-  already come resolved), 4 of 4 of its second, and BREAKAGES of the
+  already come resolved), 4 of 4 of its second, ADAPTER-BREAKAGES of the
+  adapter as it now stands, and BREAKAGES of the
   bridge's side, the findings of Codex's three reviews included. Three of those first survived: each led to a new test,
   and one of the new tests found that the guard was asked through a call
   in the checkout before the look-alike question, now the other way
@@ -269,9 +308,10 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
 - A managed Codex setting outranks the bridge's switches; a sandbox one
   gives that could write the copy is found after the job, from Codex's
   record, not prevented.
-- The refusal of a session started outside every Brickson checkout was
-  shown by asking the adapter directly, not through a real Codex
-  session.
+- The copy kept for sessions started outside Brickson is one per Mac,
+  taken from `origin/main` as last fetched in whichever checkout ran the
+  bridge last, so a run from a checkout fetched longer ago moves it back
+  to an older commit; `status` names the commit it holds.
 - The guard is a guard against mistakes, not a sandbox: a program that
   changes folder itself (`os.chdir` in Python) and then globs `.*` from
   a repository was refused before only by the text check, and now is

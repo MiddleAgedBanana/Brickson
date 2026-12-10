@@ -8914,8 +8914,23 @@ can still propose such a change in words, for a thread to make.
   the hook run guard code from a folder other than the checkout's,
   outside the sandbox (found while building this, 2026-12-09, by asking
   the adapter directly; not shown with a real job). A session started
-  outside every Brickson checkout is refused a call that runs in one.
-  The adapter knows a checkout by its guard and checker; knowing a
+  outside every Brickson checkout (the home folder, a folder above
+  one) has a call that runs in one judged by the clean copy of `main`'s
+  guard that the bridge keeps for such sessions, never by code from the
+  folder the call names. The bridge notes which copy that is (a commit
+  id in its folder, `guard/outside`) each time it makes one, for a
+  Codex job or for `status`, whatever adapter is installed, so it is
+  `main`'s guard as `origin/main` was last fetched in whichever
+  checkout ran the bridge last; one run from a checkout fetched longer
+  ago moves it back to an older commit, and `status` names the commit
+  it holds. This pull request first refused those
+  calls; that is reversed, because the owner would then have had to
+  start Codex inside the checkout to work there, a workaround for the
+  bridge's sake (the owner, before this pull request opened). Such a
+  call is refused only while there is no copy to run (the bridge has
+  never run on that Mac, or its cache was cleared), and the refusal says
+  in plain words to run `python3 scripts/agent-bridge.py status` in any
+  Brickson folder. The adapter knows a checkout by its guard and checker; knowing a
   registered one by its registration as well belongs to the pull request
   for every Codex session (docs/HANDOFF.md, *Next steps, in order*;
   Codex's third review).
@@ -8923,19 +8938,33 @@ can still propose such a change in words, for a thread to make.
   guard, so a job that deletes or moves that guard cannot switch the
   guard off for its later calls. One the adapter cannot follow (a copy
   missing or incomplete, a file it cannot read) refuses every call.
+- **The adapter never makes that copy itself**; it only reads which
+  copy to run, over having the hook make one when there is none. The
+  hook runs before every command, outside every sandbox: making a copy
+  there means running git in the checkout the command names, and git
+  reads settings and objects there that a job can change, so the hook
+  would run with what the agent chose, the very thing the copy exists
+  to avoid. The bridge reads each copy back after a job and removes one
+  that changed, and a hook making copies while a job runs would be a
+  second writer racing that check. And the hook has 20 seconds of the
+  30 Codex allows, while making a copy can take longer; Codex lets a
+  command run when its hook fails, so a slow hook would let it through.
+  The record holds only a commit id, like a registration, so the
+  adapter builds nothing from what a job can write.
 - **The guard always runs isolated** (`python3 -I`), Codex's and agy's
   alike, so a module left beside it never loads in the standard
   library's place.
-- **agy's adapter runs isolated too**, in agy's hook line and when the
-  bridge asks it: it sits in agy's folder, which an agy job can write,
-  and Python loads a module from a script's own folder before the
-  standard library's. main's line was the same, but this is fixed here
-  rather than in the pull request for agy's hook: it is a gap of the
-  same kind as the guard's, the change is two characters in one line,
-  and the owner installs this pull request's adapter anyway, so the line
-  changes in the same sitting (Codex's third review). Codex's line stays
-  as it is: its folder is outside every job's sandbox, and a changed
-  line makes Codex ask the owner to trust its hook again.
+- **The adapter never imports from its own folder.** agy's copy sits in
+  agy's folder, which an agy job can write, and Python looks in a
+  script's own folder before the standard library, so the adapter takes
+  that folder off its search path before it imports anything, however
+  its hook line runs it (Codex's third review). This pull request first
+  changed agy's hook line to run the adapter isolated (`python3 -I`);
+  that is reversed: the line installed on 2026-11-08 stays as it is, so
+  nothing changes in agy's folder, and `main`'s bridge, which accepts
+  only that line, goes on running agy jobs between the adapter's
+  install and this pull request's merge (the owner, before this pull
+  request opened). Codex's line stays as it is too.
 - **The copy never changes.** Its files and folders are read-only, so
   not even Python's bytecode cache is written there; a new copy is made
   beside the others and renamed into place, one another job already
@@ -9037,9 +9066,10 @@ can still propose such a change in words, for a thread to make.
   which runs the guard code of agy's folder, moves to a clean copy in
   that pull request too (the owner's choice of 2026-12-08 named Codex's
   hook, and this one keeps to it); until then the bridge puts that code
-  back after every agy job, as before. The adapter's changes that apply to every session ship
-  now: the started-in folder chooses, a call into a checkout from
-  outside one is refused, and the guard runs isolated.
+  back after every agy job, as before. The adapter's changes that apply
+  to every session ship now: the started-in folder chooses, a call into
+  a checkout from a session started outside one runs the bridge's copy
+  of `main`'s guard, and the guard runs isolated.
 
 ## What the job-giver may grant without asking
 

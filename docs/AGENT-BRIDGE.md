@@ -21,8 +21,9 @@ python3 scripts/agent-bridge.py status
 
 Each line is checked as it prints: each agent's version, sign-in, quota
 left, the models it offers now with their efforts, Codex's MCP servers,
-each agent's guard hook, and agy's folder and project. A line that starts
-`NOT READY` says what to do. While an agy job, or another `status`,
+each agent's guard hook, the copy of the guard kept for Codex sessions
+started outside Brickson (below), and agy's folder and project. A line
+that starts `NOT READY` says what to do. While an agy job, or another `status`,
 holds agy's folder, the `agy folder` and `agy guard hook` lines say so
 instead of reading it: what a job has changed there is its own until it
 ends. (Only whether the folder is agy's clone is asked of git first; a
@@ -407,14 +408,27 @@ shasum -a 256 ~/code/brickson/scripts/agent-hooks/brickson_guard_adapter.py ~/.c
 ```
 
 Success: the three lines `shasum` prints start with the same long
-number. Once, for #146: agy's hook line gains `-I` (*Setting up the agy
-folder* gives the one command). Codex's `hooks.json` does not change,
+number. Neither hook line changes: agy's `hooks.json` stays as it is,
+and so does Codex's,
 so Codex goes on trusting the hook; the next Codex job has Codex run it once to show it does
 (*Before a job*), and if Codex ran the command instead, the owner
 trusts the hook again under `/hooks` in `codex`. `python3 scripts/agent-bridge.py status` then shows
 Codex's guard hook refusing `git add -A` "through a clean copy of the
-guard". Until the new adapter is installed, every Codex job is refused
-before it starts, saying the adapter is older than the bridge.
+guard". Until the new adapter is installed, every Codex job, and every
+agy job, is refused before it starts, saying the adapter is older than
+the bridge.
+
+**Codex started outside Brickson.** A Codex session started outside
+every Brickson folder (in the home folder, say) has its commands in a
+Brickson folder checked by the clean copy of `origin/main`'s guard the
+bridge keeps for such sessions, never by the guard code of the folder a
+command names. The bridge makes that copy again, and notes it, on every
+Codex job and every `status` run in a Brickson folder; `status` names
+the commit it was made from. On a Mac where the bridge has never run,
+or after its cache folder was cleared, such a command is refused with a
+message saying to run `python3 scripts/agent-bridge.py status` yourself
+in Terminal, in any Brickson folder (Codex running it there would be
+refused too); once that has run, the same command works.
 
 ## Setting up the agy folder
 
@@ -434,21 +448,14 @@ place of `HOME`:
 
 ```json
 {"brickson-guard": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command",
-  "command": "python3 -I 'HOME/code/brickson-agy/.agents/hooks/brickson_guard_adapter.py' --format antigravity",
+  "command": "python3 'HOME/code/brickson-agy/.agents/hooks/brickson_guard_adapter.py' --format antigravity",
   "timeout": 30}]}]}}
 ```
 
-`python3 -I` runs the adapter isolated: Python then never loads a
-module left beside it, in a folder an agy job can write, in the place
-of one of its own. A hooks.json written before this line had `-I`
-(before #146) is refused until it is changed; one command changes it,
-once, however often it runs:
-
-```sh
-command sed -i '' "s|\"python3 '|\"python3 -I '|" ~/code/brickson-agy/.agents/hooks.json
-```
-
-`status` then shows the folder clean and the hook refusing `git add -A`.
+The adapter never loads a module from its own folder, which an agy job
+can write, so this line needs nothing more; before every agy job, and
+in `status`, the bridge runs a copy of it beside a stand-in for each
+module it imports, and refuses the job while any of them loads. `status` then shows the folder clean and the hook refusing `git add -A`.
 agy's adapter must stay the same file as Codex's
 (`~/.codex/hooks/brickson_guard_adapter.py`, which the `cp` above
 copies): while they differ, or Codex's is missing, every agy job is
@@ -551,10 +558,16 @@ origin/main` after removing the job's files, and delete its
   command, with those settings. A hook that runs for some calls and not
   others would not be caught.
 - The clean copy of the guard covers Codex sessions the bridge starts.
-  A Codex session started by hand runs the guard code of the folder it
-  was started in, and agy's hook runs the guard code of agy's folder:
-  an agent there that changes that code is judged by its own change for
-  the rest of its session. For an agy job the bridge puts the code back
+  A Codex session started by hand in a Brickson folder runs the guard
+  code of that folder, and agy's hook runs the guard code of agy's
+  folder: an agent there that changes that code is judged by its own
+  change for the rest of its session. A Codex session started outside
+  every Brickson folder runs the bridge's copy of `main`'s guard for
+  its commands in one, so a branch that changes the guard is judged
+  there by `main`'s guard until it merges. There is one such copy per
+  Mac, from `origin/main` as last fetched in whichever checkout ran the
+  bridge last, so a run from a checkout fetched longer ago moves it back
+  to an older commit; `status` names the commit it holds. For an agy job the bridge puts the code back
   afterwards, and the job ends `guard-changed`. Moving both to a clean
   copy is the next pull request for the bridge (docs/HANDOFF.md, *Next
   steps, in order*).

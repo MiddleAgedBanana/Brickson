@@ -1400,10 +1400,14 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    while it is on `main` with nothing uncommitted. Success: it ends
    with "Fast-forward" or "Already up to date". And whenever
    `scripts/agent-hooks/brickson_guard_adapter.py` changes (#146 changed
-   it, and added `-I` to agy's hook line), install it again as
+   it), install it again as
    [docs/AGENT-BRIDGE.md](AGENT-BRIDGE.md), "Installing the guard
    adapter", says: until you do, the bridge refuses every Codex job, and
-   every agy job, and says why.
+   every agy job, and says why. A Codex session you start outside every
+   Brickson folder works there as before; if it ever says to run
+   `python3 scripts/agent-bridge.py status`, run that in Terminal in any
+   Brickson folder (the bridge has not yet kept a copy of the guard for
+   it).
 6. You can delete the `xcode-skills` folder in `~/code/brickson`: its
    skills are installed where agents load them.
 7. The privacy check is on main (pull request #86, merged 2026-11-08),
@@ -1634,10 +1638,11 @@ in a Brickson folder, and agy's hook, once #143 and #145 have merged;
 from Codex's third review of #146, its adapter also knows a registered
 checkout by its registration, and the bridge reads the hook folders
 without following a link anywhere in their path.
-Until then, a Codex session the owner starts by hand still runs the
-guard code of the folder it was started in, and agy's hook that of
+Until then, a Codex session the owner starts by hand in a Brickson
+folder still runs the guard code of that folder, and agy's hook that of
 agy's folder, so if the agent there changes that code, its later
-commands are judged by its own change (docs/DECISIONS.md, "The guard
+commands are judged by its own change (one started outside every
+Brickson folder runs the bridge's copy of `main`'s guard there) (docs/DECISIONS.md, "The guard
 from a clean copy"; for an agy job the bridge puts the code back
 afterwards). After that, the stages in
 [`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one
