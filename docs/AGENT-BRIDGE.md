@@ -81,17 +81,25 @@ The checks before every job:
   checkout and for one naming another folder it makes to look like a
   checkout, and asks the guard through that second call before one in
   the checkout: both must be the copy, and the other folder's code must
-  never run. After the job it puts back the checkout's guard code (after
-  a write job only: see above), removes the bytecode caches beside it,
-  checks the copy is as it was made (one that changed is removed, and
-  the job ends `guard-changed`), and removes the registration, unless
-  something the job started may still run, the guard's code could not
-  be put back, a cache could not be removed, or a registration was
-  already there when the job began. The job's `guard_registration` then
-  says why it stays, and Codex sessions there go on running a clean copy
-  until you remove it by hand once that has passed (`status` gives the
-  command). `status` registers a copy for the moment it asks and removes
-  it after; when one is left, `status` names it and leaves it.
+  never run. After a write job it puts back the checkout's guard code
+  and removes the bytecode caches beside it; a read job or a review was
+  given the checkout read-only, so the bridge leaves both as they are,
+  since a change there may be yours (it still removes the caches when
+  Codex's record does not show the read-only sandbox the job was
+  given). It then checks
+  the copy is as it was made (one that changed is removed, and the job
+  ends `guard-changed`), and removes the registration, unless something
+  the job started may still run, the guard's code could not be put
+  back, a read job or a review left a change to it for you to read, a
+  cache could not be removed, or a registration was already there when
+  the job began. The job's `guard_registration` then says why it stays,
+  and Codex sessions there go on running a clean copy until you remove
+  it by hand once that has passed (`status` gives the command). A job
+  refused before it starts because Codex's hook check may have left
+  something running keeps its registration too, and says so, with the
+  command, on its error output. `status` registers a copy for the moment
+  it asks and removes it after; when one is left, `status` names it and
+  leaves it.
 - **Codex runs the hook.** Codex runs a hook only once the owner has
   trusted it, and stops trusting it when `hooks.json` changes; `codex
   exec` then runs without the guard and says nothing. So whenever the
@@ -202,7 +210,9 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   `guard-changed`. After a write job the bridge puts the guard's code
   back as it was when the job started; after a read job or a review,
   which ran read-only, it leaves any change as it is, since it may be
-  yours.
+  yours, and Codex sessions in that checkout go on running the clean
+  copy until you have read the change and removed the registration
+  (`status` gives the command).
 - Every job then makes what it needs before its agent starts: its job
   folder, `brief.md` (not for a Codex review, which reads the diff),
   `command.json`, the agent's empty output files, the folder that keeps

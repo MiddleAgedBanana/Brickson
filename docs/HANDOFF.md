@@ -1942,8 +1942,10 @@ settings, date) and summarise it here.
   `.codex` read-only but not `.claude/`); `status` asks the guard
   through such a copy too. After a write job the bridge puts back the
   checkout's guard code, as it does for agy (after a read job or a
-  review it leaves it as it is, since a change there may be a thread's
-  own), and a job that changed it,
+  review it leaves it, and the bytecode caches beside it, as they are,
+  since a change there may be a thread's own, and that checkout keeps
+  running the copy until a thread has read the change), and a job that
+  changed it,
   or any file that runs outside the sandbox, ends `guard-changed`, with
   nothing of a write job committed (Codex's security review, on
   #140; docs/DECISIONS.md, "The guard from a clean copy";
@@ -1960,7 +1962,8 @@ settings, date) and summarise it here.
   repository-location variables; the bridge's own git and its privacy
   check also run with every git filter the settings define turned off,
   as hooks and `core.fsmonitor` already were (the settings git uses to
-  reach a remote are not turned off); and a job that leaves git
+  reach a remote are not turned off), and, since #146, with git's
+  replacement objects off; and a job that leaves git
   unreadable still ends with `summary.json` and `done`, saying what
   could not be read
   ([record](log/2026-11-12-bridge-commits-and-guard-code.md)).

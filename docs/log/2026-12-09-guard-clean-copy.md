@@ -48,13 +48,17 @@ with its work. Now (docs/DECISIONS.md, "The guard from a clean copy"):
   the checkout itself, which may hold a thread's own guard code: both
   must be the copy, and the other folder's code must never run. After a
   write job it puts back the checkout's guard code (as it already did
-  for agy); after a read job or a review it leaves a change there as it
-  is, since it may be a thread's own. It then clears the bytecode
-  caches beside that code, checks the copy is unchanged, and removes
+  for agy) and clears the bytecode caches beside it; after a read job
+  or a review it leaves both as they are, since a change there may be a
+  thread's own (it clears the caches only where Codex's record does not
+  show the read-only sandbox the job was given, and settles the
+  registration only once it has read that record). It then checks the
+  copy is unchanged, and removes
   the registration, keeping it while something the job started may
   still run, while the guard's code or a cache beside it could not be
-  put right, or when one was there before the job, whose reason the
-  job cannot tell has passed. The guard checks and Codex's hook check now run inside the
+  put right, while a change to that code a read job or a review left is
+  unread, or when one was there before the job, whose reason the job
+  cannot tell has passed. The guard checks and Codex's hook check now run inside the
   job's set-up, after the copy is registered, for every kind of Codex
   job: before, they ran the checkout's own code.
 - **Nothing that runs outside the sandbox is committed.** A Codex or agy
@@ -72,9 +76,9 @@ with its work. Now (docs/DECISIONS.md, "The guard from a clean copy"):
   `sandbox_workspace_write.writable_roots=[]`, so Codex's own settings
   cannot add folders its sandbox may write. After the job, the bridge
   reads where each turn's sandbox let commands write from Codex's
-  record: one that could write the copy's folder ends the job
-  `unsafe-settings`, and a write job whose record does not say is not
-  committed.
+  record: one that could write the copy's folder, by any spelling of
+  its name, ends the job `unsafe-settings`, and a write job whose record
+  does not say is not committed.
 - **The adapter's source is in the repository**, at
   `scripts/agent-hooks/brickson_guard_adapter.py`, first exactly as
   installed on the owner's Mac (3174159), then changed, so every change
@@ -91,6 +95,19 @@ not be removed, or when an earlier job's was there before; two jobs
 making the same copy at once could remove it under each other, and a
 copy in use for days could be pruned; and a change to a file's
 permissions alone was not seen.
+
+Its second review found six more. Five are done here: the bridge's own
+git now runs with git's replacement objects off, so the copy always
+holds what `origin/main` names; a read job or a review that leaves the
+guard's code changed keeps the copy registered until a thread has read
+the change; a job refused because Codex's hook check may have left
+something running keeps its registration, and says so with the command
+that removes it; the check of where a job's sandbox may write compares
+folders by what they are on disk as well as by name, since macOS's file
+system does not tell capitals apart; and a read job or a review leaves
+a thread's bytecode caches alone. The sixth asks how far the guard's
+narrowed refusal of `.*` (below) should go, which is the owner's to
+decide: OWNER-DECISION
 
 This covers the Codex jobs the bridge starts. A Codex session started
 by hand, and agy's hook, still run the guard code of their own folder:
@@ -181,10 +198,15 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   job could delete the checkout's guard; the ignored settings files
   (three cases), and the same files left by read jobs and reviews (four
   cases); the Codex settings file that adds a folder its sandbox may
-  write; and Codex's six findings (a read job, a review and `status` on
+  write; Codex's six findings (a read job, a review and `status` on
   a branch whose guard lets everything through; a read job's guard edit;
   a cache that stays and an earlier registration; a copy another job
-  made; a permission change).
+  made; a permission change); and the five of its second review done
+  here (a replaced object, for the guard's file and for main's commit; a
+  guard edit a read job leaves; a hook check that may still run; a
+  folder spelled with other capitals, on this Mac's own disk and with a
+  stand-in; a thread's own caches; and a read job or review that ends
+  in an error before its record is read).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 8 of 9 of the adapter's first change (the

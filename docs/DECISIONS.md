@@ -8894,7 +8894,10 @@ can still propose such a change in words, for a thread to make.
   opened). A write job's checkout is already at the latest
   `origin/main`; a read job, a review and `status` do not fetch for it,
   so they run the guard as last fetched there. A branch that fixes a
-  wrong refusal is judged by `main`'s guard until it merges.
+  wrong refusal is judged by `main`'s guard until it merges. The bridge
+  reads that commit and the guard's files with git's replacement objects
+  off, so a `git replace` in the checkout cannot put other code in their
+  place (Codex's second review, before this pull request opened).
 - **Why a registered copy.** Chose it over Codex's permission profiles,
   because a profile stops only the job's own commands from writing,
   while the hook and `status` run outside the sandbox and would still
@@ -8946,9 +8949,12 @@ can still propose such a change in words, for a thread to make.
   reads where each turn's sandbox let commands write from Codex's record:
   a turn that could write the copy's folder ends the job
   `unsafe-settings`, and a write job whose record does not say is not
-  committed. A managed Codex setting, which outranks the bridge's
-  switches, could still add a folder: that is found after the job, not
-  prevented.
+  committed. A folder reaches the copy's when it is that folder, a
+  folder inside it or one above it, by real path or by what each folder
+  is on disk, since macOS's file system does not tell capitals apart and
+  another spelling names the same folder (Codex's second review). A
+  managed Codex setting, which outranks the bridge's switches, could
+  still add a folder: that is found after the job, not prevented.
 - **Files that run outside the sandbox.** A Codex or agy job of any
   kind that changes anything in the folders that hold Claude Code's
   hooks, git's hooks, or Codex's and agy's settings for the checkout, or
@@ -8966,7 +8972,12 @@ can still propose such a change in words, for a thread to make.
   (put back, and the job ends `guard-changed`), except after a Codex
   read job or review: those ran read-only, in a thread's worktree, so a
   change there while they ran may be the thread's own, and is left as
-  it is (Codex's review, before this pull request opened). The bridge itself, the
+  it is, as are the bytecode caches beside it, which a job given the
+  checkout read-only cannot have written, unless Codex's record does
+  not show that read-only sandbox (it shows another, or says nothing);
+  the registration is settled only once the record is read, so a job
+  that ends in an error first leaves it (Codex's reviews, before this
+  pull request opened). The bridge itself, the
   adapter's source in `scripts/agent-hooks/` and the app run only after a
   person has read the change, merged it and run or installed it, so a
   job's change to them is committed for review like any other. That is
@@ -8974,13 +8985,20 @@ can still propose such a change in words, for a thread to make.
   agent's work is brought in; whichever of the two merges second says
   how they fit together.
 - **The registration is kept** when something the job started may still
-  run, when the guard's code could not be put back, or when a bytecode
+  run, when the guard's code could not be put back, when a read job or
+  a review left a change to it for a thread to read, or when a bytecode
   cache beside it could not be removed, so those sessions go on running
   the copy; and a later job there, which cannot tell whether that
   reason has passed, keeps its own in its place rather than taking it
-  away, even when it never starts. One is removed only by hand, once
+  away, even when it never starts. A job refused before it starts
+  because something its checks started may still run keeps its own as
+  well, and says so with the command to remove it where its refusal is
+  read, since it leaves no summary. One is removed only by hand, once
   its reason has passed: the job's `guard_registration` says why it
-  stays, and `status` names it with the command.
+  stays, and `status` names it with the command. This errs on the safe
+  side at a small cost: a registration is only ever left in a folder
+  where a bridge job ran, and it says why it stays and how to remove it
+  (Codex's second review, before this pull request opened).
 - **The adapter's source is in the repository**, at
   `scripts/agent-hooks/`, with its tests in CI, over keeping it only on
   the Mac (as the 2026-11-08 setup did), because a safety check that
