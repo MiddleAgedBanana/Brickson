@@ -138,6 +138,17 @@ CANARY = 'git add -A'  # a call the guard refuses everywhere, whatever the check
 # not the guard's: an adapter that cannot run the guard refuses every call.
 CANARY_RULE = 'Stage only your own changes'
 HARMLESS = 'git status'  # a call the guard lets through
+# What to do with an installed guard adapter that cannot run the clean copy.
+INSTALL_ADAPTER = ('install the adapter from scripts/agent-hooks/ (docs/AGENT-BRIDGE.md, '
+                   '"Installing the guard adapter")')
+# Files that run outside any sandbox on the owner's Mac, or decide what
+# does: the guard and anything beside it, the settings that name Claude
+# Code's hooks (the shared file, and the personal one git ignores), git's
+# hooks, and Codex's and agy's settings. A job of any kind that changes
+# one ends guard-changed, and the bridge never commits a write job's work
+# then (hook_changes, commit_work).
+HOOK_FILES = ('.claude/hooks/', '.claude/settings.json', '.claude/settings.local.json',
+              '.githooks/', '.codex/', '.agents/')
 HOOK_CHECK = 'agent-bridge hook check'  # names the bridge's check in its prompt to Codex
 HOOK_CHECK_MINUTES = 3
 CACHE = '~/.cache/brickson-agent-bridge'  # background logs and the list of jobs
@@ -603,9 +614,10 @@ def codex_guard_adapter():
     return None
 
 
-def guard_refuses(adapter, form, checkout):
+def guard_refuses(adapter, form, checkout, call_folder=None):
     """None when the guard hook's adapter, asked directly as the agent's
-    hook would ask it in checkout, refuses CANARY naming the guard's rule
+    hook would ask it in checkout (for a call there, or in call_folder),
+    refuses CANARY naming the guard's rule
     (CANARY_RULE) and lets HARMLESS through; otherwise what went wrong. An
     adapter that cannot run the guard refuses every call, so a refusal
     alone does not show the guard is running. agy 1.5.25 lets a tool run
@@ -619,7 +631,7 @@ def guard_refuses(adapter, form, checkout):
         problem as a string."""
         if form == 'codex':
             call = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
-                    'tool_input': {'command': command}, 'cwd': str(checkout),
+                    'tool_input': {'command': command}, 'cwd': str(call_folder or checkout),
                     'session_id': 'agent-bridge-guard-check'}
         else:
             call = {'toolCall': {'name': 'run_command',
@@ -871,13 +883,33 @@ def copy_holds(folder, blobs):
     return not any(os.path.lexists(folder / name) for name in GUARD_CACHES)
 
 
+def remove_copy(folder):
+    """Remove a copy of the guard's code (read-only by design: clean_guard),
+    giving the owner write access to each of its folders first, never
+    following a link."""
+    if not os.path.lexists(folder):
+        return
+    if not os.path.islink(folder) and os.path.isdir(folder):
+        for top, folders, _files in os.walk(folder):  # os.walk never follows a link here
+            os.chmod(top, 0o755)
+            for name in folders:
+                if not os.path.islink(os.path.join(top, name)):
+                    os.chmod(os.path.join(top, name), 0o755)
+        shutil.rmtree(folder)
+    else:
+        os.unlink(folder)
+
+
 def clean_guard(checkout, commit):
     """A clean copy of the guard's code as commit holds it, made once per
     commit and never changed: the copy's guard.py, and the bytes it holds
-    (GUARD_CODE: bytes), to tell after a job whether it changed. A folder
-    of that name that holds anything else is set aside and made again; a
-    new one is made beside it and renamed into place, so the adapter never
-    sees half a copy."""
+    (GUARD_CODE: bytes), to tell after a job whether it changed. Its files
+    and folders are read-only, so even Python cannot leave a bytecode cache
+    in it (the guard loads its checker through importlib). A new one is
+    made beside the others and renamed into place, so the adapter never
+    sees half a copy; a folder of that name that holds anything else is
+    removed first, and until the new one is in place a registration naming
+    it refuses every call."""
     blobs = {name: git(checkout, 'cat-file', 'blob', f'{commit}:{name}', raw=True)
              for name in GUARD_CODE}
     copies = guard_home() / 'copies'
@@ -890,20 +922,53 @@ def clean_guard(checkout, commit):
                 (new / name).parent.mkdir(parents=True, exist_ok=True)
                 (new / name).write_bytes(data)
                 (new / name).chmod(0o444)
+            for top, folders, _files in os.walk(new, topdown=False):
+                for name in folders:
+                    os.chmod(os.path.join(top, name), 0o555)
+            new.chmod(0o555)
             if os.path.lexists(final):
-                aside = Path(tempfile.mkdtemp(prefix='.old-', dir=copies))
-                os.rename(final, aside / 'copy')
-                shutil.rmtree(aside)
+                remove_copy(final)
             try:
                 os.rename(new, final)
             except OSError:  # another job made it first: used if it holds the same
                 if not copy_holds(final, blobs):
                     raise
-                shutil.rmtree(new)
+                remove_copy(new)
         except BaseException:
-            shutil.rmtree(new, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                remove_copy(new)
             raise
     return final / GUARD_CODE[0], blobs
+
+
+def registered_commits():
+    """The commits the registrations name now, whatever checkout each is for."""
+    found = set()
+    with contextlib.suppress(OSError):
+        for entry in (guard_home() / 'checkouts').iterdir():
+            data = read_regular(entry)
+            if data is not None:
+                found.add(data.decode('ascii', 'replace').strip())
+    return found
+
+
+def prune_guard_copies(days=7):
+    """Remove the copies no registration names that are older than days,
+    and folders an interrupted clean_guard left (.new-, .old-) older than a
+    day. A copy still named, or just made, is never removed. What cannot
+    be removed is left for the next job; it holds only the guard's code."""
+    now, named = time.time(), registered_commits()
+    with contextlib.suppress(OSError):
+        for entry in (guard_home() / 'copies').iterdir():
+            try:
+                age = now - entry.lstat().st_mtime
+                if entry.name.startswith('.'):
+                    if age > 86400:
+                        remove_copy(entry)
+                elif entry.name not in named and age > days * 86400:
+                    remove_copy(entry)
+            except OSError:
+                continue
 
 
 def register_guard(checkout, commit):
@@ -929,29 +994,84 @@ def unregister_guard(checkout):
         guard_registration(checkout).unlink()
 
 
-def keep_guard_code(checkout):
-    """The guard's own code in agy's folder (GUARD_CODE), each as (bytes,
-    mode), read without following a link, before an agy job."""
+def registered_commit(checkout):
+    """The commit the registration for checkout names, or None."""
+    data = read_regular(guard_registration(checkout))
+    return None if data is None else data.decode('ascii', 'replace').strip()
+
+
+def sandbox_reaches_copies(policy, checkout, tmpdir):
+    """Where Codex's record of a turn (its file_system_sandbox_policy) says
+    commands could write that reaches the bridge's clean copies of the
+    guard (guard_home()), as words; empty when none does. An entry that
+    writes (access write, or a mode this bridge does not know; read and
+    deny never) reaches them when its folder is theirs, above them or
+    inside them, by real path. The root, Codex's minimal set, a special
+    folder this bridge does not know, a $TMPDIR it was not told and an
+    entry it cannot read all count as reaching them: unknown is never
+    safe. Special folders as codex-rs's protocol names them
+    (FileSystemSpecialPath: root, minimal, project_roots, tmpdir,
+    slash_tmp, unknown)."""
+    if not isinstance(policy, dict) or policy.get('kind') != 'restricted' or \
+            not isinstance(policy.get('entries'), list):
+        return [f'a sandbox that is not a restricted list ({str(policy)[:80]})']
+    store = os.path.realpath(guard_home())
+    found = []
+    for entry in policy['entries']:
+        if not isinstance(entry, dict) or not isinstance(entry.get('path'), dict):
+            found.append(f'an entry the bridge cannot read ({str(entry)[:80]})')
+            continue
+        if entry.get('access') in ('read', 'deny', 'none'):
+            continue
+        place, where = entry['path'], None
+        if place.get('type') == 'path' and isinstance(place.get('path'), str):
+            where = place['path']
+        elif place.get('type') == 'special' and isinstance(place.get('value'), dict):
+            kind, subpath = place['value'].get('kind'), place['value'].get('subpath')
+            if kind in ('project_roots', 'current_working_directory'):
+                where = os.path.join(str(checkout), subpath) if isinstance(subpath, str) \
+                    else str(checkout)
+            elif kind == 'slash_tmp':
+                where = '/tmp'
+            elif kind == 'tmpdir':
+                where = tmpdir
+        if not where:
+            found.append(f'{entry.get("access")} access to {str(place)[:80]}')
+            continue
+        real = os.path.realpath(where)
+        if os.path.commonpath([real, store]) in (real, store):
+            found.append(f'{entry.get("access")} access to {where}')
+    return found
+
+
+def keep_guard_code(checkout, agent='agy'):
+    """The guard's own code in the job's checkout (GUARD_CODE), each as
+    (bytes, mode), read without following a link, before an agy or Codex
+    job."""
     kept = {name: read_plain(checkout, name) for name in GUARD_CODE}
     missing = [name for name, files in kept.items() if files is None]
     if missing:
         raise Stop(f'{", ".join(missing)} in {checkout} is not a plain file; the bridge keeps '
-                   'the guard\'s code before an agy job, to put it back after')
+                   f'the guard\'s code before {"an" if agent == "agy" else "a"} {agent} job, to '
+                   'put it back after')
     return kept
 
 
-def restore_guard_code(checkout, saved, start):
-    """After an agy job, however it ended, put back any of the guard's own
-    code the job changed in the working tree, without following a link,
-    and say whether the job's commits (since start) change it. The commits
-    stay for the thread to read; the folder then shows the earlier code as
-    an uncommitted change, so the next agy job is refused until a thread
-    has dealt with them. Commits that change it on the way and end with
-    the code the branch began with leave the folder clean, so they are
-    named too. A job can leave git unable to read the checkout;
-    the job then says its commits could not be checked, and still ends
-    with done. Returns summary.json's guard_code, and the job's status
-    when the guard's code was changed or could not be checked."""
+def restore_guard_code(checkout, saved, start, agent='agy'):
+    """After an agy or Codex job, however it ended, put back any of the
+    guard's own code the job changed in the working tree, without
+    following a link, and say whether the job's commits (since start)
+    change it. The commits stay for the thread to read; the folder then
+    shows the earlier code as an uncommitted change, so the next job there
+    is refused until a thread has dealt with them. Commits that change it
+    on the way and end with the code the branch began with leave the
+    folder clean, so they are named too. A job can leave git unable to
+    read the checkout; the job then says its commits could not be
+    checked, and still ends with done. Returns summary.json's guard_code,
+    the job's status when the guard's code was changed or could not be
+    checked, and whether what changed was put back. (A Codex job cannot
+    commit: its sandbox keeps git's folder read-only.)"""
+    next_job = f'the next {agent} job there'
     notes, problems, put_back = [], [], True
     changed = [name for name in GUARD_CODE if read_plain(checkout, name) != saved[name]]
     if changed:
@@ -967,8 +1087,8 @@ def restore_guard_code(checkout, saved, start):
             put_back = False
             notes.append(f'changed by the job ({names}); not put back: {error}')
             problems.append(f'changed the guard\'s code ({names}), and the bridge could not put '
-                            f'it back ({error}): agy may run a changed guard in {checkout} until '
-                            'it is restored from origin/main')
+                            f'it back ({error}): {checkout} holds a changed guard until it is '
+                            'restored from origin/main')
     listed = touched = b''
     try:
         if start:
@@ -987,7 +1107,7 @@ def restore_guard_code(checkout, saved, start):
     except Stop as error:
         notes.append(f'what the job committed could not be read ({error})')
         problems.append('the bridge could not check whether the job\'s commits change the '
-                        f'guard\'s code ({error}); read its commits before the next agy job')
+                        f'guard\'s code ({error}); read its commits before {next_job}')
     else:
         committed = sorted(os.fsdecode(name) for name in listed.split(b'\0') if name)
         if committed and put_back:
@@ -996,12 +1116,12 @@ def restore_guard_code(checkout, saved, start):
                          'earlier code')
             problems.append(f'its commits change the guard\'s code ({names}); the bridge put the '
                             f'earlier code back in the working tree, so {checkout} is not clean '
-                            'and the next agy job is refused until a thread has dealt with them')
+                            f'and {next_job} is refused until a thread has dealt with them')
         elif committed:  # never "put back" after a put-back that failed
             names = ', '.join(committed)
             notes.append(f'the job\'s commits change it ({names})')
             problems.append(f'its commits change the guard\'s code ({names}); read them before '
-                            'the next agy job')
+                            f'{next_job}')
         between = sorted({os.fsdecode(name.strip()) for name in touched.split(b'\0')}
                          .intersection(GUARD_CODE).difference(committed))
         if between:
@@ -1011,7 +1131,7 @@ def restore_guard_code(checkout, saved, start):
             problems.append(f'commits the job added change the guard\'s code ({names}), though '
                             'the branch ends with the code it began with; read them before '
                             'they are pushed')
-    return '; '.join(notes) or 'unchanged', '; '.join(problems) or None
+    return '; '.join(notes) or 'unchanged', '; '.join(problems) or None, put_back
 
 
 def remove_entry(folder, name):
@@ -2455,19 +2575,15 @@ def codex_preflight(args, checkout):
     if problem:
         raise Stop(problem)
     model, effort, levels = choose_codex_model(args)
-    if getattr(args, 'write', False):
-        # A write job's agent works only at the latest origin/main, whose
-        # settings name its servers and whose guard code its hook runs.
-        # Asking the guard, or Codex, here would run this checkout's guard
-        # code outside any sandbox, which the job never runs (Codex's
-        # security review, on #140): both are asked there alone
-        # (codex_checks_where_it_runs).
-        codex_hook_adapter()
-        return model, effort, codex_servers(args, checkout, named=False), levels[0]
-    servers = codex_servers(args, checkout)
-    codex_guard_answers(checkout)
-    codex_runs_its_hook(checkout, model, levels[0], servers)
-    return model, effort, servers, levels[0]
+    # The guard, and Codex's own hook check, are asked once the job's clean
+    # copy of the guard is registered (codex_guard_checks), never here,
+    # where they would run the checkout's own guard code outside any
+    # sandbox. A write job's agent works only at the latest origin/main,
+    # whose settings name its servers (Codex's security review, on #140):
+    # they are asked there (codex_checks_where_it_runs).
+    codex_hook_adapter()
+    write = getattr(args, 'write', False)
+    return model, effort, codex_servers(args, checkout, named=not write), levels[0]
 
 
 def codex_hook_adapter():
@@ -2483,24 +2599,253 @@ def codex_hook_adapter():
 def codex_guard_answers(checkout):
     """Stop unless Codex's guard hook is installed and the guard, asked
     directly in checkout as the hook asks it, refuses CANARY by its rule.
-    It runs checkout's guard code outside any sandbox: asked only where
-    Codex's hook would run that code anyway."""
+    Asked only once the hook is seen to run the clean copy registered for
+    checkout (codex_hook_runs_copy), never the checkout's own code."""
     problem = guard_refuses(codex_hook_adapter(), 'codex', checkout)
     if problem:
         raise Stop(f'Codex\'s guard hook: {problem}')
 
 
-def codex_checks_where_it_runs(args, checkout, model, lowest):
+def codex_checks_where_it_runs(args, checkout, model, lowest, setup):
     """The checks a write job makes in its checkout once it is at the
     latest origin/main, and nowhere before (codex_preflight): Codex reads
     that checkout's own settings, which can add servers or change how it
-    runs its hook, and its hook runs that checkout's guard code, which a
+    runs its hook, and its hook runs the guard code of that commit, which a
     kept pass of the hook check does not cover (Greptile and cubic, on
-    #140). Returns the servers."""
+    #140). Returns the servers, and codex_guard_checks's clean copy."""
     servers = codex_servers(args, checkout)
+    return servers, codex_guard_checks(setup, checkout, model, lowest, servers)
+
+
+def codex_guard_checks(setup, checkout, model, lowest, servers):
+    """Inside a Codex job's SetUp, once checkout is at the commit the job
+    starts from: register a clean copy of that commit's guard for checkout
+    and see the hook would run it (use_clean_guard), check a call naming
+    another folder runs none of that folder's code
+    (codex_hook_ignores_call_folder: before the guard is asked in
+    checkout, which may hold a thread's own guard code), ask the guard in
+    checkout, and see Codex run its hook. Returns the clean copy, for
+    end_clean_guard."""
+    clean = use_clean_guard(setup, checkout)
+    elsewhere = codex_hook_ignores_call_folder(checkout, clean['guard'])
     codex_guard_answers(checkout)
+    if elsewhere:
+        raise Stop(elsewhere)
     codex_runs_its_hook(checkout, model, lowest, servers)
-    return servers
+    return clean
+
+
+def adapter_guard(adapter, checkout, call_folder):
+    """The guard Codex's hook would run, as its adapter says
+    (--which-guard), for a call in call_folder from a Codex started in
+    checkout, or None for none; Stop when it cannot say. An adapter that
+    answers with its usage is older than the clean copy, and may run the
+    checkout's own guard, or one a call names."""
+    call = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
+            'tool_input': {'command': HARMLESS}, 'cwd': str(call_folder),
+            'session_id': 'agent-bridge-guard-check'}
+    try:
+        answer = child_run(['python3', str(adapter), '--format', 'codex', '--which-guard'],
+                           input=json.dumps(call), timeout=25, cwd=str(checkout),
+                           env=plain_environment())
+    except subprocess.TimeoutExpired:
+        raise Stop('Codex\'s guard hook took longer than 25 s to say which guard it runs')
+    except OSError as error:
+        raise Stop(f'Codex\'s guard hook could not run ({error})') from error
+    if answer.returncode == 2 and 'usage:' in answer.stderr:
+        raise Stop(f'Codex\'s guard hook adapter ({home_path(adapter)}) is older than this '
+                   'bridge: it cannot say which guard it runs, so it may not run the clean copy '
+                   f'of the guard the job needs; {INSTALL_ADAPTER}')
+    try:
+        said = json.loads(answer.stdout)['guard']
+        if said is not None and not isinstance(said, str):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        raise Stop(f'Codex\'s guard hook could not say which guard it runs (exit '
+                   f'{answer.returncode}: {first_line(answer.stderr) or "no answer"}); '
+                   f'{INSTALL_ADAPTER}')
+    return said
+
+
+def hook_runs(adapter, checkout, folder, guard, which):
+    """Stop unless Codex's guard hook, started in checkout, says it would
+    run guard (the clean copy registered there) for a call in folder."""
+    said = adapter_guard(adapter, checkout, folder)
+    if said is None or os.path.realpath(said) != os.path.realpath(guard):
+        raise Stop(f'Codex\'s guard hook would run {home_path(said) if said else "no guard"} for '
+                   f'{which} in {home_path(checkout)}, not the clean copy of the guard the bridge '
+                   f'registered there ({home_path(guard)}); {INSTALL_ADAPTER}')
+
+
+def codex_hook_runs_copy(checkout, guard):
+    """Stop unless Codex's guard hook, started in checkout, says it runs
+    guard, the clean copy registered there, for a call in checkout: asked
+    before the guard itself, so an adapter that would run the checkout's
+    own code never runs it for the bridge."""
+    hook_runs(codex_hook_adapter(), checkout, checkout, guard, 'a call')
+
+
+def codex_hook_ignores_call_folder(checkout, guard):
+    """Stop unless Codex's guard hook, started in checkout, runs guard for
+    a call naming another folder that looks like a checkout, which the
+    bridge makes for the question (an agent can make one wherever its
+    sandbox lets it write): the hook says so, and asked about CANARY there
+    it runs none of that folder's code. Returns what is wrong when it does
+    not refuse CANARY there by the guard's rule, for the caller to raise
+    once the guard has been asked in checkout, whose answer says more."""
+    adapter = codex_hook_adapter()
+    place = Path(tempfile.mkdtemp(prefix='agent-bridge-look-alike-'))
+    try:
+        lookalike, ran = place / 'checkout', place / 'ran'
+        for name in GUARD_CODE:
+            (lookalike / name).parent.mkdir(parents=True, exist_ok=True)
+            (lookalike / name).write_text(f'open({str(ran)!r}, "a").write("ran\\n")\n')
+        hook_runs(adapter, checkout, lookalike, guard, 'a call naming another folder')
+        problem = guard_refuses(adapter, 'codex', checkout, call_folder=lookalike)
+        if os.path.lexists(ran):
+            raise Stop('Codex\'s guard hook ran code from the folder a call names, outside any '
+                       f'sandbox; {INSTALL_ADAPTER}')
+        return (f'Codex\'s guard hook, asked about a call in another folder: {problem}'
+                if problem else None)
+    finally:
+        shutil.rmtree(place, ignore_errors=True)
+
+
+def use_clean_guard(setup, checkout):
+    """Before a Codex job, inside its SetUp, once checkout is at the commit
+    the job starts from (HEAD's commit, never the working tree, which may
+    hold a thread's own changes): make a clean copy of that commit's guard
+    code where no job can write (clean_guard), register it for checkout so
+    Codex's hook runs it there whatever the job does to the checkout's own
+    (taken back if the job does not start), and check the hook runs it
+    (codex_hook_runs_copy). A registration an earlier job left is replaced.
+    Returns what end_clean_guard needs: the commit, the copy's guard and
+    bytes, and the checkout's own guard code, to put back."""
+    commit = git(checkout, 'rev-parse', '--verify', 'HEAD^{commit}')
+    prune_guard_copies()
+    guard, blobs = clean_guard(checkout, commit)
+    register_guard(checkout, commit)
+    setup.made(functools.partial(unregister_guard, checkout))
+    codex_hook_runs_copy(checkout, guard)
+    return {'commit': commit, 'guard': guard, 'blobs': blobs,
+            'code': keep_guard_code(checkout, agent='Codex'), 'hooks': hook_snapshot(checkout)}
+
+
+def end_clean_guard(checkout, clean, out):
+    """After a Codex job, however it ended: put back the guard's code the
+    job changed in checkout, clear the bytecode caches beside it, check the
+    clean copy is as it was made (one that changed is removed, so no Codex
+    session runs it: a registration naming it then refuses every call),
+    and take the registration away, except when something the job started
+    may still run or the guard's code could not be put back: Codex
+    sessions there then go on running the clean copy. Returns
+    summary.json's fields and the job's problems."""
+    problems, notes, put_back = [], {'guard_copy': clean['commit']}, True
+    try:
+        notes['guard_code'], problem, put_back = restore_guard_code(
+            checkout, clean['code'], clean['commit'], agent='Codex')
+        problems.append(problem)
+    finally:
+        try:
+            notes['guard_cache'], problem = clear_guard_caches(checkout)
+            problems.append(problem)
+        finally:
+            copy = clean['guard'].parents[2]
+            if not copy_holds(copy, clean['blobs']):
+                problem = (f'the clean copy of the guard from {clean["commit"][:12]} changed '
+                           'while the job ran; the bridge removed it, so no Codex session runs '
+                           'it, and the next job makes it again')
+                try:
+                    remove_copy(copy)
+                except OSError as error:
+                    problem = (f'the clean copy of the guard from {clean["commit"][:12]} changed '
+                               f'while the job ran, and could not be removed ({error}); remove '
+                               f'{home_path(copy)} by hand before the next Codex job')
+                problems.append(problem)
+            if str(out) in MAY_STILL_RUN or not put_back:
+                notes['guard_registration'] = (
+                    f'kept registered: Codex sessions in {home_path(checkout)} go on running the '
+                    'clean copy, since ' + ('something the job started may still run'
+                                            if str(out) in MAY_STILL_RUN
+                                            else 'the guard\'s code could not be put back')
+                    + '; the next Codex job there replaces it')
+            else:
+                try:
+                    unregister_guard(checkout)
+                    notes['guard_registration'] = 'removed'
+                except OSError as error:
+                    notes['guard_registration'] = (f'could not be removed ({error}): Codex '
+                                                   'sessions there run the clean copy until the '
+                                                   'next Codex job there replaces it')
+    return notes, [('guard-changed', problem) for problem in problems if problem]
+
+
+def hook_files(names):
+    """The names among names that run outside any sandbox on the owner's
+    Mac, or decide what does (HOOK_FILES), sorted."""
+    return sorted({name for name in names if name and any(
+        name == prefix or name.startswith(prefix) for prefix in HOOK_FILES)})
+
+
+def hook_snapshot(checkout):
+    """What every file under HOOK_FILES in checkout holds, tracked, new or
+    ignored alike (git ignores some of them, so git status cannot be
+    asked): path -> digest, a link's target, or why it could not be read.
+    Read before every job and after it (hook_changes). Links are never
+    followed. The bytecode caches beside the guard (GUARD_CACHES) are left
+    out: the bridge removes them after every job (clear_guard_caches)."""
+    found = {}
+
+    def note(path):
+        name = os.path.relpath(path, checkout)
+        if any(name == cache or name.startswith(cache + os.sep) for cache in GUARD_CACHES):
+            return
+        try:
+            if os.path.islink(path):
+                found[name] = 'link to ' + os.readlink(path)
+            elif os.path.isfile(path):
+                with open(path, 'rb') as handle:
+                    found[name] = hashlib.sha256(handle.read()).hexdigest()
+            elif not os.path.isdir(path):
+                found[name] = 'not a plain file'
+        except OSError as error:
+            found[name] = f'unreadable ({error.strerror or error})'
+    for prefix in HOOK_FILES:
+        top = os.path.join(checkout, prefix.rstrip('/'))
+        if not os.path.lexists(top):
+            continue
+        note(top)
+        if prefix.endswith('/') and os.path.isdir(top) and not os.path.islink(top):
+            for folder, folders, files in os.walk(top, onerror=lambda error: found.__setitem__(
+                    os.path.relpath(error.filename or top, checkout),
+                    f'unreadable ({error.strerror or error})')):
+                for name in folders + files:
+                    note(os.path.join(folder, name))
+    return found
+
+
+def hook_changes(checkout, before, write):
+    """('guard-changed', words) when a job changed files that run outside
+    any sandbox on the owner's Mac, or decide what does (HOOK_FILES), or
+    None: from hook_snapshot before the job and now, for every kind of
+    job, and for a write job, whose checkout starts clean, from what git
+    says changed too (a file the job changed back while its commit holds
+    the change). A read job's checkout may hold a thread's own changes,
+    so git is not asked there. The bridge never commits such a change
+    (commit_work checks again, on what it would stage), and leaves what
+    the job left for a thread to read. A Stop (git could not read the
+    checkout) is the caller's."""
+    after = hook_snapshot(checkout)
+    named = set(hook_files(name for _line, path, source in changed_files(checkout)
+                           for name in (path, source))) if write else set()
+    names = sorted(named | {name for name in set(before) | set(after)
+                            if before.get(name) != after.get(name)})
+    if not names:
+        return None
+    return ('guard-changed', f'changed files that run outside any sandbox or decide what does '
+                             f'({", ".join(names[:8])}), left as the job left them for a thread '
+                             'to read before anything runs there'
+                             + ('; the bridge commits none of its work' if write else ''))
 
 
 def codex_layers(checkout):
@@ -2664,11 +3009,16 @@ def codex_runs_its_hook(checkout, model, effort, servers):
 
 def codex_switches(args, model, effort, servers):
     """Codex's settings for one job: the model and effort chosen, a write
-    sandbox whose commands cannot reach the network (Codex's own settings
-    may let them), and everything in CODEX_OFF and every MCP server the
-    brief did not name turned off."""
+    sandbox whose commands cannot reach the network and write only where
+    Codex's sandbox itself allows (the folder it runs in, /tmp and $TMPDIR),
+    whatever Codex's own settings say (they may open the network, or name
+    more folders, which would include the bridge's clean copy of the guard
+    if they named it), and everything in CODEX_OFF and every MCP server the
+    brief did not name turned off. Where the sandbox let each turn write is
+    read back from Codex's record after the job (codex_outcome)."""
     switches = ['-m', model, '-c', f'model_reasoning_effort="{effort}"',
-                '-c', 'sandbox_workspace_write.network_access=false']
+                '-c', 'sandbox_workspace_write.network_access=false',
+                '-c', 'sandbox_workspace_write.writable_roots=[]']
     for feature in CODEX_OFF:
         switches += ['--disable', feature]
     for name in servers:
@@ -2792,6 +3142,7 @@ def read_codex_records(path, thread):
     merged['tool_groups'] = list(dict.fromkeys(group for record in records
                                                for group in record['tool_groups']))
     merged['refusals'] = [refusal for record in records for refusal in record['refusals']]
+    merged['writes'] = [policy for record in records for policy in record['writes']]
     merged['limits'] = next((record['limits'] for record in reversed(records)
                              if record['limits']), None)
     merged['subagent_records'] = [home_path(child) for child in children]
@@ -2803,9 +3154,12 @@ def read_codex_record(path):
     approval policy of its first turn; how many tools it called, counting
     those inside code mode's `exec`, which the --json events leave out;
     the MCP and connector tool groups it was offered; the calls the guard
-    refused, from their outputs; and its last usage limits."""
+    refused, from their outputs; its last usage limits; and, for every
+    turn, where its sandbox let commands read and write
+    (file_system_sandbox_policy, None for a turn whose record has none)."""
     found = {'model': None, 'effort': None, 'sandbox': None, 'network': None, 'approval': None,
-             'turn': False, 'tool_calls': 0, 'tool_groups': [], 'refusals': [], 'limits': None}
+             'turn': False, 'tool_calls': 0, 'tool_groups': [], 'refusals': [], 'limits': None,
+             'writes': []}
     if path is None or not path.is_file():
         return None
     for line in read_answer(path).splitlines():
@@ -2816,6 +3170,10 @@ def read_codex_record(path):
         if not isinstance(entry, dict) or not isinstance(entry.get('payload'), dict):
             continue
         kind, payload = entry.get('type'), entry['payload']
+        if kind == 'turn_context':
+            # Every turn's, as Codex records it (None where it does not):
+            # a later turn can run with other settings.
+            found['writes'].append(payload.get('file_system_sandbox_policy'))
         if kind == 'turn_context' and not found['turn']:
             found['turn'] = True
             found['model'], found['effort'] = payload.get('model'), payload.get('effort')
@@ -2860,7 +3218,8 @@ def limits_shown(limits):
     return shown
 
 
-def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, refusals, code):
+def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, refusals, code,
+                  checkout):
     """summary.json's fields from Codex's own records, and the problems
     they show, as (outcome, words) pairs. A run that did not exit 0 is
     already a problem (finish), so a missing answer or record is not
@@ -2897,6 +3256,22 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
             problems.append(('unsafe-settings', 'Codex\'s write sandbox let commands reach the '
                                                 'network (its record says network_access '
                                                 f'{record["network"]})'))
+        # Where each turn's sandbox let commands write, from every record:
+        # never where the bridge keeps the clean copy of the guard. Found
+        # after the job; the copy itself is read back (end_clean_guard).
+        reached = list(dict.fromkeys(
+            words for policy in record['writes'] if policy is not None
+            for words in sandbox_reaches_copies(policy, checkout, os.environ.get('TMPDIR'))))
+        if reached:
+            problems.append(('unsafe-settings', 'Codex\'s sandbox let commands write where the '
+                                                'bridge keeps the clean copy of the guard ('
+                                                + '; '.join(reached[:4]) + ')'))
+        elif sandbox == 'workspace-write' and (None in record['writes']
+                                               or not record['writes']):
+            problems.append(('not-committed', 'Codex\'s record does not say where its sandbox '
+                                              'let it write, so that it could not reach the '
+                                              'bridge\'s clean copy of the guard is not '
+                                              'confirmed'))
         allowed = {f'mcp__{name}' for name in args.mcp}
         extra_groups = [name for name in record['tool_groups'] if name not in allowed]
         if extra_groups:
@@ -3006,6 +3381,11 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
         return f'not committed: {reason}', f'finished, but its work is not committed: {reason}'
     if not names:
         return 'nothing to commit', None
+    hooks = hook_files(names)
+    if hooks:  # never committed, whatever was read before (hook_changes)
+        reason = (f'it changed files that run outside any sandbox or decide what does '
+                  f'({", ".join(hooks[:8])})')
+        return f'not committed: {reason}', f'finished, but its work is not committed: {reason}'
 
     added = False  # whether the bridge has begun to stage the job's files
 
@@ -3155,7 +3535,7 @@ def held_work(problems, confirmed):
             'is, uncommitted, for a thread to read') if held else None
 
 
-def codex_results(args, out, model, effort, sandbox, final, code):
+def codex_results(args, out, model, effort, sandbox, final, code, checkout):
     """Codex's run read back: its --json events, its own record of the
     session, and the guard's refusals, as summary.json's fields and the
     job's problems."""
@@ -3170,7 +3550,7 @@ def codex_results(args, out, model, effort, sandbox, final, code):
         line.strip() for line in read_answer(out / 'stderr.txt').splitlines()
         if 'error=Command blocked by PreToolUse hook' in line))
     extra, problems = codex_outcome(args, model, effort, sandbox, stream, record, path, final,
-                                    refusals, code)
+                                    refusals, code, checkout)
     extra['refusals'] = refusals
     return extra, problems + [left_running(out)]
 
@@ -3181,8 +3561,9 @@ def codex_review(args):
     # Held before anything runs in it, so a review refused as busy runs
     # nothing there (codex_job).
     hold_checkout(checkout)
-    model, effort, servers, _lowest = codex_preflight(args, checkout)
+    model, effort, servers, lowest = codex_preflight(args, checkout)
     with SetUp() as setup:
+        clean = codex_guard_checks(setup, checkout, model, lowest, servers)
         out = make_job_folder(checkout, 'codex', 'review')
         setup.made(functools.partial(drop_job_folder, out))
         answer = answer_folder(checkout)
@@ -3201,13 +3582,18 @@ def codex_review(args):
         result = run(command, checkout, out, args.timeout)
         final = read_answer(answer / 'result.md')
         write_in(out, 'result.md', final)
-    finally:
-        shutil.rmtree(answer, ignore_errors=True)
+    finally:  # an error in reading Codex's answer never skips these
+        try:
+            shutil.rmtree(answer, ignore_errors=True)
+        finally:
+            guard_notes, guard_problems = end_clean_guard(checkout, clean, out)
     # A Codex that never started left nothing to read (run()).
-    extra, problems = (codex_results(args, out, model, effort, 'read-only', final, result[0])
-                       if result[2] != 'not-started' else ({}, []))
+    extra, problems = (codex_results(args, out, model, effort, 'read-only', final, result[0],
+                                     checkout) if result[2] != 'not-started' else ({}, []))
+    problems.append(hook_changes(checkout, clean['hooks'], False))
     return out, finish(out, checkout, before, result,
-                       {'agent': 'codex', 'kind': 'review', 'read_only': True, **extra}, problems)
+                       {'agent': 'codex', 'kind': 'review', 'read_only': True, **extra,
+                        **guard_notes}, problems + guard_problems)
 
 
 def undo_new_worktree(here, folder):
@@ -3375,7 +3761,9 @@ def codex_job(args):
             # The job's branch starts from the latest origin/main, whose
             # Codex settings and guard code can differ from those checked
             # before it.
-            servers = codex_checks_where_it_runs(args, checkout, model, lowest)
+            servers, clean = codex_checks_where_it_runs(args, checkout, model, lowest, setup)
+        else:
+            clean = codex_guard_checks(setup, checkout, model, lowest, servers)
         out = make_job_folder(checkout, 'codex', kind)
         setup.made(functools.partial(drop_job_folder, out))
         try:  # kept now, to tell whether it changes while the job runs
@@ -3402,13 +3790,22 @@ def codex_job(args):
         result = run(command, checkout, out, args.timeout)
         final = read_answer(answer / 'result.md')
         write_in(out, 'result.md', final)
-    finally:
-        shutil.rmtree(answer, ignore_errors=True)
+    finally:  # an error in reading Codex's answer never skips these
+        try:
+            shutil.rmtree(answer, ignore_errors=True)
+        finally:
+            guard_notes, guard_problems = end_clean_guard(checkout, clean, out)
     started = result[2] != 'not-started'  # one that never started left nothing to read
-    extra, problems = (codex_results(args, out, model, effort, sandbox, final, result[0])
-                       if started else ({}, []))
+    extra, problems = (codex_results(args, out, model, effort, sandbox, final, result[0],
+                                     checkout) if started else ({}, []))
     extra = {'agent': 'codex', 'kind': kind,
-             'read_only': not args.write, **extra}
+             'read_only': not args.write, **extra, **guard_notes}
+    problems += guard_problems
+    try:
+        problems.append(hook_changes(checkout, clean['hooks'], args.write))
+    except Stop as error:
+        problems.append(('unreadable', f'the bridge could not read what the job changed '
+                                       f'({error})'))
     if args.write:  # before finish(), so the summary reads the commit
         held = (held_work(problems, confirmed=extra.get('sandbox_ran') is not None) if started
                 else 'not committed: Codex never started')
@@ -3780,6 +4177,7 @@ def agy_job(args):
     _cache, cache_problem = clear_guard_caches(checkout)
     if cache_problem:
         raise Stop(cache_problem)
+    hooks = hook_snapshot(checkout)
     # Asked directly, the guard runs the folder's code outside agy's
     # sandbox: only now is that code main's, with no cache an earlier job
     # left beside it (Codex's review of this change).
@@ -3826,7 +4224,8 @@ def agy_job(args):
             guard_hook, guard_problem = restore_agy_guard(checkout, guard)
         finally:
             try:
-                guard_code, code_problem = restore_guard_code(checkout, code, before['head'])
+                guard_code, code_problem, _put_back = restore_guard_code(checkout, code,
+                                                                         before['head'])
             finally:
                 guard_cache, cache_problem = clear_guard_caches(checkout)
     started = result[2] != 'not-started'  # one that never started left nothing to read
@@ -3848,6 +4247,11 @@ def agy_job(args):
     except Stop as error:
         extra['project'] = None
         problems.append(('unsafe-settings', str(error)))
+    try:
+        problems.append(hook_changes(checkout, hooks, args.write))
+    except Stop as error:
+        problems.append(('unreadable', f'the bridge could not read what the job changed '
+                                       f'({error})'))
     if args.write:
         # The bridge commits what agy left, then checks every commit on
         # the branch, agy's own included. Only when agy's transcript was
@@ -3924,17 +4328,46 @@ def status(_args):
             raise Stop('not in ~/.codex/hooks.json')
         if here is None:
             return f'{home_path(adapter)} (canary not run: run status from a Brickson worktree)'
-        problem = guard_refuses(adapter, 'codex', here)
-        if problem:
-            raise Stop(problem)
+        # Held, not waited for: a job that holds the checkout has its own
+        # clean copy registered there, which status must not take away.
+        try:
+            hold_checkout(here)
+        except Busy:
+            return ('not checked now: a bridge job is using this checkout; the next job checks '
+                    'it before it starts')
+        left = registered_commit(here)
+        if left:
+            return (f'{home_path(adapter)}; an earlier job left Codex here running the clean copy '
+                    f'of the guard from {left[:12]} (it may have left something running, or could '
+                    'not put the guard\'s code back: its summary says which); it goes when the '
+                    'next Codex job here ends, or remove it by hand (`rm '
+                    f'{home_path(guard_registration(here))}`) once nothing that job started still '
+                    'runs and the guard\'s code here is as origin/main has it')
+        # The guard is asked through a clean copy of HEAD's, registered for
+        # the moment it is asked: never the checkout's own guard code,
+        # which a job may have changed, run outside any sandbox.
+        commit = git(here, 'rev-parse', '--verify', 'HEAD^{commit}')
+        try:
+            guard, _blobs = clean_guard(here, commit)
+            register_guard(here, commit)
+        except OSError as error:
+            raise Stop(f'the clean copy of the guard could not be made ({error})') from error
+        try:
+            codex_hook_runs_copy(here, guard)
+            elsewhere = codex_hook_ignores_call_folder(here, guard)
+            problem = guard_refuses(adapter, 'codex', here) or elsewhere
+            if problem:
+                raise Stop(problem)
+        finally:
+            unregister_guard(here)
+        asked = (f'{home_path(adapter)}; refuses `{CANARY}` when asked, through a clean copy of '
+                 f'the guard from {commit[:12]}')
         seen = codex_hook_seen()
         if seen and seen.get('settings') == codex_hook_settings(here):
-            return (f'{home_path(adapter)}; refuses `{CANARY}` when asked; Codex was seen '
-                    f'refusing it {seen.get("checked")}, with its hook settings as they are now '
-                    'in this checkout')
-        return (f'{home_path(adapter)}; refuses `{CANARY}` when asked; Codex\'s hook settings '
-                'here changed since Codex was last seen refusing it, or it never was: the next '
-                'Codex job checks first, with one small model call')
+            return (f'{asked}; Codex was seen refusing it {seen.get("checked")}, with its hook '
+                    'settings as they are now in this checkout')
+        return (f'{asked}; Codex\'s hook settings here changed since Codex was last seen refusing '
+                'it, or it never was: the next Codex job checks first, with one small model call')
 
     def agy_quota():
         lines = []

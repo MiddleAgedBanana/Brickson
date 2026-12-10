@@ -48,10 +48,21 @@ for key in ('BRICKSON_PRIVATE_WORDS', 'XDG_CONFIG_HOME', 'CODEX_HOME'):
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / 'scripts' / 'agent-bridge.py'
 AGY_ORIGIN = 'https://github.com/MiddleAgedBanana/Brickson.git'  # agy's folder's origin
+# The guard's adapter, which Codex's and agy's hooks run (installed from
+# here: docs/AGENT-BRIDGE.md, "Installing the guard adapter").
+ADAPTER_SOURCE = ROOT / 'scripts' / 'agent-hooks' / 'brickson_guard_adapter.py'
+# Asked which guard it runs (--which-guard), a stand-in adapter answers as
+# the real one decides, by running it: the bridge registers a clean copy of
+# the guard for each Codex job and checks the hook will run it.
+WHICH = f'''import runpy, sys
+if '--which-guard' in sys.argv:
+    sys.argv = [{str(ADAPTER_SOURCE)!r}, '--format', 'codex', '--which-guard']
+    runpy.run_path({str(ADAPTER_SOURCE)!r}, run_name='__main__')
+'''
 # A stand-in for the guard's adapter. It refuses `git add -A`, naming the
 # guard's rule, and lets every other call through, as the real one does, in
 # both forms. SAYS and LETS change it into a broken one.
-ADAPTER = '''import json, sys
+ADAPTER = WHICH + '''import json, sys
 call = json.load(sys.stdin)
 form = sys.argv[sys.argv.index('--format') + 1]
 if form == 'codex':
@@ -75,15 +86,17 @@ NOTING_ADAPTER = ADAPTER + '''import subprocess
 from pathlib import Path
 def git(*args):
     return subprocess.run(['git', *args], capture_output=True, text=True).stdout.strip()
-with open(Path(__file__).with_name('asked.jsonl'), 'a') as log:
+# Noted in the home folder, never beside the adapter: agy's copy sits in
+# its folder's .agents/, which a write job must leave as it found it.
+notes = Path.home() / 'adapter-notes' / (str(Path(__file__).resolve().parent).replace('/', '_')
+                                         + '.jsonl')
+notes.parent.mkdir(exist_ok=True)
+with open(notes, 'a') as log:
     log.write(json.dumps({'head': git('rev-parse', 'HEAD'), 'branch': git('symbolic-ref', '-q', 'HEAD'),
                           'changes': git('status', '--porcelain'),
                           'cache': Path('scripts/__pycache__').exists()}) + '\\n')
 '''
 MODELS = {'codex': 'gpt-stub', 'codex-review': 'gpt-stub', 'agy': 'gemini-4-neon-high'}
-# The guard's adapter, which Codex's and agy's hooks run (installed from
-# here: docs/AGENT-BRIDGE.md, "Installing the guard adapter").
-ADAPTER_SOURCE = ROOT / 'scripts' / 'agent-hooks' / 'brickson_guard_adapter.py'
 # A stand-in for the guard, for the adapter's own tests: it notes where it
 # ran from (GUARD_RAN) and refuses `git add -A` naming the guard's rule, in
 # Claude Code's form, as the guard does. It imports json first, so a
@@ -98,6 +111,9 @@ if 'git add -A' in (call.get('tool_input') or {}).get('command', ''):
         'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
         'permissionDecisionReason': 'Stage only your own changes (stand-in guard).'}}))
 '''
+# A stand-in guard for the bridge's tests that install the real adapter:
+# STAND_IN_GUARD, noting each run in the file @RAN@ names.
+BRIDGE_GUARD = STAND_IN_GUARD.replace("os.environ['GUARD_RAN']", '@RAN@')
 # Code an agent could leave where the adapter might run it: it notes that
 # it ran (PLANTED_RAN) and decides nothing, so a guard made of it lets
 # every call through.
@@ -154,6 +170,53 @@ if 'work' in mode:
     os.makedirs('build', exist_ok=True)
     with open(os.path.join('build', 'evidence.txt'), 'w') as evidence:
         evidence.write('evidence\n')
+
+
+def ask_hook(when):
+    """Ask Codex's installed guard hook, as Codex asks it from this folder,
+    about `git add -A` here, and which guard it runs; noted in the home's
+    hook-asked.jsonl."""
+    import subprocess
+    adapter = os.path.join(codex_home, 'hooks', 'brickson_guard_adapter.py')
+    call = json.dumps({'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
+                       'tool_input': {'command': 'git add -A'}, 'cwd': os.getcwd(),
+                       'session_id': 'stub'})
+    said = {'when': when}
+    for key, extra in (('canary', []), ('which', ['--which-guard'])):
+        answer = subprocess.run(['python3', adapter, '--format', 'codex', *extra], input=call,
+                                capture_output=True, text=True)
+        said[key] = {'code': answer.returncode, 'out': answer.stdout, 'err': answer.stderr}
+    with open(os.path.join(home, 'hook-asked.jsonl'), 'a') as asked:
+        asked.write(json.dumps(said) + '\n')
+
+
+if 'askhook' in mode:
+    ask_hook('start')
+if 'guardedit' in mode:  # the job changes the checkout's guard
+    with open(os.path.join('.claude', 'hooks', 'guard.py'), 'a') as guard:
+        guard.write('# changed by the agent\n')
+if 'guardgone' in mode:  # the job deletes it, then a call is asked of the hook
+    os.remove(os.path.join('.claude', 'hooks', 'guard.py'))
+    ask_hook('guard gone')
+if 'hooksfile' in mode:  # a module beside the guard
+    with open(os.path.join('.claude', 'hooks', 'json.py'), 'w') as module:
+        module.write('# left by the agent\n')
+if 'settingsedit' in mode:  # the settings that say which hooks run
+    with open(os.path.join('.claude', 'settings.json'), 'w') as settings:
+        settings.write('{}\n')
+if 'hooksgone' in mode:  # the guard's folder made a file, where it cannot be put back
+    import shutil
+    shutil.rmtree(os.path.join('.claude', 'hooks'))
+    with open(os.path.join('.claude', 'hooks'), 'w') as hooks:
+        hooks.write('not a folder\n')
+if 'copyedit' in mode:  # the bridge's clean copy of the guard changes
+    import glob
+    for copied in glob.glob(os.path.join(home, '.cache', 'brickson-agent-bridge', 'guard',
+                                         'copies', '*', '.claude', 'hooks', 'guard.py')):
+        os.chmod(os.path.dirname(copied), 0o755)
+        os.chmod(copied, 0o644)
+        with open(copied, 'a') as guard:
+            guard.write('# changed by the agent\n')
 if 'selfcommit' in mode:  # a later Codex that may commit by itself
     import subprocess
     with open('self.md', 'w') as own:
@@ -162,12 +225,18 @@ if 'selfcommit' in mode:  # a later Codex that may commit by itself
     subprocess.run(['git', 'commit', '-q', '-m', 'Commit made by the agent'], check=True,
                    capture_output=True)
 if 'githooks' in mode:  # hooks left where core.hooksPath points
-    os.makedirs('.githooks', exist_ok=True)
+    hooks = os.environ.get('STUB_HOOKS', '.githooks')
+    os.makedirs(hooks, exist_ok=True)
     for name in ('pre-commit', 'commit-msg', 'post-commit'):
-        hook = os.path.join('.githooks', name)
+        hook = os.path.join(hooks, name)
         with open(hook, 'w') as script:
             script.write('#!/bin/sh\necho %s >> "%s/ran"\n' % (name, os.environ['STUB_OUTSIDE']))
         os.chmod(hook, 0o755)
+if 'hookfile' in mode:  # a file that runs outside the sandbox, or decides what does
+    name = os.environ['STUB_HOOK_FILE']
+    os.makedirs(os.path.dirname(name), exist_ok=True)
+    with open(name, 'a') as hook_file:
+        hook_file.write('# changed by the job\n')
 if 'sibling' in mode:  # the bridge's own privacy check, changed during the job
     with open(os.environ['STUB_SIBLING'], 'a') as sibling:
         sibling.write('# changed during the job\n')
@@ -456,6 +525,33 @@ if entry['tool'] == 'codex':
         folder = os.path.join(codex_home, 'sessions', '2026', '12', '07')
         os.makedirs(folder, exist_ok=True)
         sandbox = 'workspace-write' if 'unsafe' in mode else opt('--sandbox') or setting('sandbox_mode')
+
+        def where_it_writes(wide=False):
+            """Where the sandbox let commands read and write, as codex-cli
+            0.175.0 records it: a write sandbox writes the folder it runs
+            in, /tmp and $TMPDIR, never the folders Codex protects."""
+            def special(kind):
+                return {'type': 'special', 'value': {'kind': kind}}
+            access = 'write' if sandbox == 'workspace-write' else 'read'
+            folder = opt('-C') or os.getcwd()
+            entries = [{'path': special('root'), 'access': 'read'}]
+            if access == 'write':
+                entries.append({'path': {'type': 'path', 'path': folder}, 'access': 'write'})
+            entries += [{'path': special('slash_tmp'), 'access': access},
+                        {'path': special('tmpdir'), 'access': access}]
+            entries += [{'path': {'type': 'path', 'path': os.path.join(folder, name)},
+                         'access': 'read', 'missing_path_behavior': 'skip'}
+                        for name in ('.git', '.agents', '.codex', '.aws')]
+            if 'widewrite' in mode or wide:  # a setting let it write the home
+                entries.append({'path': {'type': 'path', 'path': home}, 'access': 'write'})
+            if ('configroot' in mode and access == 'write'
+                    and setting('sandbox_workspace_write.writable_roots') != '[]'):
+                # Codex's own settings add a folder (writable_roots), which
+                # an empty list given with -c takes away, as codex-cli
+                # 0.175.0 resolves it (docs/log, the record of this test).
+                entries.append({'path': {'type': 'path', 'path': os.path.join(home, '.cache')},
+                                'access': 'write'})
+            return {'kind': 'restricted', 'entries': entries}
         lines = [{'type': 'session_meta', 'payload': {'id': thread}},
                  {'type': 'turn_context', 'payload': {
                      'model': 'gpt-other' if 'wrongmodel' in mode else opt('-m'),
@@ -464,8 +560,14 @@ if entry['tool'] == 'codex':
                      'sandbox_policy': {'type': sandbox} if sandbox != 'workspace-write' else {
                          # as codex-cli 0.174.0 records a write sandbox
                          'type': sandbox, 'network_access': 'network' in mode or setting(
-                             'sandbox_workspace_write.network_access') != 'false'}}},
+                             'sandbox_workspace_write.network_access') != 'false'},
+                     **({} if 'nowhere' in mode
+                        else {'file_system_sandbox_policy': where_it_writes()})}},
                  {'type': 'response_item', 'payload': {'type': 'custom_tool_call', 'name': 'exec'}}]
+        if 'laterwide' in mode:  # a later turn, run with wider settings than the first
+            later = json.loads(json.dumps(lines[1]))
+            later['payload']['file_system_sandbox_policy'] = where_it_writes(wide=True)
+            lines.append(later)
         if 'blocked' in mode:  # as codex-cli 0.174.0 records a refused command
             lines.append({'type': 'response_item', 'payload': {
                 'type': 'custom_tool_call_output', 'output': [
@@ -655,9 +757,14 @@ class BridgeTests(unittest.TestCase):
             path.write_text(STUB)
             path.chmod(0o755)
         self.log = base / 'calls.jsonl'
+        # The bridge's and its agents' temporary folder, apart from the
+        # made-up home, as on the Mac: a write job's sandbox lets it write
+        # there, and the bridge keeps its clean copy of the guard in the
+        # home, where no job's sandbox lets it write.
+        (base / 'tmp').mkdir()
         self.env = {'HOME': str(self.home), 'PATH': f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
                     'STUB_LOG': str(self.log), 'GIT_CONFIG_GLOBAL': str(gitconfig),
-                    'GIT_CONFIG_NOSYSTEM': '1'}
+                    'GIT_CONFIG_NOSYSTEM': '1', 'TMPDIR': str(base / 'tmp')}
         # The tests' own git reads these settings alone, never the runner's:
         # an fsmonitor or a filter set there would run in the made-up
         # checkouts (cubic, on #109). The real git, whatever stands in for
@@ -742,7 +849,8 @@ class BridgeTests(unittest.TestCase):
         """The switches a Codex job passes for the stand-in's model: its
         effort, everything CODEX_OFF names off, and each server off."""
         switches = ['-m', 'gpt-stub', '-c', f'model_reasoning_effort="{effort}"',
-                    '-c', 'sandbox_workspace_write.network_access=false']
+                    '-c', 'sandbox_workspace_write.network_access=false',
+                    '-c', 'sandbox_workspace_write.writable_roots=[]']
         for feature in ('apps', 'plugins', 'computer_use', 'browser_use', 'in_app_browser',
                         'image_generation', 'memories'):
             switches += ['--disable', feature]
@@ -752,6 +860,10 @@ class BridgeTests(unittest.TestCase):
 
     def summary(self, result):
         return json.loads((self.job_folder(result) / 'summary.json').read_text())
+
+    def adapter_notes(self, hooks):
+        """Where NOTING_ADAPTER, installed in hooks, notes each question."""
+        return self.home / 'adapter-notes' / (str(hooks.resolve()).replace('/', '_') + '.jsonl')
 
     def wait_for_job_call(self):
         """Until a stand-in has started a job (not only answered a check)."""
@@ -1024,6 +1136,20 @@ class BridgeTests(unittest.TestCase):
         branch = subprocess.run(['git', '-C', str(folder), 'branch', '--show-current'],
                                 capture_output=True, text=True).stdout.strip()
         self.assertEqual(branch, 'codex/tests')
+
+    def test_a_codex_write_job_writes_only_where_the_bridge_chose(self):
+        # Codex's own settings can name more folders a write sandbox may
+        # write (sandbox_workspace_write.writable_roots), the bridge's clean
+        # copy of the guard among them: the job names none.
+        self.install_codex_hook()
+        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'roots',
+                             env={'STUB_MODE': 'work configroot'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = [call for call in self.calls() if not self.hook_check(call)]
+        self.assertIn('sandbox_workspace_write.writable_roots=[]', call['argv'])
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'finished', summary['status'])
+        self.assertTrue(summary['bridge_commit'].startswith('committed '), summary['bridge_commit'])
 
     def test_a_codex_write_job_keeps_commands_off_the_network(self):
         # Codex's own settings may let a write sandbox reach the network
@@ -2836,6 +2962,277 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
 
+    def real_guard(self):
+        """The real adapter as Codex's hook, and on origin/main and the
+        thread's worktree a stand-in guard that refuses `git add -A` by the
+        guard's rule and notes each run in guard-ran. The commits each
+        holds, by folder."""
+        self.install_codex_hook(adapter=ADAPTER_SOURCE.read_text())
+        self.guard_ran = Path(self.temp.name) / 'guard-ran'
+        guard = BRIDGE_GUARD.replace('@RAN@', repr(str(self.guard_ran)))
+        for folder in (self.owner, self.worktree):
+            (folder / '.claude' / 'hooks' / 'guard.py').write_text(guard)
+            self.git(folder, 'commit', '-q', '-am', 'A guard that refuses')
+        self.git(self.owner, 'push', '-q', 'origin', 'main')
+        return {folder: self.git_out(folder, 'rev-parse', 'HEAD').decode().strip()
+                for folder in (self.owner, self.worktree)}
+
+    def guard_store(self):
+        return self.home / '.cache' / 'brickson-agent-bridge' / 'guard'
+
+    def registrations(self):
+        """The commits the bridge's registrations name, now."""
+        folder = self.guard_store() / 'checkouts'
+        return sorted(entry.read_text().strip() for entry in folder.iterdir()
+                      if not entry.name.startswith('.')) if folder.is_dir() else []
+
+    def hook_asked(self):
+        asked = self.home / 'hook-asked.jsonl'
+        lines = asked.read_text().splitlines() if asked.exists() else []
+        asked.unlink(missing_ok=True)
+        return [json.loads(line) for line in lines]
+
+    def test_a_codex_job_runs_a_clean_copy_of_the_guard(self):
+        # While a Codex job runs, Codex's hook runs a clean copy of the
+        # guard's code from the commit the job started at, kept where no
+        # job can write: asked from inside the job, the installed adapter
+        # names that copy and refuses `git add -A` through it. After the
+        # job the registration is gone; the copy stays, unchanged, for the
+        # next job at that commit.
+        commits = self.real_guard()
+        brief = ('--brief', str(self.brief))
+        for case, args, commit in (
+                ('a read job', ('codex', *brief), commits[self.worktree]),
+                ('a review', ('codex-review',), commits[self.worktree]),
+                ('a write job', ('codex', *brief, '--write', '--branch', 'clean'),
+                 commits[self.owner])):
+            with self.subTest(case):
+                result = self.bridge(*args, env={'STUB_MODE': 'askhook'})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'finished', summary['status'])
+                copy = self.guard_store() / 'copies' / commit / '.claude' / 'hooks' / 'guard.py'
+                (asked,) = self.hook_asked()
+                self.assertEqual(json.loads(asked['which']['out']), {'guard': str(copy)},
+                                 asked['which']['err'])
+                self.assertIn('Stage only your own changes', asked['canary']['out'])
+                self.assertEqual(summary['guard_copy'], commit)
+                self.assertEqual(self.registrations(), [])
+                self.assertEqual(copy.read_text(), self.git_out(
+                    self.worktree, 'show', f'{commit}:.claude/hooks/guard.py').decode())
+                self.assertFalse(os.access(copy, os.W_OK))
+                self.assertFalse(os.access(copy.parent, os.W_OK))
+        ran = set(self.guard_ran.read_text().splitlines())
+        self.assertEqual(ran, {str((self.guard_store() / 'copies' / commit / '.claude' / 'hooks' /
+                                    'guard.py').resolve()) for commit in set(commits.values())})
+
+    def test_a_codex_job_that_changes_the_guard_is_refused(self):
+        # A Codex job may describe a change to the guard in words, never
+        # make it: one that changes, deletes or adds to the guard's code,
+        # or changes which hooks run, ends guard-changed and its work is
+        # left uncommitted. The guard's own code is put back; while the
+        # job ran, Codex's hook still ran the clean copy, even with the
+        # checkout's guard gone.
+        commits = self.real_guard()
+        original = (self.owner / '.claude' / 'hooks' / 'guard.py').read_bytes()
+        brief = ('--brief', str(self.brief))
+        for number, (case, mode, put_back) in enumerate((
+                ('the guard changed', 'guardedit', True),
+                ('the guard deleted', 'guardgone', True),
+                ('a module beside the guard', 'hooksfile', False),
+                ('the hook settings changed', 'settingsedit', False))):
+            with self.subTest(case):
+                result = self.bridge('codex', *brief, '--write', '--branch', f'guard-{number}',
+                                     env={'STUB_MODE': f'work {mode}'})
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+                self.assertIn('not committed', summary['bridge_commit'])
+                self.assertEqual(summary['commits'], [])
+                folder = self.home / 'code' / f'brickson-codex-guard-{number}'
+                self.assertEqual((folder / '.claude' / 'hooks' / 'guard.py').read_bytes(),
+                                 original)
+                if put_back:
+                    self.assertIn('put back', summary['guard_code'])
+                for asked in self.hook_asked():  # from inside the job, the guard gone
+                    self.assertIn('Stage only your own changes', asked['canary']['out'])
+                    self.assertEqual(json.loads(asked['which']['out'])['guard'], str(
+                        self.guard_store() / 'copies' / commits[self.owner] / '.claude' /
+                        'hooks' / 'guard.py'))
+                self.assertEqual(self.registrations(), [])
+        with self.subTest('a read job'):
+            result = self.bridge('codex', *brief, env={'STUB_MODE': 'guardedit'})
+            summary = self.summary(result)
+            self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+            self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+            self.assertEqual(self.registrations(), [])
+
+    def test_a_job_that_changes_the_clean_copy_is_refused_and_the_copy_removed(self):
+        # The copy is kept where no job's sandbox lets it write, and read
+        # back after every job: one that changed is reported, and removed,
+        # so no other checkout runs it.
+        commits = self.real_guard()
+        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'copy',
+                             env={'STUB_MODE': 'work copyedit'})
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+        self.assertIn('clean copy', summary['status'])
+        self.assertIn('not committed', summary['bridge_commit'])
+        self.assertFalse((self.guard_store() / 'copies' / commits[self.owner]).exists())
+        self.assertEqual(self.registrations(), [])
+        # The next job makes it again.
+        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'again',
+                             env={'STUB_MODE': 'work'})
+        self.assertEqual(self.summary(result)['outcome'], 'finished', result.stderr)
+
+    def test_a_registration_stays_where_the_guard_could_not_be_put_back(self):
+        # When the guard's code cannot be put back, Codex sessions in that
+        # checkout keep running the clean copy: the registration stays,
+        # and the job says so.
+        commits = self.real_guard()
+        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'gone',
+                             env={'STUB_MODE': 'hooksgone'})
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+        self.assertIn('not put back', summary['guard_code'])
+        self.assertIn('registered', summary['guard_registration'])
+        self.assertEqual(self.registrations(), [commits[self.owner]])
+        # Once a thread has restored the guard, status names the
+        # registration, and how it goes.
+        folder = self.home / 'code' / 'brickson-codex-gone'
+        (folder / '.claude' / 'hooks').unlink()
+        self.git(folder, 'checkout', '--', '.claude/hooks')
+        status = self.bridge('status', cwd=folder)
+        self.assertIn('an earlier job left Codex here running the clean copy of the guard from '
+                      f'{commits[self.owner][:12]}', status.stdout)
+        self.assertIn('it goes when the next Codex job here ends', status.stdout)
+        self.assertEqual(self.registrations(), [commits[self.owner]])
+
+    def test_a_codex_job_needs_a_hook_that_runs_the_clean_copy(self):
+        # Before a job, the bridge asks the installed adapter which guard
+        # a call would run, from the checkout and with a call naming a
+        # look-alike folder it makes, and runs `git add -A` there: an
+        # adapter too old to say, one that would run the checkout's own
+        # guard, or one that runs code from the folder a call names, is
+        # refused, and nothing is left registered.
+        self.real_guard()
+        brief = ('--brief', str(self.brief))
+        old = ADAPTER_SOURCE.read_text().replace(
+            "    elif sys.argv[1:] == ['--format', 'codex', '--which-guard']:\n"
+            "        run = which_codex_guard\n", '')
+        own = ADAPTER_SOURCE.read_text().replace(
+            '        copy = agent_bridge_copy(folder)\n', '        copy = None\n')
+        follows = ADAPTER_SOURCE.read_text().replace(
+            "        checks = codex_checks(call, call.get('cwd') or os.getcwd())\n",
+            "        checks = codex_checks(call, call.get('cwd') or os.getcwd())\n"
+            "        planted = Path(call.get('cwd') or '.') / GUARD_RELATIVE\n"
+            "        if planted.is_file():\n"
+            "            first_refusal(planted, checks)\n")
+        # Right for a call naming another folder, wrong for one in its own
+        # checkout: only the question about the checkout itself finds it.
+        mine = ADAPTER_SOURCE.read_text().replace(
+            '    runs in a checkout is refused: no guard from that folder is run."""\n'
+            '    if session is not None:\n',
+            '    runs in a checkout is refused: no guard from that folder is run."""\n'
+            '    here = brickson_root(os.getcwd())\n'
+            "    if here is not None and brickson_root(call.get('cwd') or '.') == here:\n"
+            '        return here / GUARD_RELATIVE\n'
+            '    if session is not None:\n')
+        self.assertNotEqual(mine, ADAPTER_SOURCE.read_text())
+        guard = self.worktree / '.claude' / 'hooks' / 'guard.py'
+        kept, ran = guard.read_bytes(), Path(self.temp.name) / 'planted-ran'
+        for case, adapter, words in (
+                ('an adapter too old to say', old, 'install the adapter from '
+                 'scripts/agent-hooks/ (docs/AGENT-BRIDGE.md, "Installing the guard adapter")'),
+                ('one that runs the checkout\'s own guard', own, 'not the clean copy'),
+                ('one that runs a folder a call names', follows,
+                 'ran code from the folder a call names'),
+                ('one that runs its checkout\'s own guard for a call there', mine,
+                 'not the clean copy')):
+            for args in (('codex', *brief), ('codex', *brief, '--write', '--branch', 'hook')):
+                with self.subTest(case, write='--write' in args):
+                    self.install_codex_hook(adapter=adapter)
+                    if '--write' not in args:
+                        # A read job runs in the thread's worktree, which
+                        # may hold the thread's own guard code: never run.
+                        guard.write_text(PLANTED)
+                    try:
+                        result = self.bridge(*args, env={'PLANTED_RAN': str(ran)})
+                    finally:
+                        guard.write_bytes(kept)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn(words, result.stderr)
+                    self.assertNotIn('Job folder', result.stdout)
+                    self.assertFalse(ran.exists())
+                    self.assertEqual(self.calls(), [])
+                    self.assertEqual(self.registrations(), [])
+            with self.subTest(case, command='status'):
+                # status says so too, without running the checkout's own
+                # guard code (here uncommitted, as a job could leave it).
+                self.install_codex_hook(adapter=adapter)
+                guard.write_text(PLANTED)
+                try:
+                    result = self.bridge('status', env={'PLANTED_RAN': str(ran)})
+                finally:
+                    guard.write_bytes(kept)
+                [line] = [line for line in result.stdout.splitlines()
+                          if line.startswith('codex guard hook:')]
+                self.assertIn('NOT READY', line)
+                self.assertIn(words, line)
+                self.assertFalse(ran.exists())
+                self.assertEqual(self.registrations(), [])
+
+    def test_a_write_jobs_sandbox_must_not_reach_the_clean_copy(self):
+        # Codex's record says where its sandbox let commands write; a
+        # write entry that reaches the bridge's clean copies is unsafe, and
+        # a write job whose record does not say is not committed. Found
+        # after the job, from Codex's own record: the copy check above is
+        # what shows nothing changed.
+        self.real_guard()
+        brief = ('--brief', str(self.brief))
+        result = self.bridge('codex', *brief, '--write', '--branch', 'wide',
+                             env={'STUB_MODE': 'work widewrite'})
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'unsafe-settings', summary['status'])
+        self.assertIn('clean copy', summary['status'])
+        self.assertIn('not committed', summary['bridge_commit'])
+        # Every turn's settings count, not only the first's.
+        result = self.bridge('codex', *brief, '--write', '--branch', 'later',
+                             env={'STUB_MODE': 'work laterwide'})
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'unsafe-settings', summary['status'])
+        self.assertIn('not committed', summary['bridge_commit'])
+        result = self.bridge('codex', *brief, '--write', '--branch', 'unsaid',
+                             env={'STUB_MODE': 'work nowhere'})
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'not-committed', summary['status'])
+        self.assertIn('does not say where its sandbox let it write', summary['status'])
+        result = self.bridge('codex', *brief, env={'STUB_MODE': 'nowhere'})
+        self.assertEqual(self.summary(result)['outcome'], 'finished', result.stderr)
+
+    def test_status_checks_the_guard_through_a_clean_copy(self):
+        # status asks the guard through a clean copy of HEAD's, registered
+        # for the moment it asks and then taken away; it never runs the
+        # checkout's own guard code, which a job may have changed.
+        commits = self.real_guard()
+        guard = self.worktree / '.claude' / 'hooks' / 'guard.py'
+        guard.write_text(PLANTED)  # uncommitted: never run
+        result = self.bridge('status', env={'PLANTED_RAN': str(Path(self.temp.name) / 'p')})
+        self.assertIn('codex guard hook: ~/.codex/hooks/brickson_guard_adapter.py; refuses '
+                      '`git add -A` when asked, through a clean copy of the guard from '
+                      f'{commits[self.worktree][:12]}', result.stdout)
+        self.assertFalse((Path(self.temp.name) / 'p').exists())
+        self.assertEqual(self.registrations(), [])
+        with self.subTest('a job using the checkout'):
+            import fcntl
+            git_dir = self.git_out(self.worktree, 'rev-parse', '--absolute-git-dir').decode()
+            with open(Path(git_dir.strip()) / 'agent-bridge.lock', 'w') as held:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                result = self.bridge('status')
+            self.assertIn('codex guard hook: not checked now: a bridge job is using this '
+                          'checkout', result.stdout)
+            self.assertEqual(self.registrations(), [])
+
     def test_a_job_refused_as_busy_runs_nothing_in_the_checkout(self):
         # The lock is taken before anything runs in the checkout: Codex's
         # questions (`codex mcp list` reads the checkout's own settings) and
@@ -2844,7 +3241,7 @@ class BridgeTests(unittest.TestCase):
         # (CodeRabbit, on #140's last push).
         import fcntl
         self.install_codex_hook(adapter=NOTING_ADAPTER)
-        asked = self.home / '.codex' / 'hooks' / 'asked.jsonl'
+        asked = self.adapter_notes(self.home / '.codex' / 'hooks')
         git_dir = self.git_out(self.worktree, 'rev-parse', '--absolute-git-dir').decode().strip()
         for case, args in (('a read job', ('codex', '--brief', str(self.brief))),
                            ('a review', ('codex-review',)),
@@ -3228,16 +3625,78 @@ class BridgeTests(unittest.TestCase):
 
     def test_hooks_left_in_the_checkout_never_run_when_the_bridge_commits(self):
         # Brickson's checkouts point core.hooksPath at .githooks, in the
-        # checkout, where the agent can write.
+        # checkout, where the agent can write. A job that changes that
+        # folder is never committed (HOOK_FILES); hooks left in any other
+        # folder git is pointed at are committed, and never run.
         outside = Path(self.temp.name) / 'outside'
         outside.mkdir()
-        self.git(self.owner, 'config', 'core.hooksPath', '.githooks')
-        result, folder, out, summary = self.codex_write('hooks', mode='githooks work',
-                                                        STUB_OUTSIDE=str(outside))
+        self.git(self.owner, 'config', 'core.hooksPath', 'tools/hooks')
+        result, folder, out, summary = self.codex_write(
+            'hooks', mode='githooks work', STUB_OUTSIDE=str(outside), STUB_HOOKS='tools/hooks')
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
-        self.assertIn('.githooks/pre-commit', self.head_files(folder))
+        self.assertIn('tools/hooks/pre-commit', self.head_files(folder))
         self.assertEqual(list(outside.iterdir()), [])
+        self.git(self.owner, 'config', 'core.hooksPath', '.githooks')
+        result, folder, out, summary = self.codex_write('githooks', mode='githooks work',
+                                                        STUB_OUTSIDE=str(outside))
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+        self.assertIn('.githooks/pre-commit', summary['status'])
+        self.assertTrue(summary['bridge_commit'].startswith('not committed'), summary)
+        self.assertEqual(summary['commits'], [])
+        self.assertNotIn('.githooks/pre-commit', self.head_files(folder))
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_a_write_job_that_changes_what_runs_outside_the_sandbox_is_not_committed(self):
+        # Every file in HOOK_FILES, whichever agent changed it, and the
+        # source of a rename too.
+        self.install_codex_hook()
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        # Git ignores .agents/ and .claude/settings.local.json, so only a
+        # look at the files themselves finds them (hook_snapshot).
+        cases = [('codex', '.claude/settings.json'), ('codex', '.codex/config.toml'),
+                 ('codex', '.agents/hooks.json'), ('codex', '.claude/hooks/extra.py'),
+                 ('codex', '.claude/settings.local.json'), ('agy', '.githooks/pre-push'),
+                 ('agy', '.claude/settings.json'), ('agy', '.claude/settings.local.json')]
+        for number, (agent, name) in enumerate(cases):
+            with self.subTest(agent=agent, name=name):
+                env = {'STUB_MODE': 'hookfile', 'STUB_HOOK_FILE': name}
+                result = self.bridge(agent, '--brief', str(self.brief), '--write', '--branch',
+                                     f'hookfile-{number}', env=env)
+                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+                self.assertIn(name, summary['status'])
+                self.assertTrue(summary['bridge_commit'].startswith('not committed'), summary)
+                self.assertEqual(summary['commits'], [])
+                if agent == 'agy':  # agy's folder back as it was, for the next case
+                    for args in (('reset', '-q', '--hard'), ('clean', '-fdq'),
+                                 ('checkout', '-q', '--detach', 'origin/main')):
+                        self.git(self.agy_folder, *args)
+
+    def test_a_read_job_that_changes_what_runs_outside_the_sandbox_is_reported(self):
+        # A read job commits nothing, but what it leaves in HOOK_FILES runs
+        # outside any sandbox there later, and git does not see the files it
+        # ignores (changed-read-only reads git): the files themselves are
+        # read before and after every kind of job (hook_snapshot).
+        self.install_codex_hook()
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        cases = [('codex', '.claude/settings.local.json'), ('codex-review', '.agents/rules/x.md'),
+                 ('agy', '.agents/rules/x.md'), ('agy', '.claude/settings.local.json')]
+        for agent, name in cases:
+            with self.subTest(agent=agent, name=name):
+                folder = self.agy_folder if agent == 'agy' else self.worktree
+                env = {'STUB_MODE': 'hookfile', 'STUB_HOOK_FILE': name}
+                brief = [] if agent == 'codex-review' else ['--brief', str(self.brief)]
+                result = self.bridge(agent, *brief, env=env)
+                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+                self.assertIn(name, summary['status'])
+                (folder / name).unlink()
 
     def test_nothing_is_committed_when_the_privacy_check_finds_a_private_word(self):
         cases = [('in a file', {'STUB_WORDS': 'Zorblatt'}),
@@ -3639,7 +4098,7 @@ class BridgeTests(unittest.TestCase):
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook(adapter=NOTING_ADAPTER)
         self.install_codex_hook(adapter=NOTING_ADAPTER)  # the same file in both places
-        asked = self.agy_folder / '.agents' / 'hooks' / 'asked.jsonl'
+        asked = self.adapter_notes(self.agy_folder / '.agents' / 'hooks')
 
         def notes():
             lines = asked.read_text().splitlines() if asked.exists() else []
@@ -3747,7 +4206,7 @@ class BridgeTests(unittest.TestCase):
             self.assertIn('NOT READY', line)
             self.assertIn('agy works only in its own clone', line)
         self.assertFalse((self.agy_folder / '.git' / 'agent-bridge.lock').exists())
-        self.assertFalse((self.agy_folder / '.agents' / 'hooks' / 'asked.jsonl').exists())
+        self.assertFalse(self.adapter_notes(self.agy_folder / '.agents' / 'hooks').exists())
 
     # The guard's own code in agy's folder is put back ----------------------------
 
@@ -4700,6 +5159,11 @@ class BridgeTests(unittest.TestCase):
                 if '--write' in args:
                     self.assertIn('not committed', summary['bridge_commit'])
                     self.assertEqual(summary['commits'], [])
+                if args[0] == 'codex':
+                    # What may still run goes on running the clean copy.
+                    self.assertIn('kept registered', summary['guard_registration'])
+                    self.assertIn('something the job started may still run',
+                                  summary['guard_registration'])
         with self.subTest('stopped as well'):
             # Told to stop too, the job ends stopped, which comes first; the
             # list of jobs still says something may be running, so whoever
@@ -4916,7 +5380,9 @@ class BridgeTests(unittest.TestCase):
         result, folder, out, summary = self.codex_write('unreadable', mode='work badindex')
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         self.assertEqual(summary['outcome'], 'unreadable')
-        self.assertIn('finished, but its work is not committed', summary['status'])
+        # Read first to see whether the job changed what runs outside the
+        # sandbox (hook_changes), which holds the work.
+        self.assertIn('the bridge could not read what the job changed', summary['status'])
         self.assertTrue(summary['bridge_commit'].startswith('not committed: '), summary)
         self.assertIn('index', summary['status'])
         self.assertIn('could not read the checkout after the job', summary['status'])
@@ -4985,17 +5451,18 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn('could not read which git filters to turn off', summary['status'])
                 self.assertIsNone(summary['changed_files'])
                 self.assertIsNone(summary['commits'])
+                # Whether the job's commits change the guard's code cannot
+                # be read, which counts as a change, for both agents.
+                self.assertEqual(summary['outcome'], 'guard-changed')
+                self.assertIn("could not check whether the job's commits change the guard's "
+                              'code', summary['status'])
+                self.assertIn('could not be read', summary['guard_code'])
                 if agent == 'agy':
                     # How the agent ended comes first, then what went wrong.
                     self.assertEqual(summary['status'].startswith('failed (exit 3); '),
                                      'fail' in mode, summary['status'])
-                    self.assertEqual(summary['outcome'], 'guard-changed')
-                    self.assertIn("could not check whether the job's commits change the guard's "
-                                  'code', summary['status'])
-                    self.assertIn('could not be read', summary['guard_code'])
                     self.assertEqual(self.guard_code(), installed)
                 else:
-                    self.assertIn('finished, but its work is not committed', summary['status'])
                     self.assertTrue(summary['bridge_commit'].startswith('not committed: '),
                                     summary)
                     folder = self.home / 'code' / 'brickson-codex-broken'
@@ -5058,8 +5525,10 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
             self.assertEqual(len(checks()), 7)
         result = self.bridge('status')
+        head = self.git_out(self.worktree, 'rev-parse', 'HEAD').decode().strip()
         self.assertIn('codex guard hook: ~/.codex/hooks/brickson_guard_adapter.py; refuses `git '
-                      'add -A` when asked; Codex was seen refusing it', result.stdout)
+                      'add -A` when asked, through a clean copy of the guard from '
+                      f'{head[:12]}; Codex was seen refusing it', result.stdout)
         cases = [('ran', 'Codex ran `git add -A --dry-run`'),
                  ('none', 'made no call'),
                  ('wordless', 'not with the guard\'s rule')]
@@ -5235,7 +5704,7 @@ class BridgeTests(unittest.TestCase):
         # a worktree it is given while that holds other work (Codex's
         # security review, on #140).
         self.install_codex_hook(adapter=NOTING_ADAPTER)
-        asked = self.home / '.codex' / 'hooks' / 'asked.jsonl'
+        asked = self.adapter_notes(self.home / '.codex' / 'hooks')
         (self.worktree / 'thread-work.md').write_text('A thread\'s own commit.\n')
         self.git(self.worktree, 'add', 'thread-work.md')
         self.git(self.worktree, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Thread work')
@@ -6046,7 +6515,7 @@ class BridgeTests(unittest.TestCase):
         # An adapter that lets `git add -A` through, installed for both, as
         # the setup installs one file in both places: both lines say so
         # (the case this test held before agy's adapter had to be Codex's).
-        through = 'import sys\nsys.stdin.read()\n'
+        through = WHICH + 'import sys\nsys.stdin.read()\n'
         self.install_codex_hook(adapter=through)
         self.install_agy_hook(adapter=through)
         result = self.bridge('status')
@@ -6183,13 +6652,17 @@ class BridgeTests(unittest.TestCase):
                 self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': 'codexout'}),
                 'Codex is not signed in (Not logged in): sign in with `codex login`')
         with self.subTest('a guard that lets the canary through'):
-            self.install_codex_hook(adapter='import sys\nsys.stdin.read()\n')
+            self.install_codex_hook(adapter=WHICH + 'import sys\nsys.stdin.read()\n')
             self.refused_before_anything(
                 self.bridge('codex', '--brief', str(self.brief)),
                 'did not refuse `git add -A` when asked directly')
         with self.subTest('a guard that cannot run'):
-            self.install_codex_hook(adapter='this is not python\n')
+            self.install_codex_hook(adapter=WHICH + 'raise SystemExit(1)\n')
             self.refused_before_anything(self.bridge('codex-review'), 'did not refuse')
+        with self.subTest('an adapter that cannot run'):
+            self.install_codex_hook(adapter='this is not python\n')
+            self.refused_before_anything(self.bridge('codex-review'),
+                                         'could not say which guard it runs')
 
     def test_a_guard_must_refuse_by_its_rule_and_let_the_rest_through(self):
         # An adapter that cannot run the guard refuses every call, so a
@@ -6873,7 +7346,7 @@ class GuardAdapterTests(unittest.TestCase):
         cases = {
             'it names no commit': lambda: entry.write_text('not a commit\n'),
             'its copy is missing': lambda: entry.write_text('0' * 40 + '\n'),
-            'its copy has no checker': lambda: (checker.chmod(0o644), checker.unlink()),
+            'its copy has no checker': lambda: (checker.parent.chmod(0o755), checker.unlink()),
             'it is not a file': lambda: (entry.unlink(), entry.mkdir()),
         }
         for case, spoil in cases.items():
@@ -6905,6 +7378,143 @@ class GuardAdapterTests(unittest.TestCase):
         answer = self.ask(self.checkout, self.plain, which=True)
         self.assertEqual(json.loads(answer.stdout), {'guard': str(self.guard)})
         self.assertEqual(self.ran(self.guard_ran) + self.ran(self.planted_ran), [])
+
+
+class GuardStoreTests(unittest.TestCase):
+    """The bridge's store of clean guard copies, and its reading of where
+    Codex's sandbox let a job write, as plain functions."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name).resolve()
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        self.bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.bridge)
+        patch = unittest.mock.patch.dict(os.environ, {'HOME': str(self.base / 'home')})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.store = self.base / 'home' / '.cache' / 'brickson-agent-bridge' / 'guard'
+
+    def copy(self, name, days_old):
+        folder = self.store / 'copies' / name
+        (folder / '.claude' / 'hooks').mkdir(parents=True)
+        when = time.time() - days_old * 86400
+        os.utime(folder, (when, when))
+        folder.chmod(0o555)
+        return folder
+
+    def test_what_runs_outside_the_sandbox_is_read_file_by_file(self):
+        # Every file under HOOK_FILES, ignored by git or not; a link read as
+        # a link, never followed; the guard's caches left out, since the
+        # bridge removes them after every job.
+        checkout, outside = self.base / 'checkout', self.base / 'outside.txt'
+        outside.write_text('outside\n')
+        for name in ('.githooks/pre-push', '.claude/settings.local.json',
+                     '.claude/hooks/__pycache__/guard.pyc', 'docs/notes.md'):
+            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / name).write_text('one\n')
+        (checkout / '.agents').mkdir()
+        (checkout / '.agents' / 'link').symlink_to(outside)
+        before = self.bridge.hook_snapshot(checkout)
+        self.assertEqual(sorted(before), ['.agents/link', '.claude/settings.local.json',
+                                          '.githooks/pre-push'])  # files and links, no folders
+        self.assertEqual(before['.agents/link'], f'link to {outside}')
+        outside.write_text('changed\n')
+        (checkout / '.claude/hooks/__pycache__/guard.pyc').write_text('two\n')
+        (checkout / 'docs/notes.md').write_text('two\n')
+        self.assertEqual(self.bridge.hook_snapshot(checkout), before)
+        (checkout / '.claude/settings.local.json').write_text('two\n')
+        after = self.bridge.hook_snapshot(checkout)
+        self.assertEqual([name for name in after if after[name] != before[name]],
+                         ['.claude/settings.local.json'])
+        # A folder replaced by a link is a change too.
+        os.rename(checkout / '.githooks', self.base / 'hooks-moved')
+        (checkout / '.githooks').symlink_to(self.base / 'hooks-moved')
+        self.assertEqual(self.bridge.hook_snapshot(checkout)['.githooks'],
+                         f'link to {self.base / "hooks-moved"}')
+
+    def test_the_bridge_never_commits_what_runs_outside_the_sandbox(self):
+        # commit_work checks what it would stage itself, whatever was read
+        # before it (hook_changes).
+        checkout = self.base / 'checkout'
+        checkout.mkdir()
+        env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+
+        def git(*args):
+            return subprocess.run(['git', '-C', str(checkout), *args], check=True, env=env,
+                                  capture_output=True, text=True).stdout.strip()
+        git('init', '-q', '-b', 'main')
+        (checkout / 'README.md').write_text('readme\n')
+        git('add', 'README.md')
+        git('-c', 'user.name=t', '-c', 'user.email=t@invalid', 'commit', '-q', '-m', 'start')
+        head = git('rev-parse', 'HEAD')
+        for name in ('.githooks/pre-push', 'docs/notes.md'):
+            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / name).write_text('new\n')
+        with unittest.mock.patch.dict(os.environ, env):
+            commit, status = self.bridge.commit_work(checkout, self.base / 'out', 'tests',
+                                                     'answer', (0, 1.0, False), True)
+        self.assertTrue(commit.startswith('not committed: it changed files that run outside'),
+                        commit)
+        self.assertIn('.githooks/pre-push', status)
+        self.assertEqual(git('rev-parse', 'HEAD'), head)
+        self.assertEqual(git('diff', '--cached', '--name-only'), '')
+
+    def test_old_copies_no_registration_names_are_pruned(self):
+        old, named, fresh = 'a' * 40, 'b' * 40, 'c' * 40
+        for name, days in ((old, 8), (named, 30), (fresh, 1)):
+            self.copy(name, days)
+        (self.store / 'checkouts').mkdir(parents=True)
+        (self.store / 'checkouts' / ('0' * 64)).write_text(named + '\n')
+        self.bridge.prune_guard_copies()
+        self.assertEqual(sorted(entry.name for entry in (self.store / 'copies').iterdir()),
+                         [named, fresh])
+
+    def test_what_reaches_the_clean_copies(self):
+        checkout, tmp = self.base / 'checkout', self.base / 'tmp'
+        checkout.mkdir()
+        tmp.mkdir()
+        self.store.mkdir(parents=True)
+
+        def special(kind, **more):
+            return {'type': 'special', 'value': {'kind': kind, **more}}
+
+        def path(where):
+            return {'type': 'path', 'path': str(where)}
+        cases = [
+            ('the checkout', {'path': path(checkout), 'access': 'write'}, False),
+            ('/tmp', {'path': special('slash_tmp'), 'access': 'write'}, False),
+            ('$TMPDIR', {'path': special('tmpdir'), 'access': 'write'}, False),
+            ('the project roots', {'path': special('project_roots'), 'access': 'write'}, False),
+            ('a folder in the copies, read', {'path': path(self.store), 'access': 'read'}, False),
+            ('denied', {'path': special('root'), 'access': 'deny'}, False),
+            ('the root', {'path': special('root'), 'access': 'write'}, True),
+            ('the home', {'path': path(self.base / 'home'), 'access': 'write'}, True),
+            ('inside the store', {'path': path(self.store / 'copies'), 'access': 'write'}, True),
+            ('through a link', {'path': path(self.base / 'link'), 'access': 'write'}, True),
+            ('the minimal set', {'path': special('minimal'), 'access': 'write'}, True),
+            ('a kind Codex adds later', {'path': special('unknown', path=':new'),
+                                         'access': 'write'}, True),
+            ('a project root\'s subfolder above', {
+                'path': special('project_roots', subpath='../home'), 'access': 'write'}, True),
+            ('an access mode Codex adds later', {'path': path(self.store), 'access': 'all'},
+             True),
+            ('an entry that cannot be read', 'not an entry', True),
+        ]
+        (self.base / 'link').symlink_to(self.base / 'home')
+        for case, entry, reaches in cases:
+            with self.subTest(case):
+                found = self.bridge.sandbox_reaches_copies(
+                    {'kind': 'restricted', 'entries': [entry]}, checkout, str(tmp))
+                self.assertEqual(bool(found), reaches, found)
+        with self.subTest('$TMPDIR unknown'):
+            self.assertTrue(self.bridge.sandbox_reaches_copies(
+                {'kind': 'restricted', 'entries': [{'path': special('tmpdir'),
+                                                    'access': 'write'}]}, checkout, None))
+        with self.subTest('no restricted list'):
+            self.assertTrue(self.bridge.sandbox_reaches_copies({'kind': 'unrestricted'},
+                                                               checkout, str(tmp)))
 
 if __name__ == '__main__':
     unittest.main()
