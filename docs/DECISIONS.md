@@ -8726,8 +8726,9 @@ it.
   partial clone, `reset --hard` must fail with the setting and work
   without it. Where it was not seen to, a test that could not be made
   or that took over 60 s among it, each such step in a partial clone
-  (`extensions.partialClone`, or a `remote.<name>.promisor` not plainly
-  false, read before every step, since an agent can change them) is
+  (`extensions.partialClone`, a `remote.<name>.promisor` not plainly
+  false, or any `remote.<name>.partialCloneFilter`, as git's own code
+  reads them, read before every step, since an agent can change them) is
   refused before it runs, and a full clone works as ever (CodeRabbit,
   on #142). Chose a test over reading git's version, which a vendor's
   build need not match, and over refusing every partial clone, which a
@@ -8781,7 +8782,9 @@ it.
   stopping it is for (CodeRabbit, on #142). The agent itself is given
   5 s after KILL, as on `main`; if it has not ended, `may_still_run` is
   true (below). Every other step a stop lets finish is short (git on
-  the Mac's own disk, the bridge's own files). The one reading of `ps`
+  the Mac's own disk, the bridge's own files); the longest is the test
+  of git above, which a stop also lets finish, since it can come first
+  in a take-back: about a tenth of a second, and at most 60 s. The one reading of `ps`
   a stop takes before it signals the agent's group is let finish, at
   most 10 seconds and normally a few hundredths, over signalling first,
   because it finds what the agent started while their parents still

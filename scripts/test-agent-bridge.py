@@ -2264,9 +2264,12 @@ class BridgeTests(unittest.TestCase):
 
     def test_a_partial_clone_is_read_as_git_reads_it(self):
         # git takes a repository for a partial clone when a remote is its
-        # promisor, by extensions.partialClone or by remote.<name>.promisor
-        # set to anything git reads as true. A value the bridge cannot read
-        # as false counts, so a step is refused rather than left to wait.
+        # promisor: by extensions.partialClone, by remote.<name>.promisor
+        # set to anything git reads as true, or by any
+        # remote.<name>.partialCloneFilter, which makes one whatever
+        # promisor says (git's promisor-remote.c). A value the bridge cannot
+        # read as false counts, so a step is refused rather than left to
+        # wait.
         spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
         bridge = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bridge)
@@ -2282,7 +2285,10 @@ class BridgeTests(unittest.TestCase):
                  ('[remote "origin"]\n\tpromisor\n', True),
                  ('[remote "other"]\n\tpromisor = yes\n', True),
                  ('[remote "origin"]\n\tpromisor = perhaps\n', True),
-                 ('[extensions]\n\tpartialClone = origin\n', True)]
+                 ('[extensions]\n\tpartialClone = origin\n', True),
+                 ('[remote "origin"]\n\tpartialCloneFilter = blob:none\n', True),
+                 ('[remote "origin"]\n\tpromisor = false\n\tpartialCloneFilter = blob:none\n',
+                  True)]
         for added, partial in cases:
             with self.subTest(added=added):
                 config.write_text(plain + added)

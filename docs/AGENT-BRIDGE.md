@@ -420,7 +420,8 @@ origin/main` after removing the job's files, and delete its
   signals anything; then what it stops gets TERM and up to 5 s more
   before KILL, and a helper still ending after its command has ended
   is given that time too. Every other step the bridge finishes
-  first is short.
+  first is short; the longest is the test of git (below), which a stop
+  also lets finish: about a tenth of a second, and at most 60 s.
 - After KILL, the bridge waits with no limit for a check it started (a
   fetch, a question to the guard or to an agent's own command, a look at
   `ps`) to end. KILL cannot be refused, but a process held inside the
@@ -441,9 +442,9 @@ origin/main` after removing the job's files, and delete its
   throwaway partial clone (about a tenth of a second). If that git was
   not seen to refuse a fetch on demand, or the test could not be made,
   every such step in a partial clone (one with `extensions.partialClone`
-  set, or a `remote.<name>.promisor` that is not plainly false, read
-  before each step) is refused before it runs; a full clone works as
-  ever. Use a full clone, or a newer git. The test is run only with
+  set, a `remote.<name>.promisor` that is not plainly false, or any
+  `remote.<name>.partialCloneFilter`, read before each step) is refused
+  before it runs; a full clone works as ever. Use a full clone, or a newer git. The test is run only with
   `reset --hard`, the path the bridge's own steps take; Homebrew's git
   and Apple's git on the Mac passed it on 2026-12-09 (CodeRabbit, on
   #142).

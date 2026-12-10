@@ -409,14 +409,15 @@ def lazy_fetch_problem():
 def partial_clone(folder, env):
     """Whether git takes folder's repository for a partial clone, one that
     fetches a missing object from a promisor remote: one named by
-    extensions.partialClone, or by a remote.<name>.promisor git reads as
-    true (git's promisor-remote.c). Read at each step, since an agent can
-    change the settings every worktree shares while its job runs. A value
-    not plainly false counts as true, so a step is refused rather than left
-    to wait; a git config that fails stops, as filters_off does."""
+    extensions.partialClone, by a remote.<name>.promisor git reads as true,
+    or by any remote.<name>.partialCloneFilter, which makes one whatever
+    promisor says (git's promisor-remote.c). Read at each step, since an
+    agent can change the settings every worktree shares while its job runs.
+    A value not plainly false counts as true, so a step is refused rather
+    than left to wait; a git config that fails stops, as filters_off does."""
+    keys = r'^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$'
     try:
-        found = subprocess.run(['git', '-C', str(folder), 'config', '-z', '--get-regexp',
-                                r'^(extensions\.partialclone|remote\..*\.promisor)$'],
+        found = subprocess.run(['git', '-C', str(folder), 'config', '-z', '--get-regexp', keys],
                                capture_output=True, stdin=subprocess.DEVNULL, env=env,
                                start_new_session=True)
     except OSError as error:
