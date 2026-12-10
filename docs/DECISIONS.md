@@ -8711,7 +8711,7 @@ it.
   bridge's group, where Ctrl-C ended them first: the bridge then
   reported the guard broken or the fetch failed, and git cut off as it
   made a job's branch or worktree, or put a checkout back, left them
-  behind (Codex, on this pull request). A fetch can then never ask for
+  behind (Codex, on #142). A fetch can then never ask for
   a password at the terminal, which the bridge already turns off for
   https. Only steps a stop cuts short may wait on the network (the
   fetch, and the privacy check, which reads git's objects): every other
@@ -8772,7 +8772,9 @@ it.
   and a helper still ending after its command has ended is given that
   time too (CodeRabbit, on #142). After KILL the bridge waits with no
   limit for a check it started (a fetch, a question to the guard or to
-  an agent's own command, a look at `ps`) to end, over giving up the
+  an agent's own command, a look at `ps`) and everything in its group
+  to end, sending KILL again each time it sees the group still there,
+  over waiting for the check alone (CodeRabbit, on #142) or giving up the
   wait, because a process held inside the system (a read that cannot be
   interrupted) ends only when that read returns, and a take-back, or
   the checkout given up, while it may still hold the checkout is what
@@ -8788,13 +8790,15 @@ it.
   stop that may have left a process running (one it could not send a
   stop, one sent a stop but not seen to end, one seen that no stop
   reached, or the agent itself), or any reading of `ps` that failed,
-  ends the job `left-running`, with `ok` false and the bridge committing
-  nothing (commits the agent made stay, and `commits` lists them),
-  and Codex's hook check refuses in the same case. A job told to stop
-  ends `stopped`, which comes first, but its summary's `may_still_run`
-  is true and `jobs` and `status` say so beside its outcome, so whoever
-  reads the list checks before using the checkout again (Codex, on this
-  pull request). Chose this over
+  means the bridge commits nothing (commits the agent made stay, and
+  `commits` lists them), `ok` is false and `may_still_run` is true, and
+  Codex's hook check refuses in the same case. The job ends
+  `left-running` only when no outcome the bridge ranks before it
+  applies: `stopped`, `guard-changed`, `wrong-folder`,
+  `changed-read-only`, `privacy-check` and `unsafe-settings` each win
+  (CodeRabbit, on #142). Whichever wins, `jobs` and `status` say beside
+  it that something may still run, so whoever reads the list checks
+  before using the checkout again (Codex, on #142). Chose this over
   committing with a note in `left_running`, because what still runs can
   change the checkout after the commit; a failed reading counts even
   when every later one was clean, because what ran between readings is
@@ -8808,7 +8812,7 @@ it.
   it saw, as long as its leader is the one seen or no leader runs, so a
   helper a command starts as it is stopped (in a TERM trap) is found by
   its group, even when the command was seen at one reading only (Codex,
-  on this pull request), or only once it had ended and was not yet
+  on #142), or only once it had ended and was not yet
   reaped, which still holds its group's number (Codex, on #142), and a
   group number given to something else later is not followed. Once a
   stopped check's command is reaped and its group is seen gone, or a

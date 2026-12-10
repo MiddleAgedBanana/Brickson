@@ -450,7 +450,7 @@ def git(folder, *args, check=True, strip=True, raw=False, input=None, stoppable=
     (child_run). Nothing else is ever cut short: git runs in a session of
     its own, so a terminal's Ctrl-C reaches the bridge alone, which notes
     it, and never git as it makes a job's branch or worktree or takes them
-    back (Codex, on this pull request). environment, when given, is what
+    back (Codex, on #142). environment, when given, is what
     own_environment(folder) made for this very call, for a caller that
     looks for a stop once it is made. A git that cannot even start (the
     system out of processes, say) stops like one that fails, so every
@@ -1475,7 +1475,7 @@ def process_table(give_way=False, within=10):
     terminal's Ctrl-C never cuts a reading short. With give_way, a stop
     the bridge is given before or during the reading ends it at once
     (child_run) and GAVE_WAY is returned: a look while the agent runs
-    never holds up the stop that ends it (Codex, on this pull request).
+    never holds up the stop that ends it (Codex, on #142).
     within, when less than 10, is the time left before the job's time
     limit: a reading still going then gives way too, and never holds up
     the time-out (CodeRabbit, on #142)."""
@@ -1569,8 +1569,7 @@ class AgentProcesses:
         # Again until a pass finds nothing new, so the group of a process
         # first seen at this reading is followed from this reading on: a
         # command seen once that ends before the next reading, leaving a
-        # helper in its group, still leads to the helper (Codex, on this
-        # pull request).
+        # helper in its group, still leads to the helper (Codex, on #142).
         while True:
             live = self.live(table)
             # A command that ended before any reading saw it running still
@@ -1837,7 +1836,7 @@ def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None, 
     its group (end_group: TERM, then KILL after 5 seconds) and the job
     (Stopped) at once, even when the child ended in the same slice, when
     what it left in its group is ended all the same, with the same TERM
-    and grace (Codex, on this pull request). Past timeout the group is
+    and grace (Codex, on #142). Past timeout the group is
     killed and
     subprocess.TimeoutExpired raised, as subprocess.run does. With
     stoppable false, for a step no stop cuts short (the test of git,
@@ -1907,7 +1906,7 @@ def run(command, cwd, out, timeout_minutes):
     with open(out / 'output.txt', 'w') as stdout, open(out / 'stderr.txt', 'w') as stderr:
         try:
             environment = job_environment(out)
-            if STOPS:  # noted while the environment was made (Codex, on this pull request)
+            if STOPS:  # noted while the environment was made (Codex, on #142)
                 LEFT_RUNNING[str(out)] = 'none'
                 return None, 0.0, 'not-started'
             process = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.DEVNULL,
@@ -2006,7 +2005,7 @@ def finish(out, checkout, before, run_result, extra, problems=()):
                                        f'({error})'))
     if STOPS and not interrupted and not any(kind == 'stopped' for kind, _text in problems):
         # Told to stop after the agent ended, up to the reads just above
-        # (Codex, on this pull request): the job ends stopped all the same,
+        # (Codex, on #142): the job ends stopped all the same,
         # so whoever stopped it knows it did not run to its end.
         agent = 'agy' if extra.get('agent') == 'agy' else 'Codex'
         problems.insert(0, ('stopped', f'stopped: the bridge was told to stop after {agent} '
@@ -3013,7 +3012,7 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
         # The last look for a stop comes after git's environment is made
         # (filters_off runs `git config`), right before git moves the
         # branch: a stop noted while it was made still moved the branch
-        # (Codex, on this pull request).
+        # (Codex, on #142).
         environment = own_environment(checkout)
         if STOPS:
             return stopped()
@@ -3101,7 +3100,7 @@ def codex_review(args):
         setup.made(functools.partial(drop_job_folder, out))
         answer = answer_folder(checkout)
         # Without ignore_errors: a folder that cannot be taken back is named,
-        # like every other (Codex, on this pull request).
+        # like every other (Codex, on #142).
         setup.made(functools.partial(shutil.rmtree, answer))
         command = ['codex', 'exec', 'review', '--base', args.base,
                    *codex_switches(args, model, effort, servers),
@@ -3303,7 +3302,7 @@ def codex_job(args):
         sandbox = 'workspace-write' if args.write else 'read-only'
         answer = answer_folder(checkout)
         # Without ignore_errors: a folder that cannot be taken back is named,
-        # like every other (Codex, on this pull request).
+        # like every other (Codex, on #142).
         setup.made(functools.partial(shutil.rmtree, answer))
         command = ['codex', 'exec', '--sandbox', sandbox, '-c', 'approval_policy="never"',
                    *codex_switches(args, model, effort, servers), '-C', str(checkout),
@@ -3799,7 +3798,7 @@ def status(_args):
         # ends at once with all it started (child_run's Stopped), and
         # status ends there, with no line for it. Raised where it landed, a
         # stop could come as a question had just been started and leave it
-        # running (Codex, on this pull request).
+        # running (Codex, on #142).
         try:
             text = check()
         except Stop as error:
@@ -3999,7 +3998,7 @@ def outcome_of(summary):
     """A job's outcome as `jobs` and `status` list it. Something that may
     still run is said even when another outcome came first (`stopped`), so
     whoever reads the list checks before using the checkout again (Codex,
-    on this pull request)."""
+    on #142)."""
     try:
         read = json.loads(summary)
     except ValueError:
@@ -4238,8 +4237,8 @@ def main(argv=None):
     # `status`, a stop is noted, never raised where it lands (note_stop):
     # each step reads the note, and a question or check under way ends at
     # once with all it started (child_run), which runs in a session of its
-    # own that a stop for the bridge alone never reaches (Codex, on this
-    # pull request). `jobs`, `result`, `wait` and a background job's
+    # own that a stop for the bridge alone never reaches (Codex, on #142).
+    # `jobs`, `result`, `wait` and a background job's
     # launcher keep Python's own handling, so Ctrl-C ends them at once.
     if args.kind in ('codex-review', 'codex', 'agy', 'status'):
         previous = {sig: signal.signal(sig, note_stop) for sig in SIGNALS}

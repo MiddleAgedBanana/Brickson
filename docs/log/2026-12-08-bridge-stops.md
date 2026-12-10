@@ -1,6 +1,6 @@
 # The bridge stops cleanly, and checks agy's adapter
 
-*2026-12-08. This pull request (`claude/project-thread-mfxcz1`). A Claude
+*2026-12-08. Pull request #142 (`claude/project-thread-mfxcz1`). A Claude
 Code thread on the owner's Mac, after #140 merged.*
 
 ## What changed and why
@@ -247,7 +247,8 @@ last round that were left for a pull request of their own
   its command ends at once.
 - **Something left running is an outcome of its own.** A job whose stop
   may have left a process running, or that could not read the process
-  list, ends `left-running` and the bridge commits nothing, over `finished`
+  list, ends `left-running` (unless an outcome ranked before it, such as
+  `stopped`, applies) and the bridge commits nothing, over `finished`
   with a note; Codex's hook check refuses in the same case, and says so
   even when it was also stopped.
   `left_running` now names only what a signal reached as stopped, and

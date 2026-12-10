@@ -282,9 +282,10 @@ and show what they checked. Read `summary.json` first:
   commits `commits` lists stay as they are) and `may_still_run` is
   true: find it with `ps` on the Mac, stop it before the next job
   there, and read the job's changes with that in mind. The
-  job then ends `left-running`, unless an outcome that comes first wins
-  (`stopped`, when the bridge was told to stop); `jobs` and `status` say
-  so beside any outcome. And for
+  job then ends `left-running`, unless an outcome listed above it in the
+  table below applies (`stopped`, `guard-changed`, `wrong-folder`,
+  `changed-read-only`, `privacy-check` or `unsafe-settings`); `jobs` and
+  `status` say so beside any outcome. And for
   a write job `bridge_commit`,
   `privacy_check` and, for agy, `fetch`.
 
@@ -405,8 +406,10 @@ origin/main` after removing the job's files, and delete its
   parent ended, can still be missed: `left_running` then calls
   everything stopped. After TERM and KILL, KILL is sent at most three
   more times, each to what no signal has reached yet, so a command that
-  keeps starting helpers can leave the last one running; the job then
-  ends `left-running`.
+  keeps starting helpers can leave the last one running; `may_still_run`
+  is then true and the bridge commits nothing, and the job ends
+  `left-running` unless an outcome listed above it in the table under
+  *Reading the result* applies (`stopped`, say).
 - A stop is read within about a fifth of a second while the bridge waits
   on an agent, a fetch or the guard; a look at what the agent runs gives
   way to it at once, and to the job's time limit, though an agent that
@@ -424,9 +427,13 @@ origin/main` after removing the job's files, and delete its
   system (a disk or network read that cannot be interrupted) ends only
   when that read returns. Ending the wait sooner would let the take-back
   run, or the checkout be given up, while that command may still hold
-  it (CodeRabbit, on #142). The agent itself is given 5 s after KILL; if
-  it has not ended, `may_still_run` is true and the job ends
-  `left-running`, or `stopped` when it was told to stop.
+  it (CodeRabbit, on #142). The wait covers everything in the check's
+  group, not the check alone, and KILL is sent again each time the group
+  is seen still there. The agent itself is given 5 s after KILL; if it
+  has not ended, `may_still_run` is true, the bridge commits nothing,
+  and the job ends `left-running` unless an outcome listed above it in
+  the table under *Reading the result* applies (`stopped`, when it was
+  told to stop).
 - The bridge's own git, in each step no stop cuts short, runs with
   `GIT_NO_LAZY_FETCH`, which only a git with the fixes of git's April
   2024 security releases obeys on every path. So once a run, before a
