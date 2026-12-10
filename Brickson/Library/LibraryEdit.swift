@@ -33,6 +33,10 @@ nonisolated enum LibraryEdit: Equatable, Sendable {
     /// Adds what a backup has that the library lacks. Moves, renames and
     /// deletes nothing (`LibraryImport.merge`).
     case merge(LibrarySnapshot)
+    /// Adds one bounded part of a larger v1 backup. `baseline` is the library
+    /// from before its first part, so repeats split across parts are kept as
+    /// one whole-file Add would keep them (`LibraryImport.recover`).
+    case recover(LibrarySnapshot, baseline: LibrarySnapshot)
     /// Makes the library match a backup (`LibraryImport.replace`).
     case replace(LibrarySnapshot)
 
@@ -53,7 +57,7 @@ nonisolated enum LibraryEdit: Equatable, Sendable {
         case .editPhrase: .editPhrase
         case .movePhrase: .movePhrase
         case .deletePhrase: .deletePhrase
-        case .merge: .merge
+        case .merge, .recover: .merge
         case .replace: .replace
         }
     }
@@ -220,11 +224,36 @@ nonisolated extension LibraryEdit {
 
         case let .merge(incoming):
             let merged = LibraryImport.merge(incoming, into: library, makeID: makeID)
+            do {
+                _ = try BackupCodec.encode(merged.library)
+            } catch {
+                throw .restoreExceedsResourceBudget
+            }
+            after = merged.library
+            importReport = merged.report
+
+        case let .recover(incoming, baseline):
+            let merged = LibraryImport.recover(
+                incoming,
+                into: library,
+                baseline: baseline,
+                makeID: makeID
+            )
+            do {
+                _ = try BackupCodec.encode(merged.library)
+            } catch {
+                throw .restoreExceedsResourceBudget
+            }
             after = merged.library
             importReport = merged.report
 
         case let .replace(incoming):
             let replaced = LibraryImport.replace(library, with: incoming, makeID: makeID)
+            do {
+                _ = try BackupCodec.encode(replaced.library)
+            } catch {
+                throw .restoreExceedsResourceBudget
+            }
             after = replaced.library
             importReport = replaced.report
             let ownWords = library.ownWords(comparedWith: starter)

@@ -15,12 +15,12 @@ nonisolated enum BackupReading {
     /// project's approachable concurrency would otherwise run this on its
     /// caller's actor, the main one.
     @concurrent
-    static func read(_ url: URL) async -> Result<LibrarySnapshot, BackupDecodeError> {
+    static func read(_ url: URL) async -> Result<BackupContents, BackupDecodeError> {
         readNow(url)
     }
 
     /// The same read, on the calling thread.
-    static func readNow(_ url: URL) -> Result<LibrarySnapshot, BackupDecodeError> {
+    static func readNow(_ url: URL) -> Result<BackupContents, BackupDecodeError> {
         let isScoped = url.startAccessingSecurityScopedResource()
         defer {
             if isScoped { url.stopAccessingSecurityScopedResource() }
@@ -34,7 +34,7 @@ nonisolated enum BackupReading {
         }
         guard coordinationError == nil, let bytes else { return .failure(.unreadable) }
         do {
-            return .success(try BackupCodec.decode(bytes))
+            return .success(try BackupCodec.contents(bytes))
         } catch {
             return .failure(error)
         }

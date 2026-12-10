@@ -20,6 +20,32 @@ struct BackupFileTests {
         #expect(name.hasPrefix(AppName.display))
         #expect(name.hasSuffix(" 2026-11-04.json"))
     }
+
+    /// Fails if ShareLink export adopts revision 2's one-step caps and locks
+    /// out a previously exportable 513-phrase category or 65-KiB phrase.
+    @Test func exportKeepsTheOriginalVersionOneBoundary() throws {
+        let longText = String(repeating: "x", count: BackupCodec.maximumFieldByteCount + 1_024)
+        let library = LibrarySnapshot(categories: [
+            .init(
+                id: F.id(700),
+                name: "Recovered",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: (0...BackupCodec.maximumPhrasesPerCategory).map {
+                    .init(id: F.id(10_000 + $0), text: $0 == 0 ? longText : "Recovered \($0).")
+                }
+            ),
+        ])
+        let file = BackupFile(library: library, madeOn: Date(timeIntervalSince1970: 0))
+        let bytes = try BackupFile.bytes(of: file)
+        #expect(bytes.count <= BackupCodec.maximumByteCount)
+        guard case .recovery(let recovery) = try BackupCodec.contents(bytes) else {
+            Issue.record("Expected the exported legacy-sized library to use recovery")
+            return
+        }
+        #expect(recovery.originalData == bytes)
+        #expect(recovery.phraseCount == BackupCodec.maximumPhrasesPerCategory + 1)
+    }
 }
 
 /// Reading a backup the family chose (`BackupReading`), with nothing
@@ -38,8 +64,8 @@ struct BackupReadingTests {
     @Test func aBackupIsReadAsItWasWritten() async throws {
         let url = try file(BackupCodec.encode(F.library))
         defer { try? FileManager.default.removeItem(at: url) }
-        #expect(BackupReading.readNow(url) == .success(F.library))
-        #expect(await BackupReading.read(url) == .success(F.library))
+        #expect(BackupReading.readNow(url) == .success(.ordinary(F.library)))
+        #expect(await BackupReading.read(url) == .success(.ordinary(F.library)))
     }
 
     /// Fails if a file that is not a backup, a missing file or one too
@@ -55,6 +81,31 @@ struct BackupReadingTests {
         #expect(BackupReading.readNow(notJSON) == .failure(.unreadable))
         #expect(BackupReading.readNow(tooLarge) == .failure(.tooLarge))
         #expect(BackupReading.readNow(missing) == .failure(.unreadable))
+    }
+
+    /// Fails if a valid v1 file above the one-step limit is refused or fully
+    /// decoded instead of opening its bounded recovery index off-main.
+    @Test func aLargeBackupOpensForPagedRecovery() async throws {
+        let category = LibrarySnapshot.Category(
+            id: F.id(700),
+            name: "Basics",
+            symbolName: "star.fill",
+            isEmergency: false,
+            phrases: (0...BackupCodec.maximumPhrasesPerCategory).map {
+                .init(id: F.id(10_000 + $0), text: "Recovered \($0).")
+            }
+        )
+        let bytes = try BackupCodec.encode(LibrarySnapshot(categories: [category]))
+        let url = try file(bytes)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let opened = await BackupReading.read(url)
+        guard case .success(.recovery(let recovery)) = opened else {
+            Issue.record("Expected bounded recovery for the large valid backup")
+            return
+        }
+        #expect(recovery.originalData == bytes)
+        #expect(recovery.partCount == 9)
     }
 }
 
@@ -78,25 +129,28 @@ struct RestoreChoicesTests {
         // farther under three ("Three or four everyday categories").
         let backup = LibrarySnapshot(categories: [F.emergency, F.needs, Self.family])
         let choices = choices(backup)
-        let add = try choices.add.get()
+        let add = try choices.planNow(for: .add).get()
         #expect(add.changes.categoriesAdded == 1)
         #expect(add.after.categories.count == 4)
-        #expect(choices.replace == .failure(.wouldRemoveOwnWords))
+        #expect(choices.add == .available)
+        #expect(choices.replace == .refused(.wouldRemoveOwnWords))
     }
 
     /// Fails if Replace is refused where it removes only untouched
     /// starter words.
     @Test func replaceRunsWhenItRemovesOnlyStarterWords() throws {
         let backup = LibrarySnapshot(categories: [F.emergency, F.needs, Self.family])
-        let replace = try choices(backup, starter: F.library).replace.get()
+        let choices = choices(backup, starter: F.library)
+        let replace = try choices.planNow(for: .replace).get()
         #expect(replace.after.categories.map(\.name) == ["Emergency", "Needs", "Family"])
+        #expect(choices.replace == .available)
     }
 
     /// Fails if a choice that would change nothing is offered as if it did.
     @Test func aBackupOfThisLibraryOffersNothing() {
         let choices = choices(F.library)
-        #expect(choices.add == .failure(.nothingToAdd))
-        #expect(choices.replace == .failure(.alreadyTheSame))
+        #expect(choices.add == .refused(.nothingToAdd))
+        #expect(choices.replace == .refused(.alreadyTheSame))
     }
 
     /// Fails if a backup can bring a category whose name Home's narrowest
@@ -105,8 +159,14 @@ struct RestoreChoicesTests {
         var wide = Self.family
         wide.name = "Entertainment"
         let tooWide = choices(LibrarySnapshot(categories: [F.emergency, F.needs, wide]), starter: F.library)
-        #expect(tooWide.add == .failure(.nameTooWide("Entertainment")))
-        #expect(tooWide.replace == .failure(.nameTooWide("Entertainment")))
+        #expect(tooWide.add == .refused(.nameTooWide("Entertainment")))
+        #expect(tooWide.replace == .refused(.nameTooWide("Entertainment")))
+
+        var tooLong = Self.family
+        tooLong.name = String(repeating: "a ", count: 200)
+        let longName = choices(LibrarySnapshot(categories: [F.emergency, F.needs, tooLong]), starter: F.library)
+        #expect(longName.add == .refused(.categoryNameTooLong))
+        #expect(longName.replace == .refused(.categoryNameTooLong))
 
         let extra = (5...7).map { number in
             LibrarySnapshot.Category(
@@ -115,7 +175,7 @@ struct RestoreChoicesTests {
             )
         }
         let fifth = choices(LibrarySnapshot(categories: [F.emergency] + extra))
-        #expect(fifth.add == .failure(.rejected(.homeHasRoomForFour)))
+        #expect(fifth.add == .refused(.rejected(.homeHasRoomForFour)))
     }
 
     /// The family deleted the rest board's category, and this backup holds
@@ -127,10 +187,116 @@ struct RestoreChoicesTests {
         let board = RestoreChoices(
             backup: backup, library: F.library, starter: F.library, restBoard: Self.family.id, makeID: SequentialIDs().make
         )
-        #expect(board.add == .failure(.rejected(.restBoardComesBackShort("Family"))))
-        #expect(board.replace == .failure(.rejected(.restBoardComesBackShort("Family"))))
-        _ = try choices(backup, starter: F.library).add.get()
-        _ = try choices(backup, starter: F.library).replace.get()
+        #expect(board.add == .refused(.rejected(.restBoardComesBackShort("Family"))))
+        #expect(board.replace == .refused(.rejected(.restBoardComesBackShort("Family"))))
+        _ = try choices(backup, starter: F.library).planNow(for: .add).get()
+        _ = try choices(backup, starter: F.library).planNow(for: .replace).get()
+    }
+
+    /// The app uses the async path. Fails if moving planning off the main
+    /// actor changes Add or Replace availability, loses the request identity,
+    /// or cannot rebuild the activated plan.
+    @Test func concurrentPlanningPreservesRestoreChoices() async throws {
+        let backup = LibrarySnapshot(categories: [F.emergency, F.needs, Self.family])
+        let requestID = F.id(999)
+        let choices = await RestoreChoices.prepare(
+            id: requestID,
+            backup: backup,
+            library: F.library,
+            starter: F.library,
+            restBoard: nil
+        )
+        #expect(choices.id == requestID)
+        #expect(choices.add == .available)
+        #expect(choices.replace == .available)
+        let planned = await choices.plan(for: .add)
+        let add = try planned.get()
+        #expect(add.changes.categoriesAdded == 1)
+        #expect(add.before == F.library)
+    }
+
+    /// Fails if recovery decodes or plans the whole oversized backup, loses a
+    /// later part, grows on a repeated part, or cannot re-export the result.
+    @Test func recoveryPlansBoundedPartsAndRepeatsSafely() async throws {
+        let source = LibrarySnapshot(categories: [
+            .init(
+                id: F.basicsID,
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: (0...BackupCodec.maximumPhrasesPerCategory).map {
+                    .init(id: F.id(20_000 + $0), text: "Recovered \($0).")
+                }
+            ),
+        ])
+        let opened = try BackupCodec.contents(BackupCodec.encode(source))
+        guard case .recovery(let backup) = opened else {
+            Issue.record("Expected bounded recovery for 513 phrases")
+            return
+        }
+        let recovery = RecoveryRestore(id: F.id(998), backup: backup, baseline: F.library)
+
+        let firstResult = await RestoreChoices.planRecoveryPart(
+            0,
+            from: recovery,
+            library: F.library,
+            restBoard: nil
+        )
+        let first = try firstResult.get()
+        #expect(first.changes.phrasesAdded == BackupRecovery.maximumPhrasesPerPart)
+
+        let repeated = await RestoreChoices.planRecoveryPart(
+            0,
+            from: recovery,
+            library: first.after,
+            restBoard: nil
+        )
+        #expect(repeated == .failure(.nothingToAdd))
+
+        let secondResult = await RestoreChoices.planRecoveryPart(
+            1,
+            from: recovery,
+            library: first.after,
+            restBoard: nil
+        )
+        let second = try secondResult.get()
+        #expect(second.changes.phrasesAdded == BackupRecovery.maximumPhrasesPerPart)
+        let exported = try BackupCodec.encode(second.after)
+        #expect(exported.count <= BackupCodec.maximumByteCount)
+    }
+
+    /// Fails if recovery shortens a phrase above the one-step field limit or
+    /// refuses it merely because that one source field is large.
+    @Test func recoveryKeepsAnOversizedPhraseWhole() async throws {
+        let text = String(repeating: "x", count: BackupCodec.maximumFieldByteCount + 1_024)
+        let source = LibrarySnapshot(categories: [
+            .init(
+                id: F.basicsID,
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: [.init(id: F.id(30_000), text: text)]
+            ),
+        ])
+        guard case .recovery(let backup) = try BackupCodec.contents(BackupCodec.encode(source)) else {
+            Issue.record("Expected bounded recovery for the oversized phrase")
+            return
+        }
+        let recovery = RecoveryRestore(id: F.id(997), backup: backup, baseline: F.library)
+        let planned = await RestoreChoices.planRecoveryPart(
+            0,
+            from: recovery,
+            library: F.library,
+            restBoard: nil
+        )
+        let plan = try planned.get()
+        let restored = try #require(plan.after.categories.first { $0.id == F.basicsID }?.phrases.last?.text)
+        #expect(Array(restored.utf8) == Array(text.utf8))
+        let visible = HomePhraseLabel.visibleText(restored)
+        #expect(visible.unicodeScalars.count == HomePhraseLabel.maximumScalarCount + 1)
+        #expect(visible.hasSuffix("…"))
+        #expect(HomePhraseLabel.visibleText("Please open the window.") == "Please open the window.")
+        #expect(try BackupCodec.encode(plan.after).count <= BackupCodec.maximumByteCount)
     }
 
     /// Every refusal has words of its own. Fails if one is empty or two
@@ -138,7 +304,8 @@ struct RestoreChoicesTests {
     @Test func everyRefusalHasItsOwnWords() {
         let refusals: [RestoreChoices.Refusal] = [
             .rejected(.homeNeedsThree), .rejected(.restBoardComesBackShort("Family")), .wouldRemoveOwnWords,
-            .nameTooWide("Entertainment"), .nothingToAdd, .alreadyTheSame,
+            .nameTooWide("Entertainment"), .categoryNameTooLong, .symbolNameTooLong,
+            .nothingToAdd, .alreadyTheSame, .damagedBackup,
         ]
         for refusal in refusals {
             #expect(!refusal.message.isEmpty)

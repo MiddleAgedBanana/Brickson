@@ -1622,6 +1622,43 @@ One JSON file, read and written by `BackupCodec`:
 - Words go out and come back byte for byte. Nothing is normalized, and
   the tests compare UTF-8 bytes, because Swift's `==` calls "é" and "e"
   plus a combining accent equal.
+- Version 1's compatibility boundary remains its original 8 MiB encoded-size
+  backstop. Export therefore stays available for every library the original
+  version could export; a later decoded-resource limit never locks a family
+  out of its own words. In particular, one category may have 513 or more
+  phrases and one phrase may exceed 64 KiB as long as the encoded file still
+  fits. Words and identities in the file are unchanged.
+- One-step restore has a smaller working budget: at most 64 categories, 512
+  phrases in one category, 4,096 phrases in all, 64 KiB of UTF-8 in one name,
+  symbol name or phrase, and 2 MiB of those fields together. A byte parser
+  validates every v1 field before a full snapshot is made. A file inside the
+  budget follows ordinary Add and Replace. A valid v1 file outside it keeps
+  its exact source bytes plus byte ranges, not decoded category and phrase
+  objects, and opens an explained recovery screen.
+- Recovery offers one indexed part at a time: one category, no more than
+  64 of its phrases and no more than 2 MiB of their decoded text. Previous and
+  Next choose the part, and Add This Part plans only that part on the
+  concurrent pool. An individual phrase above that text budget becomes one
+  part by itself and remains byte-for-byte whole. The source file remains unchanged,
+  so every word not selected is still there; stable recovery identities make
+  selecting a part twice harmless, while a baseline from before recovery
+  preserves repeated phrases split across parts as one whole-file Add would.
+  Existing Home category, phrase-floor and name-width rules still apply and
+  show their ordinary refusal instead of rewriting a source word.
+- Home sends an exceptionally long recovered phrase through the unchanged
+  first-activation speech path, but its tile and spoken-message preview lay out
+  and expose only 256 scalars ending in an ellipsis. This keeps `FittedLabel`
+  and `MessageFit` from repeatedly shaping megabytes; the recovery question
+  explains the shortened label before anything is added. Again retains the
+  complete stored phrase, and ordinary phrase labels remain unchanged.
+- Every Add, recovery part and Replace encodes its complete result before a
+  plan can reach `LibraryEditor`. This repeats after each selected part and
+  catches byte-equal categories joining, repeated imports and retained
+  Emergency phrases. A result that would cross v1's 8 MiB re-export boundary
+  is refused atomically; an existing library outside the one-step budget is
+  neither deleted nor rewritten. The starter library, exact one-step
+  boundaries, 513-phrase and 65-KiB recovery, repeated parts, persistence and
+  re-export paths are pinned in test source.
 - A file over 8 MB, a file that is not JSON, JSON that is not a backup, a
   backup from a newer version, and a damaged backup are each refused with
   their own sentence ending "Nothing was changed." A newer version is
@@ -2111,13 +2148,19 @@ library" and "Backup file format".*
   Nothing is written to Brickson's own storage, so no copy stays behind.
   Export is dimmed with the reason where the library cannot be read, where
   it is the starter phrases standing in for a saved library that will not
-  open, or where it is over 8 MB.
+  open, or where it is outside the original 8 MiB encoded envelope. Decoded
+  one-step limits never dim Export.
 - **Restore from a Backup** opens the system file picker for `.json`
   files. The chosen file is read through its security-scoped address and
   `NSFileCoordinator`, off the main thread (`BackupReading`, which holds
-  the idle reset while it reads), decoded and checked without touching
-  the library. A refusal shows under the row, ending "Nothing was
-  changed."
+  the idle reset while it reads), byte-indexed and checked without touching
+  the library. An ordinary file's availability plans and activated choice's
+  plan run on the concurrent pool. A larger valid v1 file keeps its original
+  bytes and opens paged recovery; only its selected part is decoded and
+  planned there. A request identity discards a late result
+  after navigation or a newer selection, and `LibraryEditor` still compares
+  the plan's before-snapshot with the store immediately before its one save.
+  A refusal shows under the row, ending "Nothing was changed."
 - **The Restore question** says what the backup holds; **Add to My
   Phrases** (`LibraryImport.merge`) and **Replace My Phrases**
   (`LibraryImport.replace`) are each planned first (`RestoreChoices`) and
@@ -2125,7 +2168,18 @@ library" and "Backup file format".*
   remove words the person wrote ("Replacing the library"), either where
   it would cross "Three or four everyday categories" or bring a category
   name too wide for Home, Add where there is nothing to add. After
-  either, both dim, the words say what happened and Cancel reads Done.
+  checking them, only each choice's availability is kept; its full plan is
+  discarded before the other is built, and the activated choice alone is
+  planned again before the save. The buttons stay dim while that work is in
+  flight. After either, both dim, the words say what happened and Cancel
+  reads Done.
+- **The Recovery question** names the one-step category, phrase and UTF-8
+  limits, says the source file stays unchanged, and gives Previous Part, Add
+  This Part and Next Part as standard rows. Each part is one category with at
+  most 64 phrases; one individually long phrase is allowed without shortening.
+  Recovery only adds, so it never removes or moves existing words. Each Add
+  is planned again against the current library, checks the original 8 MiB
+  re-export boundary, and uses the ordinary stale-plan save guard.
 - **UI tests cannot drive the file picker**, so a debug-only
   `--restore-sample-backup`, read only with test storage, opens a sample
   backup in its place: the starter library with one more neutral phrase

@@ -50,13 +50,13 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Editing the library": Rules in LibraryRules and LibraryEdit.plan; names trimmed, distinct, never a Home control's.
 - "Importing a backup": Only through the system file picker in the family area; words kept byte for byte; Add only adds.
 - "Replacing the library": Runs only when it removes none of the person's own words; no safety-copy exception.
-- "Backup file format": One JSON file, read and written by BackupCodec.
+- "Backup file format": One byte-lossless v1 JSON file under 8 MiB; larger structures use indexed, paged recovery without changing the file.
 - "An unreadable library is reported, never replaced": Chose leaving the file untouched and speaking starter phrases over replacing it.
 - "The Library in Settings": Editing and backups live in Settings, Family Setup, never on Home.
 - "The Library's question screens": Each delete, move or replace asks on its own screen, Keep where the asking row was.
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
-- "Exporting and restoring a backup": Export is a ShareLink keeping no copy; Restore checks off the main thread before changing anything.
+- "Exporting and restoring a backup": Export keeps v1's 8 MiB contract; bounded one-step or paged recovery planning runs off-main before checked saves.
 
 ## Words people read
 - "Text people read is in American English": American English (MND in UK and Australian store text); a person's words are never respelled.

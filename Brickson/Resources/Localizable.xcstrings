@@ -37,6 +37,12 @@
     "A button on Home that must always be one step away already answers to this. Add another word, such as “Help me.” or “Yes, please.”" : {
 
     },
+    "A category in this backup has a name too long for Home's category buttons. The backup file was not changed." : {
+
+    },
+    "A category in this backup has a picture name too long to use safely. The backup file was not changed." : {
+
+    },
     "A category in this backup has “%@” in its name, which is too wide for Home's category buttons." : {
 
     },
@@ -71,6 +77,9 @@
 
     },
     "Add a Phrase" : {
+
+    },
+    "Add This Part" : {
 
     },
     "Add to My Phrases" : {
@@ -188,6 +197,9 @@
 
     },
     "Check-ins are off. Set Up Step by Step is always here." : {
+
+    },
+    "Checking the backup…" : {
 
     },
     "Choose a phrase to speak it." : {
@@ -583,6 +595,9 @@
     "Next" : {
 
     },
+    "Next Part" : {
+
+    },
     "No" : {
 
     },
@@ -646,6 +661,9 @@
     "Open Settings > Accessibility > Accessibility Shortcut and make sure Live Speech is selected, so a triple-click of the Digital Crown opens it." : {
 
     },
+    "One-step restore accepts at most %lld categories, %lld phrases in one category, %lld phrases in all, %lld KiB in one field, and %lld MiB of text." : {
+
+    },
     "Open Settings > Accessibility > Accessibility Shortcut." : {
 
     },
@@ -697,6 +715,12 @@
     "Other settings in iOS that can help. Each is in Settings > Accessibility." : {
 
     },
+    "Part %lld of %lld. Category %lld of %lld. Phrases %lld through %lld of %lld." : {
+
+    },
+    "Part %lld of %lld. Category %lld of %lld. This category has no phrases." : {
+
+    },
     "Paw Print" : {
 
     },
@@ -743,6 +767,9 @@
 
     },
     "Press and hold the Action button to use it." : {
+
+    },
+    "Previous Part" : {
 
     },
     "Privacy Policy" : {
@@ -937,7 +964,13 @@
     "The Action button" : {
 
     },
+    "The complete phrase was spoken. Again speaks all of it." : {
+
+    },
     "The file couldn't be opened. Nothing was changed." : {
+
+    },
+    "The full phrase is spoken when this is chosen." : {
 
     },
     "The iPhone or iPad learns a word or a sound of the person's own and runs an action when it hears it. It suits someone who can still make a few sounds the same way each time. While it is on, the microphone is in use; what it hears is handled on the device." : {
@@ -976,7 +1009,16 @@
     "This backup is damaged and couldn't be read. Nothing was changed." : {
 
     },
+    "This backup is larger than those one-step limits. Its file stays unchanged. You can add one part at a time. A part has at most %lld phrases and %lld MiB of phrase text, unless one phrase is longer; no phrase is shortened. Home shows a shortened label for an exceptionally long phrase, but choosing it speaks all of it." : {
+
+    },
+    "This backup needs to be recovered in smaller parts. Nothing was changed." : {
+
+    },
     "This backup was made by a newer version of the app. Update the app, then try again. Nothing was changed." : {
+
+    },
+    "This backup would make your phrase library too large for one backup file. Nothing was changed." : {
 
     },
     "This category already has this phrase." : {

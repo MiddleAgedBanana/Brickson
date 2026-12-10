@@ -2,13 +2,18 @@ import Foundation
 
 /// What a backup the family chose would do to the library, for the Restore
 /// question: Add (`LibraryImport.merge`) and Replace
-/// (`LibraryImport.replace`), each as a checked plan or the reason it
-/// cannot run. Nothing is written here (docs/DECISIONS.md, "Exporting and
+/// (`LibraryImport.replace`), each checked for availability without retaining
+/// both full plans. Only the choice the family activates is planned again and
+/// returned. Nothing is written here (docs/DECISIONS.md, "Exporting and
 /// restoring a backup").
-struct RestoreChoices: Equatable {
+struct RestoreChoices {
+    nonisolated enum Choice: Sendable {
+        case add, replace
+    }
+
     /// Why a choice cannot run. Each has a sentence the family can read
     /// beside the dimmed choice.
-    enum Refusal: Error, Equatable {
+    nonisolated enum Refusal: Error, Equatable, Sendable {
         /// The library's rules refuse it (`LibraryEditRejection`).
         case rejected(LibraryEditRejection)
         /// Replacing would remove words the person wrote that the backup
@@ -19,10 +24,18 @@ struct RestoreChoices: Equatable {
         /// (`HomeWordRoom`). A backup's words are never changed on the way
         /// in, so it is refused whole.
         case nameTooWide(String)
+        /// The category name is too long to measure or draw safely on Home.
+        /// The backup remains unchanged for recovery elsewhere.
+        case categoryNameTooLong
+        /// A newly introduced SF Symbol name is too long for bounded lookup.
+        case symbolNameTooLong
         /// Everything in the backup is already in the library.
         case nothingToAdd
         /// The library already matches the backup.
         case alreadyTheSame
+        /// The retained recovery index no longer agrees with its source
+        /// bytes. No partial or guessed import is offered.
+        case damagedBackup
 
         var message: String {
             switch self {
@@ -32,17 +45,44 @@ struct RestoreChoices: Equatable {
                 String(localized: "Replacing would remove phrases or categories you wrote that aren't in this backup. Add it instead, then delete what you don't need.")
             case .nameTooWide(let word):
                 String(localized: "A category in this backup has “\(word)” in its name, which is too wide for Home's category buttons.")
+            case .categoryNameTooLong:
+                String(localized: "A category in this backup has a name too long for Home's category buttons. The backup file was not changed.")
+            case .symbolNameTooLong:
+                String(localized: "A category in this backup has a picture name too long to use safely. The backup file was not changed.")
             case .nothingToAdd:
                 String(localized: "Everything in this backup is already in your phrases.")
             case .alreadyTheSame:
                 String(localized: "Your phrases already match this backup.")
+            case .damagedBackup:
+                BackupDecodeError.damaged.message
             }
         }
     }
 
+    /// What the question needs to draw for each choice. A successful full
+    /// plan is deliberately not retained while the family reads the screen.
+    nonisolated enum Availability: Equatable, Sendable {
+        case available
+        case refused(Refusal)
+
+        var refusal: Refusal? {
+            switch self {
+            case .available: nil
+            case .refused(let reason): reason
+            }
+        }
+    }
+
+    /// One selected backup and library snapshot. Async work must still have
+    /// this identity when it returns before it may update the question or
+    /// apply a plan.
+    let id: UUID
     let backup: LibrarySnapshot
-    let add: Result<LibraryPlan, Refusal>
-    let replace: Result<LibraryPlan, Refusal>
+    let add: Availability
+    let replace: Availability
+    private let library: LibrarySnapshot
+    private let starter: LibrarySnapshot?
+    private let restBoard: UUID?
 
     /// - Parameters:
     ///   - starter: the bundled starter library, so a replace can tell the
@@ -56,23 +96,213 @@ struct RestoreChoices: Equatable {
     ///   - makeID: identities for what the backup brings that clash with
     ///     the library's. Tests pass a predictable one.
     init(
+        id: UUID = UUID(),
         backup: LibrarySnapshot,
         library: LibrarySnapshot,
         starter: LibrarySnapshot?,
         restBoard: UUID?,
-        makeID: () -> UUID = { UUID() }
+        makeID: @escaping () -> UUID = { UUID() }
     ) {
+        self.id = id
         self.backup = backup
-        add = Self.check(LibraryEdit.merge(backup), in: library, starter: starter, restBoard: restBoard, makeID: makeID).flatMap { plan in
-            plan.changes.isEmpty ? .failure(.nothingToAdd) : .success(plan)
+        self.library = library
+        self.starter = starter
+        self.restBoard = restBoard
+        add = Self.availability(
+            of: Self.checkNames(Self.planNow(
+                .add, backup: backup, library: library, starter: starter, restBoard: restBoard, makeID: makeID
+            ), against: library)
+        )
+        replace = Self.availability(
+            of: Self.checkNames(Self.planNow(
+                .replace, backup: backup, library: library, starter: starter, restBoard: restBoard, makeID: makeID
+            ), against: library)
+        )
+    }
+
+    private init(
+        id: UUID,
+        backup: LibrarySnapshot,
+        library: LibrarySnapshot,
+        starter: LibrarySnapshot?,
+        restBoard: UUID?,
+        add: Availability,
+        replace: Availability
+    ) {
+        self.id = id
+        self.backup = backup
+        self.library = library
+        self.starter = starter
+        self.restBoard = restBoard
+        self.add = add
+        self.replace = replace
+    }
+
+    /// Checks both choices without doing the potentially large import plans
+    /// on the main actor. Each full plan is reduced to availability before
+    /// the other is built, so the question never retains two plans.
+    static func prepare(
+        id: UUID = UUID(),
+        backup: LibrarySnapshot,
+        library: LibrarySnapshot,
+        starter: LibrarySnapshot?,
+        restBoard: UUID?
+    ) async -> RestoreChoices {
+        let add = availability(
+            of: checkNames(
+                await planAway(.add, backup: backup, library: library, starter: starter, restBoard: restBoard),
+                against: library
+            )
+        )
+        let replace = availability(
+            of: checkNames(
+                await planAway(.replace, backup: backup, library: library, starter: starter, restBoard: restBoard),
+                against: library
+            )
+        )
+        return RestoreChoices(
+            id: id,
+            backup: backup,
+            library: library,
+            starter: starter,
+            restBoard: restBoard,
+            add: add,
+            replace: replace
+        )
+    }
+
+    /// Rebuilds only the choice the family activated, away from the main
+    /// actor. `LibraryEditor.apply` still verifies that the stored library
+    /// matches this plan's `before` before making one atomic save.
+    func plan(for choice: Choice) async -> Result<LibraryPlan, Refusal> {
+        Self.checkNames(
+            await Self.planAway(
+                choice, backup: backup, library: library, starter: starter, restBoard: restBoard
+            ),
+            against: library
+        )
+    }
+
+    /// The synchronous form for pure unit tests and callers already running
+    /// away from the UI. App restore screens use `plan(for:)` above.
+    func planNow(
+        for choice: Choice,
+        makeID: () -> UUID = { UUID() }
+    ) -> Result<LibraryPlan, Refusal> {
+        Self.checkNames(
+            Self.planNow(
+                choice,
+                backup: backup,
+                library: library,
+                starter: starter,
+                restBoard: restBoard,
+                makeID: makeID
+            ),
+            against: library
+        )
+    }
+
+    /// Decodes and plans one bounded recovery part away from the main actor,
+    /// then performs the same Home-name check as ordinary Add. Every
+    /// activation plans against the current library and repeats the encoded
+    /// size check in `LibraryEdit.plan` before a plan can be saved.
+    static func planRecoveryPart(
+        _ part: Int,
+        from recovery: RecoveryRestore,
+        library: LibrarySnapshot,
+        restBoard: UUID?
+    ) async -> Result<LibraryPlan, Refusal> {
+        checkNames(
+            await planRecoveryPartAway(
+                part,
+                recovery: recovery,
+                library: library,
+                restBoard: restBoard
+            ),
+            against: library
+        )
+    }
+
+    /// `@concurrent` is required under approachable concurrency: without it,
+    /// this nonisolated async function would inherit the main actor that
+    /// awaits it and restore planning could still freeze the question.
+    @concurrent
+    nonisolated private static func planAway(
+        _ choice: Choice,
+        backup: LibrarySnapshot,
+        library: LibrarySnapshot,
+        starter: LibrarySnapshot?,
+        restBoard: UUID?
+    ) async -> Result<LibraryPlan, Refusal> {
+        planNow(
+            choice,
+            backup: backup,
+            library: library,
+            starter: starter,
+            restBoard: restBoard,
+            makeID: { UUID() }
+        )
+    }
+
+    nonisolated private static func planNow(
+        _ choice: Choice,
+        backup: LibrarySnapshot,
+        library: LibrarySnapshot,
+        starter: LibrarySnapshot?,
+        restBoard: UUID?,
+        makeID: () -> UUID
+    ) -> Result<LibraryPlan, Refusal> {
+        if let refusal = metadataRefusal(in: backup) {
+            return .failure(refusal)
         }
-        replace = Self.check(LibraryEdit.replace(backup), in: library, starter: starter, restBoard: restBoard, makeID: makeID).flatMap { plan in
-            if plan.needsSafetyCopy { return .failure(.wouldRemoveOwnWords) }
-            return plan.changes.isEmpty ? .failure(.alreadyTheSame) : .success(plan)
+        return switch choice {
+        case .add:
+            checkEdit(LibraryEdit.merge(backup), in: library, starter: starter, restBoard: restBoard, makeID: makeID).flatMap { plan in
+                plan.changes.isEmpty ? .failure(.nothingToAdd) : .success(plan)
+            }
+        case .replace:
+            checkEdit(LibraryEdit.replace(backup), in: library, starter: starter, restBoard: restBoard, makeID: makeID).flatMap { plan in
+                if plan.needsSafetyCopy { return .failure(.wouldRemoveOwnWords) }
+                return plan.changes.isEmpty ? .failure(.alreadyTheSame) : .success(plan)
+            }
         }
     }
 
-    private static func check(
+    @concurrent
+    nonisolated private static func planRecoveryPartAway(
+        _ part: Int,
+        recovery: RecoveryRestore,
+        library: LibrarySnapshot,
+        restBoard: UUID?
+    ) async -> Result<LibraryPlan, Refusal> {
+        let incoming: LibrarySnapshot
+        do {
+            incoming = try recovery.backup.part(at: part).snapshot
+        } catch {
+            return .failure(.damagedBackup)
+        }
+        if let refusal = metadataRefusal(in: incoming) {
+            return .failure(refusal)
+        }
+        return checkEdit(
+            .recover(incoming, baseline: recovery.baseline),
+            in: library,
+            starter: nil,
+            restBoard: restBoard,
+            makeID: { UUID() }
+        ).flatMap { plan in
+            plan.changes.isEmpty ? .failure(.nothingToAdd) : .success(plan)
+        }
+    }
+
+    private static func availability(of plan: Result<LibraryPlan, Refusal>) -> Availability {
+        switch plan {
+        case .success: .available
+        case .failure(let refusal): .refused(refusal)
+        }
+    }
+
+    nonisolated private static func checkEdit(
         _ edit: LibraryEdit, in library: LibrarySnapshot, starter: LibrarySnapshot?, restBoard: UUID?, makeID: () -> UUID
     ) -> Result<LibraryPlan, Refusal> {
         let plan: LibraryPlan
@@ -81,8 +311,44 @@ struct RestoreChoices: Equatable {
         } catch {
             return .failure(.rejected(error))
         }
-        let names = Set(library.categories.map(\.name))
-        let newNames = plan.after.categories.filter { !$0.isEmergency && !names.contains($0.name) }.map(\.name)
+        return .success(plan)
+    }
+
+    /// Rejects metadata that cannot safely become a Home or Library label.
+    /// This pure prefix check runs on the concurrent planner before any
+    /// attacker-sized value can reach main-actor hashing or font lookup.
+    nonisolated private static func metadataRefusal(in backup: LibrarySnapshot) -> Refusal? {
+        if backup.categories.contains(where: {
+            $0.name.unicodeScalars.prefix(257).count > 256
+        }) {
+            return .categoryNameTooLong
+        }
+        if backup.categories.contains(where: {
+            $0.symbolName.unicodeScalars.prefix(257).count > 256
+        }) {
+            return .symbolNameTooLong
+        }
+        return nil
+    }
+
+    /// Font measurement stays on the main actor. Import construction,
+    /// matching, rule checks and change counting have already finished on
+    /// the concurrent pool; this checks only the bounded resulting names.
+    private static func checkNames(
+        _ result: Result<LibraryPlan, Refusal>,
+        against library: LibrarySnapshot
+    ) -> Result<LibraryPlan, Refusal> {
+        guard case .success(let plan) = result else { return result }
+        let names = Set(library.categories.compactMap { category in
+            category.name.unicodeScalars.prefix(257).count <= 256 ? category.name : nil
+        })
+        let newNames = plan.after.categories.compactMap { category -> String? in
+            guard !category.isEmergency,
+                  category.name.unicodeScalars.prefix(257).count <= 256,
+                  !names.contains(category.name)
+            else { return nil }
+            return category.name
+        }
         for name in newNames {
             if let word = HomeWordRoom.wordsTooWide(inCategoryName: name).first {
                 return .failure(.nameTooWide(word))

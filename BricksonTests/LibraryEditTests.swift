@@ -992,6 +992,95 @@ struct LibraryImportTests {
         #expect(twice.after == once.after)
     }
 
+    /// A legacy-sized Add may exceed the first remediation's 128-phrase
+    /// threshold. Fails if it is locked out, if a second Add grows it again,
+    /// or if the accepted result cannot be exported and decoded losslessly.
+    @Test func aLargeMergeRepeatsAndReopensSafely() throws {
+        let incoming = LibrarySnapshot(categories: [
+            .init(
+                id: F.basicsID,
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: (0..<200).map { index in
+                    .init(id: F.id(10_000 + index), text: "Recovered phrase \(index).")
+                }
+            ),
+        ])
+        let once = try merge(incoming)
+        #expect(once.after.categories[0].phrases.count == F.basics.phrases.count + 200)
+        #expect(BackupCodec.isWithinResourceBudget(once.after))
+
+        let twice = try LibraryEdit.merge(incoming).plan(
+            in: once.after,
+            makeID: SequentialIDs(startingAt: 20_000).make
+        )
+        #expect(twice.changes.isEmpty)
+        #expect(twice.after == once.after)
+
+        let exported = try BackupCodec.encode(once.after)
+        let reopened = try BackupCodec.decode(exported)
+        #expect(reopened == once.after)
+        #expect(try BackupCodec.encode(reopened) == exported)
+    }
+
+    /// Each incoming category fits one-step restore, while byte-equal names
+    /// make their result exceed the 512-phrase one-step boundary. Fails if
+    /// that boundary is incorrectly applied to an existing result that still
+    /// fits version 1's original encoded-size contract.
+    @Test func aMergePastTheOneStepBoundaryStillReexports() throws {
+        let incoming = LibrarySnapshot(categories: (0..<2).map { category in
+            .init(
+                id: F.id(30_000 + category),
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: (0..<256).map { phrase in
+                    .init(
+                        id: F.id(40_000 + category * 1_000 + phrase),
+                        text: "Recovered \(category)-\(phrase)."
+                    )
+                }
+            )
+        })
+        #expect(BackupCodec.isWithinResourceBudget(incoming))
+        let plan = try LibraryEdit.merge(incoming).plan(in: library, makeID: SequentialIDs().make)
+        #expect(plan.after.categories[0].phrases.count > BackupCodec.maximumPhrasesPerCategory)
+        #expect(try BackupCodec.encode(plan.after).count <= BackupCodec.maximumByteCount)
+    }
+
+    /// Fails if Add can persist a result that no longer fits the original
+    /// 8 MiB v1 export contract. The refusal is computed before any save.
+    @Test func aMergeWhoseResultCannotBeReexportedIsRefusedWhole() throws {
+        let nearLimit = LibrarySnapshot(categories: [
+            .init(
+                id: F.basicsID,
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: [
+                    .init(
+                        id: F.id(80_000),
+                        text: String(repeating: "x", count: BackupCodec.maximumByteCount - 2_048)
+                    ),
+                ]
+            ),
+        ])
+        #expect(try BackupCodec.encode(nearLimit).count <= BackupCodec.maximumByteCount)
+        let incoming = LibrarySnapshot(categories: [
+            .init(
+                id: F.basicsID,
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: [.init(id: F.id(80_001), text: String(repeating: "y", count: 4_096))]
+            ),
+        ])
+        #expect(throws: LibraryEditRejection.restoreExceedsResourceBudget) {
+            try LibraryEdit.merge(incoming).plan(in: nearLimit, makeID: SequentialIDs().make)
+        }
+    }
+
     /// The local phrase keeps its words and identity; the backup's words are
     /// added under a new identity. Fails if merge overwrites by identity.
     @Test func theSameIdentityWithDifferentWordsKeepsBoth() throws {

@@ -475,10 +475,11 @@ private struct MessageText: View {
 
     var body: some View {
         let font = LabelFont.message
-        let text = speech.lastSpokenText ?? (showsSetupHint ? FirstRunHint.text : String(
+        let completeText = speech.lastSpokenText ?? (showsSetupHint ? FirstRunHint.text : String(
             localized: "Choose a phrase to speak it.",
             comment: "Shown where the spoken message appears, before anything has been spoken."
         ))
+        let text = HomePhraseLabel.visibleText(completeText)
 
         Text(verbatim: " ")
             .font(font.font)
@@ -499,9 +500,16 @@ private struct MessageText: View {
                             .lineLimit(fit.lines.map { max($0.count, 1) })
                             .minimumScaleFactor(fit.smallestScale)
                             .textSize(fit.cap)
-                            // The words without the line breaks, for
-                            // VoiceOver, Voice Control and the UI tests.
+                            // The bounded words without the line breaks, for
+                            // VoiceOver, Voice Control and the UI tests. The
+                            // complete stored phrase remains in SpeechService
+                            // for speech and Again.
                             .accessibilityLabel(Text(verbatim: text))
+                            .accessibilityHint(
+                                text == completeText
+                                    ? Text(verbatim: "")
+                                    : Text("The complete phrase was spoken. Again speaks all of it.")
+                            )
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -1134,6 +1142,25 @@ private struct CategoryCell: View {
 
 // MARK: - Phrases
 
+/// The bounded words Home lays out for an exceptionally long recovered
+/// phrase. The stored words still go to speech on first activation; bounding
+/// only the visible/accessibility label prevents one valid v1 field from
+/// making `FittedLabel` repeatedly shape megabytes of text while Home opens.
+nonisolated enum HomePhraseLabel {
+    static let maximumScalarCount = 256
+
+    static func visibleText(_ text: String) -> String {
+        let scalars = text.unicodeScalars
+        let candidate = scalars.prefix(maximumScalarCount + 1)
+        guard candidate.count > maximumScalarCount else { return text }
+        var visible = String()
+        for scalar in scalars.prefix(maximumScalarCount) {
+            visible.unicodeScalars.append(scalar)
+        }
+        return visible + "…"
+    }
+}
+
 /// The selected category's phrases in a fixed grid, dimmed while typing.
 /// Position never depends on use (invariant 8): the order is the stored order, the columns come
 /// from the width, and the rows from the largest category, so a tile keeps
@@ -1168,10 +1195,11 @@ private struct PhraseGrid: View {
             let sizing = layout.reflow(in: CGRect(origin: .zero, size: proxy.size), phraseCount: largestCategoryCount)
             if let phrases {
                 let grid = FixedColumns(phrases, layout: sizing) { phrase in
+                    let visibleText = HomePhraseLabel.visibleText(phrase.text)
                     Button {
                         speech.speak(phrase.text)
                     } label: {
-                        FittedLabel(phrase.text, font: tileFont)
+                        FittedLabel(visibleText, font: tileFont)
                     }
                     .buttonStyle(HomeButtonStyle(
                         fill: isEmergency ? Palette.emergencyFill : Palette.phraseFill
@@ -1180,6 +1208,11 @@ private struct PhraseGrid: View {
                     // Lets the UI tests tell phrase tiles from controls
                     // (LaunchTests' accessibility audit). Not spoken.
                     .accessibilityIdentifier("phraseTile")
+                    .accessibilityHint(
+                        visibleText == phrase.text
+                            ? Text(verbatim: "")
+                            : Text("The full phrase is spoken when this is chosen.")
+                    )
                 }
 
                 // Keep native pan cancellation even when every tile fits:

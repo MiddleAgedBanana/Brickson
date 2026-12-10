@@ -56,6 +56,7 @@ struct LibraryRulesTests {
             .restBoardComesBackShort("Family"),
             .notFound,
             .libraryNeedsRepair,
+            .restoreExceedsResourceBudget,
         ]
         for rejection in cases {
             #expect(!rejection.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

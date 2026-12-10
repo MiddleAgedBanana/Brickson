@@ -243,6 +243,9 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
     /// Two items in the stored library share an identity, so an edit
     /// cannot tell which one it means. Nothing Brickson writes does this.
     case libraryNeedsRepair
+    /// The resulting library would no longer fit the original version 1
+    /// encoded-size contract. The whole restore is refused before persistence.
+    case restoreExceedsResourceBudget
 
     var message: String {
         switch self {
@@ -286,6 +289,8 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
             String(localized: "This was changed or deleted somewhere else. Go back and try again.")
         case .libraryNeedsRepair:
             String(localized: "Two items in this library have the same identity, so it can't be changed safely.")
+        case .restoreExceedsResourceBudget:
+            String(localized: "This backup would make your phrase library too large for one backup file. Nothing was changed.")
         }
     }
 }

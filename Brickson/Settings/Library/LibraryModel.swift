@@ -39,6 +39,9 @@ final class LibraryModel {
     /// The backup chosen for the Restore question, with what each choice
     /// would do.
     var restore: RestoreChoices?
+    /// A valid v1 backup outside the one-step budget, kept as source bytes and
+    /// a bounded index so the family can add one part at a time.
+    var recovery: RecoveryRestore?
     /// Where the row that opened the question on screen now was as it was
     /// chosen: in its screen's content (`SettingsMetrics.contentSpace`),
     /// less what that screen had scrolled. Every Settings screen's content
@@ -121,6 +124,7 @@ final class LibraryModel {
         backupResult = nil
         categoryResults = [:]
         restore = nil
+        recovery = nil
         askedFrom = nil
         askedFromLast = false
     }

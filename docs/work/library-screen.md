@@ -53,9 +53,10 @@ and docs/DECISIONS.md holds what was decided.*
 - **Constraints:**
   - Invariant 1: standard `Button`s and `NavigationLink`s, at least
     Settings' 64-point rows; the text fields are standard `TextField`s.
-  - Invariant 2: Home is untouched; every phrase still speaks on the
-    first activation. No edit mode on Home (docs/DECISIONS.md, "Editing
-    the library": a Library screen inside Settings for 1.0).
+  - Invariant 2: every phrase still speaks in full on the first activation.
+    Recovery bounds only the visible label of an exceptionally long phrase;
+    no edit mode is added to Home (docs/DECISIONS.md, "Editing the library":
+    a Library screen inside Settings for 1.0).
   - Invariant 3: changes happen only on these screens. Delete, Add from
     a backup and Replace ask first; Keep takes the asking control's place
     and the confirmation appears where a repeat cannot reach it.
@@ -454,6 +455,11 @@ Each is recorded, with its reason, in docs/DECISIONS.md.
 - **The idle reset:** the Restore question does not hold it, and the share
   sheet cannot ("The Library in Settings").
 - **The route** is `restoreBackup`, not `importBackup`.
+- **Large v1 recovery** (2026-12-09): the same Restore question explains
+  the one-step limits and keeps the source file unchanged while Previous
+  Part, Add This Part and Next Part expose bounded subsets. This preserves
+  the original 8 MiB export contract without putting a whole large backup
+  into restore planning ("Backup file format").
 - **The share sheet** is not opened by a UI test: whether it opens, and
   AirDrop and Mail from it, are device checks.
 - **A category shorter than Home's grid.** Editing lets a family make a

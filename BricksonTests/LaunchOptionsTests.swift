@@ -210,8 +210,8 @@ struct LaunchOptionsTests {
         let everyday = try #require(backup.categories.first { !$0.isEmergency })
         #expect(everyday.phrases.last?.text == LaunchOptions.samplePhrase)
         let choices = RestoreChoices(backup: backup, library: starter, starter: starter, restBoard: nil)
-        #expect(try choices.add.get().changes.phrasesAdded == 1)
-        #expect(try choices.replace.get().changes.phrasesRemoved == 0)
+        #expect(try choices.planNow(for: .add).get().changes.phrasesAdded == 1)
+        #expect(try choices.planNow(for: .replace).get().changes.phrasesRemoved == 0)
     }
 
     // A fixture must use the supplied window and safe area rather than a
