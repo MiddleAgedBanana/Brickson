@@ -18,6 +18,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -8090,6 +8091,55 @@ class GuardAdapterTests(unittest.TestCase):
                     self.bridge.clean_guard(self.checkout, commit)
                 self.assertEqual(copy.stat().st_ino, made)
                 self.assertEqual([entry.name for entry in copy.parent.iterdir()], [commit])
+
+    def test_a_copy_through_a_link_or_left_writable_is_made_again(self):
+        # A copy already there is used only when it holds the same bytes,
+        # read-only as clean_guard left it (files 0444, folders 0555), and is
+        # reached from the guard store with no link on the way: one whose
+        # folder, or a folder in it, is a link to a look-alike, or whose
+        # files or folders could be written, is removed and made again, the
+        # look-alike left as it is (Copilot and cubic, on this pull request).
+        commit = subprocess.run(['git', '-C', str(self.checkout), 'rev-parse', 'HEAD'],
+                                check=True, env=self.env, capture_output=True,
+                                text=True).stdout.strip()
+        outside = Path(self.temp.name) / 'outside'
+        outside.mkdir()
+
+        def linked(copy, inner):
+            look_alike = outside / f'look-alike-{len(list(outside.iterdir()))}'
+            shutil.copytree(copy / inner if inner else copy, look_alike)
+            if inner:
+                os.chmod(copy, 0o755)
+                self.bridge.remove_copy(copy / inner)
+                os.symlink(look_alike, copy / inner)
+                os.chmod(copy, 0o555)
+            else:
+                self.bridge.remove_copy(copy)
+                os.symlink(look_alike, copy)
+            return look_alike
+
+        cases = [('the copy a link to a look-alike', lambda copy: linked(copy, None)),
+                 ('a folder in it a link to a look-alike', lambda copy: linked(copy, '.claude')),
+                 ('a file left writable', lambda copy: os.chmod(
+                     copy / '.claude' / 'hooks' / 'guard.py', 0o644)),
+                 ('a folder left writable', lambda copy: os.chmod(
+                     copy / '.claude' / 'hooks', 0o755))]
+        with self.in_home():
+            for case, spoil in cases:
+                with self.subTest(case):
+                    guard, blobs = self.bridge.clean_guard(self.checkout, commit)
+                    copy = guard.parents[2]
+                    self.assertTrue(self.bridge.copy_holds(copy, blobs))
+                    look_alike = spoil(copy)
+                    self.assertFalse(self.bridge.copy_holds(copy, blobs))
+                    guard, blobs = self.bridge.clean_guard(self.checkout, commit)
+                    self.assertTrue(self.bridge.copy_holds(copy, blobs))
+                    for folder in (copy, copy / '.claude', copy / '.claude' / 'hooks'):
+                        self.assertFalse(folder.is_symlink())
+                        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o555)
+                    self.assertEqual(stat.S_IMODE(guard.stat().st_mode), 0o444)
+                    if look_alike is not None:
+                        self.assertTrue(look_alike.is_dir())
 
     def ask(self, session, call_folder, command='git add -A', tool='Bash', which=False):
         """The adapter's answer, as Codex's hook gets it, run in session

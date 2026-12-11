@@ -988,11 +988,30 @@ def guard_registration(checkout):
 
 
 def copy_holds(folder, blobs):
-    """Whether folder holds exactly blobs (GUARD_CODE's bytes), each a
-    plain file, with no bytecode cache beside them."""
+    """Whether folder, a copy in the guard store (guard_home), holds
+    exactly blobs (GUARD_CODE's bytes), each a plain file, read-only as
+    clean_guard leaves it (files 0444, folders 0555), with no bytecode
+    cache beside them, and reached from the guard store with no link on
+    the way: a link to a look-alike, or a file or folder left writable, is
+    not the copy (Copilot and cubic, on this pull request)."""
+    try:
+        top = Path(folder).relative_to(guard_home()).parts
+    except ValueError:
+        return False
     for name, data in blobs.items():
-        if read_regular(folder / name) != data:
+        if read_plain(guard_home(), '/'.join([*top, name])) != (data, 0o444):
             return False
+    for parts in {top, *(top + Path(name).parent.parts[:depth]
+                         for name in blobs for depth in range(1, len(Path(name).parts)))}:
+        try:
+            handle = open_folder(guard_home(), parts)
+        except OSError:
+            return False
+        try:
+            if stat.S_IMODE(os.fstat(handle).st_mode) != 0o555:
+                return False
+        finally:
+            os.close(handle)
     return not any(os.path.lexists(folder / name) for name in GUARD_CACHES)
 
 
