@@ -489,25 +489,27 @@ private struct MessageText: View {
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) {
                 GeometryReader { proxy in
-                    let fit = font.legible(legibilityWeight).messageFit(for: text, at: dynamicTypeSize, width: proxy.size.width)
+                    let passages = HomePhraseLabel.passages(in: text)
                     ScrollView {
-                        // Primary ink, not the system's secondary gray, which
-                        // measures under 4.5:1 (invariant 6). The same view
-                        // whichever way it fits, so the audit compares it
-                        // with itself as the text grows.
-                        Text(verbatim: fit.lines.map { $0.joined(separator: "\n") } ?? text)
-                            .font(font.font)
-                            .lineLimit(fit.lines.map { max($0.count, 1) })
-                            .minimumScaleFactor(fit.smallestScale)
-                            .textSize(fit.cap)
-                            // Only visual layout uses the shortened preview.
-                            .accessibilityLabel(Text(verbatim: completeText))
-                            .accessibilityHint(
-                                text == completeText
-                                    ? Text(verbatim: "")
-                                    : Text("The display shows part of the phrase. Again uses the full phrase.")
-                            )
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Group {
+                            if passages.count <= 1 {
+                                passage(text, width: proxy.size.width)
+                            } else {
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(passages.indices, id: \.self) { index in
+                                        passage(passages[index], width: proxy.size.width)
+                                    }
+                                }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityAddTraits(.isStaticText)
+                            }
+                        }
+                        .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(completeText, visible: text)))
+                        .accessibilityHint(
+                            text == completeText
+                                ? Text(verbatim: "")
+                                : Text("The display shows part of the phrase. Again uses the full phrase.")
+                        )
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     // A new view, so a new scroll position, on every phrase
@@ -516,6 +518,19 @@ private struct MessageText: View {
                     .id(speech.phraseStartCount)
                 }
             }
+    }
+
+    /// Primary ink and the same Text view at every size, including when
+    /// a word is wider than the message and has to wrap.
+    private func passage(_ text: String, width: CGFloat) -> some View {
+        let font = LabelFont.message
+        let fit = font.legible(legibilityWeight).messageFit(for: text, at: dynamicTypeSize, width: width)
+        return Text(verbatim: fit.lines.map { $0.joined(separator: "\n") } ?? text)
+            .font(font.font)
+            .lineLimit(fit.lines.map { max($0.count, 1) })
+            .minimumScaleFactor(fit.smallestScale)
+            .textSize(fit.cap)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1139,22 +1154,49 @@ private struct CategoryCell: View {
 
 // MARK: - Phrases
 
-/// The bounded words Home lays out for an exceptionally long recovered
-/// phrase. The stored words still go to speech on first activation; bounding
-/// only the visible label prevents one valid v1 field from
-/// making `FittedLabel` repeatedly shape megabytes of text while Home opens.
+/// The scrolling message includes every character a person can type.
+/// Older stores can still contain longer words. Keep their previews
+/// within today's limits without splitting a character or changing speech.
 nonisolated enum HomePhraseLabel {
-    static let maximumScalarCount = 256
-
     static func visibleText(_ text: String) -> String {
-        let scalars = text.unicodeScalars
-        let candidate = scalars.prefix(maximumScalarCount + 1)
-        guard candidate.count > maximumScalarCount else { return text }
-        var visible = String()
-        for scalar in scalars.prefix(maximumScalarCount) {
-            visible.unicodeScalars.append(scalar)
+        let byteLimit = MessageComposer.maximumUTF8Bytes
+        // Include one complete scalar beyond the byte limit so an unfinished
+        // character crossing it can be discarded, even for a very long run
+        // of combining marks. Never segment the entire oversized field.
+        let sample = text.utf8.count > byteLimit
+            ? String(decoding: text.utf8.prefix(byteLimit + 4), as: UTF8.self)
+            : text
+        var prefix = sample.prefix(MessageComposer.maximumLength)
+        while prefix.utf8.count > byteLimit {
+            prefix = prefix.dropLast()
         }
-        return visible + "…"
+        return prefix.utf8.count == text.utf8.count ? text : String(prefix) + "…"
+    }
+
+    /// Lay out long messages in short passages as they scroll. Shaping 2,000 joined
+    /// emoji in a single Text can hold up Home for over half a second.
+    /// End at a space where possible, and always between whole characters.
+    static func passages(in text: String) -> [String] {
+        var remaining = text[...]
+        var result: [String] = []
+        while !remaining.isEmpty {
+            let next = remaining.prefix(128)
+            if next.endIndex == remaining.endIndex {
+                result.append(String(remaining))
+                break
+            }
+            let end = next.lastIndex(where: \.isWhitespace).map { next.index(after: $0) } ?? next.endIndex
+            result.append(String(remaining[..<end]))
+            remaining = remaining[end...]
+        }
+        return result
+    }
+
+    /// Preserve distinguishable endings for assistive technologies within
+    /// the byte limit. A legacy field of several megabytes stays out of the
+    /// accessibility tree as well as the visual layout.
+    static func accessibleText(_ text: String, visible: String) -> String {
+        text.utf8.count <= MessageComposer.maximumUTF8Bytes ? text : visible
     }
 }
 
@@ -1205,7 +1247,7 @@ private struct PhraseGrid: View {
                     // Lets the UI tests tell phrase tiles from controls
                     // (LaunchTests' accessibility audit). Not spoken.
                     .accessibilityIdentifier("phraseTile")
-                    .accessibilityLabel(Text(verbatim: phrase.text))
+                    .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(phrase.text, visible: visibleText)))
                     .accessibilityHint(
                         visibleText == phrase.text
                             ? Text(verbatim: "")

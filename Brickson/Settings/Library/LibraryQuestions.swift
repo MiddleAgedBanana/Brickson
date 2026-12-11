@@ -343,7 +343,7 @@ private struct LibraryPictureContent: View {
                 SettingsParagraph(verbatim: String(localized: "This isn't in your phrases any more."))
             }
         } back: {
-            LibraryWayBack(title: "Keep This Picture", path: $path)
+            LibraryWayBack(title: "Keep Picture", path: $path)
         } choices: {
             if let category {
                 ForEach(LibraryRules.symbolChoices, id: \.self) { symbol in
@@ -420,7 +420,7 @@ enum LibraryRestoreWords {
         return [
             replaced,
             "\(replaced) \(note)",
-            "\(added(categories: BackupCodec.maximumCategoryCount, phrases: BackupCodec.maximumPhraseCount)) \(note)",
+            "\(added(categories: LibraryRules.mostEverydayCategories + 1, phrases: BackupCodec.maximumByteCount / BackupRecovery.phraseOverhead)) \(note)",
         ]
     }
 }
@@ -484,10 +484,14 @@ private struct LibraryRestoreContent: View {
                 SettingsParagraph(verbatim: Self.recoverySummary(recovery.backup))
                 SettingsParagraph(verbatim: Self.oneStepLimits)
                 SettingsParagraph(verbatim: Self.recoveryExplanation)
-                SettingsParagraph(verbatim: Self.partSummary(recovery.backup.position(of: recoveryPart)))
+                SettingsReservedParagraph(
+                    text: Text(verbatim: Self.partSummary(recovery.backup.position(of: recoveryPart))),
+                    alternatives: Self.partAlternatives(recovery.backup)
+                )
+                .monospacedDigit()
                 LibraryResultLine(
                     text: result,
-                    alternatives: LibraryRestoreWords.results + [Self.checking] + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
+                    alternatives: LibraryRestoreWords.results + [Self.checking, BackupDecodeError.phraseTooLong.message] + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
                     identifier: "libraryQuestionResult"
                 )
             } else {
@@ -564,9 +568,21 @@ private struct LibraryRestoreContent: View {
         String(localized: "Categories in this backup: \(backup.categoryCount). Phrases in it: \(backup.phraseCount).")
     }
 
-    private static let oneStepLimits = String(localized: "One-step restore accepts at most \(BackupCodec.maximumCategoryCount) categories, \(BackupCodec.maximumPhrasesPerCategory) phrases in one category, \(BackupCodec.maximumPhraseCount) phrases in all, \(BackupCodec.maximumFieldByteCount / 1024) KiB in one field, and \(BackupCodec.maximumDecodedTextByteCount / (1024 * 1024)) MiB of text.")
+    private static let oneStepLimits = String(localized: "Brickson saves backups up to 8 MiB. Each phrase can have up to \(MessageComposer.maximumLength) characters and \(MessageComposer.maximumUTF8Bytes / 1024) KiB of text.")
 
-    private static let recoveryExplanation = String(localized: "This backup is larger than those one-step limits. Its file stays unchanged. You can add one part at a time. A part has at most \(BackupRecovery.maximumPhrasesPerPart) phrases and \(BackupRecovery.maximumTextBytesPerPart / (1024 * 1024)) MiB of phrase text, unless one phrase is longer; no phrase is shortened. Home shows a shortened label for an exceptionally long phrase, but choosing it speaks all of it.")
+    private static let recoveryExplanation = String(localized: "This file goes beyond those limits. Add up to \(BackupRecovery.maximumPhrasesPerPart) phrases at a time. You can skip a part with a phrase that’s too long. The file stays unchanged.")
+
+    /// Reserve both wordings with the largest numbers in the file, so
+    /// paging cannot move Add This Part under a held look.
+    private static func partAlternatives(_ backup: BackupRecovery) -> [Text] {
+        [0, backup.phraseCount].map { count in
+            Text(verbatim: partSummary(BackupRecovery.PartPosition(
+                number: backup.partCount, count: backup.partCount,
+                categoryNumber: backup.categoryCount, categoryCount: backup.categoryCount,
+                firstPhraseNumber: count, lastPhraseNumber: count, phraseCountInCategory: count
+            )))
+        }
+    }
 
     private static func partSummary(_ part: BackupRecovery.PartPosition?) -> String {
         guard let part else {

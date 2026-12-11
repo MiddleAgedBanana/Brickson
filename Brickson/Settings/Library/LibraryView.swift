@@ -28,7 +28,7 @@ private struct LibraryContent: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.isVolatileStore) private var isVolatileStore
     @Environment(\.phraseLibraryIssue) private var phraseLibraryIssue
-    @Environment(\.restoresSampleBackup) private var restoresSampleBackup
+    @Environment(\.restoreFixture) private var restoreFixture
     @Environment(\.settingsScrollPosition) private var scroll
     /// The file picker is open.
     @State private var isPicking = false
@@ -85,8 +85,8 @@ private struct LibraryContent: View {
         Button {
             activity?.recordActivity()
             askedFrom = restoreRow.map { $0.offsetBy(dx: 0, dy: -(scroll?.offset ?? 0)) }
-            if restoresSampleBackup, let starter = library.starter {
-                beginOpening(LaunchOptions.sampleBackup(from: starter))
+            if let restoreFixture, let starter = library.starter {
+                beginOpening(restoreFixture, from: starter)
             } else {
                 isPicking = true
             }
@@ -215,7 +215,7 @@ private struct LibraryContent: View {
         }
     }
 
-    private func beginOpening(_ backup: LibrarySnapshot) {
+    private func beginOpening(_ fixture: LaunchOptions.RestoreFixture, from starter: LibrarySnapshot) {
         let requestID = UUID()
         restoreRequestID = requestID
         isReading = true
@@ -223,7 +223,7 @@ private struct LibraryContent: View {
         library.recovery = nil
         library.backupResult = String(localized: "Checking the backup…")
         Task {
-            await open(.success(.ordinary(backup)), requestID: requestID)
+            await open(fixture.read(from: starter), requestID: requestID)
         }
     }
 

@@ -1009,7 +1009,6 @@ struct LibraryImportTests {
         ])
         let once = try merge(incoming)
         #expect(once.after.categories[0].phrases.count == F.basics.phrases.count + 200)
-        #expect(BackupCodec.isWithinResourceBudget(once.after))
 
         let twice = try LibraryEdit.merge(incoming).plan(
             in: once.after,
@@ -1025,10 +1024,10 @@ struct LibraryImportTests {
     }
 
     /// Each incoming category fits one-step restore, while byte-equal names
-    /// make their result exceed the 512-phrase one-step boundary. Fails if
+    /// make their result exceed the former 512-phrase boundary. Fails if
     /// that boundary is incorrectly applied to an existing result that still
     /// fits version 1's original encoded-size contract.
-    @Test func aMergePastTheOneStepBoundaryStillReexports() throws {
+    @Test func aMergePast512PhrasesStillReexports() throws {
         let incoming = LibrarySnapshot(categories: (0..<2).map { category in
             .init(
                 id: F.id(30_000 + category),
@@ -1043,39 +1042,25 @@ struct LibraryImportTests {
                 }
             )
         })
-        #expect(BackupCodec.isWithinResourceBudget(incoming))
+        #expect(try BackupCodec.decode(BackupCodec.encode(incoming)) == incoming)
         let plan = try LibraryEdit.merge(incoming).plan(in: library, makeID: SequentialIDs().make)
-        #expect(plan.after.categories[0].phrases.count > BackupCodec.maximumPhrasesPerCategory)
+        #expect(plan.after.categories[0].phrases.count > 512)
         #expect(try BackupCodec.encode(plan.after).count <= BackupCodec.maximumByteCount)
     }
 
     /// Fails if Add can persist a result that no longer fits the original
     /// 8 MiB v1 export contract. The refusal is computed before any save.
     @Test func aMergeWhoseResultCannotBeReexportedIsRefusedWhole() throws {
-        let nearLimit = LibrarySnapshot(categories: [
-            .init(
-                id: F.basicsID,
-                name: "Basics",
-                symbolName: "star.fill",
-                isEmergency: false,
-                phrases: [
-                    .init(
-                        id: F.id(80_000),
-                        text: String(repeating: "x", count: BackupCodec.maximumByteCount - 2_048)
-                    ),
-                ]
-            ),
-        ])
+        var nearLimit = library
+        nearLimit.categories[0].phrases += (0..<3_988).map {
+            .init(id: F.id(80_000 + $0), text: String(repeating: "x", count: MessageComposer.maximumLength))
+        }
         #expect(try BackupCodec.encode(nearLimit).count <= BackupCodec.maximumByteCount)
-        let incoming = LibrarySnapshot(categories: [
-            .init(
-                id: F.basicsID,
-                name: "Basics",
-                symbolName: "star.fill",
-                isEmergency: false,
-                phrases: [.init(id: F.id(80_001), text: String(repeating: "y", count: 4_096))]
-            ),
-        ])
+        var category = F.basics
+        category.phrases = (0..<8).map { index in
+            .init(id: F.id(90_000 + index), text: String(repeating: "y", count: 1_990) + String(index))
+        }
+        let incoming = LibrarySnapshot(categories: [category])
         #expect(throws: LibraryEditRejection.restoreExceedsResourceBudget) {
             try LibraryEdit.merge(incoming).plan(in: nearLimit, makeID: SequentialIDs().make)
         }
@@ -1140,7 +1125,7 @@ struct LibraryImportTests {
     /// into import.
     @Test(arguments: ["Yes", "Repeat", "  👩‍💻  ", "  🎉 \n"])
     func importKeepsWhatTheEditorWouldRefuse(categoryName: String) throws {
-        let long = String(repeating: "Very long words. ", count: 400)
+        let long = String(String(repeating: "Very long words. ", count: 400).prefix(MessageComposer.maximumLength))
         let incoming = LibrarySnapshot(categories: [
             .init(id: F.id(800), name: categoryName, symbolName: "no.such.symbol", isEmergency: false, phrases: [
                 .init(id: F.id(801), text: "  spaced  "),

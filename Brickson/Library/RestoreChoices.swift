@@ -36,6 +36,7 @@ struct RestoreChoices {
         /// The retained recovery index no longer agrees with its source
         /// bytes. No partial or guessed import is offered.
         case damagedBackup
+        case phraseTooLong
 
         var message: String {
             switch self {
@@ -53,6 +54,8 @@ struct RestoreChoices {
                 String(localized: "Everything in this backup is already in your phrases.")
             case .alreadyTheSame:
                 String(localized: "Your phrases already match this backup.")
+            case .phraseTooLong:
+                BackupDecodeError.phraseTooLong.message
             case .damagedBackup:
                 BackupDecodeError.damaged.message
             }
@@ -278,6 +281,8 @@ struct RestoreChoices {
         let incoming: LibrarySnapshot
         do {
             incoming = try recovery.backup.part(at: part, matching: recovery.identities).snapshot
+        } catch BackupDecodeError.phraseTooLong {
+            return .failure(.phraseTooLong)
         } catch {
             return .failure(.damagedBackup)
         }
@@ -315,11 +320,12 @@ struct RestoreChoices {
     }
 
     /// Rejects metadata that cannot safely become a Home or Library label.
-    /// This pure prefix check runs on the concurrent planner before any
+    /// This check runs on the concurrent planner before any
     /// attacker-sized value can reach main-actor hashing or font lookup.
     nonisolated private static func metadataRefusal(in backup: LibrarySnapshot) -> Refusal? {
+        if backup.hasOverlongPhrase { return .rejected(.phraseTooLong) }
         if backup.categories.contains(where: {
-            $0.name.unicodeScalars.prefix(257).count > 256
+            !MessageComposer.fits($0.name)
         }) {
             return .categoryNameTooLong
         }
@@ -340,11 +346,11 @@ struct RestoreChoices {
     ) -> Result<LibraryPlan, Refusal> {
         guard case .success(let plan) = result else { return result }
         let names = Set(library.categories.compactMap { category in
-            category.name.unicodeScalars.prefix(257).count <= 256 ? category.name : nil
+            MessageComposer.fits(category.name) ? category.name : nil
         })
         let newNames = plan.after.categories.compactMap { category -> String? in
             guard !category.isEmergency,
-                  category.name.unicodeScalars.prefix(257).count <= 256,
+                  MessageComposer.fits(category.name),
                   !names.contains(category.name)
             else { return nil }
             return category.name

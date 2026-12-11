@@ -148,22 +148,14 @@ Family Setup's Phrases and Categories opens the Library (2026-11-05):
 a family adds, changes, moves and deletes phrases and categories,
 changes a category's picture, exports a backup through the share sheet
 and restores one from the file picker, adding to the library or
-replacing it where that removes nothing the person wrote. Before a backup
-can reach either ordinary restore plan, its decoded categories, phrases and
-UTF-8 text must fit the one-step resource budget in docs/DECISIONS.md,
-"Backup file format". A valid v1 file within the original 8 MiB encoded limit
-but over that budget opens paged recovery instead of being refused: its exact
-bytes stay intact, the screen explains the limits, and Previous Part, Add This
-Part and Next Part expose one category, at most 64 phrases and at most 2 MiB
-of their text at a time. A single phrase above that text budget gets its own
-part and stays whole. Export remains lossless for every library
-under v1's original encoded limit, including one with 513 phrases in a
-category or a phrase over 64 KiB. Every ordinary or recovery Add and Replace
-re-encodes the resulting library before persistence, so repeated parts cannot
-cross the 8 MiB re-export boundary. Home bounds only an exceptionally long
-phrase's tile and spoken-message preview to 256 Unicode scalars and an
-ellipsis, while its first activation and Again still use the complete stored
-phrase. Restore availability and the activated
+replacing it where that removes nothing the person wrote. Every v1 export
+up to 8 MiB opens in one step, including Replace on an untouched starter
+library. Only files outside the writer's limits need part-by-part recovery.
+An overlong phrase stays in the original file in its own refused part.
+Home shows the full scrollable message up to 2,000 whole characters and
+64 KiB of UTF-8, the same limits used for editing and restoring phrases.
+Only older values beyond either limit get an ellipsis on the tile and
+spoken-message preview. Speech and Again keep the full words. Restore availability and the activated
 choice or recovery part are planned on the concurrent pool; request identities
 discard stale results and the save still compares the stored before-snapshot.
 The question keeps only Add's and Replace's availability, not both full

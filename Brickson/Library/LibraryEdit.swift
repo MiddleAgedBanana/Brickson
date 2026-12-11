@@ -224,11 +224,6 @@ nonisolated extension LibraryEdit {
 
         case let .merge(incoming):
             let merged = LibraryImport.merge(incoming, into: library, makeID: makeID)
-            do {
-                _ = try BackupCodec.encode(merged.library)
-            } catch {
-                throw .restoreExceedsResourceBudget
-            }
             after = merged.library
             importReport = merged.report
 
@@ -239,25 +234,27 @@ nonisolated extension LibraryEdit {
                 baseline: baseline,
                 makeID: makeID
             )
-            do {
-                _ = try BackupCodec.encode(merged.library)
-            } catch {
-                throw .restoreExceedsResourceBudget
-            }
             after = merged.library
             importReport = merged.report
 
         case let .replace(incoming):
             let replaced = LibraryImport.replace(library, with: incoming, makeID: makeID)
-            do {
-                _ = try BackupCodec.encode(replaced.library)
-            } catch {
-                throw .restoreExceedsResourceBudget
-            }
             after = replaced.library
             importReport = replaced.report
             let ownWords = library.ownWords(comparedWith: starter)
             needsSafetyCopy = !ownWords.isEmpty && !after.contains(ownWords)
+        }
+
+        // Validate the complete result, including retained emergency words,
+        // once for each import path before a plan can reach the store.
+        if importReport != nil {
+            do {
+                _ = try BackupCodec.encode(after)
+            } catch BackupEncodeError.phraseTooLong {
+                throw .phraseTooLong
+            } catch {
+                throw .restoreExceedsResourceBudget
+            }
         }
 
         // Backstops for every kind of edit, including any added later: no

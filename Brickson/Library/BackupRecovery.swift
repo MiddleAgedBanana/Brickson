@@ -2,19 +2,14 @@ import Foundation
 
 /// A valid version 1 backup that is larger than the one-step restore budget.
 ///
-/// The original bytes and a compact byte-range index are retained. No full
-/// `LibrarySnapshot` is made: the recovery screen asks for one part at a time,
-/// and only that part's strings become Swift values. This keeps file selection
-/// bounded while preserving every source byte (docs/DECISIONS.md, "Backup file
+/// Keep the original bytes and a compact byte-range index. Each activation
+/// plans only the selected part, preserving every source byte (docs/DECISIONS.md, "Backup file
 /// format").
 nonisolated struct BackupRecovery: Equatable, Sendable {
-    /// Recovery never sends more than this many phrases through import
-    /// planning in one activation. A single longer phrase is still one item
-    /// and is kept whole.
+    /// The minimum allowance for a phrase in a v1 file, excluding its words.
+    static let phraseOverhead = 102
     static let maximumPhrasesPerPart = 64
-    /// Aggregate phrase text per part. One phrase above this limit remains
-    /// one whole item in its own part rather than being cut or refused.
-    static let maximumTextBytesPerPart = BackupCodec.maximumDecodedTextByteCount
+    static let maximumTextBytesPerPart = 2 * 1024 * 1024
 
     /// Exact source bytes. Recovery never rewrites or truncates this data.
     let originalData: Data
@@ -78,6 +73,9 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
         else { throw .damaged }
         let category = categories[location.category]
         let range = category.parts[location.part]
+        guard !category.phrases[range].contains(where: \.isOverlong) else {
+            throw .phraseTooLong
+        }
         let name: String = try category.name.decode(from: originalData)
         let symbolName: String = try category.symbolName.decode(from: originalData)
         let isEmergency: Bool = try category.isEmergency.decode(from: originalData)
@@ -258,6 +256,7 @@ nonisolated extension BackupRecovery {
         let uuid: ValueReference
         let text: ValueReference
         let textByteCount: Int
+        let isOverlong: Bool
     }
 
     fileprivate struct CategoryReference: Equatable, Sendable {
@@ -275,33 +274,17 @@ nonisolated extension BackupRecovery {
         case damaged
     }
 
+    /// Minimum size of this library in the v1 writer's pretty JSON.
+    /// Each category costs 169 bytes, discounted by two for the first
+    /// phrase. The first category's missing separator is counted in 81.
+    /// Escaping and optional whitespace are checked by the actual writer.
     private struct Budget {
-        var isWithinInteractiveBudget = true
-        var categoryCount = 0
+        var minimumBytes = 81
         var phraseCount = 0
-        var textByteCount = 0
+        var hasOverlongPhrase = false
 
-        mutating func addCategory(phraseCount categoryPhraseCount: Int) {
-            categoryCount += 1
-            phraseCount += categoryPhraseCount
-            if categoryCount > BackupCodec.maximumCategoryCount
-                || categoryPhraseCount > BackupCodec.maximumPhrasesPerCategory
-                || phraseCount > BackupCodec.maximumPhraseCount {
-                isWithinInteractiveBudget = false
-            }
-        }
-
-        @discardableResult
-        mutating func addText(_ text: String) -> Int {
-            let bytes = text.utf8.count
-            let (newCount, overflow) = textByteCount.addingReportingOverflow(bytes)
-            if bytes > BackupCodec.maximumFieldByteCount
-                || overflow
-                || newCount > BackupCodec.maximumDecodedTextByteCount {
-                isWithinInteractiveBudget = false
-            }
-            if !overflow { textByteCount = newCount }
-            return bytes
+        var isWithinInteractiveBudget: Bool {
+            !hasOverlongPhrase && minimumBytes <= BackupCodec.maximumByteCount
         }
     }
 
@@ -312,10 +295,11 @@ nonisolated extension BackupRecovery {
         let bytes: [UInt8]
         var index = 0
         var budget = Budget()
-        var hasUnknownFields = false
 
         init(_ data: Data) {
             bytes = Array(data)
+            // Keep all ranges relative to the original bytes, including the mark.
+            if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { index = 3 }
         }
 
         mutating func parse() throws -> Inspection {
@@ -365,7 +349,6 @@ nonisolated extension BackupRecovery {
                     categoriesStart = index
                     try skipValue(depth: 0)
                 default:
-                    hasUnknownFields = true
                     try skipValue(depth: 0)
                 }
                 skipWhitespace()
@@ -377,7 +360,6 @@ nonisolated extension BackupRecovery {
             guard formatWasPresent, format == BackupCodec.format else { throw ParseFailure.notObject }
             guard versionWasPresent, let version, version >= 1 else { throw ParseFailure.damaged }
             guard version <= BackupCodec.formatVersion else { throw BackupDecodeError.newerVersion }
-            guard !hasUnknownFields else { throw ParseFailure.damaged }
             guard let categoriesStart else { throw ParseFailure.damaged }
             index = categoriesStart
             guard peek() == Byte.leftBracket else { throw ParseFailure.damaged }
@@ -415,7 +397,7 @@ nonisolated extension BackupRecovery {
             if consume(Byte.rightBracket) { return categories }
             while true {
                 categories.append(try category())
-                budget.addCategory(phraseCount: categories[categories.endIndex - 1].phrases.count)
+                budget.minimumBytes += 167
                 skipWhitespace()
                 if consume(Byte.rightBracket) { return categories }
                 try require(Byte.comma)
@@ -447,12 +429,12 @@ nonisolated extension BackupRecovery {
                 case "name":
                     guard name == nil else { throw ParseFailure.damaged }
                     let reference = try requiredStringReference()
-                    budget.addText(try decodedString(reference))
+                    budget.minimumBytes += try decodedString(reference).utf8.count
                     name = reference
                 case "symbolName":
                     guard symbolName == nil else { throw ParseFailure.damaged }
                     let reference = try requiredStringReference()
-                    budget.addText(try decodedString(reference))
+                    budget.minimumBytes += try decodedString(reference).utf8.count
                     symbolName = reference
                 case "isEmergency":
                     guard isEmergency == nil else { throw ParseFailure.damaged }
@@ -467,7 +449,6 @@ nonisolated extension BackupRecovery {
                     }
                     phrases = try phraseArray()
                 default:
-                    hasUnknownFields = true
                     try skipValue(depth: 0)
                 }
                 skipWhitespace()
@@ -509,6 +490,7 @@ nonisolated extension BackupRecovery {
             var uuid: ValueReference?
             var text: ValueReference?
             var phraseTextByteCount: Int?
+            var isOverlong = false
             skipWhitespace()
             if consume(Byte.rightBrace) { throw ParseFailure.damaged }
             while true {
@@ -523,11 +505,15 @@ nonisolated extension BackupRecovery {
                 case "text":
                     guard text == nil else { throw ParseFailure.damaged }
                     let reference = try requiredStringReference()
-                    let textByteCount = budget.addText(try decodedString(reference))
+                    let words = try decodedString(reference)
+                    let textByteCount = words.utf8.count
+                    isOverlong = !MessageComposer.fits(words)
+                    if isOverlong { budget.hasOverlongPhrase = true }
+                    budget.minimumBytes += BackupRecovery.phraseOverhead + textByteCount
+                    budget.phraseCount += 1
                     text = reference
                     phraseTextByteCount = textByteCount
                 default:
-                    hasUnknownFields = true
                     try skipValue(depth: 0)
                 }
                 skipWhitespace()
@@ -535,12 +521,11 @@ nonisolated extension BackupRecovery {
                 try require(Byte.comma)
             }
             guard let uuid, let text, let phraseTextByteCount else { throw ParseFailure.damaged }
-            return PhraseReference(uuid: uuid, text: text, textByteCount: phraseTextByteCount)
+            return PhraseReference(uuid: uuid, text: text, textByteCount: phraseTextByteCount, isOverlong: isOverlong)
         }
 
-        /// Makes bounded phrase ranges for one category. A single phrase may
-        /// exceed the text budget, but no neighbour joins that oversized
-        /// item and no phrase is ever split.
+        /// Isolate an overlong phrase so a refused part never strands its
+        /// valid neighbours. No part splits a phrase.
         private func recoveryParts(for phrases: [PhraseReference]) -> [Range<Int>] {
             guard !phrases.isEmpty else { return [0..<0] }
             var parts: [Range<Int>] = []
@@ -550,7 +535,8 @@ nonisolated extension BackupRecovery {
                 let (sum, overflow) = textBytes.addingReportingOverflow(phrases[index].textByteCount)
                 let wouldExceedText = overflow || sum > BackupRecovery.maximumTextBytesPerPart
                 if index > start,
-                   index - start >= BackupRecovery.maximumPhrasesPerPart || wouldExceedText {
+                   phrases[index].isOverlong || phrases[start].isOverlong
+                    || index - start >= BackupRecovery.maximumPhrasesPerPart || wouldExceedText {
                     parts.append(start..<index)
                     start = index
                     textBytes = phrases[index].textByteCount

@@ -181,6 +181,7 @@ nonisolated enum LibraryRules {
         in category: LibrarySnapshot.Category,
         excluding id: UUID?
     ) throws(LibraryEditRejection) -> String {
+        guard MessageComposer.fits(proposed) else { throw .phraseTooLong }
         let text = LibraryText.trimmed(proposed)
         guard !LibraryText.isBlank(text) else { throw .emptyText }
         let key = LibraryText.phraseKey(text)
@@ -202,6 +203,7 @@ nonisolated enum LibraryRules {
 nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
     case emptyName
     case emptyText
+    case phraseTooLong
     case duplicateCategoryName
     case duplicatePhrase
     case reservedCategoryName
@@ -251,6 +253,8 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
         switch self {
         case .emptyName:
             String(localized: "Type a name for this category.")
+        case .phraseTooLong:
+            String(localized: "That's as long as a phrase can be.")
         case .emptyText:
             String(localized: "Type the words for this phrase.")
         case .duplicateCategoryName:

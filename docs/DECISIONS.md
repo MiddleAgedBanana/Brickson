@@ -1622,43 +1622,49 @@ One JSON file, read and written by `BackupCodec`:
 - Words go out and come back byte for byte. Nothing is normalized, and
   the tests compare UTF-8 bytes, because Swift's `==` calls "é" and "e"
   plus a combining accent equal.
-- Version 1's compatibility boundary remains its original 8 MiB encoded-size
-  backstop. Export therefore stays available for every library the original
-  version could export; a later decoded-resource limit never locks a family
-  out of its own words. In particular, one category may have 513 or more
-  phrases and one phrase may exceed 64 KiB as long as the encoded file still
-  fits. Words and identities in the file are unchanged.
-- One-step restore has a smaller working budget: at most 64 categories, 512
-  phrases in one category, 4,096 phrases in all, 64 KiB of UTF-8 in one name,
-  symbol name or phrase, and 2 MiB of those fields together. A byte parser
-  validates every v1 field before a full snapshot is made. A file inside the
-  budget follows ordinary Add and Replace. A valid v1 file outside it keeps
-  its exact source bytes plus byte ranges, not decoded category and phrase
-  objects, and opens an explained recovery screen.
-- Recovery offers one indexed part at a time: one category, no more than
-  64 of its phrases and no more than 2 MiB of their decoded text. Previous and
-  Next choose the part, and Add This Part plans only that part on the
-  concurrent pool. An individual phrase above that text budget becomes one
-  part by itself and remains byte-for-byte whole. The source file remains unchanged,
-  so every word not selected is still there; stable recovery identities make
-  selecting a part twice harmless, while a baseline from before recovery
-  preserves repeated phrases split across parts as one whole-file Add would.
-  Existing Home category, phrase-floor and name-width rules still apply and
-  show their ordinary refusal instead of rewriting a source word.
-- Home sends an exceptionally long recovered phrase through the unchanged
-  first-activation speech path, but its tile and spoken-message preview lay out
-  only 256 scalars followed by an ellipsis. Accessibility labels retain the full words. This keeps `FittedLabel`
-  and `MessageFit` from repeatedly shaping megabytes; the recovery question
-  explains the shortened label before anything is added. Again retains the
-  complete stored phrase, and ordinary phrase labels remain unchanged.
-- Every Add, recovery part and Replace encodes its complete result before a
-  plan can reach `LibraryEditor`. This repeats after each selected part and
-  catches byte-equal categories joining, repeated imports and retained
-  Emergency phrases. A result that would cross v1's 8 MiB re-export boundary
-  is refused atomically; an existing library outside the one-step budget is
-  neither deleted nor rewritten. The starter library, exact one-step
-  boundaries, 513-phrase and 65-KiB recovery, repeated parts, persistence and
-  re-export paths are pinned in test source.
+- **2026-12-11. One-step restore follows the writer.** Each Brickson export
+  through exactly 8 MiB (8,388,608 bytes) opens with Add and Replace.
+  A family can replace the untouched starter library on a new phone even
+  when adding its categories would exceed Home's four everyday categories.
+  The existing checks for the person's own words, Emergency, category names
+  and the rest board still govern each choice.
+- The reader accepts an optional leading UTF-8 byte-order mark, counts it
+  in the file size and keeps it in the source bytes. It skips unknown
+  fields at the document, category and phrase levels, including nested
+  values within the parser's depth limit. The writer emits the documented
+  fields only. Required fields must be present once with the right types.
+  The header decides whether a newer version needs an update before the
+  reader applies the version 1 category and phrase rules.
+- Each phrase follows the editor's 2,000-character limit. Joined emoji
+  and accented letters each count as one character. A 64 KiB UTF-8
+  ceiling also bounds a single character made of many combining marks.
+  Typing, the editor, export, ordinary restore and recovery use both checks.
+  Stored words are never trimmed to fit. Export explains when an older
+  phrase needs editing.
+- Before allocating a full snapshot, the index counts at least 81 bytes
+  for the envelope, 167 per category and 102 per phrase, plus decoded
+  UTF-8 text. These lower bounds come from the version 1 writer. For a file
+  that passes, the writer checks the exact size with indentation and escapes.
+  This replaces the separate item counts and aggregate text limit. Four
+  8 MiB exports with 4,024 to 81,427 phrases took 137 to 372 ms median to
+  prepare both choices off the main actor on an M4 Pro. The measurements
+  in the PR log exclude saving and screen layout.
+- A file within 8 MiB that exceeds the writer's limits opens indexed
+  recovery. Previous Part and Next Part select at most 64 phrases and
+  2 MiB of text in one category. An overlong phrase gets its own part.
+  Add This Part refuses it with a specific explanation and leaves the
+  source intact. Valid neighbours stay available. Matching uses the
+  identities in the original library and stable identities for new items,
+  so selecting a part twice is harmless.
+- Every Add, recovery Add and Replace checks the complete resulting
+  library before saving, including any retained Emergency phrases.
+  This also keeps a sequence of imports within the export limit.
+- Home shows every permitted message in full in its scrolling area. It
+  lays out long messages in passages of up to 128 whole characters.
+  For older text beyond either limit, the tile and spoken-message preview
+  end at the last whole character that fits, followed by an ellipsis.
+  Accessibility labels retain the whole text through 64 KiB and use the
+  preview above that. Speaking and Again use the complete stored words.
 - A file over 8 MiB, a file that is not JSON, JSON that is not a backup, a
   backup from a newer version, and a damaged backup are each refused with
   their own sentence ending "Nothing was changed." A newer version is
@@ -2148,16 +2154,14 @@ library" and "Backup file format".*
   Nothing is written to Brickson's own storage, so no copy stays behind.
   Export is dimmed with the reason where the library cannot be read, where
   it is the starter phrases standing in for a saved library that will not
-  open, or where it is outside the original 8 MiB encoded envelope. Decoded
-  one-step limits never dim Export.
+  open, when the file exceeds 8 MiB or when it contains an overlong phrase.
 - **Restore from a Backup** opens the system file picker for `.json`
   files. The chosen file is read through its security-scoped address and
   `NSFileCoordinator`, off the main thread (`BackupReading`, which holds
   the idle reset while it reads), byte-indexed and checked without touching
   the library. An ordinary file's availability plans and activated choice's
-  plan run on the concurrent pool. A larger valid v1 file keeps its original
-  bytes and opens paged recovery; only its selected part is decoded and
-  planned there. A request identity discards a late result
+  plan run on the concurrent pool. A file beyond the writer’s limits keeps its original
+  bytes for recovery. Each activation plans just the selected part. A request identity discards a late result
   after navigation or a newer selection, and `LibraryEditor` still compares
   the plan's before-snapshot with the store immediately before its one save.
   A refusal shows under the row, ending "Nothing was changed."
@@ -2173,17 +2177,18 @@ library" and "Backup file format".*
   planned again before the save. The buttons stay dim while that work is in
   flight. After either, both dim, the words say what happened and Cancel
   reads Done.
-- **The Recovery question** names the one-step category, phrase and UTF-8
-  limits, says the source file stays unchanged, and gives Previous Part, Add
+- **The Recovery question** names the file and phrase limits, says the source file stays unchanged, and gives Previous Part, Add
   This Part and Next Part as standard rows. Each part is one category with at
-  most 64 phrases; one individually long phrase is allowed without shortening.
+  most 64 phrases. An overlong phrase is isolated and refused.
   Recovery only adds, so it never removes or moves existing words. Each Add
   is planned again against the current library, checks the original 8 MiB
   re-export boundary, and uses the ordinary stale-plan save guard.
 - **UI tests cannot drive the file picker**, so a debug-only
   `--restore-sample-backup`, read only with test storage, opens a sample
   backup in its place: the starter library with one more neutral phrase
-  ("Please open the window."). A release build ignores it.
+  ("Please open the window."). With test storage, `--restore-recovery-backup`
+  opens three parts, including a 2,000-character phrase and a refused
+  2,001-character phrase. Both fixtures are disabled in release builds.
 - **The privacy policy** already describes backups a person exports and
   keeps; nothing it says became untrue.
 
@@ -3796,7 +3801,8 @@ How the message being typed behaves (`MessageComposer`, `DraftStore`):
   Clear was (invariant 10). Where the restore control sits is Home's
   layout's decision.
 - **At most 2,000 characters** (about two to three minutes of speech), so
-  an accidental paste cannot speak for many minutes. An edit that would
+  an accidental paste cannot speak for many minutes. The same 64 KiB
+  UTF-8 ceiling as the phrase editor covers combining marks. An edit that would
   pass the limit is refused whole and nothing is cut short. A longer
   message restored from an older version is kept whole (invariant 7).
   *2026-10-24, typing on Home:* a refused edit says so, as "Message full"

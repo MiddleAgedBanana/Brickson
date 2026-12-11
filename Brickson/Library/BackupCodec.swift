@@ -37,20 +37,11 @@ import Foundation
 nonisolated enum BackupCodec {
     static let format = "brickson.library"
     static let formatVersion = 1
-    /// The encoded-size backstop. Decoded structure and text have their own
-    /// smaller limits below, because a compact file can hold many objects.
+    /// Both the input file and Brickson's own v1 encoding must fit.
     static let maximumByteCount = 8 * 1024 * 1024
-    /// The one-step restore budget. A valid version 1 file outside it is
-    /// opened through `BackupRecovery`, not refused or decoded into one large
-    /// snapshot. Version 1 export remains governed only by its original
-    /// encoded-size contract below.
-    static let maximumCategoryCount = 64
-    static let maximumPhrasesPerCategory = 512
-    static let maximumPhraseCount = 4_096
-    static let maximumFieldByteCount = 64 * 1024
-    static let maximumDecodedTextByteCount = 2 * 1024 * 1024
 
     static func encode(_ library: LibrarySnapshot) throws -> Data {
+        guard !library.hasOverlongPhrase else { throw BackupEncodeError.phraseTooLong }
         let document = Document(
             format: format,
             formatVersion: formatVersion,
@@ -71,7 +62,7 @@ nonisolated enum BackupCodec {
         return data
     }
 
-    /// Reads a backup small enough for one-step restore. Callers that accept
+    /// Reads a backup that fits the v1 export rules. Callers that accept
     /// an untrusted file use `contents(_:)`, which returns a bounded recovery
     /// index instead of making a full snapshot when this budget is exceeded.
     static func decode(_ data: Data) throws(BackupDecodeError) -> LibrarySnapshot {
@@ -83,8 +74,7 @@ nonisolated enum BackupCodec {
 
     /// Validates and classifies a backup before restore planning. The byte
     /// index validates every v1 field while retaining only ranges. A full
-    /// Codable document is made only after that index proves the one-step
-    /// category, phrase and text budgets.
+    /// Codable document is made only after the text and size preflight.
     static func contents(_ data: Data) throws(BackupDecodeError) -> BackupContents {
         guard data.count <= maximumByteCount else { throw .tooLarge }
         let inspection = try BackupRecovery.inspect(data)
@@ -106,60 +96,16 @@ nonisolated enum BackupCodec {
                 phrases: category.phrases.map { LibrarySnapshot.Phrase(id: $0.uuid, text: $0.text) }
             )
         })
-        // The byte index and Codable representation must agree before a full
-        // snapshot can reach restore planning.
-        guard isWithinResourceBudget(library) else { throw .damaged }
+        // Escaping and indentation can make compact JSON larger on export.
+        // Use the writer's exact boundary, including equality.
+        do {
+            _ = try encode(library)
+        } catch is BackupEncodeError {
+            return .recovery(inspection.recovery)
+        } catch {
+            throw .damaged
+        }
         return .ordinary(library)
-    }
-
-    /// The shared one-step boundary for decoded backups. Existing libraries
-    /// and version 1 export are not rejected by it.
-    static func isWithinResourceBudget(_ library: LibrarySnapshot) -> Bool {
-        isWithinResourceBudget(
-            library.categories,
-            name: { $0.name },
-            symbolName: { $0.symbolName },
-            phrases: { $0.phrases },
-            phraseText: { $0.text }
-        )
-    }
-
-    private static func isWithinResourceBudget<Categories: Collection, Phrases: Collection>(
-        _ categories: Categories,
-        name: (Categories.Element) -> String,
-        symbolName: (Categories.Element) -> String,
-        phrases: (Categories.Element) -> Phrases,
-        phraseText: (Phrases.Element) -> String
-    ) -> Bool {
-        guard categories.count <= maximumCategoryCount else { return false }
-        var phraseCount = 0
-        var textByteCount = 0
-
-        func adding(_ text: String, to total: inout Int) -> Bool {
-            let bytes = text.utf8.count
-            guard bytes <= maximumFieldByteCount else { return false }
-            let (sum, overflow) = total.addingReportingOverflow(bytes)
-            guard !overflow, sum <= maximumDecodedTextByteCount else { return false }
-            total = sum
-            return true
-        }
-
-        for category in categories {
-            let categoryPhrases = phrases(category)
-            guard categoryPhrases.count <= maximumPhrasesPerCategory,
-                  adding(name(category), to: &textByteCount),
-                  adding(symbolName(category), to: &textByteCount)
-            else { return false }
-
-            let (newPhraseCount, overflow) = phraseCount.addingReportingOverflow(categoryPhrases.count)
-            guard !overflow, newPhraseCount <= maximumPhraseCount else { return false }
-            phraseCount = newPhraseCount
-
-            for phrase in categoryPhrases {
-                guard adding(phraseText(phrase), to: &textByteCount) else { return false }
-            }
-        }
-        return true
     }
 
     /// The file's shape. Field names are permanent: never rename them. This
@@ -185,12 +131,21 @@ nonisolated enum BackupCodec {
     }
 }
 
+nonisolated extension LibrarySnapshot {
+    var hasOverlongPhrase: Bool {
+        categories.contains { category in
+            category.phrases.contains { !MessageComposer.fits($0.text) }
+        }
+    }
+}
+
 /// Why a file could not be read as a backup. Nothing was changed.
 nonisolated enum BackupDecodeError: Error, Equatable, Sendable {
     case tooLarge
     /// A valid v1 backup that must use the bounded recovery path instead of
     /// becoming one full snapshot. `contents(_:)` returns that path directly.
     case recoveryRequired
+    case phraseTooLong
     /// Not JSON at all, or cut short.
     case unreadable
     /// JSON, but not a phrase backup.
@@ -205,6 +160,8 @@ nonisolated enum BackupDecodeError: Error, Equatable, Sendable {
         switch self {
         case .tooLarge:
             String(localized: "This file is too large to be a phrase backup. Nothing was changed.")
+        case .phraseTooLong:
+            String(localized: "A phrase in this part is too long. This part wasn’t added. The backup file is unchanged.")
         case .recoveryRequired:
             String(localized: "This backup needs to be recovered in smaller parts. Nothing was changed.")
         case .unreadable:
@@ -223,9 +180,12 @@ nonisolated enum BackupDecodeError: Error, Equatable, Sendable {
 nonisolated enum BackupEncodeError: Error, Equatable, Sendable {
     /// The library is larger than the original encoded backup budget.
     case tooLarge
+    case phraseTooLong
 
     var message: String {
         switch self {
+        case .phraseTooLong:
+            String(localized: "A phrase is too long for a backup. Shorten it in the Library before exporting.")
         case .tooLarge:
             String(localized: "This library is too large to fit in one backup. Nothing was saved.")
         }

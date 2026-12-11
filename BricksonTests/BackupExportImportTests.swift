@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 @testable import Brickson
 
@@ -21,31 +22,56 @@ struct BackupFileTests {
         #expect(name.hasSuffix(" 2026-11-04.json"))
     }
 
-    /// Fails if ShareLink export adopts revision 2's one-step caps and locks
-    /// out a previously exportable 513-phrase category or 65-KiB phrase.
-    @Test func exportKeepsTheOriginalVersionOneBoundary() throws {
-        let longText = String(repeating: "x", count: BackupCodec.maximumFieldByteCount + 1_024)
-        let library = LibrarySnapshot(categories: [
-            .init(
-                id: F.id(700),
-                name: "Recovered",
-                symbolName: "star.fill",
-                isEmergency: false,
-                phrases: (0...BackupCodec.maximumPhrasesPerCategory).map {
-                    .init(id: F.id(10_000 + $0), text: $0 == 0 ? longText : "Recovered \($0).")
-                }
-            ),
-        ])
-        let file = BackupFile(library: library, madeOn: Date(timeIntervalSince1970: 0))
-        let bytes = try BackupFile.bytes(of: file)
-        #expect(bytes.count <= BackupCodec.maximumByteCount)
-        guard case .recovery(let recovery) = try BackupCodec.contents(bytes) else {
-            Issue.record("Expected the exported legacy-sized library to use recovery")
-            return
+    /// A family changes the starter categories and fills one with its own
+    /// words. Add cannot fit a fifth everyday category. Replace must still
+    /// be available on a new phone, even at the exact v1 byte boundary.
+    @Test(arguments: [600, 4_096])
+    func exportedLibraryReplacesTheStarterInOneStep(count: Int) async throws {
+        let starter = try StarterLibrary.bundled()
+        var source = starter
+        let index = try #require(source.categories.firstIndex { !$0.isEmergency })
+        source.categories[index].id = F.id(9_999)
+        source.categories[index].name = count == 600 ? "Family" : String(repeating: "A ", count: 999) + "AB"
+        source.categories[index].phrases = (0..<count).map {
+            .init(id: F.id(10_000 + $0), text: "Phrase \($0)")
         }
-        #expect(recovery.originalData == bytes)
-        #expect(recovery.phraseCount == BackupCodec.maximumPhrasesPerCategory + 1)
+        source.categories[index].phrases[0].text = String(repeating: "👩‍👩‍👧‍👦", count: MessageComposer.maximumLength)
+        // The same phrase reaches both limits exactly, using whole characters.
+        let accents = (MessageComposer.maximumUTF8Bytes - MessageComposer.maximumLength) / 2
+        let groups = (0..<MessageComposer.maximumLength).map { offset in
+            "e" + String(repeating: "\u{301}", count: accents / MessageComposer.maximumLength
+                + (offset < accents % MessageComposer.maximumLength ? 1 : 0))
+        }
+        let atLimit = groups.joined()
+        #expect(atLimit.count == MessageComposer.maximumLength)
+        #expect(atLimit.utf8.count == MessageComposer.maximumUTF8Bytes)
+        source.categories[index].phrases[1].text = atLimit
+        if count == 4_096 {
+            var room = BackupCodec.maximumByteCount - (try BackupCodec.encode(source)).count
+            for i in 1..<count where room > 0 {
+                let extra = min(room, MessageComposer.maximumLength - source.categories[index].phrases[i].text.count)
+                source.categories[index].phrases[i].text += String(repeating: "a", count: extra)
+                room -= extra
+            }
+            #expect(room == 0)
+        }
+        let file = BackupFile(library: source, madeOn: Date(timeIntervalSince1970: 0))
+        let data = try BackupFile.bytes(of: file)
+        if count == 4_096 { #expect(data.count == BackupCodec.maximumByteCount) }
+        let decoded = try BackupCodec.decode(data)
+        let choices = await RestoreChoices.prepare(backup: decoded, library: starter, starter: starter, restBoard: nil)
+        #expect(choices.replace == .available)
+        let plan = try await choices.plan(for: .replace).get()
+        #expect(plan.after == source)
+        let store = try PhraseLibraryStore.makeInMemoryContainer()
+        store.mainContext.autosaveEnabled = false
+        try PhraseLibrarySeeder.seedIfEmpty(store, with: starter)
+        try LibraryEditor.apply(plan, to: store)
+        let reopened = try LibraryEditor.read(store)
+        #expect(reopened == source)
+        #expect(try BackupCodec.encode(reopened) == data)
     }
+
 }
 
 /// Reading a backup the family chose (`BackupReading`), with nothing
@@ -83,19 +109,18 @@ struct BackupReadingTests {
         #expect(BackupReading.readNow(missing) == .failure(.unreadable))
     }
 
-    /// Fails if a valid v1 file above the one-step limit is refused or fully
-    /// decoded instead of opening its bounded recovery index off-main.
+    /// A file with an overlong final phrase must keep all preceding parts.
     @Test func aLargeBackupOpensForPagedRecovery() async throws {
         let category = LibrarySnapshot.Category(
             id: F.id(700),
             name: "Basics",
             symbolName: "star.fill",
             isEmergency: false,
-            phrases: (0...BackupCodec.maximumPhrasesPerCategory).map {
-                .init(id: F.id(10_000 + $0), text: "Recovered \($0).")
+            phrases: (0...512).map {
+                .init(id: F.id(10_000 + $0), text: $0 == 512 ? String(repeating: "a", count: 2_001) : "Recovered \($0).")
             }
         )
-        let bytes = try BackupCodec.encode(LibrarySnapshot(categories: [category]))
+        let bytes = try BackupCodecTests.uncheckedData(LibrarySnapshot(categories: [category]))
         let url = try file(bytes)
         defer { try? FileManager.default.removeItem(at: url) }
 
@@ -173,7 +198,7 @@ struct RestoreChoicesTests {
         #expect(tooWide.replace == .refused(.nameTooWide("Entertainment")))
 
         var tooLong = Self.family
-        tooLong.name = String(repeating: "a ", count: 200)
+        tooLong.name = String(repeating: "a ", count: MessageComposer.maximumLength / 2 + 1)
         let longName = choices(LibrarySnapshot(categories: [F.emergency, F.needs, tooLong]), starter: F.library)
         #expect(longName.add == .refused(.categoryNameTooLong))
         #expect(longName.replace == .refused(.categoryNameTooLong))
@@ -234,12 +259,12 @@ struct RestoreChoicesTests {
                 name: "Basics",
                 symbolName: "star.fill",
                 isEmergency: false,
-                phrases: (0...BackupCodec.maximumPhrasesPerCategory).map {
-                    .init(id: F.id(20_000 + $0), text: "Recovered \($0).")
+                phrases: (0...512).map {
+                    .init(id: F.id(20_000 + $0), text: $0 == 512 ? String(repeating: "a", count: 2_001) : "Recovered \($0).")
                 }
             ),
         ])
-        let opened = try BackupCodec.contents(BackupCodec.encode(source))
+        let opened = try BackupCodec.contents(BackupCodecTests.uncheckedData(source))
         guard case .recovery(let backup) = opened else {
             Issue.record("Expected bounded recovery for 513 phrases")
             return
@@ -275,38 +300,33 @@ struct RestoreChoicesTests {
         #expect(exported.count <= BackupCodec.maximumByteCount)
     }
 
-    /// Fails if recovery shortens a phrase above the one-step field limit or
-    /// refuses it merely because that one source field is large.
-    @Test func recoveryKeepsAnOversizedPhraseWhole() async throws {
-        let text = String(repeating: "x", count: BackupCodec.maximumFieldByteCount + 1_024)
-        let source = LibrarySnapshot(categories: [
-            .init(
-                id: F.basicsID,
-                name: "Basics",
-                symbolName: "star.fill",
-                isEmergency: false,
-                phrases: [.init(id: F.id(30_000), text: text)]
-            ),
-        ])
-        guard case .recovery(let backup) = try BackupCodec.contents(BackupCodec.encode(source)) else {
-            Issue.record("Expected bounded recovery for the oversized phrase")
+    /// A rejected part cannot introduce words the editor would refuse.
+    @Test func recoveryRefusesAnOverlongPhraseAndLeavesTheFileAlone() async throws {
+        var source = F.library
+        let text = String(repeating: "x", count: MessageComposer.maximumLength + 1)
+        source.categories[0].phrases[0].text = text
+        let bytes = try BackupCodecTests.uncheckedData(source)
+        guard case .recovery(let backup) = try BackupCodec.contents(bytes) else {
+            Issue.record("Expected an overlong phrase to use recovery")
             return
         }
         let recovery = await RecoveryRestore.prepare(id: F.id(997), backup: backup, baseline: F.library)
-        let planned = await RestoreChoices.planRecoveryPart(
-            0,
-            from: recovery,
-            library: F.library,
-            restBoard: nil
-        )
-        let plan = try planned.get()
-        let restored = try #require(plan.after.categories.first { $0.id == F.basicsID }?.phrases.last?.text)
-        #expect(Array(restored.utf8) == Array(text.utf8))
-        let visible = HomePhraseLabel.visibleText(restored)
-        #expect(visible.unicodeScalars.count == HomePhraseLabel.maximumScalarCount + 1)
-        #expect(visible.hasSuffix("…"))
-        #expect(HomePhraseLabel.visibleText("Please open the window.") == "Please open the window.")
-        #expect(try BackupCodec.encode(plan.after).count <= BackupCodec.maximumByteCount)
+        let planned = await RestoreChoices.planRecoveryPart(0, from: recovery, library: F.library, restBoard: nil)
+        #expect(planned == .failure(.phraseTooLong))
+        #expect(backup.originalData == bytes)
+        for edit in [LibraryEdit.merge(source), .replace(source), .recover(source, baseline: F.library)] {
+            #expect(throws: LibraryEditRejection.phraseTooLong) {
+                try edit.plan(in: F.library)
+            }
+        }
+        #expect(choices(source).add == .refused(.rejected(.phraseTooLong)))
+        #expect(choices(source).replace == .refused(.rejected(.phraseTooLong)))
+        #expect(throws: LibraryEditRejection.phraseTooLong) {
+            try LibraryRules.phraseText(text, in: F.basics, excluding: nil)
+        }
+        var editor = MessageComposer()
+        #expect(editor.apply(.propose(text)).reachedLimit)
+        #expect(editor.text.isEmpty)
     }
 
     /// Every refusal has words of its own. Fails if one is empty or two
@@ -315,7 +335,7 @@ struct RestoreChoicesTests {
         let refusals: [RestoreChoices.Refusal] = [
             .rejected(.homeNeedsThree), .rejected(.restBoardComesBackShort("Family")), .wouldRemoveOwnWords,
             .nameTooWide("Entertainment"), .categoryNameTooLong, .symbolNameTooLong,
-            .nothingToAdd, .alreadyTheSame, .damagedBackup,
+            .nothingToAdd, .alreadyTheSame, .damagedBackup, .phraseTooLong,
         ]
         for refusal in refusals {
             #expect(!refusal.message.isEmpty)

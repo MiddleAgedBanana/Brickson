@@ -38,6 +38,7 @@ struct LibraryRulesTests {
         let cases: [LibraryEditRejection] = [
             .emptyName,
             .emptyText,
+            .phraseTooLong,
             .duplicateCategoryName,
             .duplicatePhrase,
             .reservedCategoryName,

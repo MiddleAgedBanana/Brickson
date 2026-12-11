@@ -9,8 +9,11 @@ import Foundation
 /// - Phrases and Categories: Back returns to Family Setup; each category's
 ///   row opens its screen; Add a Category opens New Category; Export a
 ///   Backup and Restore from a Backup open the system's share sheet and
-///   file picker, which are not followed (what lies past them is the
-///   system's, and each needs deliberate choices).
+///   file picker. With a recovery sample the picker opens the first
+///   part directly, so holding Restore itself is scored too.
+/// - Recovery: Previous and Next page through parts until they dim in
+///   place. Add This Part changes data. The selection stays on that part
+///   and adding it again is idempotent. Cancel and Done return to Library.
 /// - A category: Back returns to the Library; Add a Phrase opens New
 ///   Phrase; each phrase's row opens its editor; Rename opens the name's
 ///   editor; Change Picture, Move Category and Delete Category open their
@@ -62,6 +65,11 @@ nonisolated enum LibraryChains {
     static let addCategory = "libraryAddCategory"
     static let export = "libraryExport"
     static let restore = "libraryRestore"
+    static let recovery = "Recover first part"
+    static let recoveryStates = [recovery, "Recover middle part", "Recover last part"]
+    static let previousPart = "libraryRestorePreviousPart"
+    static let addPart = "libraryRestoreAddPart"
+    static let nextPart = "libraryRestoreNextPart"
     static let addPhrase = "libraryAddPhrase"
     static let rename = "libraryRename"
     static let changePicture = "libraryChangePicture"
@@ -88,6 +96,8 @@ nonisolated enum LibraryChains {
         var picture: [(name: String, frame: CGRect)]? = nil
         var moveCategory: [(name: String, frame: CGRect)]? = nil
         var deleteCategory: [(name: String, frame: CGRect)]? = nil
+        /// The controls keep their places on every part.
+        var recovery: [(name: String, frame: CGRect)]? = nil
         /// Each question's words, by the question's state.
         var words: [String: CGRect] = [:]
     }
@@ -124,7 +134,7 @@ nonisolated enum LibraryChains {
             case _ where name == emergencyRow || name.hasPrefix(categoryRowPrefix): ChainControl(name, frame, .navigates, leadsTo: "category \(name)")
             case addCategory: ChainControl(name, frame, .navigates, leadsTo: "New Category")
             case export: ChainControl(name, frame, .navigates, leadsTo: "the share sheet")
-            case restore: ChainControl(name, frame, .navigates, leadsTo: "the file picker")
+            case restore: ChainControl(name, frame, .navigates, leadsTo: screens.recovery == nil ? "the file picker" : recovery)
             default: nil
             }
         }
@@ -196,6 +206,22 @@ nonisolated enum LibraryChains {
             default: nil
             }
         }
+        // A three-part file covers both ends and the case with both
+        // directions available. Follow page changes as well as Add.
+        for (index, state) in recoveryStates.enumerated() {
+            states[state] = controls(screens.recovery, on: state, backTo: library) { name, frame in
+                switch name {
+                case wayBack: ChainControl(name, frame, .navigates, leadsTo: library)
+                case addPart: ChainControl(name, frame, .changesData)
+                case previousPart where index > 0:
+                    ChainControl(name, frame, .navigates, leadsTo: recoveryStates[index - 1])
+                case nextPart where index + 1 < recoveryStates.count:
+                    ChainControl(name, frame, .navigates, leadsTo: recoveryStates[index + 1])
+                case previousPart, nextPart: ChainControl(name, frame, .nothing)
+                default: nil
+                }
+            }
+        }
         // The deleted states keep their question's words in place.
         var resting: [String: [(name: String, frame: CGRect)]] = [:]
         for (state, frame) in screens.words where states[state] != nil {
@@ -206,13 +232,16 @@ nonisolated enum LibraryChains {
                 resting[deleted] = [(words, frame)]
             }
         }
+        for state in recoveryStates where states[state] != nil {
+            resting[state] = resting[recovery]
+        }
         return (ChainMap(states: states, resting: resting), unknown)
     }
 
     /// The Library's screens in the map, as against Home's and Settings'.
-    static let screens: Set = [
+    static let screens = Set([
         library, category, editor, deletePhrase, deletedPhrase, movePhrase, picture, moveCategory, deleteCategory, deletedCategory,
-    ]
+    ] + recoveryStates)
 
     /// Where chains through the Library start in `map`: every control of
     /// its screens chosen, with the look at its centre and across it, and

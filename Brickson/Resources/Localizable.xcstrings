@@ -52,6 +52,12 @@
     "A partner can point to phrases on the screen for the person to choose with a look, a blink or a nod, then tap the one chosen." : {
 
     },
+    "A phrase in this part is too long. This part wasn’t added. The backup file is unchanged." : {
+
+    },
+    "A phrase is too long for a backup. Shorten it in the Library before exporting." : {
+
+    },
     "A simpler iPhone or iPad with only the apps chosen for it. Inside it, %@ fills the screen above the Back button." : {
 
     },
@@ -73,13 +79,13 @@
     "Add Switch Control to Settings > Accessibility > Accessibility Shortcut: once it is on, the usual touches cannot turn it off, and a triple-click can." : {
 
     },
+    "Add This Part" : {
+
+    },
     "Add a Category" : {
 
     },
     "Add a Phrase" : {
-
-    },
-    "Add This Part" : {
 
     },
     "Add to My Phrases" : {
@@ -171,6 +177,16 @@
     },
     "Book" : {
 
+    },
+    "Brickson saves backups up to 8 MiB. Each phrase can have up to %lld characters and %lld KiB of text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Brickson saves backups up to 8 MiB. Each phrase can have up to %1$lld characters and %2$lld KiB of text."
+          }
+        }
+      }
     },
     "Calendar" : {
 
@@ -511,7 +527,7 @@
     "Keep Phrase" : {
 
     },
-    "Keep This Picture" : {
+    "Keep Picture" : {
 
     },
     "Keeps the iPhone or iPad in one app until a passcode is entered." : {
@@ -659,9 +675,6 @@
 
     },
     "Open Settings > Accessibility > Accessibility Shortcut and make sure Live Speech is selected, so a triple-click of the Digital Crown opens it." : {
-
-    },
-    "One-step restore accepts at most %lld categories, %lld phrases in one category, %lld phrases in all, %lld KiB in one field, and %lld MiB of text." : {
 
     },
     "Open Settings > Accessibility > Accessibility Shortcut." : {
@@ -1009,9 +1022,6 @@
     "This backup is damaged and couldn't be read. Nothing was changed." : {
 
     },
-    "This backup is larger than those one-step limits. Its file stays unchanged. You can add one part at a time. A part has at most %lld phrases and %lld MiB of phrase text, unless one phrase is longer; no phrase is shortened. Home shows a shortened label for an exceptionally long phrase, but choosing it speaks all of it." : {
-
-    },
     "This backup needs to be recovered in smaller parts. Nothing was changed." : {
 
     },
@@ -1028,6 +1038,9 @@
 
     },
     "This file couldn't be read. It may be damaged or not a phrase backup. Nothing was changed." : {
+
+    },
+    "This file goes beyond those limits. Add up to %lld phrases at a time. You can skip a part with a phrase that’s too long. The file stays unchanged." : {
 
     },
     "This file is too large to be a phrase backup. Nothing was changed." : {

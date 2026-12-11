@@ -234,7 +234,7 @@ struct LibraryEditorTests {
     /// A one-step backup can take an existing category past 512 phrases.
     /// Fails if that result is locked out despite remaining exportable, or if
     /// persistence and reopen lose any phrase.
-    @Test func aMergePastTheOneStepBoundaryPersistsAndReexports() throws {
+    @Test func aMergePast512PhrasesPersistsAndReexports() throws {
         let incoming = LibrarySnapshot(categories: [
             .init(
                 id: F.basicsID,
@@ -246,7 +246,7 @@ struct LibraryEditorTests {
                 }
             ),
         ])
-        #expect(BackupCodec.isWithinResourceBudget(incoming))
+        #expect(try BackupCodec.decode(BackupCodec.encode(incoming)) == incoming)
         let container = try store()
         let plan = try makePlan(.merge(incoming), in: container)
         _ = try LibraryEditor.apply(plan, to: container)

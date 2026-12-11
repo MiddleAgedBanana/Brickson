@@ -81,6 +81,12 @@ nonisolated struct MessageComposer: Equatable, Sendable {
     /// letter with its accent is one). About two to three minutes of speech
     /// at the default rate.
     static let maximumLength = 2_000
+    /// A single character may include arbitrarily many combining marks.
+    static let maximumUTF8Bytes = 64 * 1024
+
+    static func fits(_ text: String) -> Bool {
+        text.utf8.count <= maximumUTF8Bytes && text.count <= maximumLength
+    }
 
     /// The draft. It never contains a line break.
     private(set) var text: String
@@ -227,8 +233,8 @@ nonisolated struct MessageComposer: Equatable, Sendable {
     /// version) can still get shorter.
     private mutating func replaceDraft(with candidate: String) -> Outcome {
         var outcome = Outcome()
-        let length = candidate.count
-        if length > Self.maximumLength, length > text.count {
+        if (candidate.utf8.count > Self.maximumUTF8Bytes && candidate.utf8.count > text.utf8.count)
+            || (candidate.count > Self.maximumLength && candidate.count > text.count) {
             outcome.reachedLimit = true
         } else {
             text = candidate

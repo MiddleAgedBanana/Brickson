@@ -1406,7 +1406,7 @@ Library's question screens" and "Four phrases in every category".*
    category, give it a picture (with Voice Control, say the picture's
    name, such as "Tap Heart"), rename it, delete it. *Passes* when every
    control is reached and named, and each way back (Keep, Leave It Here,
-   Keep This Picture, Cancel) appears where the row that asked was.
+   Keep Picture, Cancel) appears where the row that asked was.
 2. **Owner:** with Dwell and Snap to Item, open Delete Phrase and hold
    the look on Delete for Good until it deletes, then keep holding.
    *Passes* when Delete for Good dims in place, nothing else is

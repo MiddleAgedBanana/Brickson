@@ -453,6 +453,18 @@ struct MessageComposerTests {
 
     // MARK: Length
 
+    /// A single grapheme can contain more bytes than a screen can lay out.
+    /// Refuse the whole paste and allow an older draft to get shorter.
+    @Test func aLongCombiningSequenceCannotPassAsAShortPhrase() {
+        let oversized = "e" + String(repeating: "\u{301}", count: MessageComposer.maximumUTF8Bytes)
+        var message = MessageComposer(restoring: "Before")
+        #expect(message.apply(.propose(oversized)).reachedLimit)
+        #expect(message.text == "Before")
+        var old = MessageComposer(restoring: oversized)
+        #expect(!old.apply(.propose("After")).reachedLimit)
+        #expect(old.text == "After")
+    }
+
     private static let atLimit = String(repeating: "a", count: MessageComposer.maximumLength)
 
     /// Fails if a draft exactly at the limit is refused.
