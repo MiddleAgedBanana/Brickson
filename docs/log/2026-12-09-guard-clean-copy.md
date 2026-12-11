@@ -329,9 +329,9 @@ Nothing of either is built here.
   everywhere else.
 - 4e22ff5, 853e82c: the owner's checks on a lone `.*` where a program
   may match it in another folder.
-- e858ed3, 3e654fd: Codex's sixth review, an approval policy recorded
-  as an object, and `status`'s line for sessions started outside
-  Brickson.
+- e858ed3, 3e654fd, 94380a7: Codex's sixth review, an approval policy
+  recorded as an object, and `status`'s line for sessions started
+  outside Brickson.
 
 ## Verified
 
@@ -383,9 +383,9 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   sixth review, a write job whose later turn's approval policy is an
   object, which ended with no summary and now ends `unsafe-settings`
   (putting the set back is the breakage, and the test fails again), and
-  `status`'s line for sessions started outside Brickson, which the two
-  tests that read it now pin word for word (five cases failed on the
-  line before).
+  `status`'s line for sessions started outside Brickson, which the three
+  tests that read it now pin word for word (six cases fail on the line
+  before).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 29 of 29 of the owner's checks on `.*`,
@@ -429,8 +429,30 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   ("fetched just now"), kept the copy at 331f9d79184b, said the
   installed adapter (main's) does not use it yet, and left
   `~/code/brickson` on its branch with nothing changed.
-- **Real Codex jobs.** REAL-JOBS
-- **The suites.** `scripts/test-agent-bridge.py` whole: SUITE-COUNT tests pass,
+- **Real jobs.** Through this branch's bridge at its final code, with
+  the adapter as installed (the same file as this branch's, byte for
+  byte): `status` said every line ready, with the clean copies from
+  `main` at 331f9d79184b, fetched just now. A Codex read job, a review
+  of this branch's changes after Codex's sixth review (it found
+  nothing) and a write job each ran Codex's hook through that copy,
+  left the guard's code unchanged and removed their registration; the
+  read job first saw Codex refuse `git add -A` through its hook, since
+  Codex's hook settings had changed since it last had, and the bridge
+  committed the write job's change on its own branch. A bytecode cache
+  beside the guard, made before the read job and the review, was left
+  as it was. An agy read job finished, and `status` then said agy's
+  hook refuses `git add -A`. A real Codex session started in an empty
+  folder outside every checkout, giving its two commands a Brickson
+  worktree as their folder: `git status` ran, and `git add -A
+  --dry-run` was refused with the guard's own reason; `status`, run
+  just before, had asked the installed adapter which guard such a
+  command gets, and it named the clean copy. The same session with a
+  `cd` inside the command was not refused, as *Not verified* says;
+  Codex's read-only sandbox stopped that command before it changed
+  anything. Codex ran the installed hook in every one without asking
+  for it to be trusted again, and everything the proofs made (the write
+  job's worktree and branch, and the folders) was removed.
+- **The suites.** `scripts/test-agent-bridge.py` whole: 242 tests pass,
   with the Mac's own temporary folder and with `TMPDIR=/tmp`.
   `scripts/test-hooks.py` whole: 236 tests pass. The other checks in
   AGENTS.md, *Build and test*, that run on any machine all pass:
