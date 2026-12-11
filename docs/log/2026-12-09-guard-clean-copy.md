@@ -258,12 +258,18 @@ The guard refused three kinds of harmless commands (71b32c1):
   both (*Owner's call, 2026-12-11*, docs/DECISIONS.md, "Personal
   details stay out of the repository"): where code an interpreter runs
   in the command holds a word that moves it, or a program it starts, to
-  another folder (`chdir`, or a `cwd`, `root_dir` or `dir_fd` it gives
-  a call), or a word names the home folder, a folder above it or a
-  config folder, the glob is judged by its text again, as before. Code
-  the guard is not shown (a script's file, a pipe) is not judged, as
-  everywhere in the guard, so a script given text that holds `.*`, such
-  as `privacy-check.py --text -`, still runs.
+  another folder (`chdir`, a shell's `cd`, or a folder it gives a
+  call) or names the home folder (`expanduser`, the `HOME` variable
+  and the like), or a word names the home folder, a folder above it or
+  a config folder, the glob is judged by its text again, as before.
+  Words count by their case, so the app's Home screen and a CD are
+  text. Code the guard is not shown (a script's file, a pipe) is not
+  judged, as everywhere in the guard, so a script given text that holds
+  `.*`, such as `privacy-check.py --text -`, still runs. Three stricter
+  designs were measured on the commands agents have run here and set
+  aside, as each would refuse again commands the narrowing freed:
+  judging all such code (45 of them), every word the guard cannot
+  place (41), and any mention of a home or a tilde in code (16).
 
 What stays refused on purpose: writing a file and publishing or
 committing it in one command; a push or a published file after a `;`
@@ -298,8 +304,8 @@ Nothing of either is built here.
 - c035366: a test that a tool the guard never judges goes through for a
   session started outside Brickson while no copy is kept, as it does
   everywhere else.
-- 4e22ff5: the owner's checks on a lone `.*` where a program may match
-  it in another folder.
+- 4e22ff5, 853e82c: the owner's checks on a lone `.*` where a program
+  may match it in another folder.
 
 ## Verified
 
@@ -342,13 +348,13 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   fifth, three of the bridge's tests run with `TMPDIR=/tmp`, which failed
   at the check that keeps the copies out of a sandbox's reach (one
   passes on `main` that way) and pass now; and, for the owner's call
-  on `.*`, 16 of the 17 refusals its test pins (the other names a
+  on `.*`, 31 of the 32 refusals its test pins (the other names a
   config folder outright and was refused already), and two rows a
   first version got wrong (a child sent to `/` by `--chdir` in the
   code, allowed, and a variable named `cwd`, refused).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
-  eight of the guard's fixes, 12 of 12 of the owner's checks on `.*`,
+  eight of the guard's fixes, 29 of 29 of the owner's checks on `.*`,
   8 of 9 of the adapter's first change (the
   one left is a defence the adapter's own paths never need, since both
   already come resolved), 4 of 4 of its second, 19 of 20 of the
@@ -365,15 +371,18 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   elsewhere first. Each command the guard wrongly refused in the thread
   that found them, run again: all allowed but one, which names `.config`
   in prose and stays refused.
-- **The owner's check on `.*`, on real commands.** Every command in this
-  Mac's Claude Code and Codex session logs for Brickson that holds such
-  a glob alone, 170 different ones (the 26 whose log gives no folder
-  run as from a checkout), run through the guard on `main`,
-  this branch before the check and this branch after it: `main`
-  refuses all 170; this branch allows 150 of them, before the check and
-  after it, so the check takes none back; the other 20 stay refused by
-  all three, for rules the check does not touch. The commands stay on
-  the Mac.
+- **The owner's check on `.*`, on real commands.** Every command that
+  Claude Code and Codex agents have run in Brickson on the owner's Mac
+  and that holds such a glob alone, 172 different ones (the 26 with no
+  folder recorded run as from a checkout), run through the guard on
+  `main`, this branch before the check and this branch after it:
+  `main` refuses all 172 and refuses every row the check's test
+  refuses; this branch allows 151 of them before the check and 150
+  after it. The one taken back is an edit of this pull request's
+  description by inline Python whose own text named the words the
+  check looks for, which `main` refuses too. The other 21 stay refused
+  by all three, for rules the check does not touch. The commands stay
+  on the Mac.
 - **Codex's settings.** With no model call and a throwaway Codex folder,
   `codex debug prompt-input` showed a folder that Codex's settings add
   among the places its sandbox may write, gone once the bridge's
@@ -392,7 +401,7 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   `~/code/brickson` on its branch with nothing changed.
 - **Real Codex jobs.** REAL-JOBS
 - **The suites.** `scripts/test-agent-bridge.py` whole: SUITE-COUNT tests pass.
-  `scripts/test-hooks.py` whole: 235 tests pass. The other checks in
+  `scripts/test-hooks.py` whole: 236 tests pass. The other checks in
   AGENTS.md, *Build and test*, that run on any machine all pass:
   `test-docs.py` (81 tests), `test-privacy.py` (153),
   `test-forbidden-code.py` (114), `test-runner.py` (152), `test-site.py`
@@ -425,8 +434,9 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   a script's file or from a pipe, code that lists another folder itself,
   or a folder a variable holds) was refused before only where the
   command's text held `.*` alone, and now is not. Code written in the
-  command that moves a program, a `cd` to the home folder, and a word
-  naming it are still refused.
+  command that moves a program or names the home folder, a `cd` to the
+  home folder, and a word naming it are still refused, and so is such
+  code whose own text only mentions those words.
 
 ## Follow-ups
 

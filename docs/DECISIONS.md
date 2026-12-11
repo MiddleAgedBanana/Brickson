@@ -6905,13 +6905,18 @@ public:
    a config folder (`.*`, as a regular expression writes it too) where a
    part of the command runs near one, or in a folder the guard cannot
    tell, where code an interpreter runs in the command may move it, or a
-   program it starts, to another folder (`chdir`, or a `cwd`,
-   `root_dir` or `dir_fd` it gives a call), or where a word in it hands
-   a program the home folder, a folder above it or a config folder
-   (`find ~ -name '.*'`), but not elsewhere, so that a search in the
-   repository goes through (*Owner's call, 2026-12-11*: keep that
-   narrowing, with these checks for what it freed beyond the folder a
-   command runs in); any that sets `HOME`, `XDG_CONFIG_HOME`, `CDPATH` or a
+   program it starts, to another folder (`chdir`, a shell's `cd`, or a
+   folder it gives a call) or names the home folder (`expanduser`, the
+   `HOME` variable and the like), words in the code's own text
+   included, or where a word in it hands a program the home folder, a
+   folder above it or a config folder (`find ~ -name '.*'`), but not
+   elsewhere, so that a search in the repository goes through
+   (*Owner's call, 2026-12-11*: keep that narrowing, with these checks
+   for what it freed beyond the folder a command runs in, so long as
+   they take back no ordinary search; judging all such code, or every
+   word the guard cannot place, would have refused 45 and 41 of the
+   172 commands with such a glob agents had run here, so neither is
+   done); any that sets `HOME`, `XDG_CONFIG_HOME`, `CDPATH` or a
    variable git reads (`GIT_DIR` and the like) with `for`, `select`,
    `read`, `mapfile`, `getopts`, `printf -v`, `${NAME:=…}` or a
    `declare -n` reference, whose value it cannot read; a command whose
@@ -7036,10 +7041,10 @@ public:
   rebase, in the same command as a push; a recursive read of a folder
   that holds a config folder (`grep -r . ~`); a glob alone that a
   program matches in a folder the command does not show the guard
-  (code in a script's file or from a pipe, code that lists another
-  folder itself, `os.listdir` of the home folder, or a folder a
-  variable holds, `find "$d" -name '.*'`), which the guard refused,
-  before that narrowing, only where the command's text held `.*` alone;
+  (code in a script's file or from a pipe, a folder code names other
+  than the home folder, or a folder a variable or a pipe gives a
+  program), which the guard refused, before that narrowing, only where
+  the command's text held `.*` alone;
   a relative path after a
   `cd` it cannot place (to a folder the shell builds otherwise than
   through `$HOME`, `$XDG_CONFIG_HOME` or `$PWD`, or gives as a default
