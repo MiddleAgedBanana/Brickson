@@ -6905,15 +6905,18 @@ public:
    a config folder (`.*`, as a regular expression writes it too) where a
    part of the command runs near one, or in a folder the guard cannot
    tell, where code an interpreter or another program that runs code
-   (awk, php, lua, make, GNU sed's `e`) runs in the command may move it,
-   or a program it starts, to another folder (`chdir`, a shell's `cd`,
-   or a folder it gives a call) or names the home folder (`expanduser`,
-   the `HOME` variable however the language reads it, and the like),
-   words in the code's own text included, where the command hands the
-   glob to code the guard cannot read (a script or a program run from
-   its file, given the glob as a word of its own, or code read from a
-   pipe), or where a word in it hands a program the home folder, a
-   folder above it or a config folder (`find ~ -name '.*'`), but not
+   (awk, php, lua, make) runs in the command may move it, or a program
+   it starts, to another folder (`chdir`, a shell's `cd`, or a folder
+   it gives a call) or names the home folder (`expanduser`, the `HOME`
+   variable however the language reads it, and the like), words in the
+   code's own text included, where the command hands the glob to code
+   the guard cannot read (a script or a program run from its file,
+   given the glob as a word of its own, or code read from a pipe, as a
+   GNU sed script that runs a shell command is; an option of sed, awk
+   or a script runner that the guard does not know as one that loads no
+   code counts as one that does), or where a word in it hands a program
+   the home folder, a folder above it or a config folder
+   (`find ~ -name '.*'`), but not
    elsewhere, so that a search in the repository goes through
    (*Owner's call, 2026-12-11*: keep that narrowing, with these checks
    for what it freed beyond the folder a command runs in, so long as
@@ -8900,7 +8903,7 @@ it.
 *2026-12-09. The owner chose on 2026-12-08 that no Codex job may change
 the guard code Codex's hook runs; how is a default, reversible if the
 owner objects, and the owner decides on the merge
-([`log/2026-12-09-guard-clean-copy.md`](log/2026-12-09-guard-clean-copy.md)).*
+([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)).*
 
 **Decision.** Before every Codex job, and in `status`, the bridge copies
 the guard's code (`.claude/hooks/guard.py` and the

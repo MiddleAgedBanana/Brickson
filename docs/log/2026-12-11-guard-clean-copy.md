@@ -1,6 +1,6 @@
 # Codex's bridge jobs run the guard from a clean copy
 
-*2026-12-09. Pull request #146 (`claude/project-thread-9ov2jl`). Claude,
+*2026-12-11. Pull request #146 (`claude/project-thread-9ov2jl`). Claude,
 in a thread on the owner's Mac, after #142 merged.*
 
 ## What changed and why
@@ -279,16 +279,21 @@ The guard refused three kinds of harmless commands (71b32c1):
   program the home folder to search (`find ~ -name '.*'`,
   `rg -g '.*' word ~`). The owner kept the narrowing with a check for
   both (*Owner's call, 2026-12-11*, docs/DECISIONS.md, "Personal
-  details stay out of the repository"): where code an interpreter runs
-  in the command holds a word that moves it, or a program it starts, to
-  another folder (`chdir`, a shell's `cd`, or a folder it gives a
-  call) or names the home folder (`expanduser`, the `HOME` variable
+  details stay out of the repository"): where code an interpreter, or
+  since the first review round another program that runs code (awk,
+  php, lua, make, GNU sed's `e`), runs in the command holds a word that
+  moves it, or a program it starts, to another folder (`chdir`, a
+  shell's `cd`, or a folder it gives a call) or names the home folder
+  (`expanduser`, the `HOME` variable however the language reads it,
   and the like), or a word names the home folder, a folder above it or
   a config folder, the glob is judged by its text again, as before.
   Words count by their case, so the app's Home screen and a CD are
-  text. Code the guard is not shown (a script's file, a pipe) is not
-  judged, as everywhere in the guard, so a script given text that holds
-  `.*`, such as `privacy-check.py --text -`, still runs. Three stricter
+  text. Code the guard is not shown (a script's file, a pipe) cannot
+  be judged, so since the first review round a command that hands such
+  code the glob as a word of its own (`python3 names.py '.*'`,
+  `./lister '.*'`), or reads its code from a pipe while it holds the
+  glob, is refused as before; a script given text that holds `.*` in a
+  here-document, such as `privacy-check.py --text -`, still runs. Three stricter
   designs were measured on a set of real commands and set aside, as
   each would refuse again commands the narrowing freed:
   judging all such code (45 of them), every word the guard cannot
@@ -299,6 +304,76 @@ committing it in one command; a push or a published file after a `;`
 that follows a `cd`; a `cd` to a folder the shell computes; a shell
 script read from a file; a gh extension; and prose that names `.config`
 itself.
+
+### The first review round
+
+The reviews of the opened pull request, and a measurement of agy, found
+five things. Each is fixed here with tests that failed first, except
+two changes to the adapter, which wait for the bridge's next pull
+request so the owner installs the adapter once.
+
+- **agy write jobs are paused.** agy runs a command when its hook is
+  missing or fails: on agy 1.5.29 a hook that exits with an error,
+  cannot be found, runs past its timeout or answers with something that
+  is not JSON lets the command run, and only an answer that refuses
+  stops it (agy 1.5.3 refused in each of those cases on 2026-11-08).
+  Through the installed adapter, a guard that exits with an error,
+  answers with something unreadable, answers "ask" or hangs is still
+  refused, each with the adapter's reason. But a write job's sandbox
+  lets agy write its hook folder: with the bridge's write-job settings
+  a session that removed agy's hook folder then ran a command the guard
+  refuses, while with read-job settings the sandbox stopped the removal
+  and the next command was refused. The bridge now refuses every agy
+  write job before it makes anything (docs/AGENT-BRIDGE.md, "agy write
+  jobs are paused"); the tests run every agy write case through a copy
+  of the bridge with only that switch changed.
+- **Every commit a write job makes is read** (Greptile and cubic). A
+  write job could commit a change to a file that runs outside the
+  sandbox and then put it back: in a later commit, on a side branch a
+  merge takes nothing from, or in one merge commit and then another.
+  The files and the branch's last tree are then as they began. The
+  bridge now reads every commit the job added, each merge against each
+  of its parents, and holds such a job `guard-changed`, as it already
+  did for the guard's own code.
+- **The guard's check on `.*` looks further** (Copilot, Codex and
+  cubic). Besides the interpreters' code, it now judges by its text the
+  code that awk, php, lua, make and similar programs run, and GNU sed's
+  command that runs a shell command; it knows each way the languages it
+  judges read `HOME`; and where a command holds `.*` alone it refuses,
+  as `main` does, a command that hands it to code the guard cannot read:
+  a script or a program run from its file and given the glob as a word
+  of its own, or code read from a pipe. Reading a program's options by
+  a list of the ones that load code left one spelling or another out,
+  so the guard now reads the options of sed, awk and the script runners
+  the way each program does, and lets the glob through only where it
+  knows every option as one that loads no code; any other counts as
+  one that may, and the command is refused as on `main`. A script
+  runner's code counts as read only where its first word is that
+  program's own inline-code option and no option follows it. sed's
+  shell command is found wherever a command can start, after any
+  address, whether or not a space comes before its command, and a sed script
+  that runs one is refused wherever the command holds `.*` alone, since
+  the command may be built from text the guard cannot read; a sed
+  script with no such command runs nothing (macOS's own sed has none).
+  Programs the system and Homebrew install count as installed, since
+  Codex runs its own copy of `rg` from Homebrew's folder (*Not
+  verified*).
+- **The clean copy is checked for links and permissions** (Copilot and
+  cubic). A copy already made is used only when it is reached from the
+  bridge's store with no link on the way and its files and folders are
+  still read-only (0444 and 0555); otherwise it is removed and made
+  again, and after a job one that fails the check ends the job
+  `guard-changed`. The adapter's side of the same check, and its
+  refusal of a call whose input is not an object (Copilot), change the
+  installed adapter, so they come with the bridge's next pull request.
+- **Smaller ones** (cubic): a test case that used a name Python does not
+  define now reads `HOME` from the environment; HANDOFF's summary of
+  when `.*` counts now names a folder the guard cannot tell; and this
+  record is dated the day the pull request opened. One case cubic asked
+  to allow, `ls ~ && grep -n 'ran .* tests' log.txt`, stays refused on
+  purpose: `main` refuses it too, and this pull request narrows that
+  refusal only where nothing in the command hands a program the home
+  folder (the owner's call above).
 
 ### The plan, and a decision for later
 
@@ -332,6 +407,12 @@ Nothing of either is built here.
 - e858ed3, 3e654fd, 94380a7: Codex's sixth review, an approval policy
   recorded as an object, and `status`'s line for sessions started
   outside Brickson.
+- 70e0e27, 528cffa, 828fcd6, e0e4706, 262b29c, 3014e8c, ddfd81b,
+  a6d9ec0: the first review round: agy write jobs paused, every commit
+  a write job makes read, the clean copy checked for links and
+  permissions, the guard's check on `.*` widened and its reading of
+  program options turned around, two stop tests pointed at the unpaused
+  copy, and the pause's citation kept on one line; then this record.
 
 ## Verified
 
@@ -467,6 +548,28 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   said a write job always fetches `main` in `~/code/brickson`; one
   started elsewhere fetches it only where it was started, and the
   sentences now say so.
+- **The first review round.** Each new test failed on the code before
+  it: the pause (three failures), the commits a job makes (every case
+  committed and finished), and the clean copy (all four cases used the
+  spoiled copy). The guard's tests gain 60 refused commands, each let
+  through by the guard as this pull request opened, and 18 allowed
+  ones, each passing there and here. Each new check was then broken on
+  purpose, one way at a time: 56 breakages of the guard, the earlier
+  dot-star ones whose text changed made again, and 8 of the bridge;
+  every one made a test fail. On a set of 184 real commands, each
+  holding such a glob alone, `main` refuses all 184, and this branch
+  allows the same 137 before the round and after it: nothing taken
+  back. Through the real bridge on the Mac, an agy write job was
+  refused with exit 2 before anything was made (the worktrees, agy
+  branches and job records numbered the same before and after), and
+  `status` said agy write jobs are paused. At a6d9ec0, the round's last
+  code, `scripts/test-agent-bridge.py` passed whole (245 tests) with the
+  Mac's own temporary folder and with `TMPDIR=/tmp` on
+  `/usr/bin/python3` (3.9), and on Homebrew's Python 3.15;
+  `test-hooks.py` (236), `test-privacy.py` (153),
+  `test-forbidden-code.py` (114), `test-runner.py` (152), `test-site.py`
+  (7) and `test-select-xcode.py` (23) passed on both, and `test-docs.py`
+  (81) passed on this record.
 
 ## Not verified
 
@@ -496,13 +599,28 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   after this merges; until then the copy this branch's own `status`
   made (from `main` at 331f9d79184b) is there.
 - The guard is a guard against mistakes, not a sandbox: a program that
-  matches `.*` in a folder the command does not show the guard (code in
-  a script's file or from a pipe, code that lists another folder itself,
-  or a folder a variable holds) was refused before only where the
-  command's text held `.*` alone, and now is not. Code written in the
-  command that moves a program or names the home folder, a `cd` to the
-  home folder, and a word naming it are still refused, and so is such
-  code whose own text only mentions those words.
+  matches `.*` in a folder the command does not show the guard (code
+  that lists another folder itself, or a folder a variable holds) was
+  refused before only where the command's text held `.*` alone, and now
+  is not. Code written in the command that moves a program or names the
+  home folder, a `cd` to the home folder, a word naming it, and a glob
+  handed to a script or a program run from its file, or to code read
+  from a pipe, are still refused, and so is such code whose own text
+  only mentions those words. Code that the code the guard reads loads
+  in turn (an import, a require, or a module an option names, such as
+  Ruby's `-r` or Perl's `-M`) is not read. A program run by its bare
+  name, or by its path from a folder the system or Homebrew installs
+  programs in, is taken to be the installed program and is not judged,
+  though an agent can write Homebrew's folder; refusing every such
+  program handed a glob would refuse ordinary searches again (the
+  owner's call above).
+- agy write jobs stay paused until the bridge's next pull request; an
+  agy session started by hand in agy's folder can still remove its own
+  hook (docs/HANDOFF.md, *Known gaps*).
+- The adapter still follows a link above a clean copy's files and lets
+  through a call whose input is not an object; the bridge's check after
+  each job removes such a copy, and the adapter's own fixes come with
+  the bridge's next pull request, so the owner installs it once.
 
 ## Follow-ups
 

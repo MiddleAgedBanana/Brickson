@@ -30,7 +30,7 @@ requests: #137, which marks the word being spoken in Home's message;
 is brought in, bounded backup restores, and the push destination check);
 and #146, which runs the guard of the bridge's Codex jobs from a clean
 copy no job can write to
-([`log/2026-12-09-guard-clean-copy.md`](log/2026-12-09-guard-clean-copy.md)).
+([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)).
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -1006,10 +1006,11 @@ release in docs/ROADMAP.md when no thread has it yet.
   cause and needs its own look. *(the next thread on CI)*
 - `CornerShapesTests.aConcentricShapeTakesItsContainersCurveLessTheRoom()`
   failed twice in a row on 2026-11-19, on pull request #127, which
-  changes documents only: it measured a 26-point corner where the rule
-  gives 30, after the renderer timed out ("image provider ... timed out
-  while waiting for phase 6"). The same app and test code passed it on
-  that branch's previous push and on #130's run the same evening. 26 is
+  changes documents only, and again on 2026-12-11 on #146, which
+  changes no app or test code: each time it measured a 26-point corner
+  where the rule gives 30, after the renderer timed out ("image
+  provider ... timed out"). The same app and test code passed it on
+  #127's previous push and on #130's run the same evening. 26 is
   what the test's own note says measuring along the diagonal would give.
   Cause unknown; a second try did not clear it. *(the next thread on
   corners or CI)*
@@ -1641,7 +1642,7 @@ that build has gone to App Review. The earlier order is in
 Since #146, a Codex job the bridge gives runs the guard from a clean
 copy no job can write to, and a write job that changes the guard's code,
 or any file that runs outside the sandbox, is not committed
-([`log/2026-12-09-guard-clean-copy.md`](log/2026-12-09-guard-clean-copy.md)).
+([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)).
 Codex jobs need the adapter from that pull request installed (step 5).
 The agent bridge's next pull request covers every Codex session started
 in a Brickson folder, and agy's hook, once #143 and #145 have merged.
@@ -1655,9 +1656,15 @@ also know a checkout the bridge registered by that registration alone, so a
 command from a Codex session started outside Brickson, run in a job's
 worktree whose guard file the job has removed, is still checked (today
 it is not, on `main` as with #146); and the bridge will read the hook
-folders without following a link anywhere in their path. That pull
-request changes the adapter, so the owner copies it into place once
-more, with the same commands (step 5).
+folders without following a link anywhere in their path. The adapter
+will also refuse a clean copy reached through a link, and a call whose
+input is not an object (Copilot's review of #146; the bridge already
+removes such a copy after a job). agy's hook will move where no agy
+job can write it, each agy job will keep a log of its own that ends
+the job `guard-changed` when the hook failed, and agy write jobs,
+paused since #146 (docs/AGENT-BRIDGE.md, "agy write jobs are paused"),
+will run again. That pull request changes the adapter, so the owner
+copies it into place once more, with the same commands (step 5).
 Until then, a Codex session the owner starts by hand in a Brickson
 folder still runs the guard code of that folder, and agy's hook that of
 agy's folder, so if the agent there changes that code, its later
@@ -1984,7 +1991,7 @@ settings, date) and summarise it here.
   or any file that runs outside the sandbox, ends `guard-changed`, with
   nothing of a write job committed (Codex's security review, on
   #140; docs/DECISIONS.md, "The guard from a clean copy";
-  [record](log/2026-12-09-guard-clean-copy.md)). A Codex session started
+  [record](log/2026-12-11-guard-clean-copy.md)). A Codex session started
   by hand is not covered yet (*Next steps, in order*).
   Codex keeps a
   worktree's git folder read-only in its sandbox on purpose, so a Codex
@@ -2076,9 +2083,11 @@ settings, date) and summarise it here.
   guard cannot tell, where code in the command moves a program to
   another folder or names the home folder, where the command hands it
   to code the guard cannot read (a script or a program run from its
-  file, or code read from a pipe), or where a word hands a program the
-  home folder, a folder above it or a config folder (the owner's call,
-  2026-12-11; [record](log/2026-12-09-guard-clean-copy.md)).
+  file, code read from a pipe, a sed script that runs a shell command,
+  or code an option of sed, awk or a script runner may load, which
+  counts for any option the guard does not know), or where a word hands
+  a program the home folder, a folder above it or a config folder (the
+  owner's call, 2026-12-11; [record](log/2026-12-11-guard-clean-copy.md)).
   The privacy check (`scripts/privacy-check.py`) runs in git's pre-push
   hook, in the guard, by hand and in CI's "Privacy check" job, which
   "Unit tests" waits for (docs/DECISIONS.md,
