@@ -591,12 +591,15 @@ if entry['tool'] == 'codex':
                                                   'network_access': False}
             later['payload']['file_system_sandbox_policy'] = where_it_writes(write=True)
             lines.append(later)
-        if 'laternet' in mode or 'laterapproval' in mode:  # a later turn, looser than the first
-            later = json.loads(json.dumps(lines[1]))
+        if any(word in mode for word in ('laternet', 'laterapproval', 'granularapproval')):
+            later = json.loads(json.dumps(lines[1]))  # a later turn, looser than the first
             if 'laternet' in mode:
                 later['payload']['sandbox_policy']['network_access'] = True
             if 'laterapproval' in mode:
                 later['payload']['approval_policy'] = 'on-request'
+            if 'granularapproval' in mode:  # an object, as codex-cli 0.175.0's schema allows
+                later['payload']['approval_policy'] = {'granular': {
+                    'mcp_elicitations': False, 'rules': False, 'sandbox_approval': False}}
             lines.append(later)
         if 'blocked' in mode:  # as codex-cli 0.174.0 records a refused command
             lines.append({'type': 'response_item', 'payload': {
@@ -3562,9 +3565,12 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(summary['outcome'], 'unsafe-settings', summary['status'])
         self.assertIn('not committed', summary['bridge_commit'])
         # So do every turn's network and approvals (Codex, on this pull
-        # request before it opened).
+        # request before it opened), approvals Codex records as an object
+        # included, which the job reports rather than ending without a
+        # result (Codex's sixth review of this pull request).
         for mode, words in (('laternet', 'network_access several (False, True)'),
-                            ('laterapproval', 'approvals several (never, on-request)')):
+                            ('laterapproval', 'approvals several (never, on-request)'),
+                            ('granularapproval', "approvals several (never, {'granular'")):
             with self.subTest(mode):
                 result = self.bridge('codex', *brief, '--write', '--branch', mode,
                                      env={'STUB_MODE': f'work {mode}'})

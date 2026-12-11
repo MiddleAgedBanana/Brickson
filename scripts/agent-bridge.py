@@ -3451,7 +3451,10 @@ def read_codex_records(path, thread):
     del merged['settings']
     turns = [turn for record in records for turn in record['settings']]
     for key in ('model', 'effort', 'sandbox', 'network', 'approval'):
-        values = list(dict.fromkeys(turn[key] for turn in turns))
+        # Told apart by their JSON text: Codex may record a setting as an
+        # object (a granular approval policy), which no set can hold.
+        values = list({json.dumps(turn[key], sort_keys=True): turn[key]
+                       for turn in turns}.values())
         merged[key] = (values[0] if len(values) == 1 else None if not values
                        else f'several ({", ".join(map(str, values))})')
     merged['turn'] = bool(turns)
