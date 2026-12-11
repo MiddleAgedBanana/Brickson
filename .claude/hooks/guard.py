@@ -479,12 +479,36 @@ INTERPRETERS = re.compile(r'(?:python[0-9.]*|node|ruby|perl|osascript)')
 # (shell_script_index).
 CODE_RUNNERS = re.compile(r'(?:[gmn]?awk|php[0-9.]*|lua(?:jit)?[0-9.]*|g?make'
                           r'|tclsh[0-9.]*|wish[0-9.]*|swift|Rscript|julia|deno|bun)')
-# sed runs a command only as GNU sed does, with its e command ([address]e
-# command) or the s command's e flag: a sed script with neither, such as
-# an edit whose pattern names cd, runs nothing (macOS's own sed has neither).
+# sed runs a shell command only as GNU sed does, with its e command or the
+# s command's e flag, and that command may be built from the text it
+# edits, which the guard cannot read (macOS's own sed has neither). A
+# command starts a script, or follows a ;, a new line, a { or a }, after
+# its address: line numbers, $, steps, ranges, regular expressions in any
+# delimiter with their flags, and a ! (SED_ADDRESS, read loosely, so that
+# more counts as an address than sed takes, never less).
 SED = re.compile(r'g?sed')
-SED_RUNS = re.compile(r'(?:^|[;{}\n0-9$/])\s*e(?:\s|;|$)'
-                      r'|\bs(.)(?:(?!\1).)*\1(?:(?!\1).)*\1[a-zA-Z0-9]*e')
+SED_ADDRESS = (r'(?:[\d$~+,!\sIM]|/(?:\\.|[^/\n])*/'
+               r'|\\(?P<delimiter>[^\n\\])(?:\\.|(?!(?P=delimiter)).)*(?P=delimiter))*')
+SED_RUNS = re.compile(r'(?:^|[;\n{}])' + SED_ADDRESS + r'(?:e(?:\s|[;}]|$)'
+                      r'|s(?P<s>[^\n\\])(?:\\.|(?!(?P=s)).)*(?P=s)(?:\\.|(?!(?P=s)).)*(?P=s)'
+                      r'[a-zA-Z0-9]*e)', re.DOTALL)
+# sed's options that load no code: its flags, -i and -l with their values
+# (macOS's -l takes none), and -e and --expression, which give it a script
+# (sed_script). Any other option, -f and --file among them, may load code.
+SED_FLAGS = set('nrsuzEab')
+SED_LONG = {'--quiet', '--silent', '--regexp-extended', '--separate', '--unbuffered',
+            '--null-data', '--zero-terminated', '--posix', '--debug', '--sandbox', '--binary',
+            '--follow-symlinks', '--in-place', '--line-length', '--expression'}
+# awk's options that load no code, before its program: -F and -v with
+# their values, attached or next, and --field-separator and --assign. Any
+# other, -f and the options that include a file among them, may load code.
+AWK_VALUE_OPTIONS = ('-F', '-v', '--field-separator', '--assign')
+# The option, or word, with which each script runner takes its code from
+# the command line, each from that program's own documentation; one left
+# out only makes the guard refuse more.
+INLINE_FLAGS = {'php': {'-r'}, 'lua': {'-e'}, 'luajit': {'-e'}, 'Rscript': {'-e'},
+                'julia': {'-e', '--eval', '-E', '--print'}, 'deno': {'eval'},
+                'bun': {'-e', '--eval'}}
 # The folders the system, its developer tools and package installers put
 # programs in (Codex runs its own rg from Homebrew's Caskroom): a program
 # run by its path from anywhere else (./tool, build/tool, ~/bin/tool, a
@@ -3388,14 +3412,13 @@ def code_moves_folder(unwrapped, cwd=None, stdin=None):
     it, or a program it starts, to another folder (MOVES_FOLDER), where a
     glob alone (glob_alone) matches names the guard cannot place: an
     interpreter's inline code, or any word or here-document of a program
-    that runs code it is given (CODE_RUNNERS, and sed with its e command
-    or flag: SED_RUNS). Code the guard is not shown (a script's file, a
-    pipe) is runs_unseen_code's."""
+    that runs code it is given (CODE_RUNNERS). Code the guard is not shown
+    (a script's file, a pipe, the text a sed script's shell command is
+    built from) is runs_unseen_code's."""
     if not unwrapped:
         return False
     program = os.path.basename(unwrapped[0])
-    if CODE_RUNNERS.fullmatch(program) or (
-            SED.fullmatch(program) and any(SED_RUNS.search(word) for word in unwrapped[1:])):
+    if CODE_RUNNERS.fullmatch(program):
         document = HERE_DOCUMENTS[stdin]['text'] if stdin is not None else ''
         return bool(MOVES_FOLDER.search('\n'.join([*unwrapped[1:], document])))
     if not INTERPRETERS.fullmatch(program) or not inline_code(unwrapped[1:], cwd):
@@ -3434,17 +3457,27 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
         if inline_code_text(args, stdin) is None and stdin is None:
             return 'pipe'
         return None
-    if CODE_RUNNERS.fullmatch(program) or SED.fullmatch(program):
+    if SED.fullmatch(program):
+        script, loads_code = sed_script(args)
+        if any(SED_RUNS.search(word) for word in script):
+            return 'pipe'  # a shell command, built from text the guard cannot read
+        return 'file' if loads_code else None
+    if CODE_RUNNERS.fullmatch(program):
         if re.fullmatch(r'g?make', program):
             return 'file'  # a makefile, or a recipe judged by its text above
-        if any(re.fullmatch(r'-[a-zA-Z]*f|--file(?:=.*)?', arg) for arg in args):
+        if SCRIPT_RUNNERS.fullmatch(program):
+            # Its code is on the command line only where its first word is
+            # the program's own inline-code option (INLINE_FLAGS) and no
+            # option follows the code; with no words and no here-document,
+            # it reads its code from a pipe; anything else may be a
+            # script's file or an option that loads one.
+            if not args:
+                return 'pipe' if stdin is None else None
+            if (args[0] in INLINE_FLAGS.get(re.sub(r'[0-9.]+$', '', program), ())
+                    and len(args) > 1 and not any(arg.startswith('-') for arg in args[2:])):
+                return None
             return 'file'
-        if SCRIPT_RUNNERS.fullmatch(program) and not any(
-                re.fullmatch(r'-[a-zA-Z]*[er]|--eval|eval', arg) for arg in args):
-            operands = [arg for arg in args if not arg.startswith('-')]
-            if operands or stdin is None:
-                return 'file'
-        return None
+        return 'file' if awk_loads_code(args) else None
     if '/' in unwrapped[0]:
         # A program run by its path, a script or one built in the command,
         # unless it is one of the system's or an installer's own.
@@ -3456,6 +3489,74 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
         if not os.path.normpath(path).startswith(INSTALLED_PROGRAMS):
             return 'file'
     return None
+
+
+def sed_script(args):
+    """How sed is given its script, as GNU sed reads it, the only sed that
+    runs commands: (the words of its script, whether an option may load
+    code). The words are the values of -e and --expression, or else the
+    first word that is not an option. An option that is not one of
+    SED_FLAGS or SED_LONG (-f, --file, an abbreviation, one the guard does
+    not know) may load code."""
+    given, operands, loads_code = [], [], False
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        index += 1
+        if arg == '--':
+            operands.extend(args[index:])
+            break
+        if not arg.startswith('-') or arg == '-':
+            operands.append(arg)
+            continue
+        if arg.startswith('--'):
+            name, has_value, value = arg.partition('=')
+            if name not in SED_LONG:
+                loads_code = True
+            elif name in ('--expression', '--line-length') and not has_value:
+                if index < len(args):
+                    if name == '--expression':
+                        given.append(args[index])
+                    index += 1
+            elif name == '--expression':
+                given.append(value)
+            continue
+        for position, letter in enumerate(arg[1:], 2):
+            rest = arg[position:]
+            if letter in SED_FLAGS:
+                continue
+            if letter in 'iI':
+                pass  # the rest of the word is its suffix
+            elif letter == 'e':
+                if rest:
+                    given.append(rest)
+                elif index < len(args):
+                    given.append(args[index])
+                    index += 1
+            elif letter == 'l':
+                if not rest and index < len(args) and args[index].isdigit():
+                    index += 1
+            else:
+                loads_code = True
+            break
+    return given or operands[:1], loads_code
+
+
+def awk_loads_code(args):
+    """Whether awk may load code from somewhere other than its command
+    line: an option before its program that is not one of
+    AWK_VALUE_OPTIONS, -f and the options that include a file among them."""
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        index += 1
+        if arg == '--' or not arg.startswith('-') or arg == '-':
+            return False
+        if arg in AWK_VALUE_OPTIONS:
+            index += 1
+        elif not re.fullmatch(r'-[Fv].+|--(?:field-separator|assign)=.*', arg):
+            return True
+    return False
 
 
 def hands_glob_to_unseen_code(unwrapped, cwd=None, stdin=None):
