@@ -207,10 +207,11 @@ and three things in the code before them. A command from a Codex session
 started outside Brickson that moves into a Brickson folder itself (a
 `cd` inside the command) is not checked: the adapter goes by the folder
 Codex gives a call, as the adapter installed before this pull request
-did, and this record said such sessions' commands in a Brickson folder
-were checked. Following such a move changes the adapter, which the
-bridge's next pull request changes anyway, so the adapter stays as
-installed, every sentence now says what is checked, and the gap is that
+did, and this record, and `status`'s line for such sessions, said
+their commands in a Brickson folder were checked. Following such a move
+changes the adapter, which the bridge's next pull request changes
+anyway, so the adapter stays as installed, every sentence and that
+line now say what is checked (3e654fd for the line), and the gap is that
 pull request's first item (docs/DECISIONS.md, "The guard from a clean
 copy"). A Codex record whose approval policy is an object (a granular
 policy, which Codex's schema allows) ended the job with no summary, as
@@ -328,8 +329,9 @@ Nothing of either is built here.
   everywhere else.
 - 4e22ff5, 853e82c: the owner's checks on a lone `.*` where a program
   may match it in another folder.
-- e858ed3: Codex's sixth review, an approval policy recorded as an
-  object.
+- e858ed3, 3e654fd: Codex's sixth review, an approval policy recorded
+  as an object, and `status`'s line for sessions started outside
+  Brickson.
 
 ## Verified
 
@@ -380,7 +382,10 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   code, allowed, and a variable named `cwd`, refused); and, for the
   sixth review, a write job whose later turn's approval policy is an
   object, which ended with no summary and now ends `unsafe-settings`
-  (putting the set back is the breakage, and the test fails again).
+  (putting the set back is the breakage, and the test fails again), and
+  `status`'s line for sessions started outside Brickson, which the two
+  tests that read it now pin word for word (five cases failed on the
+  line before).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 29 of 29 of the owner's checks on `.*`,

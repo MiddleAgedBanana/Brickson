@@ -442,7 +442,7 @@ or after a job found the copy changed and removed it, such a command is
 refused with a message saying to run
 `python3 ~/code/brickson/scripts/agent-bridge.py status` yourself in
 Terminal (Codex running it in a Brickson folder would be refused too);
-once its `codex sessions started elsewhere` line says their commands run
+once its `codex sessions started elsewhere` line says such commands run
 the clean copy, the same command works. That needs this bridge in
 `~/code/brickson`, so pull `main` there once this has merged.
 
