@@ -333,10 +333,11 @@ job's full path):
 python3 -I scripts/agent-bridge.py review JOB
 ```
 
-The bridge fetches to a temporary private ref without writing
+The bridge fetches to a private Git ref for this review without writing
 `FETCH_HEAD`, checks that the branch still ends at the job's recorded full
-commit ID, then uses that ID for every review and integration step. Before
-anything enters the worktree, it verifies that the recorded job start is
+commit ID, then uses that ID for every review and integration step. The
+ref keeps the commits available until integration finishes or you abort.
+Before anything enters the worktree, it verifies that the recorded job start is
 an ancestor of the tip. It checks every commit since that start,
 including a merge or a change later reverted. Changes to `.githooks/`,
 `.claude/`, `.codex/`, `.gemini/`, `.mcp.json`, the bridge or its privacy
@@ -345,15 +346,19 @@ Python standard library modules. Path comparisons ignore case and check
 executable modes and symlinks. Changes already on main when the job
 started and changes on the destination branch are reviewed separately
 from the agent's work. Only job commits are offered for cherry-picking.
-Use Python 3.10 or later with `-I` for both commands.
+Use Python 3.9 or later with `-I` for both commands.
 
-`review` prints every full commit ID, every commit's patch and the complete
-branch diff with external diff and text-conversion programs disabled. Read
-all of it, including changes later commits undo. Read especially
-`.gitattributes`, `.gitmodules`, `.claude/` and `.codex/`. Stop if a commit
-or generated change is not understood and trusted. The final lines give a
-random review ID and commands bound to the destination branch, exact base,
-tip and ordered full commit IDs. For a merge commit, review shows the diff
+`review` prints every full commit ID, the patches and the branch diff with
+external diff and text conversion off. Read all of it, including changes
+later commits undo. Pay particular attention to `.gitattributes`,
+`.gitmodules`, `.claude/` and `.codex/`. A notice like
+`Binary files … differ` only tells you that a file changed. Git can show
+it even for text marked `-diff`. Before integrating, inspect the files at
+the recorded commits, comparing each changed version with its parent.
+Stop if you cannot see, understand or trust a change.
+
+The review ID binds the printed commands to the destination branch, exact
+base, tip and ordered full commit IDs. For a merge commit, review shows the diff
 against each parent. Use the merge command to keep that history. The
 bridge refuses to cherry-pick a merge because that requires choosing a parent.
 
@@ -364,13 +369,23 @@ python3 -I scripts/agent-bridge.py integrate REVIEW --merge
 python3 -I scripts/agent-bridge.py integrate REVIEW --cherry-pick FULL_COMMIT1 FULL_COMMIT2
 ```
 
-The bridge refuses a moved worktree, an unreviewed or abbreviated
-cherry-pick ID, or a changed commit order. Replacing `FETCH_HEAD` has no
-effect. Move any local files that collide with incoming paths, including
-ignored files, before trying again. The bridge applies picks one at a time
-and keeps the remaining IDs in the review record. If integration stops
-for conflicts, resolve and stage only those
-files, then continue the same recorded operation through the bridge:
+Keep this checkout to yourself until integration ends. Switching branches
+in another terminal can change where Git applies the work. The bridge
+checks the destination against the review and refuses abbreviated,
+unreviewed or reordered picks. Replacing `FETCH_HEAD` has no effect.
+Move any local files that collide with incoming paths, including ignored
+files, before trying again.
+
+Before applying a merge or an individual pick, the bridge computes the
+result with `git merge-tree` and checks the protected files. A pick must
+leave them as they were at the destination. A merge may also bring in
+the owner's changes from main up to the job's start. This catches an edit
+that follows a file the owner moved into a hook folder after the job started.
+The bridge checks that a finished merge includes the reviewed tip.
+
+The bridge applies picks one at a time and keeps the remaining IDs in
+the review record. If integration stops for conflicts, resolve and stage
+only those files, then continue the same operation through the bridge:
 
 ```sh
 python3 -I scripts/agent-bridge.py integrate REVIEW --continue
@@ -378,14 +393,18 @@ python3 -I scripts/agent-bridge.py integrate REVIEW --continue
 
 The bridge waits for the current Git step to finish on Ctrl-C, TERM or
 HUP. It keeps the checkout locked and records progress before stopping.
-Use `--continue` to resume. A resolved pick with no staged change is
-skipped and its ID appears in the output and saved receipt. The bridge
-checks the branch, HEAD and pending operation before resuming.
+Use `--continue` to resume. If the bridge was killed after a pick landed
+but before it saved progress, wait for Git to finish. Then `--continue`
+can recognise the completed pick and resume with the next one. The bridge
+checks the branch, HEAD and pending operation before resuming. A resolved
+pick with no staged change is skipped and its ID appears in the output
+and saved receipt.
 
 To discard conflict resolutions and undo this integration, run
 `python3 -I scripts/agent-bridge.py integrate REVIEW --abort`. Save any
-work you want to keep first. Abort returns the branch to its recorded
-base. Start a fresh job for older summaries missing the job start or tip.
+work you want to keep first. Abort returns the recorded branch to its
+base, undoing all commits since then, even after a hard stop. Start a
+fresh job for older summaries missing the job start or tip.
 
 Integration commits are unsigned. The bridge disables signing only for
 its own Git commands, so a configured signing key can stay locked.
@@ -394,9 +413,11 @@ Initial integration and every continuation use the bridge's Git wrapper,
 which turns hooks, fsmonitor and configured filters off for that command
 only. Before continuing a conflict, it also requires every trusted hook,
 the privacy check and the bridge in both the index and working tree to
-match the expected owner files, including their paths, contents, executable modes
-and symlink types; staged, unstaged, untracked and ignored replacements are
-refused. Python's `-I` starts the bridge without repository-local startup
+match the expected owner files, including their paths, contents, executable
+modes and symlink types. It refuses staged, unstaged and untracked
+replacements. Ignored local files such as `.claude/settings.local.json`
+can stay in place when they do not collide with incoming paths.
+Python's `-I` starts the bridge without repository-local startup
 modules, including after a conflict has written fetched files into the
 worktree. For merges the expected files include changes inherited from main.
 The bridge never changes `core.hooksPath`, so the trusted privacy
@@ -407,20 +428,6 @@ bridge made says so in its last line.
 `summary.json` and the job's files name full paths with your home folder,
 so never paste them into a pull request or comment as they are;
 `scripts/privacy-check.py --text -` checks what you will post.
-
-### Older reviews
-
-Reviews made at `6113af1` lack the job start. Finish or unwind them before
-upgrading. If already upgraded, save local work and conflict resolutions
-outside the checkout. Check the branch, HEAD and pending operation against
-the old review record in `~/.cache/brickson-agent-bridge/reviews/`. Stop if
-they disagree. For a matching pending merge run
-`git -c core.hooksPath=/dev/null merge --abort`. For a matching pending
-pick run `git -c core.hooksPath=/dev/null cherry-pick --abort`. These commands
-leave earlier completed picks in place. Keep that branch as a backup,
-inspect the commits since the recorded base, and start a clean thread
-branch at the base if you need to undo the whole series. Run a fresh job
-and review before integrating again.
 
 ## Setting up the agy folder
 

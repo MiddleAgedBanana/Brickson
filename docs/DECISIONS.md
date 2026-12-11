@@ -8503,19 +8503,33 @@ it.
   messages write the home folder as `~`, because an agent's answer names
   files by full path.
 - **Agent commits are reviewed before they enter an owner's checkout.**
-  agy's summary sends the thread through the bridge's `review` command,
-  not a manual fetch. The bridge fetches to a temporary ref without
-  writing `FETCH_HEAD`, resolves the expected tip once to a full commit
-  ID, and binds the review record to the target's base, that tip and every
-  ordered full commit ID. It shows every commit and the complete diff with
-  external diff and text conversion off. Judge changes since the job's
+  agy's summary sends the thread through the bridge's `review` command.
+  The bridge fetches without writing `FETCH_HEAD` and keeps a private ref
+  for each usable review so Git can retain its objects. The recorded full
+  IDs of the target base, tip and ordered commits authorize integration.
+  The bridge shows each commit with external diff and text conversion
+  off. Inspect files Git omits at the recorded commits. Judge changes since the job's
   recorded start, because the destination and main can each have owner
   edits. Protect hooks, agent configuration, the bridge, the checker and
   standard-library import names. Both commands require isolated Python.
+  On Python 3.9 use the interpreter's built-ins and its own library and
+  extension folders because it has no standard module list.
+  Before writing a merge or pick, compare its proposed protected entries
+  with the owner's alone. A source path check misses edits carried into
+  hooks by destination renames. Leave ignored local files alone during
+  conflict checks while still refusing collisions before writing files.
+  Check the destination again immediately before applying a step and
+  keep the reviewed branch at each checkpoint. We cannot lock another
+  terminal out of Git. The owner should avoid switching branches in
+  this checkout until the local operation ends.
   Choose unsigned integration commits over prompting for an owner's key
   in an unattended job. Keep signing and privacy hooks configured for
   ordinary work. Finish each Git command under the checkout lock before
-  honoring a stop. Save progress so the owner can continue or abort.
+  honoring a stop. Record each expected tree before applying it so a
+  hard stop after a commit can be recovered by checking its parents and
+  contents. Abort can restore the base on the same branch if the base
+  is still an ancestor. Confirm that a merge includes the reviewed tip
+  before closing its review, even if Git reports success.
   Record empty picks dropped during conflict resolution. This keeps the
   reviewed order without relying on a mutable Git sequence.
 - **One outcome word.** `summary.json`'s `outcome`, the most serious

@@ -1992,11 +1992,14 @@ settings, date) and summarise it here.
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
   PR #143 adds `review` and `integrate` for agy write jobs. Use
-  `python3 -I` for both. Review checks the agent's commits since the
-  recorded start, including merges, case changes and reverted edits.
-  Integration pins the destination and full IDs, protects hooks, agent
-  settings and Python imports, and makes unsigned commits. After a stop
-  or conflict use the same review ID with `--continue` or `--abort`.
+  `python3 -I` for both, including on the Mac's Python 3.9. Review keeps
+  the tip reachable and checks the agent's commits since the recorded
+  start, including merges, case changes and reverted edits. Integration
+  pins the destination and full IDs, previews each merge or pick to
+  protect hooks, agent settings and Python imports even after a rename,
+  and makes unsigned commits. Keep the checkout on the reviewed branch.
+  After a stop or conflict use the same review ID with `--continue` or
+  `--abort`. Abort returns that branch to the recorded base.
   Older jobs without the start ID need a fresh run. See the
   [guide](AGENT-BRIDGE.md#after-a-write-job) and
   [test record](log/2026-12-09-review-agent-work-before-integration.md).

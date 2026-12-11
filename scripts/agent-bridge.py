@@ -48,11 +48,11 @@ off, so none of those runs a command an agent named, outside its sandbox.
 
 An agy write job is fetched, reviewed and integrated only through the
 bridge's `review` and `integrate` commands. `review` fetches the branch to a
-temporary ref, resolves its expected tip once to a full commit ID, rejects
+private ref, resolves its expected tip once to a full commit ID, rejects
 any commit that changes the tracked Git hooks or the privacy check they run,
 and records the exact base, tip and ordered commit IDs outside every agent's
-sandbox. It shows every commit and the complete diff without external diff
-or text-conversion programs. `integrate` accepts only that record, uses the
+sandbox. It shows Git's patches without external diff or text conversion.
+Inspect omitted file contents separately. `integrate` accepts only that record, uses the
 recorded full IDs rather than FETCH_HEAD, and runs a merge, cherry-pick or
 conflict continuation through the same hook-, fsmonitor- and filter-disabled
 Git wrapper. The per-command override does not change the checkout's
@@ -4030,12 +4030,26 @@ def read_review_record(review):
                                                     for commit in record['commits']):
         raise Stop(f'integration review {review} is malformed; run `review JOB` again')
     if not isinstance(record.get('start'), str) or not COMMIT.fullmatch(record['start']):
-        raise Stop('this review predates job start tracking; see Older reviews in '
-                   'docs/AGENT-BRIDGE.md before starting a fresh job')
+        raise Stop('this review lacks a recorded start; run a fresh agy write job and review it')
     return record
 
 
-STANDARD_MODULES = {name.casefold() for name in getattr(sys, 'stdlib_module_names', ())}
+def standard_module_names():
+    names = getattr(sys, 'stdlib_module_names', None)
+    if names:
+        return names
+
+    # Python 3.9 has no module list. Search only the interpreter's own
+    # library and extension folders, never the checkout or site-packages.
+    import pkgutil
+    import sysconfig
+    folders = {sysconfig.get_path('stdlib'), sysconfig.get_path('platstdlib'),
+               sysconfig.get_config_var('DESTSHARED')}
+    folders.discard(None)
+    return set(sys.builtin_module_names).union(info.name for info in pkgutil.iter_modules(folders))
+
+
+STANDARD_MODULES = {name.casefold() for name in standard_module_names()}
 TRUSTED_ROOTS = (*TRUSTED_INTEGRATION_PATHS, 'scripts')
 TRUSTED_SPECS = [f':(icase){path}' for path in TRUSTED_ROOTS]
 
@@ -4095,15 +4109,15 @@ def refuse_changed_trusted_checkout(checkout, expected):
     """Require trusted files in both the index and worktree to match the owner changes.
 
     The index comparison binds path, object ID, executable mode and symlink
-    type directly to the expected tree. The status check then finds tracked,
-    untracked and ignored worktree differences, forcing file-mode checks on
-    even where the checkout normally ignores executable-bit changes.
+    type directly to the expected tree. Check tracked and untracked changes
+    even where the checkout normally ignores executable-bit changes. Ignored
+    local state is checked separately for collisions with incoming paths.
     """
     if trusted_index_entries(checkout) != trusted_tree_entries(checkout, expected):
         raise Stop('refusing conflict continuation because trusted integration files in the '
                    'index differ from the expected owner files; restore and stage those versions')
     changed = git(checkout, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
-                  '--no-renames', '--untracked-files=all', '--ignored=traditional',
+                  '--no-renames', '--untracked-files=all',
                   '--', *TRUSTED_SPECS, raw=True)
     # The index already matches the expected tree. Its column can legitimately
     # show changes inherited from main. Only the worktree column matters here.
@@ -4137,8 +4151,9 @@ def refuse_trusted_changes(checkout, start, tip, commits):
 
     Each commit is compared with every parent (`-m`), so a merge, a mode or
     symlink replacement, and an intermediate change later reverted all count.
-    The final raw tree comparison independently binds names, modes, object IDs
-    and symlink types to the job's recorded start.
+    The final raw tree comparison is a second line of defense. With a
+    complete commit list and ancestry check, every difference it would
+    refuse today is already caught by the per-parent scan.
     """
     found = []
     for commit in commits:
@@ -4200,6 +4215,10 @@ def check_job_history(checkout, start, tip):
     return set(commits)
 
 
+def review_ref(review):
+    return f'refs/agent-bridge/reviews/{review}'
+
+
 def review_command(args):
     """Fetch and display one agy branch, bound to immutable commit IDs."""
     folder, _summary, summary_bytes, integration = ended_summary_for_review(args.job)
@@ -4208,16 +4227,26 @@ def review_command(args):
     require_clean(checkout)
     base, branch = integration_position(checkout)
     review = secrets.token_hex(16)
-    temporary = f'refs/agent-bridge/reviews/{review}'
+    ref = review_ref(review)
     source = Path(os.path.expanduser(AGY_FOLDER)).resolve()
+    kept = False
     try:
-        git(checkout, 'fetch', '--no-tags', '--no-write-fetch-head', '--force', str(source),
-            f'{integration["branch"]}:{temporary}')
-        # Resolve the fetched ref exactly once. Everything below uses this
-        # full ID, never FETCH_HEAD or the source branch name.
-        tip = git(checkout, 'rev-parse', '--verify', f'{temporary}^{{commit}}')
+        git(checkout, 'fetch', '--no-tags', '--no-write-fetch-head', str(source),
+            f'{integration["branch"]}:{ref}')
+        # Keep the objects reachable until completion. Only the recorded
+        # ID authorizes integration, even if the ref later moves.
+        tip = git(checkout, 'rev-parse', '--verify', f'{ref}^{{commit}}')
+        record = display_review(checkout, review, folder, summary_bytes, integration,
+                                base, branch, tip)
+        write_review_record(review, record, create=True)
+        kept = True
     finally:
-        git(checkout, 'update-ref', '-d', temporary, check=False)
+        if not kept:
+            git(checkout, 'update-ref', '--no-deref', '-d', ref)
+    return 0
+
+
+def display_review(checkout, review, folder, summary_bytes, integration, base, branch, tip):
     if tip != integration['tip']:
         raise Stop(f'agy\'s branch moved after job {folder.name}: expected {integration["tip"]}, '
                    f'fetched {tip}; review the new job instead')
@@ -4244,8 +4273,9 @@ def review_command(args):
                     f'{base}...{tip}', raw=True)
     diff_text = git(checkout, '--no-pager', 'diff', '--no-ext-diff', '--no-textconv',
                     f'{base}...{tip}', raw=True)
-    sections += [f'Complete diff stat for {base}...{tip}:\n{review_text(stat_text)}',
-                 f'Complete diff for {base}...{tip}:\n{review_text(diff_text)}',
+    sections += [f'Diff stat for {base}...{tip}:\n{review_text(stat_text)}',
+                 f'Diff for {base}...{tip}:\n{review_text(diff_text)}',
+                 'Inspect any omitted binary changes at the recorded commits.\n'
                  'After reading every section, integrate exactly this review with one of:\n'
                  f'python3 -I scripts/agent-bridge.py integrate {review} --merge']
     if picks and not git(checkout, 'rev-list', '--no-walk', '--merges', *picks):
@@ -4253,14 +4283,9 @@ def review_command(args):
                         + ' '.join(picks))
     stop_point('stopped before displaying the review; run review again')
     # A display failure must not leave an integration capability behind.
-    write_review_record(review, record, create=True)
     if not say('\n\n'.join(sections)):
-        try:
-            review_record_path(review).unlink()
-        except OSError:
-            pass
         raise Stop('the review could not be printed, so it was not kept for integration')
-    return 0
+    return record
 
 
 def reviewed_commits(checkout, record):
@@ -4287,6 +4312,8 @@ def integration_git(checkout, *args):
 def checkpoint(checkout, review, record, kind, remaining):
     """Save progress before honoring a signal, including after the last commit."""
     head, branch = integration_position(checkout)
+    if branch != record['branch'] or ('operation' not in record and head != record['base']):
+        raise Stop('the destination changed during integration; return to the reviewed branch')
     record['operation'] = {'kind': kind, 'head': head, 'branch': branch,
                            'remaining': remaining}
     write_review_record(review, record)
@@ -4294,18 +4321,35 @@ def checkpoint(checkout, review, record, kind, remaining):
                '--continue or --abort')
 
 
-def finish_integration(review, record):
-    if record.get('dropped'):
-        # Retain the receipt, but never let it authorize another operation.
-        record['completed'] = True
-        write_review_record(review, record)
+def finish_integration(checkout, review, record, aborted=False):
+    # If cleanup fails, a surviving record must not authorize another reset.
+    record['completed'] = True
+    write_review_record(review, record)
+    git(checkout, 'update-ref', '--no-deref', '-d', review_ref(review))
+    if not aborted and record.get('dropped'):
         say('dropped empty cherry-picks: ' + ', '.join(record['dropped']))
     else:
         try:
             review_record_path(review).unlink()
         except OSError as error:
-            raise Stop(f'integration finished but could not remove review {review}: {error}')
+            state = 'aborted' if aborted else 'finished'
+            raise Stop(f'integration {state} but could not remove review {review}: {error}')
     return 0
+
+
+def remember_result(checkout, review, record, tree):
+    """Bind a possible uncheckpointed commit to its parent and exact contents."""
+    operation = record['operation']
+    operation['tree'] = tree
+    write_review_record(review, record)
+    stop_point(f'stopped before applying changes; use integrate {review} --continue or --abort')
+    if integration_position(checkout) != (operation['head'], record['branch']):
+        raise Stop('the destination changed during integration; return to the reviewed branch')
+
+
+def require_merged_tip(checkout, record):
+    if git(checkout, 'merge-base', record['tip'], 'HEAD') != record['tip']:
+        raise Stop('merge did not include the reviewed tip; use --continue or --abort')
 
 
 def apply_reviewed(checkout, review, record, kind, commits):
@@ -4313,31 +4357,72 @@ def apply_reviewed(checkout, review, record, kind, commits):
     # describes the current HEAD and exactly what still needs to be applied.
     checkpoint(checkout, review, record, kind, commits)
     for index, commit in enumerate(commits):
+        tree = checked_result_tree(checkout, record, kind, commit)
+        remember_result(checkout, review, record, tree)
         if kind == 'merge':
-            integration_git(checkout, 'merge', '--no-edit', '--no-overwrite-ignore', commit)
+            integration_git(checkout, 'merge', '--no-edit', '--commit', '--no-squash',
+                            '--no-overwrite-ignore', commit)
+            require_merged_tip(checkout, record)
         else:
             integration_git(checkout, 'cherry-pick', commit)
         checkpoint(checkout, review, record, kind, commits[index + 1:])
-    return finish_integration(review, record)
+    if kind == 'merge' and not commits:
+        require_merged_tip(checkout, record)
+    return finish_integration(checkout, review, record)
 
 
-def expected_trusted_tree(checkout, record, kind):
-    # Picks contain only agent changes. A merge can also bring in trusted
-    # updates from main. Compute those from the two owner-controlled inputs.
-    base = record['base']
-    if kind == 'cherry-pick':
-        return base
+def preview_tree(checkout, head, tip, *options):
+    """Compute Git's result without changing HEAD, the index or the worktree.
+
+    A conflict outside protected paths can still be resolved by the owner.
+    Git returns 1 for conflicts, with a tree followed by NUL-separated paths.
+    """
     result = git(checkout, 'merge-tree', '--write-tree', '--name-only', '-z',
-                 base, record['start'], raw=True, check=False).split(b'\0')
+                 *options, head, tip, raw=True, check=False).split(b'\0')
     tree = os.fsdecode(result[0])
-    if not COMMIT.fullmatch(tree):
-        raise Stop('could not determine the trusted merge result; abort and merge main first')
+    if len(result) < 2 or not COMMIT.fullmatch(tree):
+        raise Stop('could not preview the integration; abort and check Git merge-tree support')
     for path in result[1:]:
         if not path:
             break
         if trusted_integration_path(os.fsdecode(path)):
-            raise Stop('trusted files conflict with main; abort and merge main first')
+            raise Stop('trusted files conflict; use --abort, reconcile main and run a fresh agy write job')
     return tree
+
+
+def expected_trusted_tree(checkout, record, kind):
+    # Only a merge can bring in owner changes from main up to job start.
+    if kind == 'cherry-pick':
+        return record['base']
+    return preview_tree(checkout, record['base'], record['start'])
+
+
+def checked_result_tree(checkout, record, kind, commit):
+    # An owner rename can carry an edit to an ordinary file into a hook.
+    # Preview each pick on the preceding result, using its original parent
+    # as the merge base, just as Git does when replaying a commit.
+    options = [f'--merge-base={commit}^'] if kind == 'cherry-pick' else []
+    result = preview_tree(checkout, record['operation']['head'], commit, *options)
+    expected = expected_trusted_tree(checkout, record, kind)
+    if trusted_tree_entries(checkout, result) != trusted_tree_entries(checkout, expected):
+        raise Stop('refusing a result that changes trusted files; use --abort, reconcile '
+                   'the owner changes and run a fresh agy write job')
+    return result
+
+
+def already_applied(checkout, operation, head):
+    """A hard kill can leave exactly one step ahead of the saved position."""
+    if not operation['remaining'] or not operation.get('tree'):
+        return False
+    if git(checkout, 'rev-parse', f'{head}^{{tree}}') != operation['tree']:
+        return False
+    parents = [operation['head']]
+    if operation['kind'] == 'merge':
+        tip = operation['remaining'][0]
+        if head == tip:  # Fast-forward.
+            return True
+        parents.append(tip)
+    return git(checkout, 'show', '-s', '--format=%P', head).split() == parents
 
 
 def resume_integration(checkout, review, record, abort):
@@ -4350,7 +4435,8 @@ def resume_integration(checkout, review, record, abort):
     marker = 'MERGE_HEAD' if kind == 'merge' else 'CHERRY_PICK_HEAD'
     pending = read_regular(git_dir / marker)
     other = 'CHERRY_PICK_HEAD' if kind == 'merge' else 'MERGE_HEAD'
-    if (integration_position(checkout) != (operation['head'], operation['branch'])
+    head, branch = integration_position(checkout)
+    if (branch != record['branch'] or git(checkout, 'merge-base', record['base'], head) != record['base']
             or (git_dir / 'sequencer').exists() or (git_dir / other).exists()
             or (pending is not None and
                 (not remaining or pending.strip() != remaining[0].encode()))):
@@ -4358,25 +4444,33 @@ def resume_integration(checkout, review, record, abort):
     if abort:
         # A file removed by an earlier pick may now hold ignored local work.
         # Restoring the base would overwrite it even with reset --keep.
-        refuse_local_collisions(checkout, record['commits'])
+        # Unselected and future picks have written nothing to undo.
+        undo = set(git(checkout, 'rev-list', f'{record["base"]}..{head}').splitlines())
+        if pending is not None:
+            undo.update(record['commits'] if kind == 'merge' else remaining[:1])
+        refuse_local_collisions(checkout, undo)
         if pending is not None:
             integration_git(checkout, kind, '--abort')
         require_clean(checkout)
-        if operation['head'] != record['base']:
+        if head != record['base']:
             integration_git(checkout, 'reset', '--keep', record['base'])
-        review_record_path(review).unlink()
+        finish_integration(checkout, review, record, aborted=True)
         say(f'integration aborted at {record["base"]}')
         return 0
 
+    if head != operation['head']:
+        if pending is not None or not already_applied(checkout, operation, head):
+            raise Stop('HEAD does not match the recorded step; inspect the branch before --abort')
+        remaining = remaining[1:]
     if pending is None:
         require_clean(checkout)
         refuse_local_collisions(checkout, record['commits'] if kind == 'merge' else remaining)
     else:
         refuse_changed_trusted_checkout(checkout, expected_trusted_tree(checkout, record, kind))
         refuse_local_collisions(checkout, remaining[1:])
-        stop_point(f'stopped before resolving the conflict; use integrate {review} --continue or --abort')
-        if kind == 'cherry-pick' and git(checkout, 'write-tree') == git(
-                checkout, 'rev-parse', 'HEAD^{tree}'):
+        tree = git(checkout, 'write-tree')
+        remember_result(checkout, review, record, tree)
+        if kind == 'cherry-pick' and tree == git(checkout, 'rev-parse', 'HEAD^{tree}'):
             integration_git(checkout, kind, '--skip')
             record.setdefault('dropped', []).append(remaining[0])
         else:
@@ -4465,8 +4559,6 @@ def parse(argv):
     if args.kind in ('review', 'integrate'):
         if not sys.flags.isolated:
             parser.error(f'run python3 -I scripts/agent-bridge.py {args.kind} ...')
-        if not STANDARD_MODULES:
-            parser.error('review and integration require Python 3.10 or later')
     if getattr(args, 'brief', None) is not None and not Path(os.path.expanduser(args.brief)).is_file():
         parser.error(f'--brief: no such file: {args.brief}')
     if getattr(args, 'write', False) and not (args.branch and TOPIC.match(args.branch)):
