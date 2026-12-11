@@ -1,30 +1,29 @@
 # Verify which commits the push destination holds
 
-*2026-12-09. Codex, codex/verify-push-destination.*
+*2026-12-09. Pull request #145 (`codex/verify-push-destination`). Codex.*
 
 ## What changed and why
 
 Nothing in the app changes.
 
-The mandatory privacy check used local remote-tracking refs as evidence
-that the push destination already held a commit. Those refs are mutable:
-local automation could point one at an unpublished commit containing a
-protected personal detail, then make a new-branch push omit that commit
-from inspection.
+A stale or forged local tracking ref could hide an unpublished commit
+from the check. The hook now asks the destination which refs it holds.
+It uses Git's resolved location without applying URL rewrites again.
+For network pushes that adds a network call. Git can run connection
+programs, including those set by included configuration files.
 
-The hook now passes the exact destination location Git is about to use.
-The checker asks that destination for its advertised refs from an isolated
-bare Git directory that retains connection and authentication settings but
-cannot apply repository aliases, includes or URL rewrites a second time. It
-excludes only advertised object IDs that exist locally and resolve to
-commits. Local `refs/remotes/*` names no longer enter the pre-push revision
-set. Failed or malformed advertisements add no exclusions. Existing tips
-supplied by Git still count when they resolve locally to commits. See
-“Personal details stay out of the repository” in docs/DECISIONS.md.
+On 2026-12-11 we changed both parsers to use Git's byte separators so
+Unicode in a ref name cannot split a record. We also kept valueless Git
+settings, disabled Git's terminal prompt, limited the lookup to ten
+seconds and batched the object checks. A failed or malformed lookup
+now warns that already-published history may be checked. Only existing
+tips supplied by Git can still exclude history in that case. See
+docs/DECISIONS.md, "Personal details stay out of the repository".
 
 ## Commits
 
-The commit introducing this entry includes the fix and tests.
+- `c4aa351` Verify which commits the push destination already holds.
+- `8badba4` Read Git's byte separators and bound the destination lookup.
 
 ## Verified
 
@@ -33,13 +32,42 @@ bridge tests passed. Restoring the ordinary lookup in a control copy let
 the protected push through and failed the regression. With the fix, Git
 refused that push and accepted a clean branch.
 
-On the final branch, all 954 repository tooling tests passed, including
+At `c4aa351`, all 954 repository tooling tests passed, including
 the full 190-test bridge suite. The iPad simulator unit suite passed.
+
+On 2026-12-11, the two real Git pushes with Unicode in ref names
+succeeded on `c4aa351` when they should have stopped. The bare Git
+setting lost the published tip, the failed lookup gave no warning,
+and malformed hook records were skipped. A loopback HTTP 401 with a
+controlling terminal elicited a username prompt. These checks all
+passed after the fixes. The 160 privacy tests passed on both the
+Mac's system Python and Homebrew Python.
+
+Separate control copies showed that skipping just the malformed
+advertisement record, retaining inherited URL rewrites, or refusing a
+push for an unrelated error each failed the corresponding test. A
+local destination with 147 refs took one batch check. Only the locally
+available commit counted. A real push with a separate push URL stopped
+when only the fetch repository held the protected commit. All test
+repositories used made-up list words.
+
+All 959 tooling tests and the iPad simulator unit suite passed. The
+first bridge run under heavy load reported a job-start timeout, failed
+process-list reads and later failures in the same temporary checkout.
+All 190 bridge tests passed in a full rerun with no changes to code,
+test limits or environment settings.
 
 ## Not verified
 
-The local regression does not exercise hosted authentication failures.
+The local push tests do not establish which ref names GitHub accepts
+or how a hosted credential helper behaves.
 
 ## Follow-ups
 
-Reviewers should check CI before merge.
+- The owner reviews the privacy changes and CI results before merge.
+- The next privacy check thread should cover agents relying on
+  `--outgoing --no-list`. That command still trusts tracking refs. Making
+  it contact a remote would also affect local bridge jobs.
+- The same thread can revisit cleanup if interrupted checks leave
+  temporary folders. A TERM signal during lookup can leave a
+  `brickson-privacy-*` folder in the system temporary directory.

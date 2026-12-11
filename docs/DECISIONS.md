@@ -6657,8 +6657,10 @@ carried it, in forks and in copies other people have made. So a name or
 detail that must not be public has to be stopped before it is pushed.
 Before this, nothing looked for one: `scripts/test-site.py` looks only
 for words about price, and GitHub's secret scanning looks for passwords
-and keys, not names. The check is a plain script, with no AI and no
-outside service: nothing it reads leaves the computer it runs on.
+and keys, not names. A local script compares the text with the list
+and the built-in patterns. It sends neither the list nor the text to a
+scanning service. The pre-push hook does contact the push destination
+to learn which commits it already has.
 
 **What it looks for** (`scripts/privacy-check.py`):
 
@@ -6754,29 +6756,45 @@ outside service: nothing it reads leaves the computer it runs on.
   UTF-8 and as Windows' Latin, UTF-16 as UTF-16, and text with zero
   bytes also without them and as UTF-16 and UTF-32; a place that
   several readings find is reported once. A push of a tree or a blob, or of a tag of one, is
-  refused, as its files would go unread. A push leaves out only commits
-  reachable from object IDs Git's pre-push protocol names for refs being
-  updated and object IDs the exact push destination advertises immediately
-  before the check. The hook passes both the remote name and the destination
-  location Git gives it. To keep Git from resolving that already-resolved
-  location a second time, the checker asks it with `git ls-remote --refs`
-  from an isolated bare Git directory. It copies only connection and
-  authentication settings, never remote aliases, URL rewrites or includes,
-  so `insteadOf`, `pushInsteadOf`, a chained rewrite or a remote whose name
-  matches the location cannot redirect the question to another repository.
-  It never treats mutable local `refs/remotes/*` names as evidence of what
-  the destination has. An advertised SHA-1 or SHA-256 object is left out
-  only when this checkout also has it and it resolves to a commit, including
-  an advertised annotated tag of a commit. An advertised object absent
-  locally is ignored. If the exact advertisement fails or is malformed,
-  the checker discards the advertisement without printing Git output. It
-  still skips history reachable from locally known commits Git named as
-  existing tips of updated refs. With only new refs, a failed lookup leaves
-  all reachable history to check. A successful lookup keeps an ordinary
-  new branch from rescanning history the destination demonstrably holds
-  while uncertain resolution, stale, deleted or forged tracking refs cannot
-  hide an unpublished commit. Push by the remote's name (`origin`) or by an
-  address follows the same exact location Git is about to push to.
+  refused, as its files would go unread.
+
+  **Reversal, 2026-12-09, revised 2026-12-11 (#145).** The hook used to
+  trust a local tracking ref when the remote's fetch address matched the
+  push address. A deleted branch, a change of destination or a forged ref
+  can leave a commit in that local record even though the destination
+  lacks it. The hook now skips only history reachable from existing tips
+  Git supplies for the refs being updated and from refs advertised by
+  the destination. Only objects available locally that resolve to commits
+  count, including annotated tags of commits. One `git cat-file --batch-check`
+  checks all advertised IDs.
+
+  For a network push this costs an extra network call. The hook passes
+  Git's resolved location to `git ls-remote --refs` in an isolated bare
+  Git directory so a remote name or URL rewrite cannot redirect it a
+  second time. Git expands includes when reading the original settings.
+  The lookup copies selected connection and authentication settings even
+  from included files, but leaves out the include directives, remote
+  aliases and URL rewrites. A key without a value means true. The lookup
+  disables Git's terminal prompt and limits `ls-remote` to ten seconds.
+  As with the push, Git can still run configured programs, including
+  SSH commands, credential helpers, proxies, permitted transport helpers
+  and askpass programs. These can have their own prompts.
+
+  The checker reads Git's records as bytes. Only a line feed ends a
+  record. A tab separates an advertised ID from its ref, and single
+  spaces separate the four hook fields. Unicode in a ref stays in its
+  name. Bad hook input stops the push. If the lookup fails or any record
+  is malformed, the checker warns before reporting findings and discards
+  the whole advertisement. The existing tips Git supplied still count.
+  For new refs alone, the check then reads all reachable history, so it
+  may report a finding in a commit already published.
+
+  **Known gap.** The separate `--outgoing` check still uses local tracking
+  refs. It also runs before a destination is chosen, including in the
+  agent bridge, so it stays local. A stale or forged ref can hide an
+  unpublished commit from it. An agent without the list and hook gets
+  only this estimate with built-in patterns from `--outgoing --no-list`.
+  CI runs after publication.
 - **No exceptions.** No line can be marked as allowed, and the list has
   no allowances: an entry holds only what may appear nowhere, so leave
   out what the repository publishes on purpose, such as the developer's
@@ -6942,9 +6960,10 @@ public:
    `"$(cat <<'EOF'`, the text, then `EOF` and `)"` on the next line,
    whose body is text, never shell code), or in a file written by an
    earlier command and passed with `-F`, `--file` or `--body-file`.
-3. **By hand.** `python3 scripts/privacy-check.py --outgoing` checks what
-   the next commit and push would publish (what is staged, what is not
-   yet, untracked files, and files left in conflict, read whole);
+3. **By hand.** `python3 scripts/privacy-check.py --outgoing` checks the
+   branch name, commits outside local tracking refs (see the gap above),
+   staged and unstaged changes, untracked files and files left in
+   conflict. It reads conflicted files whole.
    `--text -` checks a draft given on stdin, such as a pull request's
    description or a comment, before it is posted (`--text FILE` reads a
    file, and names it by number when its name holds a finding);
