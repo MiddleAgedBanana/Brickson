@@ -3675,8 +3675,9 @@ class BridgeTests(unittest.TestCase):
                  'NOT READY: the bridge keeps the clean copy of the guard from origin/main at '
                  f'{main[:12]} for them, but the installed Codex adapter does not use it yet'),
                 ('status, with the adapter that uses it', ADAPTER_SOURCE.read_text(),
-                 'their commands in a Brickson checkout run the clean copy of the guard from '
-                 f'origin/main at {main[:12]}')):
+                 'commands Codex runs with a Brickson checkout as their folder run the clean '
+                 f'copy of the guard from origin/main at {main[:12]} (one that moves into a '
+                 'checkout itself is not checked)')):
             with self.subTest(case):
                 self.install_codex_hook(adapter=adapter)
                 with contextlib.suppress(FileNotFoundError):
@@ -3704,8 +3705,9 @@ class BridgeTests(unittest.TestCase):
                 result = self.bridge('status', cwd=folder)
                 self.assertEqual(record.read_text(), main + '\n')
                 self.assertTrue(guard.is_file())
-                self.assertIn('codex sessions started elsewhere: their commands in a Brickson '
-                              'checkout run the clean copy of the guard from origin/main at '
+                self.assertIn('codex sessions started elsewhere: commands Codex runs with a '
+                              'Brickson checkout as their folder run the clean copy of the '
+                              'guard from origin/main at '
                               f'{main[:12]}', result.stdout)
         # A record kept while its copy went is never reported as working:
         # status makes the copy again, then asks the adapter.
@@ -3715,8 +3717,9 @@ class BridgeTests(unittest.TestCase):
             result = self.bridge('status', cwd=self.home)
             self.assertTrue(guard.is_file())
             self.assertEqual(record.read_text(), main + '\n')
-            self.assertIn('codex sessions started elsewhere: their commands in a Brickson '
-                          'checkout run the clean copy of the guard from origin/main at '
+            self.assertIn('codex sessions started elsewhere: commands Codex runs with a '
+                          'Brickson checkout as their folder run the clean copy of the '
+                          'guard from origin/main at '
                           f'{main[:12]}', result.stdout)
 
     def remove_copy(self, copy):
@@ -3816,8 +3819,9 @@ class BridgeTests(unittest.TestCase):
             self.assertIn(f'{line}{old[:12]}, as last fetched there: it could not be fetched '
                           'now (git fetch -q origin main failed in', result.stdout)
             self.assertEqual(record.read_text(), old + '\n')
-            self.assertIn('codex sessions started elsewhere: their commands in a Brickson '
-                          'checkout run the clean copy of the guard from origin/main at '
+            self.assertIn('codex sessions started elsewhere: commands Codex runs with a '
+                          'Brickson checkout as their folder run the clean copy of the '
+                          'guard from origin/main at '
                           f'{old[:12]}', result.stdout)
         with self.subTest('online'):
             result = self.bridge('status', cwd=self.home)

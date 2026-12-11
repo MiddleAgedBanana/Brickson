@@ -4767,8 +4767,13 @@ def status(_args):
             raise Stop(f'the bridge keeps the clean copy of the guard from origin/main at '
                        f'{commit[:12]} for them, but the installed Codex adapter does not use it '
                        f'yet: {INSTALL_ADAPTER}')
-        return ('their commands in a Brickson checkout run the clean copy of the guard from '
-                f'origin/main at {commit[:12]}')
+        # Only a command whose folder, as Codex gives it, is a checkout:
+        # one that moves into a checkout itself is not checked (Codex's
+        # sixth review of this pull request; docs/HANDOFF.md, *Next steps,
+        # in order*).
+        return ('commands Codex runs with a Brickson checkout as their folder run the clean '
+                f'copy of the guard from origin/main at {commit[:12]} (one that moves into a '
+                'checkout itself is not checked)')
 
     def agy_quota():
         lines = []
