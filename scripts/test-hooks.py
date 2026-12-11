@@ -2993,7 +2993,7 @@ class PrivacyGuardTests(unittest.TestCase):
         # text, or placed there by a cd.
         for command in ['grep -r x ~/.*', 'cat ~/.*', 'ls $HOME/.c*', 'cd ~ && grep -r x .*',
                         "python3 -c \"import glob, os; print(glob.glob(os.path.expanduser('~/.*')))\"",
-                        "python3 -c \"import glob; print(glob.glob(HOME + '/.c*'))\"",
+                        "python3 -c \"import glob, os; print(glob.glob(os.environ['HOME'] + '/.c*'))\"",
                         'cd ~ && cat .c*', 'cd "$HOME" && grep -r x .??????',
                         "cd ~ && python3 -c \"import glob; print(glob.glob('.*'))\"",
                         "cd ~ && python3 - <<'EOF'\nimport glob\nprint(glob.glob('.c*'))\nEOF",
@@ -3043,6 +3043,36 @@ class PrivacyGuardTests(unittest.TestCase):
                 "node -e \"console.log(require('fs').readdirSync(require('os').homedir()).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
                 "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.environ['HOME']), sys.argv[1]))\" '.*'",
                 "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.getenv('HOME')), sys.argv[1]))\" '.*'",
+                # Every way of reading HOME in each language (Copilot and
+                # cubic, on this pull request).
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.environ.get('HOME')), sys.argv[1]))\" '.*'",
+                "node -e \"console.log(require('fs').readdirSync(process.env.HOME).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "ruby -e 'puts Dir.entries(ENV.fetch(\"HOME\")).select { |name| File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
+                "perl -e 'print join(\"\\n\", glob($ENV{\"HOME\"} . \"/\" . $ARGV[0]))' '.*'",
+                "php -r 'print_r(glob($_SERVER[\"HOME\"] . \"/\" . $argv[1]));' '.*'",
+                # Other programs that run code they are given: their words
+                # and here-documents are judged by their text.
+                "awk 'BEGIN { system(\"cd ~ && ls -d .*\") }'",
+                "awk 'BEGIN { system(\"ls -d \" ENVIRON[\"HOME\"] \"/\" ARGV[1]) }' '.*'",
+                "php -r 'chdir(getenv(\"HOME\")); print_r(glob(\".*\"));'",
+                "lua -e 'os.execute(\"cd ~ && ls -d .*\")'",
+                "make -f - <<'EOF'\nall:\n\tcd ~ && ls -d .*\nEOF",
+                "gsed -n '1e cd ~ && ls -d .*' README.md",
+                "sed -n '1e cd ~ && ls -d .*' README.md",
+                "sed 's|.*|cd ~ \\&\\& ls -d .*|e' README.md",
+                # Code the guard cannot read, handed a glob alone as a word
+                # of its own, or given its code through a pipe (Codex and
+                # cubic, on this pull request).
+                "python3 list_names.py '.*'",
+                "python3 -m tools.names .c*",
+                "ruby names.rb -g '.*'",
+                "awk -f names.awk '.*'",
+                "php names.php '.*'",
+                "./names.sh '.*'",
+                "cc -o lister lister.c && ./lister '.*'",
+                "build/tools/lister .c*",
+                "printf 'import glob\\nprint(glob.glob(\".*\"))\\n' | python3",
+                "python3 - '.*' < names.py",
                 "perl -e 'print join(\"\\n\", glob(\"$ENV{HOME}/\" . $ARGV[0]))' '.*'",
                 "ruby -e 'puts Dir.entries(ENV[\"HOME\"]).select { |name| File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
                 "ruby -e 'Dir.chdir(Dir.home) { puts Dir.glob(\".*\") }'",
@@ -3078,7 +3108,18 @@ class PrivacyGuardTests(unittest.TestCase):
                         "cat >> notes.md <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
                         "python3 scripts/privacy-check.py --text - <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
                         "grep -rn -e 'chdir(.*)' scripts",
-                        "echo 'os.chdir then .* alone' >> notes.md"]:
+                        "echo 'os.chdir then .* alone' >> notes.md",
+                        # A pattern a program reads as text, and a script
+                        # given words that are not a glob alone.
+                        "awk '/ran .* tests/ { print }' log.txt",
+                        "sed -n '/ran .* tests/p' log.txt",
+                        "sed -e 's|^cd .*|cd build|' notes.sh > fixed.sh",
+                        "php -r 'echo preg_match(\"/ran .* tests/\", \"x\");'",
+                        "python3 names.py 'ran .* tests'",
+                        "./names.sh 'ran .* tests'",
+                        "/usr/bin/grep -rn -e '.*' docs",
+                        "/opt/homebrew/Caskroom/codex/1.0/codex-path/rg --files --hidden -g '.*'",
+                        "python3 names.py < notes.md && grep -n 'ran .* tests' log.txt"]:
             with self.subTest(command=command):
                 self.assertAllowed(command)
         # With no glob alone in it, a command that moves a program or names

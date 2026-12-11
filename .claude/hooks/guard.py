@@ -471,6 +471,29 @@ WRITE_REDIRECTIONS = {'>', '>>', '<>', '>|', '>&', '&>', '&>>'}
 # Programs that write the files they are given.
 FILE_WRITERS = {'tee', 'cp', 'mv', 'install', 'ln', 'rsync', 'ditto'}
 INTERPRETERS = re.compile(r'(?:python[0-9.]*|node|ruby|perl|osascript)')
+# Programs that run code they are given, beyond the interpreters whose
+# inline code the guard reads (INTERPRETERS): awk, php, lua, make (a recipe
+# runs in a shell), tclsh, swift and the like. Their code is not parsed:
+# their words and their here-document are judged by their text
+# (code_moves_folder). A shell's code is checked as commands
+# (shell_script_index).
+CODE_RUNNERS = re.compile(r'(?:[gmn]?awk|php[0-9.]*|lua(?:jit)?[0-9.]*|g?make'
+                          r'|tclsh[0-9.]*|wish[0-9.]*|swift|Rscript|julia|deno|bun)')
+# sed runs a command only as GNU sed does, with its e command ([address]e
+# command) or the s command's e flag: a sed script with neither, such as
+# an edit whose pattern names cd, runs nothing (macOS's own sed has neither).
+SED = re.compile(r'g?sed')
+SED_RUNS = re.compile(r'(?:^|[;{}\n0-9$/])\s*e(?:\s|;|$)'
+                      r'|\bs(.)(?:(?!\1).)*\1(?:(?!\1).)*\1[a-zA-Z0-9]*e')
+# The folders the system, its developer tools and package installers put
+# programs in (Codex runs its own rg from Homebrew's Caskroom): a program
+# run by its path from anywhere else (./tool, build/tool, ~/bin/tool, a
+# temporary folder) is code the guard cannot read (runs_unseen_code).
+INSTALLED_PROGRAMS = ('/bin/', '/sbin/', '/usr/', '/opt/homebrew/', '/System/', '/Library/',
+                      '/Applications/')
+# Of those, the ones that run their first operand as a script file.
+SCRIPT_RUNNERS = re.compile(r'(?:php[0-9.]*|lua(?:jit)?[0-9.]*|tclsh[0-9.]*|wish[0-9.]*'
+                            r'|swift|Rscript|julia|deno|bun)')
 # The long options git commit takes, so that an abbreviation of one, which
 # git accepts as the whole option, is refused (--mess is --message).
 COMMIT_LONG = COMMIT_VALUE_LONG | {
@@ -3347,28 +3370,101 @@ def inline_code_text(args, stdin=None):
 # root_dir=, dir_fd=, Ruby's base:), but not a variable of that name
 # (cwd = os.getcwd()); and words with which code names the home folder
 # (expanduser, Path.home, Dir.home, homedir, the HOME variable read from
-# the environment). Case counts, so the app's Home and a CD are text.
+# the environment: os.environ['HOME'] and .get, getenv, process.env.HOME,
+# Ruby's ENV['HOME'] and ENV.fetch, Perl's $ENV{HOME}, awk's ENVIRON,
+# PHP's $_SERVER and $_ENV). Case counts, so the app's Home and a CD are
+# text.
 MOVES_FOLDER = re.compile(
     r'\bf?chdir\b|\b(?:cd|pushd)\b|expanduser|\b(?:Path|Dir)\.home\b|homedir\b'
-    r'|environ\[\s*[\'"]HOME\b|getenv\(\s*[\'"]HOME\b|ENV\{HOME\}|ENV\[\s*[\'"]HOME\b'
+    r'|environ(?:\[|\.get\()\s*[\'"]HOME\b|getenv\(\s*[\'"]HOME\b|\benv\.HOME\b'
+    r'|ENV\{\s*[\'"]?HOME\b|ENV(?:\[|\.fetch\()\s*[\'"]HOME\b|ENVIRON\[\s*[\'"]HOME\b'
+    r'|_(?:SERVER|ENV)\[\s*[\'"]HOME\b'
     r'|[(,{]\s*[\'"]?(?:cwd|root_dir|dir_fd|base)[\'"]?\s*[=:]')
 
 
 def code_moves_folder(unwrapped, cwd=None, stdin=None):
-    """Whether a command is an interpreter given code, on its command line
-    or in its here-document (as written, where the shell builds it), that
-    may move it, or a program it starts, to another folder (MOVES_FOLDER),
-    where a glob alone (glob_alone) matches names the guard cannot place.
-    As for the rest of the guard, code it is not shown (a script's file, a
-    pipe) is not judged."""
-    if not unwrapped or not INTERPRETERS.fullmatch(os.path.basename(unwrapped[0])):
+    """Whether a command runs code, on its command line or in its
+    here-document (as written, where the shell builds it), that may move
+    it, or a program it starts, to another folder (MOVES_FOLDER), where a
+    glob alone (glob_alone) matches names the guard cannot place: an
+    interpreter's inline code, or any word or here-document of a program
+    that runs code it is given (CODE_RUNNERS, and sed with its e command
+    or flag: SED_RUNS). Code the guard is not shown (a script's file, a
+    pipe) is runs_unseen_code's."""
+    if not unwrapped:
         return False
-    if not inline_code(unwrapped[1:], cwd):
+    program = os.path.basename(unwrapped[0])
+    if CODE_RUNNERS.fullmatch(program) or (
+            SED.fullmatch(program) and any(SED_RUNS.search(word) for word in unwrapped[1:])):
+        document = HERE_DOCUMENTS[stdin]['text'] if stdin is not None else ''
+        return bool(MOVES_FOLDER.search('\n'.join([*unwrapped[1:], document])))
+    if not INTERPRETERS.fullmatch(program) or not inline_code(unwrapped[1:], cwd):
         return False
     code = inline_code_text(unwrapped[1:], stdin)
     if code is None and stdin is not None:
         code = HERE_DOCUMENTS[stdin]['text']
     return bool(code and MOVES_FOLDER.search(code))
+
+
+def word_is_glob_alone(word):
+    """Whether one word a program is given is a glob alone (glob_alone)
+    by itself: 'ran .* tests' is not, '.*' and '.c*' are."""
+    parts = [part for part in word.casefold().split('/') if part not in ('', '.')]
+    return (len(parts) == 1 and not word.startswith('/') and parts[0].startswith('.')
+            and fnmatch.fnmatchcase('.config', parts[0]) and bool(re.search(r'[*?[]', parts[0])))
+
+
+def runs_unseen_code(unwrapped, cwd=None, stdin=None):
+    """How a command runs code the guard cannot read, which can take a glob
+    it is handed to any folder: 'pipe' for an interpreter that reads its
+    code from a pipe or an input file, where the glob may be anywhere in
+    the command; 'file' for an interpreter given a script file or a module
+    (-m), a code runner given its code in a file (awk -f, sed -f, a php
+    or lua script, a makefile), or a program run by its path from outside
+    the folders installed programs live in (INSTALLED_PROGRAMS), which a
+    glob reaches as a word it is given; None for code the guard reads, or
+    no code. A shell's code is refused or checked elsewhere
+    (shell_reads_external_program)."""
+    if not unwrapped:
+        return None
+    program, args = os.path.basename(unwrapped[0]), unwrapped[1:]
+    if INTERPRETERS.fullmatch(program):
+        if not inline_code(args, cwd):
+            return 'file'
+        if inline_code_text(args, stdin) is None and stdin is None:
+            return 'pipe'
+        return None
+    if CODE_RUNNERS.fullmatch(program) or SED.fullmatch(program):
+        if re.fullmatch(r'g?make', program):
+            return 'file'  # a makefile, or a recipe judged by its text above
+        if any(re.fullmatch(r'-[a-zA-Z]*f|--file(?:=.*)?', arg) for arg in args):
+            return 'file'
+        if SCRIPT_RUNNERS.fullmatch(program) and not any(
+                re.fullmatch(r'-[a-zA-Z]*[er]|--eval|eval', arg) for arg in args):
+            operands = [arg for arg in args if not arg.startswith('-')]
+            if operands or stdin is None:
+                return 'file'
+        return None
+    if '/' in unwrapped[0]:
+        # A program run by its path, a script or one built in the command,
+        # unless it is one of the system's or an installer's own.
+        path = os.path.expanduser(unwrapped[0])
+        if not os.path.isabs(path):
+            if cwd is None:
+                return 'file'
+            path = os.path.join(cwd, path)
+        if not os.path.normpath(path).startswith(INSTALLED_PROGRAMS):
+            return 'file'
+    return None
+
+
+def hands_glob_to_unseen_code(unwrapped, cwd=None, stdin=None):
+    """Whether a command that holds a glob alone hands it to code the guard
+    cannot read (runs_unseen_code): as a word of its own, or anywhere in
+    the command when the code itself comes through a pipe."""
+    unseen = runs_unseen_code(unwrapped, cwd, stdin)
+    return unseen == 'pipe' or (unseen == 'file'
+                                and any(word_is_glob_alone(word) for word in unwrapped[1:]))
 
 
 def note_writes(git_state, words, raw_words, unwrapped, shell_cwd, cwd, stdin=None):
@@ -4554,10 +4650,13 @@ def check_command(command, cwd, depth=0, environment=None, git_state=None):
             if reaches_list(words, dict.fromkeys(folders), inherited, raw_words, logical):
                 deny(LIST_READ)
             # A glob alone is judged by its text where code may move what
-            # matches it to a folder the guard cannot place.
-            if ALONE_GLOB['found'] and code_moves_folder(
-                    unwrapped, command_cwd, stdin_document(parts, given, part_index)):
-                deny(LIST_READ)
+            # matches it to a folder the guard cannot place, or where it is
+            # handed to code the guard cannot read.
+            if ALONE_GLOB['found']:
+                document = stdin_document(parts, given, part_index)
+                if (code_moves_folder(unwrapped, command_cwd, document)
+                        or hands_glob_to_unseen_code(unwrapped, command_cwd, document)):
+                    deny(LIST_READ)
             unread = unread_variable(unwrapped, words)
             if unread:
                 deny(UNREAD_VARIABLE.format(name=unread))

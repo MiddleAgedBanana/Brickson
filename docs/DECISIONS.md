@@ -6904,11 +6904,15 @@ public:
    starts; a glob alone at the start of a relative word that could name
    a config folder (`.*`, as a regular expression writes it too) where a
    part of the command runs near one, or in a folder the guard cannot
-   tell, where code an interpreter runs in the command may move it, or a
-   program it starts, to another folder (`chdir`, a shell's `cd`, or a
-   folder it gives a call) or names the home folder (`expanduser`, the
-   `HOME` variable and the like), words in the code's own text
-   included, or where a word in it hands a program the home folder, a
+   tell, where code an interpreter or another program that runs code
+   (awk, php, lua, make, GNU sed's `e`) runs in the command may move it,
+   or a program it starts, to another folder (`chdir`, a shell's `cd`,
+   or a folder it gives a call) or names the home folder (`expanduser`,
+   the `HOME` variable however the language reads it, and the like),
+   words in the code's own text included, where the command hands the
+   glob to code the guard cannot read (a script or a program run from
+   its file, given the glob as a word of its own, or code read from a
+   pipe), or where a word in it hands a program the home folder, a
    folder above it or a config folder (`find ~ -name '.*'`), but not
    elsewhere, so that a search in the repository goes through
    (*Owner's call, 2026-12-11*: keep that narrowing, with these checks
