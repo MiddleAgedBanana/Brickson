@@ -3778,9 +3778,9 @@ class BridgeTests(unittest.TestCase):
                 if case == 'status':
                     self.assertIn('through a clean copy of the guard from origin/main at '
                                   f'{main[:12]}', result.stdout)
-                    self.assertIn('codex sessions started elsewhere: their commands in a '
-                                  'Brickson checkout run the clean copy of the guard from '
-                                  f'origin/main at {main[:12]}', result.stdout)
+                    self.assertIn('codex sessions started elsewhere: commands Codex runs with '
+                                  'a Brickson checkout as their folder run the clean copy of '
+                                  f'the guard from origin/main at {main[:12]}', result.stdout)
                     self.hook_asked()
                     continue
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
