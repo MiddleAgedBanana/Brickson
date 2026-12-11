@@ -102,7 +102,7 @@ def run(argv, environ=None, stdin=''):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         status = privacy.main(argv, environ=environ if environ is not None else listed(),
-                              stdin=io.StringIO(stdin))
+                              stdin=io.TextIOWrapper(io.BytesIO(stdin.encode()), encoding='utf-8'))
     return status, out.getvalue(), err.getvalue()
 
 
@@ -1212,9 +1212,108 @@ class GitHistoryTests(unittest.TestCase):
         elsewhere = str(self.folder / 'elsewhere.git')
         status, out, err = self.run_here('--pre-push', elsewhere, elsewhere, stdin=line)
         self.assertEqual(status, 1)
+        self.assertIn('could not verify', err)
+        self.assertIn('may already hold', err)
+        self.assertNotIn(elsewhere, err)
         self.assertRegex(out, r'n\.txt \(commit [0-9a-f]{12}\):1:8: '
                          + privacy.KIND_PRIVATE)
         self.assertSilent(out, err)
+
+    def install_push_hook(self):
+        (self.repo / 'scripts').mkdir()
+        (self.repo / '.githooks').mkdir()
+        shutil.copy2(SCRIPT, self.repo / 'scripts' / SCRIPT.name)
+        shutil.copy2(HOOK, self.repo / '.githooks' / HOOK.name)
+        git(self.repo, 'config', 'core.hooksPath', '.githooks')
+
+    def assert_private_push_refused(self, branch, *options):
+        refused = subprocess.run(
+            ['git', '-C', str(self.repo), *options, 'push', '-q', 'origin', branch],
+            capture_output=True, text=True, env={**os.environ, **self.environ})
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(privacy.KIND_PRIVATE, refused.stdout + refused.stderr)
+        self.assertNotIn('could not verify', refused.stdout + refused.stderr)
+        self.assertEqual(git(self.remote, 'rev-parse', '--verify', 'refs/heads/' + branch,
+                             check=False), '')
+        self.assertSilent(refused.stdout, refused.stderr)
+
+    def test_a_remote_ref_name_cannot_supply_an_extra_object(self):
+        protected = self.commit('protected.txt', f'Thanks {NAME}\n')
+        name = f'refs/heads/x\u2028{protected}\u00a0refs/y'
+        git(self.remote, 'update-ref', name, 'refs/heads/main')
+        self.install_push_hook()
+        self.assert_private_push_refused('feature')
+        self.assertNotIn('^' + protected, privacy.advertised_exclusions(self.repo, str(self.remote)))
+
+    def test_a_line_separator_in_a_local_branch_keeps_the_commit_in_the_check(self):
+        branch = 'u\u2028v'
+        git(self.repo, 'checkout', '-q', '-b', branch)
+        self.commit('protected.txt', f'Thanks {NAME}\n')
+        self.install_push_hook()
+        self.assert_private_push_refused(branch)
+
+    def test_malformed_hook_records_refuse_the_push(self):
+        commit = git(self.repo, 'rev-parse', 'HEAD').strip()
+        ref = 'refs/heads/feature'
+        good = f'{ref} {commit} {ref} {"0" * 40}\n'
+        for bad in ('\n', f'{ref} {commit}\n', good.replace(' ', '  ', 1),
+                    good.replace(' ', '\t', 1), good.replace(commit, 'invalid')):
+            with self.subTest(bad=bad):
+                status, _, err = self.run_here('--pre-push', 'origin', str(self.remote),
+                                               stdin=good + bad)
+                self.assertEqual(status, 2)
+                self.assertIn('pre-push', err)
+                self.assertNotIn(ref, err)
+
+    def test_a_valueless_setting_does_not_discard_the_advertisement(self):
+        with (self.repo / '.git/config').open('a') as config:
+            config.write('[fetch]\n\tprune\n[http]\n\tsslVerify\n')
+        tip = git(self.remote, 'rev-parse', 'main').strip()
+        self.assertEqual(privacy.advertised_exclusions(self.repo, str(self.remote)), ['^' + tip])
+
+    def test_the_lookup_does_not_prompt_on_a_terminal(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import pty
+        import select
+
+        class Challenge(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.server.asked = True
+                self.send_response_only(401)
+                self.send_header('WWW-Authenticate', 'Basic realm="test"')
+                self.end_headers()
+
+        # Give Git a controlling terminal, but no input or saved credentials.
+        child = """
+import fcntl, runpy, sys, termios
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+lookup = runpy.run_path(sys.argv[1])['exact_remote_advertisement']
+sys.exit(lookup(sys.argv[2], sys.argv[3]) is not None)
+"""
+        env = dict(PATH=os.environ['PATH'], HOME=str(self.folder), GIT_CONFIG_NOSYSTEM='1',
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT='1')
+        with HTTPServer(('127.0.0.1', 0), Challenge) as server:
+            server.asked = False
+            server.timeout = 5
+            url = f'http://127.0.0.1:{server.server_port}/repo'
+            master, slave = pty.openpty()
+            process = None
+            try:
+                process = subprocess.Popen([sys.executable, '-I', '-c', child, str(SCRIPT),
+                                            str(self.repo), url], stdin=slave, env=env,
+                                           start_new_session=True)
+                server.handle_request()
+                self.assertTrue(server.asked)
+                # Drain a prompt before closing the terminal, even on failure.
+                if select.select([master], [], [], 0.5)[0]:
+                    self.assertEqual(os.read(master, 1024), b'')
+                self.assertEqual(process.wait(timeout=4), 0)
+            finally:
+                os.close(master)
+                os.close(slave)
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
 
     def test_a_real_push_never_resolves_the_hook_location_a_second_time(self):
         advertised = self.folder / 'advertised.git'
@@ -1231,27 +1330,19 @@ class GitHistoryTests(unittest.TestCase):
         git(self.repo, 'remote', 'set-url', 'origin', token)
         git(self.repo, 'config', f'url.{self.remote}.insteadOf', token)
         git(self.repo, 'config', f'url.{advertised}.insteadOf', str(self.remote))
-        (self.repo / 'scripts').mkdir()
-        (self.repo / '.githooks').mkdir()
-        shutil.copy2(SCRIPT, self.repo / 'scripts' / SCRIPT.name)
-        shutil.copy2(HOOK, self.repo / '.githooks' / HOOK.name)
-        git(self.repo, 'config', 'core.hooksPath', '.githooks')
-        environment = {**os.environ, **self.environ}
-
-        refused = subprocess.run(['git', '-C', str(self.repo), 'push', '-q', 'origin', 'notes'],
-                                 capture_output=True, text=True, env=environment)
-
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertEqual(git(self.remote, 'rev-parse', '--verify', 'refs/heads/notes',
-                             check=False), '')
-        self.assertSilent(refused.stdout, refused.stderr)
+        self.install_push_hook()
+        self.assert_private_push_refused('notes')
+        # The same rewrite can reach the hook through GIT_CONFIG_PARAMETERS.
+        git(self.repo, 'config', '--unset', f'url.{advertised}.insteadOf')
+        self.assert_private_push_refused('notes', '-c', f'url.{advertised}.insteadOf={self.remote}')
+        git(self.repo, 'config', f'url.{advertised}.insteadOf', str(self.remote))
 
         # A clean new branch still passes through the same real hook and URL
         # configuration, preserving an ordinary push.
         git(self.repo, 'checkout', '-q', '-b', 'clean', 'main')
         clean = self.commit('clean.txt', 'Nothing personal.\n')
         allowed = subprocess.run(['git', '-C', str(self.repo), 'push', '-q', 'origin', 'clean'],
-                                 capture_output=True, text=True, env=environment)
+                                 capture_output=True, text=True, env={**os.environ, **self.environ})
         self.assertEqual(allowed.returncode, 0, allowed.stderr)
         self.assertEqual(git(self.remote, 'rev-parse', 'refs/heads/clean').strip(), clean)
 
@@ -1896,15 +1987,29 @@ class GitSettingTests(unittest.TestCase):
         unpublished = self.commit('local.txt', 'Local only\n')
         git(self.repo, 'update-ref', 'refs/remotes/origin/forged', unpublished)
 
-        exclusions = privacy.advertised_exclusions(self.repo, str(self.remote))
+        with mock.patch.object(subprocess, 'run', wraps=subprocess.run) as calls:
+            exclusions = privacy.advertised_exclusions(self.repo, str(self.remote))
 
         tag = git(self.repo, 'rev-parse', 'published').strip()
         self.assertCountEqual(exclusions, ('^' + commit, '^' + tag))
+        checks = [call.args[0] for call in calls.call_args_list if 'cat-file' in call.args[0]]
+        self.assertEqual(len(checks), 1)
+        self.assertTrue(any(arg.startswith('--batch-check') for arg in checks[0]))
 
     def test_a_malformed_remote_advertisement_excludes_nothing(self):
-        with mock.patch.object(privacy, 'exact_remote_advertisement',
-                               return_value='not an advertisement'):
-            self.assertEqual(privacy.advertised_exclusions(self.repo, str(self.remote)), [])
+        protected = self.commit('protected.txt', f'Thanks {NAME}\n')
+        line = f'refs/heads/feature {protected} refs/heads/feature {"0" * 40}\n'
+        good = f'{protected}\trefs/heads/other\n'.encode()
+        for bad in (b'bad\n', good.replace(b'\t', b' '), good.replace(b'\t', b'\t\t'),
+                    good.replace(b'refs/', b'other/'), b'\xff\trefs/heads/x\n'):
+            with self.subTest(bad=bad), mock.patch.object(
+                    privacy, 'exact_remote_advertisement', return_value=good + bad):
+                status, out, err = self.run_here('--pre-push', 'origin', str(self.remote),
+                                                stdin=line)
+                self.assertEqual(status, 1)
+                self.assertIn(privacy.KIND_PRIVATE, out)
+                self.assertIn('could not verify', err)
+                self.assertSilent(out, err)
 
 
 class CiTests(unittest.TestCase):

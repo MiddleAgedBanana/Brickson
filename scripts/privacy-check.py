@@ -7,8 +7,9 @@ deleted. Real people's names, words and health details must never be
 published by accident
 (AGENTS.md, *Code Review Rules*, "Data, privacy and platform";
 docs/DECISIONS.md, "Personal details stay out of the repository"). This
-script looks for them before anything is pushed. It uses no AI and no
-outside service.
+script checks for them locally. Before a push it also asks the Git
+destination which refs it holds. It sends no file contents or list to
+a scanning service.
 
 It looks for two kinds of detail:
 
@@ -33,7 +34,7 @@ where and what kind. Without a private list it
 refuses to say a check passed; --no-list runs the built-in patterns alone.
 
   python3 scripts/privacy-check.py --status     the list, its entries' matches, the hook
-  python3 scripts/privacy-check.py --outgoing   what the next commit and push would publish
+  python3 scripts/privacy-check.py --outgoing   local estimate using remote-tracking refs
   python3 scripts/privacy-check.py --text -     a draft (pull request, comment) on stdin
   python3 scripts/privacy-check.py              every tracked file and its name
   python3 scripts/privacy-check.py --history    every commit on every branch (an audit)
@@ -2096,8 +2097,9 @@ GIT = ('git', '--no-replace-objects')
 
 
 def git(root, *args, binary=False, check=True, input=None):
-    # No hooks, no file-system monitor and no external diff or textconv
-    # program runs: the repository's own settings never run code here.
+    # Local reads disable hooks and the file-system monitor. Patch reads
+    # also disable external diff and textconv. The separate destination
+    # lookup can run configured transports and credential helpers.
     # A blank line in a patch keeps its leading space, so every line of a
     # patch starts with its marker (patch_changes, commit_patches).
     try:
@@ -3067,17 +3069,19 @@ def exact_remote_advertisement(root, remote_location):
         if not item:
             continue
         key, separator, value = item.partition(b'\n')
-        if not separator:
-            return None
         key = key.decode('utf-8', 'surrogateescape')
         folded = key.casefold()
         if folded in REMOTE_CONNECTION_KEYS or folded.startswith(REMOTE_CONNECTION_CONFIG):
+            # Git distinguishes a bare key (true) from an explicit empty value.
+            if not separator:
+                value = b'true'
             connection_config.append((key, value.decode('utf-8', 'surrogateescape')))
 
     environment = {key: value for key, value in os.environ.items()
                    if key != 'GIT_CONFIG' and not key.startswith('GIT_CONFIG_')
                    and key not in GIT_REPOSITORY_VARIABLES}
-    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1',
+                       GIT_TERMINAL_PROMPT='0')
     try:
         with tempfile.TemporaryDirectory(prefix='brickson-privacy-') as temporary:
             template = Path(temporary, 'template')
@@ -3095,12 +3099,18 @@ def exact_remote_advertisement(root, remote_location):
                 environment[f'GIT_CONFIG_VALUE_{number}'] = value
             result = subprocess.run(
                 [*GIT, 'ls-remote', '--refs', '--', remote_location], cwd=root,
-                capture_output=True, timeout=300, env=environment)
+                capture_output=True, timeout=10, env=environment)
     except (OSError, subprocess.SubprocessError):
         return None
     if result.returncode:
         return None
-    return result.stdout.decode('utf-8', 'replace')
+    return result.stdout
+
+
+def unverified_destination():
+    print('Privacy check could not verify the destination. Checking all history beyond '
+          'known tips, including commits the destination may already hold.', file=sys.stderr)
+    return []
 
 
 def advertised_exclusions(root, remote_location):
@@ -3112,23 +3122,35 @@ def advertised_exclusions(root, remote_location):
     """
     advertisement = exact_remote_advertisement(root, remote_location)
     if advertisement is None:
-        return []
-    exclusions = []
-    for line in advertisement.splitlines():
-        words = line.split()
-        if len(words) != 2 or not COMMIT_ID.fullmatch(words[0]) or \
-                not words[1].startswith('refs/'):
-            return []
-        sha = words[0]
-        if git_succeeds(root, 'cat-file', '-e', sha + '^{commit}'):
-            exclusions.append('^' + sha)
-    return list(dict.fromkeys(exclusions))
+        return unverified_destination()
+    if not advertisement:
+        return []  # A reachable, empty destination.
+    # Git allows Unicode spaces and line separators inside a ref name.
+    # Only the literal tab and LF bytes delimit ls-remote output.
+    ids = {}
+    for line in advertisement.removesuffix(b'\n').split(b'\n'):
+        fields = line.split(b'\t')
+        sha = fields[0].decode('ascii', 'replace')
+        if len(fields) != 2 or not COMMIT_ID.fullmatch(sha) or not fields[1].startswith(b'refs/'):
+            return unverified_destination()
+        ids[sha] = None
+
+    # Ask Git once, in input order. Peel tags for the test but exclude
+    # the original IDs. Missing objects and non-commits do not count.
+    queries = ''.join(sha + '^{commit}\n' for sha in ids).encode('ascii')
+    try:
+        result = git(root, 'cat-file', '--batch-check=%(objecttype)', input=queries, binary=True)
+    except SetupError:
+        return unverified_destination()
+    types = result.removesuffix(b'\n').split(b'\n')
+    if len(types) != len(ids):
+        return unverified_destination()
+    return ['^' + sha for sha, kind in zip(ids, types) if kind == b'commit']
 
 
 def outgoing(checker, root, tally):
-    """What the next commit and push could publish: commits no remote has
-    yet, the branch's name, changes not yet committed and files git does
-    not track yet."""
+    """Local estimate only. Tracking refs can be stale or forged. The
+    pre-push hook verifies the destination independently."""
     findings = []
     if has_commits(root):
         findings += commits(checker, root, ['HEAD', '--not', '--remotes'], tally)
@@ -3148,10 +3170,13 @@ def pre_push(checker, root, remote_location, lines, tally):
     annotated tags among them."""
     sources, known, findings = [], [], []
     for number, line in enumerate(lines, 1):
-        words = line.split()
-        if len(words) != 4:
-            continue
-        local_ref, local, remote_ref, remote_sha = words
+        fields = line.split(b' ')
+        if len(fields) != 4 or not all(fields):
+            raise SetupError(f'Malformed pre-push input on line {number}.')
+        local_ref, local, remote_ref, remote_sha = (field.decode('utf-8', 'replace')
+                                                    for field in fields)
+        if not COMMIT_ID.fullmatch(local) or not COMMIT_ID.fullmatch(remote_sha):
+            raise SetupError(f'Malformed pre-push input on line {number}.')
         if ZERO.match(local):
             continue  # a deletion publishes nothing
         for name in dict.fromkeys((local_ref, remote_ref)):
@@ -3433,8 +3458,9 @@ def run(options, environ, stdin):
     tally = Tally()
     if options.pre_push is not None:
         _remote, remote_location = options.pre_push
-        findings += pre_push(checker, root, remote_location,
-                             stdin.read().splitlines(), tally)
+        data = stdin.buffer.read()
+        lines = data.removesuffix(b'\n').split(b'\n') if data else []
+        findings += pre_push(checker, root, remote_location, lines, tally)
     elif options.outgoing:
         findings += outgoing(checker, root, tally)
     elif not options.text or options.commits or options.history or options.ci:
@@ -3474,7 +3500,7 @@ def main(argv=None, environ=None, stdin=None):
                         help='say where the private list came from, how many places each '
                              'entry matches, and whether pushes run the hook')
     parser.add_argument('--outgoing', action='store_true',
-                        help='check what the next commit and push would publish')
+                        help='estimate outgoing changes using local tracking refs')
     parser.add_argument('--pre-push', nargs=2, metavar=('REMOTE', 'LOCATION'),
                         help="git's pre-push hook: check the pushes named on stdin")
     parser.add_argument('--commits', action='append', default=[], metavar='RANGE',
