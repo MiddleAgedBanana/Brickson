@@ -428,10 +428,13 @@ agy job, is refused before it starts, saying the adapter is older than
 the bridge.
 
 **Codex started outside Brickson.** A Codex session started outside
-every Brickson folder (in the home folder, say) has its commands in a
-Brickson folder checked by the clean copy of `origin/main`'s guard the
-bridge keeps for such sessions, never by the guard code of the folder a
-command names. The bridge makes that copy again, from `main` in
+every Brickson folder (in the home folder, say) has each command whose
+folder, as Codex gives it, is a Brickson folder checked by the clean
+copy of `origin/main`'s guard the bridge keeps for such sessions, never
+by the guard code of that folder. A command that moves into a Brickson
+folder itself, with a `cd` inside it, is not checked, as before this
+copy existed; the bridge's next pull request closes that
+(docs/HANDOFF.md, *Next steps, in order*). The bridge makes that copy again, from `main` in
 `~/code/brickson`, and notes it, on every Codex job and every `status`
 run, from any folder; `status` names the commit it was made from. On a
 Mac where the bridge has never run, after its cache folder was cleared,
@@ -576,8 +579,10 @@ origin/main` after removing the job's files, and delete its
   folder: an agent there that changes that code is judged by its own
   change for the rest of its session. A Codex session started outside
   every Brickson folder runs the bridge's copy of `main`'s guard for
-  its commands in one, so a branch that changes the guard is judged
-  there by `main`'s guard until it merges. There is one such copy per
+  each command whose folder, as Codex gives it, is a Brickson folder, so
+  a branch that changes the guard is judged there by `main`'s guard
+  until it merges; a command that moves into one itself (a `cd` inside
+  it) is not checked, until the next pull request for the bridge. There is one such copy per
   Mac, from `main` as last fetched in `~/code/brickson`: between a merge
   and the next `status` run or write job (each fetches `main` there) it
   is the guard `main` had before, and `status` names its commit. Such a

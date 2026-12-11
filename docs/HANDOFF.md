@@ -1635,8 +1635,13 @@ or any file that runs outside the sandbox, is not committed
 Codex jobs need the adapter from that pull request installed (step 5).
 The agent bridge's next pull request covers every Codex session started
 in a Brickson folder, and agy's hook, once #143 and #145 have merged.
-It also closes two gaps Codex's reviews of #146 found. The adapter will
-know a checkout the bridge registered by that registration alone, so a
+It also closes three gaps Codex's reviews of #146 found. First, a
+command from a Codex session started outside Brickson that moves into a
+Brickson folder itself (a `cd` inside the command) will be checked:
+today the adapter checks only a command whose folder, as Codex gives
+it, is a Brickson folder, as the adapter installed before #146 did
+(docs/DECISIONS.md, "The guard from a clean copy"). The adapter will
+also know a checkout the bridge registered by that registration alone, so a
 command from a Codex session started outside Brickson, run in a job's
 worktree whose guard file the job has removed, is still checked (today
 it is not, on `main` as with #146); and the bridge will read the hook
@@ -1647,7 +1652,8 @@ Until then, a Codex session the owner starts by hand in a Brickson
 folder still runs the guard code of that folder, and agy's hook that of
 agy's folder, so if the agent there changes that code, its later
 commands are judged by its own change (one started outside every
-Brickson folder runs the bridge's copy of `main`'s guard there) (docs/DECISIONS.md, "The guard
+Brickson folder runs the bridge's copy of `main`'s guard for a command
+whose folder is a Brickson folder) (docs/DECISIONS.md, "The guard
 from a clean copy"; for an agy job the bridge puts the code back
 afterwards). After that, the stages in
 [`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one

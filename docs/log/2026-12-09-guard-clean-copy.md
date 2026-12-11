@@ -36,9 +36,9 @@ with its work. Now (docs/DECISIONS.md, "The guard from a clean copy"):
   command runs in, and so the agent's choice. It now uses the folder
   Codex was started in, where Codex runs the hook. This was found while
   building the copy, by asking the adapter directly, not with a real
-  job. A session started outside every Brickson checkout has its calls
-  into one judged by a copy the bridge keeps for that (*Codex sessions
-  started outside Brickson*, below).
+  job. A session started outside every Brickson checkout has each call
+  whose folder, as Codex gives it, is in one judged by a copy the bridge
+  keeps for that (*Codex sessions started outside Brickson*, below).
 - **The guard runs isolated** (`python3 -I`), for Codex and agy alike,
   so a module left beside it never loads in the standard library's
   place.
@@ -126,9 +126,9 @@ without following a link anywhere in their path.
 
 ### Codex sessions started outside Brickson
 
-This pull request first refused a call into a Brickson checkout from a
-Codex session started outside every one, since the adapter no longer
-runs the guard code of the folder a call names. The owner would then
+This pull request first refused a call whose folder is a Brickson
+checkout from a Codex session started outside every one, since the
+adapter no longer runs the guard code of the folder a call names. The owner would then
 have had to start Codex inside the checkout to work there, a workaround
 for the bridge's sake, so that is reversed. Such a call is now judged by
 the clean copy of `origin/main`'s guard that the bridge keeps for these
@@ -199,6 +199,28 @@ whose temporary folder is `/tmp` (on Linux, say), where every write
 sandbox may write, so the bridge rightly refused to keep its copy in the
 made-up home there: the tests now make that home in `/var/tmp` when the
 temporary folder is `/tmp`, and nothing in the bridge changed.
+
+### Codex's sixth review
+
+After the owner's checks on `.*`, a sixth review found nothing in them,
+and three things in the code before them. A command from a Codex session
+started outside Brickson that moves into a Brickson folder itself (a
+`cd` inside the command) is not checked: the adapter goes by the folder
+Codex gives a call, as the adapter installed before this pull request
+did, and this record said such sessions' commands in a Brickson folder
+were checked. Following such a move changes the adapter, which the
+bridge's next pull request changes anyway, so the adapter stays as
+installed, every sentence now says what is checked, and the gap is that
+pull request's first item (docs/DECISIONS.md, "The guard from a clean
+copy"). A Codex record whose approval policy is an object (a granular
+policy, which Codex's schema allows) ended the job with no summary, as
+the bridge told each turn's settings apart with a set; they are now told
+apart by their JSON text, and the job ends `unsafe-settings` (e858ed3).
+And a stopped check's group, waited for until it is gone, would hold
+that wait forever where nothing reaps its ended members, as in some
+Linux containers; the bridge runs only on the Mac, where launchd reaps
+them, so that is recorded and left (docs/DECISIONS.md, "The agent
+bridge", *Stopping names only what a signal reached*).
 
 ### The six gaps from #142's last review
 
@@ -306,6 +328,8 @@ Nothing of either is built here.
   everywhere else.
 - 4e22ff5, 853e82c: the owner's checks on a lone `.*` where a program
   may match it in another folder.
+- e858ed3: Codex's sixth review, an approval policy recorded as an
+  object.
 
 ## Verified
 
@@ -351,7 +375,10 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   on `.*`, 31 of the 32 refusals its test pins (the other names a
   config folder outright and was refused already), and two rows a
   first version got wrong (a child sent to `/` by `--chdir` in the
-  code, allowed, and a variable named `cwd`, refused).
+  code, allowed, and a variable named `cwd`, refused); and, for the
+  sixth review, a write job whose later turn's approval policy is an
+  object, which ended with no summary and now ends `unsafe-settings`
+  (putting the set back is the breakage, and the test fails again).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
   eight of the guard's fixes, 29 of 29 of the owner's checks on `.*`,
@@ -421,6 +448,10 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
 - A command from a session started outside Brickson, run in a job's
   worktree whose guard file the job has removed, is not checked, as on
   `main`; the bridge's next pull request (*Follow-ups*).
+- A command from a session started outside Brickson that moves into a
+  Brickson folder itself (a `cd` inside the command) is not checked, as
+  with the adapter installed before; the first item of the bridge's next
+  pull request (*Follow-ups*).
 - The command the refusal names runs the bridge in `~/code/brickson`,
   so it makes the copy only once the owner has pulled `main` there
   after this merges; until then the copy this branch's own `status`
@@ -439,7 +470,9 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
 - The bridge's next pull request, after #143 and #145 merge: the clean
   copy for every Codex session started in a Brickson folder, and for
   agy's hook (docs/HANDOFF.md, *Next steps, in order*), with the two
-  answers to Codex's third review left for it (above). Owner: a thread
+  answers to Codex's third review left for it (above), and first, a
+  command from a session started outside Brickson that moves into a
+  Brickson folder itself (*Codex's sixth review*). Owner: a thread
   on the Mac, once the owner says to start it.
 - Then the stages in
   [`work/agent-bridge-next.md`](../work/agent-bridge-next.md), in order.

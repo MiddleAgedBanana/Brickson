@@ -8860,6 +8860,12 @@ it.
   included), a process group or a session, and the owner's Mac gives them out in order, so the counter
   has to come round to exactly that number in that instant. Rare is not
   never: over a long job the counter can come most of the way round.
+  A stopped check's group is waited for until it is seen gone, with no
+  time limit: on the Mac, launchd reaps a group's ended members within
+  milliseconds. Where nothing reaps them (a Linux container whose first
+  process does not), a group of ended members would hold that wait
+  forever; the bridge runs only on the Mac, so that is left as it is
+  (Codex's sixth review, before this pull request opened).
   *Avery's decision of 2026-12-08*: both instants are accepted as named,
   over closing them, which would leave what the bridge cannot prove is
   the job's running and named, and the job's work uncommitted (for a
@@ -8965,9 +8971,9 @@ can still propose such a change in words, for a thread to make.
   outside the sandbox (found while building this, 2026-12-09, by asking
   the adapter directly; not shown with a real job). A session started
   outside every Brickson checkout (the home folder, a folder above
-  one) has a call that runs in one judged by the clean copy of `main`'s
-  guard that the bridge keeps for such sessions, never by code from the
-  folder the call names. The bridge notes which copy that is (a commit
+  one) has a call whose folder, as Codex gives it, is in one judged by
+  the clean copy of `main`'s guard that the bridge keeps for such
+  sessions, never by code from the folder the call names. The bridge notes which copy that is (a commit
   id in its folder, `guard/outside`) each time it makes one, for a
   Codex job or for `status` run from any folder, whatever adapter is
   installed, so it is `main`'s guard as last fetched in the owner's
@@ -8990,6 +8996,15 @@ can still propose such a change in words, for a thread to make.
   started outside every checkout, run in a job's worktree whose guard
   file the job has removed, is not checked, as on `main` before this
   pull request: the installed adapter and this one answer it alike.
+  Nor is a command from such a session that moves into a checkout
+  itself (a `cd` inside the command, from a call whose folder is
+  outside every checkout): the adapter goes by the folder Codex gives a
+  call, as the adapter installed before this pull request did.
+  Following such a move changes the adapter, which the bridge's next
+  pull request changes anyway, so the owner installs it once, there,
+  rather than twice; it is that pull request's first item
+  (docs/HANDOFF.md, *Next steps, in order*; Codex's sixth review, before
+  this pull request opened).
 - **The registration is looked for first**, before the checkout's own
   guard, so a job that deletes or moves that guard cannot switch the
   guard off for its later calls. One the adapter cannot follow (a copy
@@ -9127,9 +9142,9 @@ can still propose such a change in words, for a thread to make.
   that pull request too (the owner's choice of 2026-12-08 named Codex's
   hook, and this one keeps to it); until then the bridge puts that code
   back after every agy job, as before. The adapter's changes that apply
-  to every session ship now: the started-in folder chooses, a call into
-  a checkout from a session started outside one runs the bridge's copy
-  of `main`'s guard, and the guard runs isolated.
+  to every session ship now: the started-in folder chooses, a call
+  whose folder is a checkout, from a session started outside one, runs
+  the bridge's copy of `main`'s guard, and the guard runs isolated.
 
 ## What the job-giver may grant without asking
 
