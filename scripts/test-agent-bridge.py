@@ -8260,7 +8260,9 @@ class GuardStoreTests(unittest.TestCase):
     Codex's sandbox let a job write, as plain functions."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        # The made-up home holds the store, so it goes where BridgeTests'
+        # does: not in /tmp, which every write sandbox may write.
+        self.temp = tempfile.TemporaryDirectory(dir=fixture_parent())
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name).resolve()
         spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
