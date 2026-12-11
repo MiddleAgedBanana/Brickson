@@ -108,7 +108,8 @@ folders by what they are on disk as well as by name, since macOS's file
 system does not tell capitals apart; and a read job or a review leaves
 a thread's bytecode caches alone. The sixth asks how far the guard's
 narrowed refusal of `.*` (below) should go, which is the owner's to
-decide: OWNER-DECISION
+decide: the owner kept the narrowing, with checks for what it freed
+beyond the folder a command runs in (*The guard's wrong refusals*).
 
 Its third review found five. Three are done here: every turn of Codex's
 record counts, a subagent's too, not only the first, so a read job
@@ -191,8 +192,9 @@ command from a Codex session started outside Brickson, run in a job's
 worktree whose guard file the job has removed, is not checked, as on
 `main` (the installed adapter and this one answer it alike): the
 adapter knowing a checkout by its registration stays with the bridge's
-next pull request, as after the third review. The `.*` narrowing is the
-owner's decision (above). And the bridge's tests failed on a machine
+next pull request, as after the third review. The `.*` narrowing went
+to the owner, who kept it with checks for what it freed (*The guard's
+wrong refusals*); those checks came after this review. And the bridge's tests failed on a machine
 whose temporary folder is `/tmp` (on Linux, say), where every write
 sandbox may write, so the bridge rightly refused to keep its copy in the
 made-up home there: the tests now make that home in `/var/tmp` when the
@@ -247,6 +249,22 @@ The guard refused three kinds of harmless commands (71b32c1):
   stays refused. While writing this record, the guard on `main` refused
   three more commands of this kind.
 
+  Codex's second review found what this freed beyond the folder a
+  command runs in: code that moves itself to another folder before it
+  globs (`os.chdir` in Python, and the same in Ruby and Perl). Trying
+  the guard on such commands found a second kind: a word that hands a
+  program the home folder to search (`find ~ -name '.*'`,
+  `rg -g '.*' word ~`). The owner kept the narrowing with a check for
+  both (*Owner's call, 2026-12-11*, docs/DECISIONS.md, "Personal
+  details stay out of the repository"): where code an interpreter runs
+  in the command holds a word that moves it, or a program it starts, to
+  another folder (`chdir`, or a `cwd`, `root_dir` or `dir_fd` it gives
+  a call), or a word names the home folder, a folder above it or a
+  config folder, the glob is judged by its text again, as before. Code
+  the guard is not shown (a script's file, a pipe) is not judged, as
+  everywhere in the guard, so a script given text that holds `.*`, such
+  as `privacy-check.py --text -`, still runs.
+
 What stays refused on purpose: writing a file and publishing or
 committing it in one command; a push or a published file after a `;`
 that follows a `cd`; a `cd` to a folder the shell computes; a shell
@@ -280,6 +298,8 @@ Nothing of either is built here.
 - c035366: a test that a tool the guard never judges goes through for a
   session started outside Brickson while no copy is kept, as it does
   everywhere else.
+- 4e22ff5: the owner's checks on a lone `.*` where a program may match
+  it in another folder.
 
 ## Verified
 
@@ -321,14 +341,19 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   owner's checkout; and files beside the hook files); and, for the
   fifth, three of the bridge's tests run with `TMPDIR=/tmp`, which failed
   at the check that keeps the copies out of a sandbox's reach (one
-  passes on `main` that way) and pass now.
+  passes on `main` that way) and pass now; and, for the owner's call
+  on `.*`, 16 of the 17 refusals its test pins (the other names a
+  config folder outright and was refused already), and two rows a
+  first version got wrong (a child sent to `/` by `--chdir` in the
+  code, allowed, and a variable named `cwd`, refused).
 - **Breakages caught.** Each part undone on purpose, one at a time, in a
   copy of the code, failed a test: each part of the git test, the
-  eight of the guard's fixes, 8 of 9 of the adapter's first change (the
+  eight of the guard's fixes, 12 of 12 of the owner's checks on `.*`,
+  8 of 9 of the adapter's first change (the
   one left is a defence the adapter's own paths never need, since both
   already come resolved), 4 of 4 of its second, 19 of 20 of the
   adapter as it now stands (the one left is that same defence), and
-  BREAKAGES of the bridge's side, the findings of Codex's four reviews
+  76 of 76 of the bridge's side, the findings of Codex's four reviews
   included. Four of those first survived: each led to a new test,
   and one of the new tests found that the guard was asked through a call
   in the checkout before the look-alike question, now the other way
@@ -340,6 +365,15 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   elsewhere first. Each command the guard wrongly refused in the thread
   that found them, run again: all allowed but one, which names `.config`
   in prose and stays refused.
+- **The owner's check on `.*`, on real commands.** Every command in this
+  Mac's Claude Code and Codex session logs for Brickson that holds such
+  a glob alone, 170 different ones (the 26 whose log gives no folder
+  run as from a checkout), run through the guard on `main`,
+  this branch before the check and this branch after it: `main`
+  refuses all 170; this branch allows 150 of them, before the check and
+  after it, so the check takes none back; the other 20 stay refused by
+  all three, for rules the check does not touch. The commands stay on
+  the Mac.
 - **Codex's settings.** With no model call and a throwaway Codex folder,
   `codex debug prompt-input` showed a folder that Codex's settings add
   among the places its sandbox may write, gone once the bridge's
@@ -387,10 +421,12 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   after this merges; until then the copy this branch's own `status`
   made (from `main` at 331f9d79184b) is there.
 - The guard is a guard against mistakes, not a sandbox: a program that
-  changes folder itself (`os.chdir` in Python) and then globs `.*` from
-  a repository was refused before only by the text check, and now is
-  not. The same program run in or after a `cd` to the home folder is
-  still refused.
+  matches `.*` in a folder the command does not show the guard (code in
+  a script's file or from a pipe, code that lists another folder itself,
+  or a folder a variable holds) was refused before only where the
+  command's text held `.*` alone, and now is not. Code written in the
+  command that moves a program, a `cd` to the home folder, and a word
+  naming it are still refused.
 
 ## Follow-ups
 
