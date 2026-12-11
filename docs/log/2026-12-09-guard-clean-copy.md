@@ -459,6 +459,14 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   `test-docs.py` (81 tests), `test-privacy.py` (153),
   `test-forbidden-code.py` (114), `test-runner.py` (152), `test-site.py`
   (7) and `test-select-xcode.py` (23).
+- **The verifier.** The report-only verifier (`.claude/agents/verifier.md`)
+  ran every check above again before the last wording changes, the
+  bridge's suite three times, and `CI=true scripts/test.sh unit` on an
+  iPad simulator: of 1,124 tests, 1,110 passed, 13 were expected
+  failures, one was skipped and none failed. It found that this record
+  said a write job always fetches `main` in `~/code/brickson`; one
+  started elsewhere fetches it only where it was started, and the
+  sentences now say so.
 
 ## Not verified
 
@@ -472,8 +480,9 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   record, not prevented.
 - The copy kept for sessions started outside Brickson is one per Mac,
   from `main` as last fetched in `~/code/brickson`: between a merge and
-  the next `status` run or write job, each of which fetches `main`
-  there, it is the guard `main` had before.
+  the next `status` run, which fetches `main` there (as a write job
+  started from `~/code/brickson` or one of its worktrees does), it is
+  the guard `main` had before.
   `status` names its commit.
 - A command from a session started outside Brickson, run in a job's
   worktree whose guard file the job has removed, is not checked, as on

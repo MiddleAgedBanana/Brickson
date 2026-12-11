@@ -8917,9 +8917,10 @@ can still propose such a change in words, for a thread to make.
   pull request's under review, may change the guard; taking the copy
   from there would let the work under review choose the guard it is
   judged by (Codex's review of this decision's pull request, before it
-  opened). A write job has just fetched it, a read job and a review
-  run the guard as last fetched, and `status` fetches it first (the
-  next item). A branch that fixes a wrong refusal is judged by `main`'s
+  opened). A write job started from `~/code/brickson` or one of its
+  worktrees has just fetched it there, other jobs and reviews run the
+  guard as last fetched there, and `status` fetches it first (the next
+  item). A branch that fixes a wrong refusal is judged by `main`'s
   guard until it merges. The bridge
   reads that commit and the guard's files with git's replacement objects
   off, so a `git replace` in the checkout cannot put other code in their
@@ -8952,7 +8953,8 @@ can still propose such a change in words, for a thread to make.
   (*Build and test*) allows a fetch in `~/code/brickson`, and a pull
   there is the owner's. This reverses "`status` does not fetch for it".
   A copy is behind `main` only between a merge and the next fetch there
-  (every `status` run and every write job fetches), and then it is the
+  (every `status` run fetches there, as does a write job started from
+  `~/code/brickson` or one of its worktrees), and then it is the
   guard `main` had before, never code the owner did not merge.
 - **Why a registered copy.** Chose it over Codex's permission profiles,
   because a profile stops only the job's own commands from writing,
@@ -9143,7 +9145,8 @@ can still propose such a change in words, for a thread to make.
   hook, and this one keeps to it); until then the bridge puts that code
   back after every agy job, as before. The adapter's changes that apply
   to every session ship now: the started-in folder chooses, a call
-  whose folder is a checkout, from a session started outside one, runs
+  whose folder, as Codex gives it, is a checkout, from a session started
+  outside one, runs
   the bridge's copy of `main`'s guard, and the guard runs isolated.
 
 ## What the job-giver may grant without asking

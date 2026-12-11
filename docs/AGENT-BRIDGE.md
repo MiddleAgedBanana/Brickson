@@ -584,8 +584,9 @@ origin/main` after removing the job's files, and delete its
   until it merges; a command that moves into one itself (a `cd` inside
   it) is not checked, until the next pull request for the bridge. There is one such copy per
   Mac, from `main` as last fetched in `~/code/brickson`: between a merge
-  and the next `status` run or write job (each fetches `main` there) it
-  is the guard `main` had before, and `status` names its commit. Such a
+  and the next `status` run, which fetches `main` there (as a write job
+  started from `~/code/brickson` or one of its worktrees does), it is the
+  guard `main` had before, and `status` names its commit. Such a
   session's command in a job's worktree whose guard file the job has
   removed is not checked, as before this change, until the next pull
   request for the bridge. For an agy job the bridge puts the code back

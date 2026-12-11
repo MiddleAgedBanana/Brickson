@@ -1653,7 +1653,7 @@ folder still runs the guard code of that folder, and agy's hook that of
 agy's folder, so if the agent there changes that code, its later
 commands are judged by its own change (one started outside every
 Brickson folder runs the bridge's copy of `main`'s guard for a command
-whose folder is a Brickson folder) (docs/DECISIONS.md, "The guard
+whose folder, as Codex gives it, is a Brickson folder) (docs/DECISIONS.md, "The guard
 from a clean copy"; for an agy job the bridge puts the code back
 afterwards). After that, the stages in
 [`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one

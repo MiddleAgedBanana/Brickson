@@ -1050,8 +1050,8 @@ def clean_guard(clone, commit):
 
 def outside_guard_record():
     """The file naming the commit of the clean copy that Codex sessions
-    started outside every Brickson checkout run for their calls into one
-    (the adapter's outside_copy). The bridge writes it each time it makes a
+    started outside every Brickson checkout run for each call whose
+    folder, as Codex gives it, is one (the adapter's outside_copy). The bridge writes it each time it makes a
     clean copy of origin/main's guard, for a job or for `status`."""
     return guard_home() / 'outside'
 
@@ -4739,7 +4739,8 @@ def status(_args):
 
     def outside_guard():
         """The clean copy that Codex sessions started outside every
-        Brickson checkout run for their calls into one: made again from
+        Brickson checkout run for each call whose folder, as Codex gives
+        it, is one: made again from
         origin/main in the owner's clone (guard_source), so one that went
         is there again, and noted, whatever adapter is installed and
         whatever folder status runs in, so it is there before the adapter

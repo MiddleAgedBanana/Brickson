@@ -3645,8 +3645,9 @@ class BridgeTests(unittest.TestCase):
 
     def test_the_bridge_keeps_a_copy_for_codex_sessions_started_elsewhere(self):
         # A Codex session started outside every Brickson checkout runs no
-        # guard code from the folders its calls name: its calls into a
-        # checkout run the clean copy of main's guard whose commit the
+        # guard code from the folders its calls name: its calls whose folder,
+        # as Codex gives it, is a checkout run the clean copy of main's
+        # guard whose commit the
         # bridge notes each time it makes one, for `status` or a Codex job.
         # status notes it whatever adapter is installed, so it is there
         # before the owner installs the one that uses it (the owner, on
@@ -7907,8 +7908,8 @@ class GuardAdapterTests(unittest.TestCase):
     def record_outside(self, checkout):
         """What the bridge does each time it makes a clean copy of main's
         guard: notes it as the copy that Codex sessions started outside
-        every Brickson checkout run for their calls into one. The copy's
-        guard."""
+        every Brickson checkout run for each call whose folder, as Codex
+        gives it, is one. The copy's guard."""
         commit = subprocess.run(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], check=True,
                                 env=self.env, capture_output=True, text=True).stdout.strip()
         with self.in_home():
@@ -8055,7 +8056,7 @@ class GuardAdapterTests(unittest.TestCase):
     def test_a_session_outside_brickson_with_no_copy_to_run_is_told_how_to_make_one(self):
         # With no copy kept for sessions started elsewhere (the bridge never
         # ran on this Mac, or its cache was cleared), or one that is not all
-        # there, a call into a Brickson checkout is refused, never judged by
+        # there, a call whose folder is a Brickson checkout is refused, never judged by
         # that folder's own code, and the refusal says in plain words what
         # happened and the one command that puts it right.
         copy = self.record_outside(self.checkout)
