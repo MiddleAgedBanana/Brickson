@@ -3013,6 +3013,61 @@ class PrivacyGuardTests(unittest.TestCase):
                     self.assertEqual(output and output['permissionDecision'], 'deny')
                     self.assertIn('--status', output['permissionDecisionReason'])
 
+    def test_a_dot_folder_glob_a_program_takes_to_another_folder_is_judged_by_its_text(self):
+        # A glob alone is placed in the folder the command runs in, but a
+        # program can match it somewhere else: code an interpreter runs
+        # that moves it, or a program it starts, to another folder (chdir,
+        # cwd=), or a word that hands a program the home folder, a folder
+        # above it or a config folder to search. There the glob is judged
+        # by its text, as before the guard placed it (docs/DECISIONS.md,
+        # "Personal details stay out of the repository").
+        config = self.folder / 'config'  # this test's XDG_CONFIG_HOME
+        for command in [
+                "python3 -c \"import os, glob; os.chdir(os.path.expanduser('~')); print(glob.glob('.*'))\"",
+                "python3 - <<'EOF'\nimport glob, os\nos.chdir(os.environ['HOME'])\nprint(glob.glob('.c*'))\nEOF",
+                "python3 -c \"import glob, os, sys; os.fchdir(3); print(glob.glob(sys.argv[1]))\" '.*'",
+                "python3 -c \"import subprocess, sys; subprocess.run(['ls', '-d', sys.argv[1]], cwd='/')\" '.*'",
+                "python3 -c \"import subprocess, sys; subprocess.run(['env', '--chdir=/', 'ls', '-d', sys.argv[1]])\" '.*'",
+                "python3 - <<EOF\nimport glob, os\nos.chdir('$HOME')\nprint(glob.glob('.*'))\nEOF",
+                "ruby -e 'Dir.chdir(Dir.home) { puts Dir.glob(\".*\") }'",
+                "perl -e 'chdir $ENV{HOME}; print join(\"\\n\", glob(\".*\"))'",
+                "node -e \"process.chdir(require('os').homedir()); console.log(require('fs').readdirSync('.').filter(name => name.match('.*')))\"",
+                "find ~ -maxdepth 1 -name '.*'",
+                "find ~ -name '.*' -exec grep -r x {} +",
+                'find "$HOME" -name \'.c*\' -type d',
+                "find / -name '.*'",
+                "rg --hidden -g '.*' word ~",
+                "find .. -name '.*'",  # the repository's folder holds this test's config folder
+                f"find {config} -name '.*'",
+                "ls ~ && grep -n 'ran .* tests' log.txt"]:
+            with self.subTest(command=command):
+                self.assertIn('--status', self.assertDenied(command))
+        # Where the guard follows the move (cd, env --chdir, git -C), the
+        # folder a program is given holds no config folder, or the words
+        # are only written, the glob is placed as before.
+        (self.repo / 'scripts').mkdir()
+        for command in ["env --chdir=scripts grep -n 'ran .* tests' log.txt",
+                        "cd scripts && grep -n 'ran .* tests' log.txt",
+                        "git -C scripts grep -n 'ran .* tests'",
+                        "grep -rn 'ran .* tests' scripts",
+                        "find scripts -name '.*'",
+                        "find ~/code -name '.*'",
+                        "python3 -c \"import os, re; print(re.findall('ran .* tests', os.getcwd()))\"",
+                        "python3 -c \"import os, re; cwd = os.getcwd(); print(re.findall('ran .* tests', cwd))\"",
+                        "node -e \"console.log(process.cwd().match('ran .* tests'))\"",
+                        "cat >> notes.md <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
+                        "python3 scripts/privacy-check.py --text - <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
+                        "grep -rn -e 'chdir(.*)' scripts",
+                        "echo 'os.chdir then .* alone' >> notes.md"]:
+            with self.subTest(command=command):
+                self.assertAllowed(command)
+        # With no glob alone in it, a command that moves a program or names
+        # the home folder is not judged by this at all, as before.
+        for command in ["python3 -c \"import os; os.chdir(os.path.expanduser('~')); print(len(os.listdir('.')))\"",
+                        "find ~ -maxdepth 1 -name '*.md'", 'ls -a ~', 'grep -r word ~']:
+            with self.subTest(command=command):
+                self.assertAllowed(command)
+
     def test_a_read_is_placed_however_the_shell_writes_its_folder(self):
         # cd's options, a folder named through $HOME, $XDG_CONFIG_HOME or
         # $PWD, ~+, a HOME the command changes, a program's own -C and a

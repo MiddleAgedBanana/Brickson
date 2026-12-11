@@ -3339,6 +3339,32 @@ def inline_code_text(args, stdin=None):
     return HERE_DOCUMENTS[stdin]['text']
 
 
+# Words with which code moves a program, or one it starts, to another
+# folder: chdir in each language the guard knows as an interpreter
+# (os.chdir, os.fchdir, Dir.chdir, process.chdir, Perl's chdir, and a
+# child's --chdir), and the folder a call gives a child process or a glob
+# (cwd=, cwd:, root_dir=, dir_fd=), but not a variable of that name
+# (cwd = os.getcwd()).
+MOVES_FOLDER = re.compile(r'(?i)\bf?chdir\b|[(,{]\s*[\'"]?(?:cwd|root_dir|dir_fd)[\'"]?\s*[=:]')
+
+
+def code_moves_folder(unwrapped, cwd=None, stdin=None):
+    """Whether a command is an interpreter given code, on its command line
+    or in its here-document (as written, where the shell builds it), that
+    may move it, or a program it starts, to another folder (MOVES_FOLDER),
+    where a glob alone (glob_alone) matches names the guard cannot place.
+    As for the rest of the guard, code it is not shown (a script's file, a
+    pipe) is not judged."""
+    if not unwrapped or not INTERPRETERS.fullmatch(os.path.basename(unwrapped[0])):
+        return False
+    if not inline_code(unwrapped[1:], cwd):
+        return False
+    code = inline_code_text(unwrapped[1:], stdin)
+    if code is None and stdin is not None:
+        code = HERE_DOCUMENTS[stdin]['text']
+    return bool(code and MOVES_FOLDER.search(code))
+
+
 def note_writes(git_state, words, raw_words, unwrapped, shell_cwd, cwd, stdin=None):
     """Remember the files a command writes, as (directory, path), with None
     for a path the guard cannot name: the shell's > and >> targets, the
@@ -4100,7 +4126,9 @@ def reaches_list(words, folders, environment=None, raw_words=None, logical=False
     is not refused. A logical cd's words are placed as path_reaches_list
     says (logical). Where the command holds a glob alone (glob_alone), a
     folder near a config folder, or one the guard cannot tell, is one it
-    may reach a config folder from."""
+    may reach a config folder from; so is a word that names a folder near
+    one or above one (near_config_folder), which a program may match the
+    glob in (find ~ -name '.*')."""
     if ALONE_GLOB['found'] and not all(far_from_config(folder) for folder in folders):
         return True
     places = list_places()
@@ -4116,6 +4144,8 @@ def reaches_list(words, folders, environment=None, raw_words=None, logical=False
                 if path is None and hooks != environment:
                     path = placed(text, folder, hooks)
                 if path and path_reaches_list(path, places, logical):
+                    return True
+                if ALONE_GLOB['found'] and path and near_config_folder(path, above=True):
                     return True
     return False
 
@@ -4141,10 +4171,12 @@ def word_texts(word, raw=None):
 
 
 @functools.lru_cache(maxsize=4096)
-def near_config_folder(folder):
+def near_config_folder(folder, above=False):
     """Whether a folder holds a config folder the list may be in, is one,
     or is in one: as written and as its real path, in the case the Mac's
-    file system ignores. Where the guard cannot tell (no folder), it is."""
+    file system ignores. Where the guard cannot tell (no folder), it is.
+    With above, a folder that holds one deeper down counts too, as a
+    program that searches it reaches it (find / -name '.*')."""
     try:
         forms = {os.path.normpath(folder).casefold(), os.path.realpath(folder).casefold()}
     except (TypeError, ValueError, UnicodeError, OSError):
@@ -4152,7 +4184,8 @@ def near_config_folder(folder):
     for config, _, _ in list_places():
         for form in forms:
             if (form in (config, os.path.dirname(config))
-                    or form.startswith(config.rstrip(os.sep) + os.sep)):
+                    or form.startswith(config.rstrip(os.sep) + os.sep)
+                    or (above and config.startswith(form.rstrip(os.sep) + os.sep))):
                 return True
     return False
 
@@ -4513,6 +4546,11 @@ def check_command(command, cwd, depth=0, environment=None, git_state=None):
             logical = program in ('cd', 'pushd') and not cd_options(
                 without_redirections(unwrapped)[1:])[0]
             if reaches_list(words, dict.fromkeys(folders), inherited, raw_words, logical):
+                deny(LIST_READ)
+            # A glob alone is judged by its text where code may move what
+            # matches it to a folder the guard cannot place.
+            if ALONE_GLOB['found'] and code_moves_folder(
+                    unwrapped, command_cwd, stdin_document(parts, given, part_index)):
                 deny(LIST_READ)
             unread = unread_variable(unwrapped, words)
             if unread:
