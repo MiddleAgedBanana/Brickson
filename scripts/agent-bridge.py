@@ -4134,9 +4134,13 @@ def commit_paths(checkout, commit):
 
 
 def refuse_local_collisions(checkout, commits):
+    refuse_local_paths(checkout, (name for commit in commits for name in commit_paths(checkout, commit)))
+
+
+def refuse_local_paths(checkout, paths):
     # Without exclude rules ls-files includes ignored evidence under build/.
     # Check both directions of file/directory replacements before the first pick.
-    incoming = {Path(name.casefold()) for commit in commits for name in commit_paths(checkout, commit)}
+    incoming = {Path(name.casefold()) for name in paths}
     directories = {parent for path in incoming for parent in path.parents}
     for name in git(checkout, 'ls-files', '--others', '-z', raw=True).split(b'\0'):
         if not name:
@@ -4352,6 +4356,11 @@ def require_merged_tip(checkout, record):
         raise Stop('merge did not include the reviewed tip; use --continue or --abort')
 
 
+def verify_result(checkout, tree):
+    if git(checkout, 'rev-parse', 'HEAD^{tree}') != tree:
+        raise Stop('Git result differs from the preview; inspect the branch before --abort')
+
+
 def apply_reviewed(checkout, review, record, kind, commits):
     # Keep the queue here, outside Git's replaceable sequencer. Each checkpoint
     # describes the current HEAD and exactly what still needs to be applied.
@@ -4360,11 +4369,16 @@ def apply_reviewed(checkout, review, record, kind, commits):
         tree = checked_result_tree(checkout, record, kind, commit)
         remember_result(checkout, review, record, tree)
         if kind == 'merge':
-            integration_git(checkout, 'merge', '--no-edit', '--commit', '--no-squash',
+            # merge-tree does not read the destination's strategy options.
+            branch = record['branch'].removeprefix('refs/heads/')
+            options = ['-c', f'branch.{branch}.mergeOptions='] if branch else []
+            integration_git(checkout, *options,
+                            'merge', '--no-edit', '--commit', '--no-squash',
                             '--no-overwrite-ignore', commit)
             require_merged_tip(checkout, record)
         else:
             integration_git(checkout, 'cherry-pick', commit)
+        verify_result(checkout, tree)
         checkpoint(checkout, review, record, kind, commits[index + 1:])
     if kind == 'merge' and not commits:
         require_merged_tip(checkout, record)
@@ -4403,6 +4417,10 @@ def checked_result_tree(checkout, record, kind, commit):
     # as the merge base, just as Git does when replaying a commit.
     options = [f'--merge-base={commit}^'] if kind == 'cherry-pick' else []
     result = preview_tree(checkout, record['operation']['head'], commit, *options)
+    # Directory renames can relocate a new file even in a conflicted pick.
+    paths = git(checkout, 'diff-tree', '-r', '--no-renames', '--name-only', '-z',
+                record['operation']['head'], result, raw=True)
+    refuse_local_paths(checkout, (os.fsdecode(path) for path in paths.split(b'\0') if path))
     expected = expected_trusted_tree(checkout, record, kind)
     if trusted_tree_entries(checkout, result) != trusted_tree_entries(checkout, expected):
         raise Stop('refusing a result that changes trusted files; use --abort, reconcile '
@@ -4475,6 +4493,7 @@ def resume_integration(checkout, review, record, abort):
             record.setdefault('dropped', []).append(remaining[0])
         else:
             integration_git(checkout, kind, '--continue')
+        verify_result(checkout, tree)
         remaining = remaining[1:]
     return apply_reviewed(checkout, review, record, kind, remaining)
 

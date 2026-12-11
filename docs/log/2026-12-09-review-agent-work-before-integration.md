@@ -33,8 +33,20 @@ import check also works with the system Python used by the unit job.
   signed Git configurations, job ancestry, import names and recovery.
 - The follow-up to `fbdf1ff` covers Python 3.9, destination renames, hard
   stops, ignored local files and the second round of reviews.
+- The final follow-up checks ignored files at the paths in each preview,
+  clears branch merge options for the command, verifies the complete
+  result before advancing and restores the stop decision.
 
 ## Verified
+
+- On `1ded9bf` the new second-pick fixture lost its ignored notes file,
+  the branch strategy silently resolved a conflict, and a changed tree
+  passed after both merge and pick. The decision test caught the missing
+  sentence. All five passed after the fixes. The mismatch tests also
+  require a retained review and successful abort.
+- In a separate fixture the owner moved ten lines into a hook folder and
+  changed six. With the branch rename threshold at 30 percent, the merge
+  stopped in conflict, left the owner's file intact and aborted cleanly.
 
 - On macOS, ran `python3 scripts/test-agent-bridge.py -v IntegrationTests`
   with temporary repositories and stand-in agents. Reproduced signing,
@@ -71,6 +83,14 @@ import check also works with the system Python used by the unit job.
   the complete `CI=true scripts/test.sh unit` run passed with fresh
   DerivedData on the iPad Pro 13-inch simulator. Xcode reported 1,110
   passed, 13 expected failures, one skip and zero failures.
+
+The final follow-up passed all eight system Python suites (994 tests).
+All 229 bridge tests also passed on Homebrew Python on an unchanged
+rerun after a failed process listing affected two job setup cases.
+The iPhone 18 Pro simulator reported a termination signal during
+`onlyTheGridFollowsTheLibrary()`. The entire built unit suite then
+passed on the iPad Pro 13-inch simulator with 1,110 passes, 13 expected
+failures, one skip and zero failures.
 
 ## Not verified
 

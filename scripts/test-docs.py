@@ -1329,6 +1329,12 @@ class CodexCutTests(unittest.TestCase):
 class DocumentTests(unittest.TestCase):
     """Renaming a cited section, or moving a linked file, must fail."""
 
+    def test_integration_stop_recovery(self):
+        decisions = (ROOT / 'docs/DECISIONS.md').read_text()
+        rule = decisions.split('**Agent commits are reviewed', 1)[1].split('\n- **', 1)[0]
+        self.assertIn('Save progress before honoring a stop so the owner can continue or abort.',
+                      ' '.join(rule.split()))
+
     def test_agent_work_is_reviewed_before_integration_with_hooks_off(self):
         guide = (ROOT / 'docs/AGENT-BRIDGE.md').read_text()
         getting_started = (ROOT / 'docs/GETTING_STARTED.md').read_text()

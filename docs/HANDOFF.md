@@ -1997,7 +1997,9 @@ settings, date) and summarise it here.
   start, including merges, case changes and reverted edits. Integration
   pins the destination and full IDs, previews each merge or pick to
   protect hooks, agent settings and Python imports even after a rename,
-  and makes unsigned commits. Keep the checkout on the reviewed branch.
+  checks for local files at renamed destinations, and verifies the
+  contents of each unsigned commit before moving on.
+  Keep the checkout on the reviewed branch.
   After a stop or conflict use the same review ID with `--continue` or
   `--abort`. Abort returns that branch to the recorded base.
   Older jobs without the start ID need a fresh run. See the

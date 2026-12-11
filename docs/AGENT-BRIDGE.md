@@ -381,7 +381,12 @@ result with `git merge-tree` and checks the protected files. A pick must
 leave them as they were at the destination. A merge may also bring in
 the owner's changes from main up to the job's start. This catches an edit
 that follows a file the owner moved into a hook folder after the job started.
-The bridge checks that a finished merge includes the reviewed tip.
+The bridge checks for local files at the paths Git plans to write, including
+files moved by folder renames. It ignores branch merge options for this
+merge alone and checks that the finished merge includes the reviewed tip.
+After each successful step it compares the entire committed tree with
+the preview or your staged conflict resolution. If they differ, the commit
+may already be on your branch. Inspect it before using `--abort`.
 
 The bridge applies picks one at a time and keeps the remaining IDs in
 the review record. If integration stops for conflicts, resolve and stage

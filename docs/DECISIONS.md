@@ -8524,8 +8524,13 @@ it.
   this checkout until the local operation ends.
   Choose unsigned integration commits over prompting for an owner's key
   in an unattended job. Keep signing and privacy hooks configured for
-  ordinary work. Finish each Git command under the checkout lock before
-  honoring a stop. Record each expected tree before applying it so a
+  ordinary work. Finish each Git command under the checkout lock.
+  Save progress before honoring a stop so the owner can continue or abort.
+  Check local files against the preview's destination paths too, because
+  Git can move new files into a renamed folder. Clear branch merge options
+  for this merge alone because the preview ignores them. Compare each
+  completed tree with the preview or the owner's staged resolution before
+  advancing. Record each expected tree before applying it so a
   hard stop after a commit can be recovered by checking its parents and
   contents. Abort can restore the base on the same branch if the base
   is still an ancestor. Confirm that a merge includes the reviewed tip

@@ -6510,6 +6510,64 @@ class IntegrationTests(BridgeFixture):
         self.assertEqual(self.bridge('integrate', review, '--continue').returncode, 0)
         self.assertTrue((self.worktree / 'self.md').exists())
 
+    def test_renamed_pick_destination(self):
+        _, out, summary = self.agy_write_job('renamed-folder', 'selfcommitprotectedpath',
+                                            STUB_PATH='docs/new.md')
+        self.git(self.worktree, 'mv', 'docs', 'notes')
+        with (self.worktree / '.gitignore').open('a') as rules:
+            rules.write('notes/new.md\n')
+        self.git(self.worktree, 'commit', '-qam', 'Move notes')
+        local = self.worktree / 'notes/new.md'
+        local.write_text('local notes\n')
+        review, _ = self.review_agy_job(out)
+        tip = summary['integration']['tip']
+        first = self.git_out(self.worktree, 'rev-parse', tip + '^').decode().strip()
+        result = self.bridge('integrate', review, '--cherry-pick', first, tip)
+        self.assertEqual(local.read_text(), 'local notes\n')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('local file', result.stderr)
+        self.assertTrue((self.worktree / 'self.md').exists())
+        self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+
+    def test_ignore_branch_strategy(self):
+        _, out, _ = self.agy_write_job('strategy', 'integrationchange')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-qam', 'Edit notes')
+        key = 'branch.claude/thread.mergeOptions'
+        self.git(self.worktree, 'config', key, '-Xours')
+        review, _ = self.review_agy_job(out)
+        result = self.bridge('integrate', review, '--merge')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(b'docs/old.md', self.git_out(self.worktree, 'ls-files', '-u'))
+        self.assertEqual(self.git_out(self.worktree, 'config', key), b'-Xours\n')
+
+    def check_result_mismatch(self, mode):
+        _, out, summary = self.agy_write_job('changed-result')
+        review, _ = self.review_agy_job(out)
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\n'
+                           f'real="{shutil.which("git")}"\n'
+                           'case " $* " in *" merge --no-edit "*|*" cherry-pick "*)\n'
+                           '  "$real" "$@" || exit $?\n'
+                           '  echo unexpected >> self.md\n'
+                           '  exec "$real" commit -qam "Different result";; esac\n'
+                           'exec "$real" "$@"\n')
+        wrapper.chmod(0o755)
+        args = [mode] if mode == '--merge' else [mode, summary['integration']['tip']]
+        result = self.bridge('integrate', review, *args)
+        wrapper.unlink()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('preview', result.stderr)
+        self.assertEqual(len(self.review_refs()), 1)
+        self.assertEqual(self.bridge('integrate', review, '--abort').returncode, 0)
+        self.assertFalse((self.worktree / 'self.md').exists())
+
+    def test_verify_merge_tree(self):
+        self.check_result_mismatch('--merge')
+
+    def test_verify_pick_tree(self):
+        self.check_result_mismatch('--cherry-pick')
+
     def check_merge_options(self, option):
         _, out, summary = self.agy_write_job('merge-options')
         self.git(self.worktree, 'commit', '--allow-empty', '-m', 'Diverge')
