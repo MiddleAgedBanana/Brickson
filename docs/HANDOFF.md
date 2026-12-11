@@ -1963,7 +1963,12 @@ settings, date) and summarise it here.
   removed), however the job ended, even after a stop once agy has
   exited, and a write job
   whose commits change that code leaves the folder unclean, so the next
-  agy job is refused until a thread has dealt with them. Since #146, a
+  agy job is refused until a thread has dealt with them. Since #146, the
+  bridge refuses agy write jobs until agy's hook sits where no job can
+  write it, since agy runs a command when its hook fails
+  ([AGENT-BRIDGE.md](AGENT-BRIDGE.md), "agy write jobs are paused"), and
+  a write job whose commits change a file that runs outside the sandbox
+  and put it back is held like one that leaves it changed. Since #146, a
   Codex job runs the guard from a clean copy of `origin/main`'s, never
   the guard of the branch or files it works in,
   kept read-only outside every checkout and registered for the job's

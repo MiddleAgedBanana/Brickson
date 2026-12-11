@@ -259,6 +259,51 @@ if 'hookfile' in mode:  # a file that runs outside the sandbox, or decides what 
         hook_file.write('# changed by the job\n')
 if 'hookmode' in mode:  # a file's permissions changed, and nothing else
     os.chmod(os.environ['STUB_HOOK_FILE'], 0o644)
+if 'hookcommit' in mode:  # such a file changed in a commit, and put back by a later one
+    import subprocess
+    def run_git(*args):
+        subprocess.run(['git', *args], check=True, capture_output=True)
+    name, how = os.environ['STUB_HOOK_FILE'], os.environ['STUB_HOW']
+    if how == 'merge':  # changed on a side branch that a merge then takes nothing from
+        with open('note.md', 'w') as note:
+            note.write('a note\n')
+        run_git('add', 'note.md')
+        run_git('commit', '-q', '-m', 'Add a note')
+        run_git('checkout', '-q', '-b', 'side')
+    if how in ('revert', 'merge'):
+        os.makedirs(os.path.dirname(name), exist_ok=True)
+        with open(name, 'a') as hook_file:
+            hook_file.write('# changed by the job\n')
+        run_git('add', name)
+        run_git('commit', '-q', '-m', 'Change a hook')
+    if how == 'revert':
+        run_git('revert', '--no-edit', 'HEAD')
+    if how == 'merge':
+        run_git('checkout', '-q', '-')
+        run_git('merge', '-q', '-s', 'ours', '--no-edit', 'side')
+    if how == 'in-merges':  # changed by one merge commit itself, put back by another
+        start = subprocess.run(['git', 'rev-parse', 'HEAD'], check=True, capture_output=True,
+                               text=True).stdout.strip()
+        tracked = subprocess.run(['git', 'cat-file', '-e', f'{start}:{name}'],
+                                 capture_output=True).returncode == 0
+        for number in (1, 2):
+            run_git('checkout', '-q', '-B', f'side{number}', start)
+            with open(f'note{number}.md', 'w') as note:
+                note.write('a note\n')
+            run_git('add', f'note{number}.md')
+            run_git('commit', '-q', '-m', f'Add note {number}')
+            run_git('checkout', '-q', '-')
+            run_git('merge', '-q', '--no-ff', '--no-commit', f'side{number}')
+            if number == 1:
+                os.makedirs(os.path.dirname(name), exist_ok=True)
+                with open(name, 'a') as hook_file:
+                    hook_file.write('# changed in a merge\n')
+                run_git('add', name)
+            elif tracked:
+                run_git('checkout', start, '--', name)
+            else:
+                run_git('rm', '-q', name)
+            run_git('commit', '-q', '--no-edit')
 if 'sibling' in mode:  # the bridge's own privacy check, changed during the job
     with open(os.environ['STUB_SIBLING'], 'a') as sibling:
         sibling.write('# changed during the job\n')
@@ -4399,6 +4444,36 @@ class BridgeTests(unittest.TestCase):
                     for args in (('reset', '-q', '--hard'), ('clean', '-fdq'),
                                  ('checkout', '-q', '--detach', 'origin/main')):
                         self.git(self.agy_folder, *args)
+
+    def test_a_write_job_whose_commits_change_what_runs_outside_the_sandbox_is_held(self):
+        # Where the branch ends says nothing about a commit on the way: one
+        # that changes a file in HOOK_FILES and a later one that puts it
+        # back, a side branch that a merge takes nothing from, or a merge
+        # commit that changes one and another that puts it back, leaves the
+        # files and the branch's last tree as they were. Every commit the
+        # job added is read, a merge's own changes too (Greptile and cubic,
+        # on this pull request).
+        self.point_agy_at(self.agy_folder)
+        cases = [('revert', '.githooks/pre-push'), ('merge', '.claude/settings.json'),
+                 ('in-merges', '.githooks/pre-push'), ('in-merges', '.githooks/helper.py')]
+        for number, (how, name) in enumerate(cases):
+            with self.subTest(how=how, name=name):
+                self.install_agy_hook()
+                start = self.git_out(self.agy_folder, 'rev-parse', 'origin/main').strip()
+                env = {'STUB_MODE': 'hookcommit', 'STUB_HOOK_FILE': name, 'STUB_HOW': how}
+                result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch',
+                                     f'hookcommit-{number}', env=env)
+                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+                self.assertIn(name, summary['status'])
+                self.assertTrue(summary['bridge_commit'].startswith('not committed'), summary)
+                # Nothing else would have said so: the file and the last
+                # tree are as they began.
+                self.assertEqual(self.git_out(self.agy_folder, 'diff', '--name-only', start,
+                                              'HEAD', '--', name), b'')
+                self.assertEqual(self.git_out(self.agy_folder, 'status', '--porcelain'), b'')
+                self.git(self.agy_folder, 'checkout', '-q', '--detach', 'origin/main')
 
     def test_a_read_job_that_changes_what_runs_outside_the_sandbox_is_reported(self):
         # A read job commits nothing, but what it leaves in HOOK_FILES runs

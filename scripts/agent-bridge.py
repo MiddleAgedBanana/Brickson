@@ -3151,20 +3151,32 @@ def hook_snapshot(checkout):
     return found
 
 
-def hook_changes(checkout, before, write):
+def hook_changes(checkout, before, write, start=None):
     """('guard-changed', words) when a job changed files that run outside
     any sandbox on the owner's Mac, or decide what does (HOOK_FILES), or
     None: from hook_snapshot before the job and now, for every kind of
     job, and for a write job, whose checkout starts clean, from what git
     says changed too (a file the job changed back while its commit holds
-    the change). A read job's checkout may hold a thread's own changes,
-    so git is not asked there. The bridge never commits such a change
-    (commit_work checks again, on what it would stage), and leaves what
-    the job left for a thread to read. A Stop (git could not read the
+    the change), and from every commit the job added since start, not only
+    where they end: one can change such a file and a later one put it back,
+    or a merge take nothing from a side branch that changed it (Greptile
+    and cubic, on this pull request; as guard_code reads the guard's own
+    code). A read job's checkout may hold a thread's own changes and
+    commits, so git is not asked there. The bridge never commits such a
+    change (commit_work checks again, on what it would stage), and leaves
+    what the job left for a thread to read. A Stop (git could not read the
     checkout) is the caller's."""
     after = hook_snapshot(checkout)
     named = set(hook_files(name for _line, path, source in changed_files(checkout)
                            for name in (path, source))) if write else set()
+    if write and start and git(checkout, 'rev-parse', '--verify', 'HEAD^{commit}') != start:
+        # --full-history, so a side branch that a merge took nothing from is
+        # still read; -m, so a merge is compared with each of its parents;
+        # --no-renames, so a rename names both its paths.
+        touched = git(checkout, '--literal-pathspecs', 'log', '--full-history', '-m',
+                      '--no-renames', '--name-only', '-z', '--format=', f'{start}..HEAD', '--',
+                      *(prefix.rstrip('/') for prefix in HOOK_FILES), raw=True)
+        named.update(hook_files(os.fsdecode(name.strip(b'\n')) for name in touched.split(b'\0')))
     names = sorted(named | {name for name in set(before) | set(after)
                             if before.get(name) != after.get(name)})
     if not names:
@@ -4147,7 +4159,7 @@ def codex_job(args):
              'read_only': not args.write, **extra, **guard_notes}
     problems += guard_problems
     try:
-        problems.append(hook_changes(checkout, clean['hooks'], args.write))
+        problems.append(hook_changes(checkout, clean['hooks'], args.write, before['head']))
     except Stop as error:
         problems.append(('unreadable', f'the bridge could not read what the job changed '
                                        f'({error})'))
@@ -4593,7 +4605,7 @@ def agy_job(args):
         extra['project'] = None
         problems.append(('unsafe-settings', str(error)))
     try:
-        problems.append(hook_changes(checkout, hooks, args.write))
+        problems.append(hook_changes(checkout, hooks, args.write, before['head']))
     except Stop as error:
         problems.append(('unreadable', f'the bridge could not read what the job changed '
                                        f'({error})'))
