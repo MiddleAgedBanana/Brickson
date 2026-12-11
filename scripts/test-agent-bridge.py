@@ -5277,7 +5277,8 @@ class BridgeTests(unittest.TestCase):
         for case, function, sig, agent, topic, where in cases:
             with self.subTest(case):
                 result = subprocess.run(
-                    [sys.executable, str(self.stop_inside(function)), str(BRIDGE), str(int(sig)),
+                    [sys.executable, str(self.stop_inside(function)),
+                     str(self.script_for((agent, '--write'))), str(int(sig)),
                      agent, '--model', MODELS[agent], '--brief', str(self.brief), '--write',
                      '--branch', topic, *where],
                     capture_output=True, text=True, cwd=str(self.worktree), timeout=120,
@@ -5851,8 +5852,9 @@ class BridgeTests(unittest.TestCase):
                     'esac\n'
                     'exit $code\n')
                 (self.bin / 'git').chmod(0o755)
-                how = ([str(self.stop_inside(stopped_in)), str(BRIDGE), str(int(signal.SIGTERM))]
-                       if stopped_in else [str(BRIDGE)])
+                bridge = str(self.script_for((agent, '--write')))
+                how = ([str(self.stop_inside(stopped_in)), bridge, str(int(signal.SIGTERM))]
+                       if stopped_in else [bridge])
                 result = subprocess.run(
                     [sys.executable, *how, agent, '--model', MODELS[agent], '--brief',
                      str(self.brief), '--write', '--branch', topic],
