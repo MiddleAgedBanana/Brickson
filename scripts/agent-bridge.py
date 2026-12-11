@@ -4913,9 +4913,10 @@ def status(_args):
     show('agy models', lambda: ', '.join(agy_models()))
     show('agy folder', agy_folder)
     show('agy guard hook', agy_guard)
-    show('agy write jobs', lambda: ('paused: refused until agy\'s guard hook sits where no '
-                                    'job can write (docs/AGENT-BRIDGE.md, "agy write jobs are '
-                                    'paused"); read jobs run') if AGY_WRITE_PAUSED else 'run')
+    show('agy write jobs', lambda: (
+        'paused: refused until agy\'s guard hook sits where no job can write '
+        '(docs/AGENT-BRIDGE.md, "agy write jobs are paused"); read jobs run')
+        if AGY_WRITE_PAUSED else 'run')
     show('agy project', agy_project_line)
     say('recent jobs:' + (''.join(f'\n  {line}' for line in recent_jobs()) or ' none'))
     if STOPS:  # noted after the last check: a stopped status never ends as if it had not been
