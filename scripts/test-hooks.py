@@ -31,7 +31,7 @@ SETTINGS = ROOT / '.claude' / 'settings.json'
 PRIVACY_CONFIG = tempfile.TemporaryDirectory()
 PRIVACY_ENVIRONMENT = {'BRICKSON_PRIVATE_WORDS': 'Quillon Vassmere',
                        'XDG_CONFIG_HOME': PRIVACY_CONFIG.name}
-HOOK_TEXT = '#!/bin/sh\nexec python3 scripts/privacy-check.py --pre-push "$1"\n'
+HOOK_TEXT = '#!/bin/sh\nexec python3 scripts/privacy-check.py --pre-push "$1" "$2"\n'
 
 # Git's settings for the person and the machine would change what the guard
 # decides: a global core.hooksPath of .githooks, the setup line a cloud
