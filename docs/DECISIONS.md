@@ -6914,9 +6914,8 @@ public:
    (*Owner's call, 2026-12-11*: keep that narrowing, with these checks
    for what it freed beyond the folder a command runs in, so long as
    they take back no ordinary search; judging all such code, or every
-   word the guard cannot place, would have refused 45 and 41 of the
-   172 commands with such a glob agents had run here, so neither is
-   done); any that sets `HOME`, `XDG_CONFIG_HOME`, `CDPATH` or a
+   word the guard cannot place, would have refused 45 and 41 of a set
+   of 172 real commands with such a glob, so neither is done); any that sets `HOME`, `XDG_CONFIG_HOME`, `CDPATH` or a
    variable git reads (`GIT_DIR` and the like) with `for`, `select`,
    `read`, `mapfile`, `getopts`, `printf -v`, `${NAME:=…}` or a
    `declare -n` reference, whose value it cannot read; a command whose

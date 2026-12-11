@@ -266,8 +266,8 @@ The guard refused three kinds of harmless commands (71b32c1):
   text. Code the guard is not shown (a script's file, a pipe) is not
   judged, as everywhere in the guard, so a script given text that holds
   `.*`, such as `privacy-check.py --text -`, still runs. Three stricter
-  designs were measured on the commands agents have run here and set
-  aside, as each would refuse again commands the narrowing freed:
+  designs were measured on a set of real commands and set aside, as
+  each would refuse again commands the narrowing freed:
   judging all such code (45 of them), every word the guard cannot
   place (41), and any mention of a home or a tilde in code (16).
 
@@ -371,18 +371,14 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   elsewhere first. Each command the guard wrongly refused in the thread
   that found them, run again: all allowed but one, which names `.config`
   in prose and stays refused.
-- **The owner's check on `.*`, on real commands.** Every command that
-  Claude Code and Codex agents have run in Brickson on the owner's Mac
-  and that holds such a glob alone, 172 different ones (the 26 with no
-  folder recorded run as from a checkout), run through the guard on
+- **The owner's check on `.*`, on real commands.** A set of 172 real
+  commands, each holding such a glob alone, run through the guard on
   `main`, this branch before the check and this branch after it:
-  `main` refuses all 172 and refuses every row the check's test
+  `main` refuses all 172, and refuses every row the check's test
   refuses; this branch allows 151 of them before the check and 150
-  after it. The one taken back is an edit of this pull request's
-  description by inline Python whose own text named the words the
-  check looks for, which `main` refuses too. The other 21 stay refused
-  by all three, for rules the check does not touch. The commands stay
-  on the Mac.
+  after it. The one taken back is inline Python whose own text named
+  the words the check looks for, which `main` refuses too. The other
+  21 stay refused by all three, for rules the check does not touch.
 - **Codex's settings.** With no model call and a throwaway Codex folder,
   `codex debug prompt-input` showed a folder that Codex's settings add
   among the places its sandbox may write, gone once the bridge's
