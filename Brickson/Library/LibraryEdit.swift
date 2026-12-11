@@ -130,6 +130,7 @@ nonisolated extension LibraryEdit {
         guard library.hasUniqueIDs else { throw .libraryNeedsRepair }
         var after = library
         var importReport: LibraryImportReport?
+        var importSource: LibrarySnapshot?
         var needsSafetyCopy = false
 
         switch self {
@@ -205,7 +206,7 @@ nonisolated extension LibraryEdit {
                    }) {
                     throw .emergencyCategoryNeedsAPhrase
                 }
-                _ = try LibraryRules.phraseText(phrase.text, in: library.categories[destinationCategory], excluding: id)
+                try LibraryRules.checkPhraseIsAvailable(phrase.text, in: library.categories[destinationCategory], excluding: id)
             }
             after.categories[source.category].phrases.remove(at: source.phrase)
             let phrases = after.categories[destinationCategory].phrases
@@ -223,11 +224,13 @@ nonisolated extension LibraryEdit {
             after.categories[location.category].phrases.remove(at: location.phrase)
 
         case let .merge(incoming):
+            importSource = incoming
             let merged = LibraryImport.merge(incoming, into: library, makeID: makeID)
             after = merged.library
             importReport = merged.report
 
         case let .recover(incoming, baseline):
+            importSource = incoming
             let merged = LibraryImport.recover(
                 incoming,
                 into: library,
@@ -238,6 +241,7 @@ nonisolated extension LibraryEdit {
             importReport = merged.report
 
         case let .replace(incoming):
+            importSource = incoming
             let replaced = LibraryImport.replace(library, with: incoming, makeID: makeID)
             after = replaced.library
             importReport = replaced.report
@@ -247,11 +251,13 @@ nonisolated extension LibraryEdit {
 
         // Validate the complete result, including retained emergency words,
         // once for each import path before a plan can reach the store.
-        if importReport != nil {
+        if let importSource {
             do {
                 _ = try BackupCodec.encode(after)
             } catch BackupEncodeError.phraseTooLong {
-                throw .phraseTooLong
+                throw importSource.hasOverlongPhrase ? .phraseTooLong : .existingPhraseTooLongForRestore
+            } catch BackupEncodeError.categoryNameTooLong {
+                throw importSource.hasOverlongCategoryName ? .categoryNameTooLong : .existingCategoryNameTooLongForRestore
             } catch {
                 throw .restoreExceedsResourceBudget
             }

@@ -308,6 +308,32 @@ struct LibraryEditTests {
         #expect(between.after.location(ofPhrase: F.id(101))?.category == 2)
     }
 
+    /// The stored words may predate today's length limit. Moving preserves
+    /// every byte, while adding a second copy in the same category is refused.
+    @Test func aLegacyLongPhraseMovesWithoutChangingItsWords() throws {
+        var library = library
+        let text = " " + String(repeating: "e\u{301}", count: MessageComposer.maximumLength + 1) + " "
+        library.categories[0].phrases[0].text = text
+        let move = LibraryEdit.movePhrase(F.id(101), category: F.needsID, before: nil)
+        let moved = try makePlan(move, in: library).after
+        let phrase = try #require(moved.categories[2].phrases.last)
+        #expect(phrase.id == F.id(101))
+        #expect(phrase.text.utf8.elementsEqual(text.utf8))
+
+        library.categories[2].phrases.append(.init(id: F.id(302), text: LibraryText.trimmed(text)))
+        #expect(throws: LibraryEditRejection.duplicatePhrase) {
+            try makePlan(move, in: library)
+        }
+    }
+
+    /// The editor never stores the surrounding spaces. They must not make
+    /// an otherwise valid phrase cross the stored length limit.
+    @Test func phraseLengthIsMeasuredAfterTrimming() throws {
+        let text = String(repeating: "a", count: MessageComposer.maximumLength)
+        let plan = try makePlan(.addPhrase(text: " " + text + " ", category: F.basicsID))
+        #expect(plan.after.categories[0].phrases.last?.text == text)
+    }
+
     @Test func aPhraseCannotMoveIntoACategoryThatAlreadySaysIt() {
         var library = library
         library.categories[2].phrases.append(.init(id: F.id(302), text: "hello."))

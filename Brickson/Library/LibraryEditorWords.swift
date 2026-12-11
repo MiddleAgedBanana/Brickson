@@ -17,9 +17,13 @@ nonisolated struct LibraryEditorWords: Equatable, Sendable {
     /// keeps them; empty for a new phrase or category.
     let shown: String
 
-    init(restoring stored: String = "") {
-        composer = MessageComposer(restoring: stored)
+    init(restoring stored: String = "", lengthLimit: MessageComposer.LengthLimit = .trimmedPhrase) {
+        composer = MessageComposer(restoring: stored, lengthLimit: lengthLimit)
         shown = LibraryText.trimmed(composer.text)
+    }
+
+    static func categoryName(restoring stored: String = "") -> Self {
+        Self(restoring: stored, lengthLimit: .trimmedName(maximumScalars: LibraryRules.maximumCategoryNameScalars))
     }
 
     /// Words that differ from what the field first showed, and are not

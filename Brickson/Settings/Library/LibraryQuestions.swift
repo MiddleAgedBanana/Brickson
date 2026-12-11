@@ -491,7 +491,9 @@ private struct LibraryRestoreContent: View {
                 .monospacedDigit()
                 LibraryResultLine(
                     text: result,
-                    alternatives: LibraryRestoreWords.results + [Self.checking, BackupDecodeError.phraseTooLong.message] + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
+                    alternatives: LibraryRestoreWords.results + [Self.checking, BackupDecodeError.phraseTooLong.message, BackupDecodeError.categoryNameTooLong.message]
+                        + [LibraryEditRejection.existingPhraseTooLongForRestore, .existingCategoryNameTooLongForRestore].map(\.message)
+                        + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
                     identifier: "libraryQuestionResult"
                 )
             } else {
@@ -570,7 +572,7 @@ private struct LibraryRestoreContent: View {
 
     private static let oneStepLimits = String(localized: "Brickson saves backups up to 8 MiB. Each phrase can have up to \(MessageComposer.maximumLength) characters and \(MessageComposer.maximumUTF8Bytes / 1024) KiB of text.")
 
-    private static let recoveryExplanation = String(localized: "This file goes beyond those limits. Add up to \(BackupRecovery.maximumPhrasesPerPart) phrases at a time. You can skip a part with a phrase that’s too long. The file stays unchanged.")
+    private static let recoveryExplanation = String(localized: "This file needs to be restored in parts. Add up to \(BackupRecovery.maximumPhrasesPerPart) phrases at a time. You can skip a part that doesn't fit. The file stays unchanged.")
 
     /// Reserve both wordings with the largest numbers in the file, so
     /// paging cannot move Add This Part under a held look.

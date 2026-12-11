@@ -73,6 +73,7 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
         else { throw .damaged }
         let category = categories[location.category]
         let range = category.parts[location.part]
+        guard !category.hasOverlongName else { throw .categoryNameTooLong }
         guard !category.phrases[range].contains(where: \.isOverlong) else {
             throw .phraseTooLong
         }
@@ -262,6 +263,7 @@ nonisolated extension BackupRecovery {
     fileprivate struct CategoryReference: Equatable, Sendable {
         let uuid: ValueReference
         let name: ValueReference
+        let hasOverlongName: Bool
         let symbolName: ValueReference
         let isEmergency: ValueReference
         let phrases: [PhraseReference]
@@ -282,9 +284,10 @@ nonisolated extension BackupRecovery {
         var minimumBytes = 81
         var phraseCount = 0
         var hasOverlongPhrase = false
+        var hasOverlongCategoryName = false
 
         var isWithinInteractiveBudget: Bool {
-            !hasOverlongPhrase && minimumBytes <= BackupCodec.maximumByteCount
+            !hasOverlongPhrase && !hasOverlongCategoryName && minimumBytes <= BackupCodec.maximumByteCount
         }
     }
 
@@ -412,6 +415,7 @@ nonisolated extension BackupRecovery {
             try require(Byte.leftBrace)
             var uuid: ValueReference?
             var name: ValueReference?
+            var hasOverlongName = false
             var symbolName: ValueReference?
             var isEmergency: ValueReference?
             var phrases: [PhraseReference]?
@@ -429,7 +433,10 @@ nonisolated extension BackupRecovery {
                 case "name":
                     guard name == nil else { throw ParseFailure.damaged }
                     let reference = try requiredStringReference()
-                    budget.minimumBytes += try decodedString(reference).utf8.count
+                    let decoded = try decodedString(reference)
+                    budget.minimumBytes += decoded.utf8.count
+                    hasOverlongName = !LibraryRules.categoryNameFits(decoded)
+                    if hasOverlongName { budget.hasOverlongCategoryName = true }
                     name = reference
                 case "symbolName":
                     guard symbolName == nil else { throw ParseFailure.damaged }
@@ -461,6 +468,7 @@ nonisolated extension BackupRecovery {
             return CategoryReference(
                 uuid: uuid,
                 name: name,
+                hasOverlongName: hasOverlongName,
                 symbolName: symbolName,
                 isEmergency: isEmergency,
                 phrases: phrases,

@@ -1635,12 +1635,20 @@ One JSON file, read and written by `BackupCodec`:
   fields only. Required fields must be present once with the right types.
   The header decides whether a newer version needs an update before the
   reader applies the version 1 category and phrase rules.
+- Category names may have up to 256 Unicode scalars. The editor counts
+  the stored name after trimming its edges. The writer, restore reader
+  and planner count the saved bytes as decoded, keeping imported names
+  unchanged. This bounds the text the restore planner may send for
+  main-thread font measurement. A family can rename a longer existing
+  name before exporting it.
 - Each phrase follows the editor's 2,000-character limit. Joined emoji
   and accented letters each count as one character. A 64 KiB UTF-8
   ceiling also bounds a single character made of many combining marks.
   Typing, the editor, export, ordinary restore and recovery use both checks.
-  Stored words are never trimmed to fit. Export explains when an older
-  phrase needs editing.
+  The editor measures the phrase after trimming its edges. Moves keep
+  existing words byte for byte, including legacy phrases over the limit.
+  If an existing phrase prevents Add or export, the reason directs the
+  family to shorten it in the Library.
 - Before allocating a full snapshot, the index counts at least 81 bytes
   for the envelope, 167 per category and 102 per phrase, plus decoded
   UTF-8 text. These lower bounds come from the version 1 writer. For a file
@@ -1659,8 +1667,14 @@ One JSON file, read and written by `BackupCodec`:
 - Every Add, recovery Add and Replace checks the complete resulting
   library before saving, including any retained Emergency phrases.
   This also keeps a sequence of imports within the export limit.
-- Home shows every permitted message in full in its scrolling area. It
-  lays out long messages in passages of up to 128 whole characters.
+- Home shows ordinary messages as one flowing paragraph at every permitted
+  length. It measures only the font sizes needed to choose a fit, and
+  reuses widths for repeated words. An unbroken word with more than
+  1,024 regional-indicator scalars or 3,072 zero-width joiners uses
+  passages of up to 128 whole characters, all at the same fallback size.
+  The Mac simulator measurements behind those cutoffs are in the PR log.
+  The pathological case of one very large grapheme is recorded under
+  Known gaps in docs/HANDOFF.md.
   For older text beyond either limit, the tile and spoken-message preview
   end at the last whole character that fits, followed by an ellipsis.
   Accessibility labels retain the whole text through 64 KiB and use the

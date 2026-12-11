@@ -50,7 +50,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Editing the library": Rules in LibraryRules and LibraryEdit.plan; names trimmed, distinct, never a Home control's.
 - "Importing a backup": Only through the system file picker in the family area; words kept byte for byte; Add only adds.
 - "Replacing the library": Runs only when it removes none of the person's own words; no safety-copy exception.
-- "Backup file format": Every v1 export up to 8 MiB opens in one step. Accept a UTF-8 mark and skip extra fields at every level.
+- "Backup file format": Every v1 export up to 8 MiB opens in one step. Share a 256-scalar name limit. Accept a UTF-8 mark and skip extra fields.
 - "An unreadable library is reported, never replaced": Chose leaving the file untouched and speaking starter phrases over replacing it.
 - "The Library in Settings": Editing and backups live in Settings, Family Setup, never on Home.
 - "The Library's question screens": Each delete, move or replace asks on its own screen, Keep where the asking row was.

@@ -22,6 +22,37 @@ struct BackupFileTests {
         #expect(name.hasSuffix(" 2026-11-04.json"))
     }
 
+    /// A name admitted by the editor and exporter must restore in one
+    /// step. Check the inclusive scalar boundary and its first refusal.
+    @Test func anExportWithACategoryNameAtTheLimitReplacesTheStarter() async throws {
+        let starter = try StarterLibrary.bundled()
+        let category = try #require(starter.categories.first { !$0.isEmergency })
+        let atLimit = String(repeating: "A ", count: LibraryRules.maximumCategoryNameScalars / 2 - 1) + "AB"
+        #expect(atLimit.unicodeScalars.count == 256)
+
+        let rename = LibraryEdit.renameCategory(category.id, name: " " + atLimit + " ")
+        let source = try rename.plan(in: starter).after
+        let file = BackupFile(library: source, madeOn: Date(timeIntervalSince1970: 0))
+        let decoded = try BackupCodec.decode(BackupFile.bytes(of: file))
+        let choices = await RestoreChoices.prepare(backup: decoded, library: starter, starter: starter, restBoard: nil)
+        #expect(try await choices.plan(for: .replace).get().after == source)
+
+        let beyond = LibraryEdit.renameCategory(category.id, name: atLimit + "C")
+        #expect(throws: LibraryEditRejection.categoryNameTooLong) { try beyond.plan(in: starter) }
+        var legacy = source
+        let index = try #require(legacy.categoryIndex(of: category.id))
+        legacy.categories[index].name = atLimit + "C"
+        #expect(throws: BackupEncodeError.categoryNameTooLong) { try BackupCodec.encode(legacy) }
+        let bytes = try BackupCodecTests.uncheckedData(legacy)
+        guard case .recovery(let backup) = try BackupCodec.contents(bytes) else {
+            Issue.record("Expected recovery for the category name beyond the export limit")
+            return
+        }
+        let recovery = await RecoveryRestore.prepare(id: F.id(990), backup: backup, baseline: starter)
+        #expect(await RestoreChoices.planRecoveryPart(index, from: recovery, library: starter, restBoard: nil) == .failure(.categoryNameTooLong))
+        #expect(backup.originalData == bytes)
+    }
+
     /// A family changes the starter categories and fills one with its own
     /// words. Add cannot fit a fifth everyday category. Replace must still
     /// be available on a new phone, even at the exact v1 byte boundary.
@@ -31,7 +62,7 @@ struct BackupFileTests {
         var source = starter
         let index = try #require(source.categories.firstIndex { !$0.isEmergency })
         source.categories[index].id = F.id(9_999)
-        source.categories[index].name = count == 600 ? "Family" : String(repeating: "A ", count: 999) + "AB"
+        source.categories[index].name = "Family"
         source.categories[index].phrases = (0..<count).map {
             .init(id: F.id(10_000 + $0), text: "Phrase \($0)")
         }
@@ -327,6 +358,18 @@ struct RestoreChoicesTests {
         var editor = MessageComposer()
         #expect(editor.apply(.propose(text)).reachedLimit)
         #expect(editor.text.isEmpty)
+    }
+
+    /// Make clear the long words are already in the library and explain
+    /// how to unblock Add. The incoming backup has only short phrases.
+    @Test func addExplainsHowToFixAnExistingOverlongPhrase() throws {
+        var library = F.library
+        library.categories[0].phrases[0].text = String(repeating: "x", count: MessageComposer.maximumLength + 1)
+        let choices = RestoreChoices(backup: F.library, library: library, starter: nil, restBoard: nil)
+        #expect(choices.add == .refused(.rejected(.existingPhraseTooLongForRestore)))
+        let message = try #require(choices.add.refusal?.message)
+        #expect(message.contains("already in your library"))
+        #expect(message.contains("Shorten"))
     }
 
     /// Every refusal has words of its own. Fails if one is empty or two

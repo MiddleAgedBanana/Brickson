@@ -1,3 +1,4 @@
+import SwiftUI
 import Testing
 @testable import Brickson
 
@@ -35,18 +36,61 @@ struct HomePhraseLabelTests {
         #expect(HomePhraseLabel.accessibleText(text, visible: visible) == visible)
     }
 
+    /// Ordinary sentences must flow through one text layout, even at the
+    /// typing limit. Fails if an artificial passage boundary breaks a line.
+    @Test func ordinaryWordsFlowAsOneParagraphAtTheTypingLimit() {
+        let words = "I will keep the appointment and call my sister this afternoon. "
+        let text = String(String(repeating: words, count: 40).prefix(MessageComposer.maximumLength))
+        #expect(text.count == MessageComposer.maximumLength)
+        #expect(HomePhraseLabel.passages(in: text) == [text])
+    }
+
+    @Test func wordsAroundEmojiKeepOneFlowingParagraph() {
+        let text = String(repeating: "I'll be there soon. 👩‍👩‍👧‍👦 🇨🇦 ", count: 74)
+        #expect(HomePhraseLabel.passages(in: text) == [text])
+        let smiles = String(repeating: "😀", count: MessageComposer.maximumLength)
+        #expect(HomePhraseLabel.passages(in: smiles) == [smiles])
+    }
+
     /// Fails if deferred layout drops any text, splits an emoji or cuts a
     /// word even though a space permits breaking between words instead.
     @Test func scrollingPassagesRetainTheWholeMessage() {
-        let words = String(repeating: "in a little while ", count: 111) + "ok"
-        let emoji = String(repeating: "👩‍👩‍👧‍👦", count: MessageComposer.maximumLength)
-        for text in [words, emoji, String(repeating: "x", count: MessageComposer.maximumLength)] {
+        for emoji in ["👩‍👩‍👧‍👦", "🇨🇦"] {
+            let text = "I am here. " + String(repeating: emoji, count: 1_500) + " See you soon."
             let passages = HomePhraseLabel.passages(in: text)
             #expect(passages.count > 1)
             #expect(passages.allSatisfy { !$0.isEmpty && $0.count <= 128 })
             #expect(passages.joined().utf8.elementsEqual(text.utf8))
             #expect(passages.flatMap { Array($0) } == Array(text))
+            #expect(passages.first == "I am here. ")
         }
-        #expect(HomePhraseLabel.passages(in: words).dropLast().allSatisfy { $0.last == " " })
+    }
+
+    /// Message fitting keeps the same type-size choices and exact line
+    /// measurement as the former eager scan, even for repeated words.
+    @Test func lazyMessageFitMatchesTheEagerFit() {
+        for text in ["", "I will call my sister. I will call again.", "سأعود قريباً. سأعود قريباً.",
+                     "A 👩‍👩‍👧‍👦 🇨🇦 phrase", String(repeating: "x", count: 100)] {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                for width: CGFloat in [0, 120, 300] {
+                    let font = LabelFont.message
+                    let steps = LabelFont.steps(downFrom: size)
+                    let smallest = steps.last ?? size
+                    let step = font.choices(for: text, systemImage: nil, steps: steps, width: width).first?.step
+                    let expected: MessageFit
+                    if let step, font.widestWord(text, at: steps[step]) <= width - WordFit.widthSlack {
+                        let scale = min(1, font.pointSize(at: smallest) / font.pointSize(at: size))
+                        expected = MessageFit(
+                            lines: font.lines(text, width: width, at: steps[step]),
+                            smallestScale: scale,
+                            cap: size
+                        )
+                    } else {
+                        expected = MessageFit(lines: nil, smallestScale: 1, cap: smallest)
+                    }
+                    #expect(font.messageFit(for: text, at: size, width: width) == expected)
+                }
+            }
+        }
     }
 }

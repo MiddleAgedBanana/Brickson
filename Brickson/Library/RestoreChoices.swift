@@ -47,7 +47,7 @@ struct RestoreChoices {
             case .nameTooWide(let word):
                 String(localized: "A category in this backup has “\(word)” in its name, which is too wide for Home's category buttons.")
             case .categoryNameTooLong:
-                String(localized: "A category in this backup has a name too long for Home's category buttons. The backup file was not changed.")
+                BackupDecodeError.categoryNameTooLong.message
             case .symbolNameTooLong:
                 String(localized: "A category in this backup has a picture name too long to use safely. The backup file was not changed.")
             case .nothingToAdd:
@@ -281,6 +281,8 @@ struct RestoreChoices {
         let incoming: LibrarySnapshot
         do {
             incoming = try recovery.backup.part(at: part, matching: recovery.identities).snapshot
+        } catch BackupDecodeError.categoryNameTooLong {
+            return .failure(.categoryNameTooLong)
         } catch BackupDecodeError.phraseTooLong {
             return .failure(.phraseTooLong)
         } catch {
@@ -324,9 +326,7 @@ struct RestoreChoices {
     /// attacker-sized value can reach main-actor hashing or font lookup.
     nonisolated private static func metadataRefusal(in backup: LibrarySnapshot) -> Refusal? {
         if backup.hasOverlongPhrase { return .rejected(.phraseTooLong) }
-        if backup.categories.contains(where: {
-            !MessageComposer.fits($0.name)
-        }) {
+        if backup.hasOverlongCategoryName {
             return .categoryNameTooLong
         }
         if backup.categories.contains(where: {
@@ -346,11 +346,11 @@ struct RestoreChoices {
     ) -> Result<LibraryPlan, Refusal> {
         guard case .success(let plan) = result else { return result }
         let names = Set(library.categories.compactMap { category in
-            MessageComposer.fits(category.name) ? category.name : nil
+            LibraryRules.categoryNameFits(category.name) ? category.name : nil
         })
         let newNames = plan.after.categories.compactMap { category -> String? in
             guard !category.isEmergency,
-                  MessageComposer.fits(category.name),
+                  LibraryRules.categoryNameFits(category.name),
                   !names.contains(category.name)
             else { return nil }
             return category.name

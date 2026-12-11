@@ -151,8 +151,12 @@ and restores one from the file picker, adding to the library or
 replacing it where that removes nothing the person wrote. Every v1 export
 up to 8 MiB opens in one step, including Replace on an untouched starter
 library. Only files outside the writer's limits need part-by-part recovery.
-An overlong phrase stays in the original file in its own refused part.
-Home shows the full scrollable message up to 2,000 whole characters and
+Category names have a shared 256-scalar limit. An overlong phrase stays
+in the original file in its own refused part. A move keeps the words of
+an existing overlong phrase unchanged. If that phrase blocks Add or
+export, the app asks the family to shorten it in the Library.
+Home shows an ordinary scrollable message as one flowing paragraph up to
+2,000 whole characters and
 64 KiB of UTF-8, the same limits used for editing and restoring phrases.
 Only older values beyond either limit get an ellipsis on the tile and
 spoken-message preview. Speech and Again keep the full words. Restore availability and the activated
@@ -473,6 +477,53 @@ Xcode 27.1 (27A9275); PR #20 landed in `d79d836`.
 
 Each names who closes it: *(owner)*, the thread working on it, or the
 release in docs/ROADMAP.md when no thread has it yet.
+
+- **Main-thread cost of maximum-size one-step restores** *(follow-up PR)*.
+  On an M4 Pro Mac, an optimized build on an iPhone 17e simulator ran
+  the exact 8,388,608-byte fixtures against the bundled starter. The
+  harness drove the real Replace plan and disk-backed SwiftData writer,
+  and mounted the actual Home and Settings category views with the largest
+  category selected. All intervals below start on the main thread.
+
+  | Phrases in export | Apply including save | Home first layout | Settings category first layout |
+  | ---: | --- | --- | --- |
+  | 4,024, added phrases of 1,999–2,000 characters | 2,338 ms, including 203 ms in `ModelContext.save` | 28,196–31,523 ms across two runs. Display callback at 35,239 ms on the repeat. | Over 94,220 ms without completing, then stopped |
+  | 81,427, added phrases of 1–2 characters | Over 177,280 ms in apply, then stopped before `ModelContext.save` | Aborted before first frame, detected at 11.05 s | Aborted before first frame, detected at 10.67 s |
+
+  The 81,427-phrase drawing runs used a disposable copy of the SQLite
+  store populated from the exact export because the normal save did not
+  finish. A readback compared all fields, order, IDs and words to the JSON,
+  and SwiftData fetched the full snapshot. Both aborts
+  were on the main thread in SwiftUI AttributeGraph. The 4,024-phrase
+  Settings run was still in SwiftUI layout when stopped. The category
+  times exclude Library refresh, which separately took 436 ms and
+  2,273 ms respectively. These observations exceed the
+  [250 ms main run loop hang threshold](https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app).
+  These are optimized simulator measurements under concurrent Mac load,
+  at default text size in light appearance and a 390 × 844 point window.
+  A 634-phrase sample with short phrases took 414 ms for Home layout and
+  825 ms for category layout. With long phrases it took 5.30 s and 26.52 s.
+  Even 24 long phrases plus the starter took 955 ms for category layout.
+
+  **Proposed shared limit.** In a follow-up, make both views lay out
+  visible rows only, avoid measuring all the hidden deletion sentences,
+  and move database preparation off the main actor. Benchmark a single
+  whole-library budget starting at 131,072. Count each phrase as 64 plus
+  four times its decoded UTF-8 byte count. This accounts for both the
+  fixed cost of rows and text size and fits 600 short phrases plus the
+  starter. Enforce the same budget for the editor, exporter and final
+  restore snapshot so every new export remains restorable. The proposed
+  number is a calibration point. Confirm it on supported hardware and
+  provide a path for existing larger libraries before enforcement. This
+  push adds no whole-library limit.
+
+- **A single exceptionally large grapheme on Home** *(follow-up PR)*.
+  A synthetic 65,535-byte character made of a letter and combining marks
+  did not finish a SwiftUI sizing probe in 75 seconds. Splitting that
+  character would change what the person wrote. The final push keeps
+  whole characters and uses deferred layout only for splittable runs.
+  Measure a shared shaping budget for a single character separately from
+  the library size proposal.
 
 - Home's larger sizes (2026-10-30) have not been tried by a person on
   a device: the switch and head floors are proposals, and no phone holds

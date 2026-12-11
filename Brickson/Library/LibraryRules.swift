@@ -150,6 +150,13 @@ nonisolated enum LibraryRules {
         }
     }
 
+    /// Bounds the amount of text a category can give to Home's font checks.
+    static let maximumCategoryNameScalars = 256
+
+    static func categoryNameFits(_ name: String) -> Bool {
+        name.unicodeScalars.prefix(maximumCategoryNameScalars + 1).count <= maximumCategoryNameScalars
+    }
+
     /// The name to store for a category, or why it cannot be used.
     /// `excluding` is the category being renamed, which may keep its own name.
     static func categoryName(
@@ -159,6 +166,7 @@ nonisolated enum LibraryRules {
         excluding id: UUID?
     ) throws(LibraryEditRejection) -> String {
         let name = LibraryText.trimmed(proposed)
+        guard categoryNameFits(name) else { throw .categoryNameTooLong }
         guard !LibraryText.isBlank(name) else { throw .emptyName }
         let key = LibraryText.nameKey(name)
         // The emergency category has no button of its own: the Emergency
@@ -181,15 +189,25 @@ nonisolated enum LibraryRules {
         in category: LibrarySnapshot.Category,
         excluding id: UUID?
     ) throws(LibraryEditRejection) -> String {
-        guard MessageComposer.fits(proposed) else { throw .phraseTooLong }
         let text = LibraryText.trimmed(proposed)
+        guard MessageComposer.fits(text) else { throw .phraseTooLong }
+        try checkPhraseIsAvailable(text, in: category, excluding: id)
+        return text
+    }
+
+    /// Moving a stored phrase preserves its bytes and uses the same blank
+    /// and duplicate checks as editing, even for older over-limit words.
+    static func checkPhraseIsAvailable(
+        _ text: String,
+        in category: LibrarySnapshot.Category,
+        excluding id: UUID?
+    ) throws(LibraryEditRejection) {
         guard !LibraryText.isBlank(text) else { throw .emptyText }
         let key = LibraryText.phraseKey(text)
         let taken = category.phrases.contains { other in
             other.id != id && LibraryText.phraseKey(other.text) == key
         }
         guard !taken else { throw .duplicatePhrase }
-        return text
     }
 
     static func symbol(_ symbolName: String) throws(LibraryEditRejection) -> String {
@@ -202,8 +220,11 @@ nonisolated enum LibraryRules {
 /// the family can read, which stays on screen until they act.
 nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
     case emptyName
+    case categoryNameTooLong
     case emptyText
     case phraseTooLong
+    case existingPhraseTooLongForRestore
+    case existingCategoryNameTooLongForRestore
     case duplicateCategoryName
     case duplicatePhrase
     case reservedCategoryName
@@ -253,8 +274,14 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
         switch self {
         case .emptyName:
             String(localized: "Type a name for this category.")
+        case .categoryNameTooLong:
+            String(localized: "That's as long as a name can be.")
         case .phraseTooLong:
             String(localized: "That's as long as a phrase can be.")
+        case .existingPhraseTooLongForRestore:
+            String(localized: "A phrase already in your library is too long for a backup. Shorten it in the Library, then try again.")
+        case .existingCategoryNameTooLongForRestore:
+            String(localized: "A category name already in your library is too long for a backup. Shorten it in the Library, then try again.")
         case .emptyText:
             String(localized: "Type the words for this phrase.")
         case .duplicateCategoryName:

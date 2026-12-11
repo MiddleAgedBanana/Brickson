@@ -64,7 +64,10 @@ nonisolated struct MessageComposer: Equatable, Sendable {
         /// break was taken out, an edit was refused, or the draft changed
         /// some other way. The field must be given `text` again.
         var fieldNeedsUpdate = false
-        /// An edit was refused because the draft would pass `maximumLength`.
+        /// An edit was refused for exceeding the UTF-8 byte limit
+        /// (`maximumUTF8Bytes`) or its count limit. Messages and phrases
+        /// count characters (`maximumLength`), and category names count
+        /// Unicode scalars.
         var reachedLimit = false
         /// The words to hand to the speech engine, when Speak or Return
         /// asked for them and there was something to say.
@@ -88,6 +91,30 @@ nonisolated struct MessageComposer: Equatable, Sendable {
         text.utf8.count <= maximumUTF8Bytes && text.count <= maximumLength
     }
 
+    enum LengthLimit: Equatable, Sendable {
+        case message
+        case trimmedPhrase
+        case trimmedName(maximumScalars: Int)
+
+        fileprivate func words(in text: String) -> String {
+            self == .message ? text : text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        fileprivate var maximumCount: Int {
+            if case .trimmedName(let maximumScalars) = self {
+                return maximumScalars
+            }
+            return MessageComposer.maximumLength
+        }
+
+        fileprivate func count(_ text: String) -> Int {
+            if case .trimmedName = self { return text.unicodeScalars.count }
+            return text.count
+        }
+    }
+
+    private let lengthLimit: LengthLimit
+
     /// The draft. It never contains a line break.
     private(set) var text: String
     /// The words Clear last removed, kept in memory only.
@@ -98,7 +125,12 @@ nonisolated struct MessageComposer: Equatable, Sendable {
     /// (only an older or damaged file could hold one) become spaces, and a
     /// draft longer than `maximumLength` is kept whole: nothing may delete a
     /// person's own words (invariant 7).
-    init(restoring saved: String = "", afterSpeaking: AfterSpeaking = .keepsDraft) {
+    init(
+        restoring saved: String = "",
+        afterSpeaking: AfterSpeaking = .keepsDraft,
+        lengthLimit: LengthLimit = .message
+    ) {
+        self.lengthLimit = lengthLimit
         text = Self.replacingLineBreaks(in: saved)
         self.afterSpeaking = afterSpeaking
     }
@@ -228,17 +260,24 @@ nonisolated struct MessageComposer: Equatable, Sendable {
         text = ""
     }
 
-    /// Takes `candidate` as the new draft unless it would pass the length
-    /// limit. A draft already past the limit (restored from an older
-    /// version) can still get shorter.
+    /// Takes the new draft unless it would grow past its count or UTF-8
+    /// byte limit. An older draft can still get shorter.
     private mutating func replaceDraft(with candidate: String) -> Outcome {
         var outcome = Outcome()
-        if (candidate.utf8.count > Self.maximumUTF8Bytes && candidate.utf8.count > text.utf8.count)
-            || (candidate.count > Self.maximumLength && candidate.count > text.count) {
-            outcome.reachedLimit = true
-        } else {
-            text = candidate
+        let words = lengthLimit.words(in: candidate)
+        let length = lengthLimit.count(words)
+        let bytes = words.utf8.count
+        if length > lengthLimit.maximumCount || bytes > Self.maximumUTF8Bytes {
+            let previous = lengthLimit.words(in: text)
+            if (length > lengthLimit.maximumCount && length > lengthLimit.count(previous))
+                || (bytes > Self.maximumUTF8Bytes && bytes > previous.utf8.count) {
+                outcome.reachedLimit = true
+                return outcome
+            }
         }
+        // Excess whitespace an editor would discard on Save should not
+        // make the field lay out a paste larger than the draft byte limit.
+        text = candidate.utf8.count > Self.maximumUTF8Bytes ? words : candidate
         return outcome
     }
 

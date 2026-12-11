@@ -41,6 +41,7 @@ nonisolated enum BackupCodec {
     static let maximumByteCount = 8 * 1024 * 1024
 
     static func encode(_ library: LibrarySnapshot) throws -> Data {
+        guard !library.hasOverlongCategoryName else { throw BackupEncodeError.categoryNameTooLong }
         guard !library.hasOverlongPhrase else { throw BackupEncodeError.phraseTooLong }
         let document = Document(
             format: format,
@@ -132,6 +133,10 @@ nonisolated enum BackupCodec {
 }
 
 nonisolated extension LibrarySnapshot {
+    var hasOverlongCategoryName: Bool {
+        categories.contains { !LibraryRules.categoryNameFits($0.name) }
+    }
+
     var hasOverlongPhrase: Bool {
         categories.contains { category in
             category.phrases.contains { !MessageComposer.fits($0.text) }
@@ -145,6 +150,7 @@ nonisolated enum BackupDecodeError: Error, Equatable, Sendable {
     /// A valid v1 backup that must use the bounded recovery path instead of
     /// becoming one full snapshot. `contents(_:)` returns that path directly.
     case recoveryRequired
+    case categoryNameTooLong
     case phraseTooLong
     /// Not JSON at all, or cut short.
     case unreadable
@@ -160,6 +166,8 @@ nonisolated enum BackupDecodeError: Error, Equatable, Sendable {
         switch self {
         case .tooLarge:
             String(localized: "This file is too large to be a phrase backup. Nothing was changed.")
+        case .categoryNameTooLong:
+            String(localized: "A category in this backup has a name too long for Home's category buttons. The backup file was not changed.")
         case .phraseTooLong:
             String(localized: "A phrase in this part is too long. This part wasn’t added. The backup file is unchanged.")
         case .recoveryRequired:
@@ -180,10 +188,13 @@ nonisolated enum BackupDecodeError: Error, Equatable, Sendable {
 nonisolated enum BackupEncodeError: Error, Equatable, Sendable {
     /// The library is larger than the original encoded backup budget.
     case tooLarge
+    case categoryNameTooLong
     case phraseTooLong
 
     var message: String {
         switch self {
+        case .categoryNameTooLong:
+            String(localized: "A category name is too long for a backup. Shorten it in the Library before exporting.")
         case .phraseTooLong:
             String(localized: "A phrase is too long for a backup. Shorten it in the Library before exporting.")
         case .tooLarge:

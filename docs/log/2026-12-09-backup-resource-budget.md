@@ -17,9 +17,11 @@ limits keeps its original bytes. Recovery isolates and refuses an overlong
 phrase, leaving neighbouring parts available. Valid extra fields are
 ignored at every level and an optional leading UTF-8 mark is accepted.
 
-Home lays out the scrolling message in whole-character passages. Only
-older text beyond those limits gets an ellipsis on tiles and spoken-message
-previews. Speech and Again retain the complete words.
+Home lays out ordinary messages in one scrolling Text, including a
+2,000-character paragraph. Only exceptionally long unbroken flag or
+joiner runs use deferred passages, with one type size across them.
+Older text beyond the editor limits gets an ellipsis on tiles and
+spoken-message previews. Speech and Again retain the complete words.
 
 `LibraryImport.merge` indexes the first matching emergency,
 identity-and-name and byte-exact name instead of searching the growing
@@ -41,10 +43,18 @@ places Add under Restore and must detect a data-changing chain.
   accessibility labels, corrects version and scalar refusals, invalidates
   pending reads on navigation and checks the entire reopened snapshot.
 - `1a3bc62` indexes baseline identities once per recovery session off the main thread.
-- The commit that adds this line restores one-step Replace at the export
-  boundary and adds the shared phrase rules, Home layout and recovery tests.
+- `a383a59` restores one-step Replace at the export boundary and adds the
+  shared phrase rules, Home layout and recovery tests.
+- The commit that adds this line keeps ordinary messages flowing, unifies
+  the category-name limit and makes legacy long phrases movable.
 
 ## Verified
+
+The disputed `aMergeWhoseResultCannotBeReexportedIsRefusedWhole` test
+passed unchanged on a clean `a383a59` checkout. Its first export fits.
+Adding the incoming phrases crosses the boundary and the plan refuses the
+merge. The proposed lower phrase count would leave enough spare room for
+the merge, so the fixture stays as written.
 
 On December 11 the original branch returned `.recoveryRequired` for a
 600-phrase family category and an exact 8 MiB library. The new tests use
@@ -105,6 +115,35 @@ The final pre-push iPhone 18 Pro simulator run passed 1,144 tests in
 95 suites with 178 known issues. All 952 Python tests passed. The String
 Catalog matched the strings extracted from the final unit build.
 
+### Final push message layout measurements
+
+The 2,000-character paragraph test failed on `a383a59` and passed after
+restoring the single Text path. A second test compares width, line breaks
+and chosen type size against the old fit with several scripts and widths.
+
+On the M4 Pro with an iPhone 17 simulator, a 300-point SwiftUI Text and
+the production font fitter took a warm median of 2 ms at default text
+and 7 ms at the largest text for 2,000 English characters. Arabic prose
+took 14 ms and 19 ms, down from 457 ms and 1,470 ms with the eager fitter.
+Spaced flags took 9 ms and 12 ms. Spaced family emoji took 5 ms and 16 ms.
+
+At the largest size, a single Text with 512 unbroken flags took 129 ms
+median and 768 took 316 ms. A run of 1,024 family emoji took 130 ms and a
+run of 2,000 took 425 ms. The cutoffs keep these slower runs in passages
+of up to 128 whole characters, with one fallback size throughout. First
+viewport draws for the 2,000-character unbroken flag and family cases
+took at most 89 ms on four trials each. One cold draw of a shorter
+flag fixture was 299 ms while the host was busy with other builds.
+These were layout probes on a simulator. See Known gaps in
+docs/HANDOFF.md for the exceptional single-grapheme case and the
+large-restore measurements.
+
+The final pre-push unit run passed 1,154 tests with 178 known issues
+on the iPhone 18 Pro simulator. The three affected UI tests passed on
+each of iPhone 17e and 11-inch iPad Pro, covering phrase editing, recovery
+and typed-message persistence. Recovery used the largest text size in
+dark appearance on iPad.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -127,4 +166,6 @@ outstanding. See PR #144 for results on the final commit.
 
 ## Follow-ups
 
-See the real-device checks in docs/HANDOFF.md.
+See Known gaps in docs/HANDOFF.md for the large-library measurements and
+shared budget proposal. See the real-device checks in the same document
+for what still needs hardware.

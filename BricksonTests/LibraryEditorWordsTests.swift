@@ -40,6 +40,41 @@ struct LibraryEditorWordsTests {
         #expect(!words.canSave)
     }
 
+    /// The phrase field accepts its full limit with spaces to be trimmed
+    /// on Save. Home's typed-message limit still counts the whole field.
+    @Test func onlyThePhraseEditorIgnoresSurroundingSpacesAtTheLimit() {
+        let text = String(repeating: "a", count: MessageComposer.maximumLength)
+        var words = LibraryEditorWords()
+        #expect(!words.composer.apply(.propose(" " + text + " ")).reachedLimit)
+        #expect(words.canSave)
+        #expect(words.composer.text == " " + text + " ")
+        #expect(words.composer.apply(.propose(text + "x")).reachedLimit)
+
+        var draft = MessageComposer()
+        #expect(draft.apply(.propose(text + " ")).reachedLimit)
+    }
+
+    /// Joined scalars count toward the font-measurement limit. Whitespace
+    /// the editor will trim does not reduce the usable name length.
+    @Test func categoryEditorCountsScalarsOfTheStoredName() {
+        let atLimit = String(repeating: "e\u{301}", count: LibraryRules.maximumCategoryNameScalars / 2)
+        var words = LibraryEditorWords.categoryName()
+        #expect(!words.composer.apply(.propose(" " + atLimit + " ")).reachedLimit)
+        #expect(words.canSave)
+        #expect(words.composer.apply(.propose(atLimit + "x")).reachedLimit)
+    }
+
+    /// A paste with a large amount of surrounding whitespace can save the
+    /// words, and the field only has to lay out the part that will be saved.
+    @Test func excessWhitespaceDoesNotFillTheEditorField() {
+        let text = "Tea"
+        var words = LibraryEditorWords()
+        let edit = words.composer.apply(.propose(text + String(repeating: " ", count: MessageComposer.maximumUTF8Bytes)))
+        #expect(!edit.reachedLimit)
+        #expect(edit.fieldNeedsUpdate)
+        #expect(words.composer.text == text)
+    }
+
     /// Fails if a new phrase or category can be saved blank, or cannot be
     /// saved once words are typed.
     @Test func aNewEditorSavesOnlyWords() {

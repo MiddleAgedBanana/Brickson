@@ -46,10 +46,19 @@
     "A category in this backup has “%@” in its name, which is too wide for Home's category buttons." : {
 
     },
+    "A category name already in your library is too long for a backup. Shorten it in the Library, then try again." : {
+
+    },
+    "A category name is too long for a backup. Shorten it in the Library before exporting." : {
+
+    },
     "A category with fewer than four phrases can't be chosen until it has four." : {
 
     },
     "A partner can point to phrases on the screen for the person to choose with a look, a blink or a nod, then tap the one chosen." : {
+
+    },
+    "A phrase already in your library is too long for a backup. Shorten it in the Library, then try again." : {
 
     },
     "A phrase in this part is too long. This part wasn’t added. The backup file is unchanged." : {
@@ -1040,13 +1049,13 @@
     "This file couldn't be read. It may be damaged or not a phrase backup. Nothing was changed." : {
 
     },
-    "This file goes beyond those limits. Add up to %lld phrases at a time. You can skip a part with a phrase that’s too long. The file stays unchanged." : {
-
-    },
     "This file is too large to be a phrase backup. Nothing was changed." : {
 
     },
     "This file isn't a phrase backup. Nothing was changed." : {
+
+    },
+    "This file needs to be restored in parts. Add up to %lld phrases at a time. You can skip a part that doesn't fit. The file stays unchanged." : {
 
     },
     "This iPhone or iPad can't use Personal Voice. %@ speaks with the voice chosen below." : {

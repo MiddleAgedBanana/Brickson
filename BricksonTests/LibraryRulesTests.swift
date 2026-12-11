@@ -37,8 +37,11 @@ struct LibraryRulesTests {
     @Test func everyLibraryEditRejectionCaseHasANonEmptyUserFacingMessage() {
         let cases: [LibraryEditRejection] = [
             .emptyName,
+            .categoryNameTooLong,
             .emptyText,
             .phraseTooLong,
+            .existingPhraseTooLongForRestore,
+            .existingCategoryNameTooLongForRestore,
             .duplicateCategoryName,
             .duplicatePhrase,
             .reservedCategoryName,

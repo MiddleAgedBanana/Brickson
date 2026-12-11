@@ -205,7 +205,7 @@ private struct LibraryNameEditorContent: View {
     @Environment(SetupStore.self) private var setup
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
-    @State private var words = LibraryEditorWords()
+    @State private var words = LibraryEditorWords.categoryName()
     @State private var text = ""
     @State private var result: String?
     @State private var hasLoaded = false
@@ -251,7 +251,7 @@ private struct LibraryNameEditorContent: View {
         guard !hasLoaded else { return }
         hasLoaded = true
         guard let categoryID, let category = library.category(categoryID) else { return }
-        words = LibraryEditorWords(restoring: category.name)
+        words = .categoryName(restoring: category.name)
         text = words.composer.text
     }
 
@@ -276,6 +276,11 @@ private struct LibraryNameEditorContent: View {
         activity?.recordActivity()
         guard canSave else { return }
         let name = LibraryText.trimmed(words.composer.text)
+        guard LibraryRules.categoryNameFits(name) else {
+            isFocused = false
+            result = LibraryEditRejection.categoryNameTooLong.message
+            return
+        }
         if let word = HomeWordRoom.wordsTooWide(inCategoryName: name).first {
             isFocused = false
             result = String(localized: "“\(word)” is too wide for Home's category buttons. Choose a shorter word.")
@@ -301,7 +306,7 @@ private struct LibraryNameEditorContent: View {
                     isFocused = false
                 }
                 result = LibraryRules.savedLine(String(localized: "Saved."), sharesAName: sharesAName)
-                words = LibraryEditorWords(restoring: name)
+                words = .categoryName(restoring: name)
                 text = words.composer.text
             }
         case .refused(let reason):

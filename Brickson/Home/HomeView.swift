@@ -497,7 +497,13 @@ private struct MessageText: View {
                             } else {
                                 LazyVStack(alignment: .leading, spacing: 0) {
                                     ForEach(passages.indices, id: \.self) { index in
-                                        passage(passages[index], width: proxy.size.width)
+                                        // The original unbroken word already exceeds the
+                                        // message width. Keep the same fallback size across
+                                        // all passages, as for one word that will not fit.
+                                        Text(verbatim: passages[index])
+                                            .font(font.font)
+                                            .textSize(min(dynamicTypeSize, .large))
+                                            .frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                 }
                                 .accessibilityElement(children: .ignore)
@@ -1173,10 +1179,13 @@ nonisolated enum HomePhraseLabel {
         return prefix.utf8.count == text.utf8.count ? text : String(prefix) + "…"
     }
 
-    /// Lay out long messages in short passages as they scroll. Shaping 2,000 joined
-    /// emoji in a single Text can hold up Home for over half a second.
-    /// End at a space where possible, and always between whole characters.
+    /// Long, unbroken runs of flags or joined characters take much longer
+    /// for Text to shape than ordinary words. A 512-flag run took about
+    /// 130 ms at AX5 on the Mac simulator, and 768 flags took 300 ms.
+    /// A run of 1,024 family emoji took about 125 ms. Keep smaller runs
+    /// and ordinary paragraphs together, and defer layout of larger runs.
     static func passages(in text: String) -> [String] {
+        guard WordFit.words(in: text).contains(where: needsDeferredLayout) else { return [text] }
         var remaining = text[...]
         var result: [String] = []
         while !remaining.isEmpty {
@@ -1190,6 +1199,24 @@ nonisolated enum HomePhraseLabel {
             remaining = remaining[end...]
         }
         return result
+    }
+
+    private static func needsDeferredLayout(_ word: Substring) -> Bool {
+        var regionalIndicators = 0
+        var joiners = 0
+        for scalar in word.unicodeScalars {
+            switch scalar.value {
+            case 0x1F1E6...0x1F1FF:
+                regionalIndicators += 1
+                if regionalIndicators > 1_024 { return true }
+            case 0x200D:
+                joiners += 1
+                if joiners > 3_072 { return true }
+            default:
+                break
+            }
+        }
+        return false
     }
 
     /// Preserve distinguishable endings for assistive technologies within
