@@ -3342,10 +3342,16 @@ def inline_code_text(args, stdin=None):
 # Words with which code moves a program, or one it starts, to another
 # folder: chdir in each language the guard knows as an interpreter
 # (os.chdir, os.fchdir, Dir.chdir, process.chdir, Perl's chdir, and a
-# child's --chdir), and the folder a call gives a child process or a glob
-# (cwd=, cwd:, root_dir=, dir_fd=), but not a variable of that name
-# (cwd = os.getcwd()).
-MOVES_FOLDER = re.compile(r'(?i)\bf?chdir\b|[(,{]\s*[\'"]?(?:cwd|root_dir|dir_fd)[\'"]?\s*[=:]')
+# child's --chdir), a shell's cd or pushd in a command the code runs, and
+# the folder a call gives a child process or a glob (cwd=, cwd:,
+# root_dir=, dir_fd=, Ruby's base:), but not a variable of that name
+# (cwd = os.getcwd()); and words with which code names the home folder
+# (expanduser, Path.home, Dir.home, homedir, the HOME variable read from
+# the environment). Case counts, so the app's Home and a CD are text.
+MOVES_FOLDER = re.compile(
+    r'\bf?chdir\b|\b(?:cd|pushd)\b|expanduser|\b(?:Path|Dir)\.home\b|homedir\b'
+    r'|environ\[\s*[\'"]HOME\b|getenv\(\s*[\'"]HOME\b|ENV\{HOME\}|ENV\[\s*[\'"]HOME\b'
+    r'|[(,{]\s*[\'"]?(?:cwd|root_dir|dir_fd|base)[\'"]?\s*[=:]')
 
 
 def code_moves_folder(unwrapped, cwd=None, stdin=None):

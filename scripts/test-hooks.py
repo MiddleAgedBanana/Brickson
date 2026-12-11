@@ -3017,8 +3017,9 @@ class PrivacyGuardTests(unittest.TestCase):
         # A glob alone is placed in the folder the command runs in, but a
         # program can match it somewhere else: code an interpreter runs
         # that moves it, or a program it starts, to another folder (chdir,
-        # cwd=), or a word that hands a program the home folder, a folder
-        # above it or a config folder to search. There the glob is judged
+        # cwd=, a shell's cd) or names the home folder (expanduser, HOME),
+        # or a word that hands a program the home folder, a folder above
+        # it or a config folder to search. There the glob is judged
         # by its text, as before the guard placed it (docs/DECISIONS.md,
         # "Personal details stay out of the repository").
         config = self.folder / 'config'  # this test's XDG_CONFIG_HOME
@@ -3029,6 +3030,21 @@ class PrivacyGuardTests(unittest.TestCase):
                 "python3 -c \"import subprocess, sys; subprocess.run(['ls', '-d', sys.argv[1]], cwd='/')\" '.*'",
                 "python3 -c \"import subprocess, sys; subprocess.run(['env', '--chdir=/', 'ls', '-d', sys.argv[1]])\" '.*'",
                 "python3 - <<EOF\nimport glob, os\nos.chdir('$HOME')\nprint(glob.glob('.*'))\nEOF",
+                "python3 -c \"import glob, sys; print(glob.glob(sys.argv[1], root_dir='/'))\" '.*'",
+                "python3 -c \"import glob, os, sys; print(glob.glob(sys.argv[1], dir_fd=os.open('/', os.O_RDONLY)))\" '.*'",
+                "node -e \"require('child_process').execFileSync('ls', ['-d', process.argv[1]], {cwd: '/', stdio: 'inherit'})\" '.*'",
+                "node -e \"require('child_process').execFileSync('ls', ['-d', process.argv[1]], {'cwd': '/', stdio: 'inherit'})\" '.*'",
+                "ruby -e 'puts Dir.glob(ARGV[0], base: \"/\")' '.*'",
+                "python3 -c \"import os, sys; os.system('cd / && ls -d ' + sys.argv[1])\" '.*'",
+                "python3 -c \"import subprocess, sys; subprocess.run('pushd / && ls -d ' + sys.argv[1], shell=True, executable='/bin/bash')\" '.*'",
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.path.expanduser('~')), sys.argv[1]))\" '.*'",
+                "python3 -c \"import pathlib, sys; print(list(pathlib.Path.home().glob(sys.argv[1])))\" '.*'",
+                "ruby -e 'Dir.entries(Dir.home).each { |name| puts name if File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
+                "node -e \"console.log(require('fs').readdirSync(require('os').homedir()).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.environ['HOME']), sys.argv[1]))\" '.*'",
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.getenv('HOME')), sys.argv[1]))\" '.*'",
+                "perl -e 'print join(\"\\n\", glob(\"$ENV{HOME}/\" . $ARGV[0]))' '.*'",
+                "ruby -e 'puts Dir.entries(ENV[\"HOME\"]).select { |name| File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
                 "ruby -e 'Dir.chdir(Dir.home) { puts Dir.glob(\".*\") }'",
                 "perl -e 'chdir $ENV{HOME}; print join(\"\\n\", glob(\".*\"))'",
                 "node -e \"process.chdir(require('os').homedir()); console.log(require('fs').readdirSync('.').filter(name => name.match('.*')))\"",
@@ -3055,6 +3071,10 @@ class PrivacyGuardTests(unittest.TestCase):
                         "python3 -c \"import os, re; print(re.findall('ran .* tests', os.getcwd()))\"",
                         "python3 -c \"import os, re; cwd = os.getcwd(); print(re.findall('ran .* tests', cwd))\"",
                         "node -e \"console.log(process.cwd().match('ran .* tests'))\"",
+                        # The app's Home screen is not the home folder, and
+                        # a CD or a tilde in text moves nothing.
+                        "python3 -c \"import re; print(re.findall('Home.*View', open('README.md').read()))\"",
+                        "python3 -c \"import re; print(re.findall('ran .* tests', 'CI/CD ran 3 tests, ~ 2s'))\"",
                         "cat >> notes.md <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
                         "python3 scripts/privacy-check.py --text - <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
                         "grep -rn -e 'chdir(.*)' scripts",
