@@ -321,8 +321,8 @@ Nothing of either is built here.
 - 806df3c: Codex's fourth review: every clean copy from the owner's
   clone, `status`'s fetch, the refusal's command, and hook files by
   their exact names.
-- cec22a0: the bridge's tests on a machine whose temporary folder is
-  `/tmp`.
+- cec22a0, 7a99a6e: the bridge's tests on a machine whose temporary
+  folder is `/tmp`.
 - c035366: a test that a tool the guard never judges goes through for a
   session started outside Brickson while no copy is kept, as it does
   everywhere else.
@@ -371,7 +371,9 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   owner's checkout; and files beside the hook files); and, for the
   fifth, three of the bridge's tests run with `TMPDIR=/tmp`, which failed
   at the check that keeps the copies out of a sandbox's reach (one
-  passes on `main` that way) and pass now; and, for the owner's call
+  passes on `main` that way) and pass now, and, with the whole suite
+  run that way, a fourth, the store's own check of what reaches the
+  copies, in two of its cases, which passes now too; and, for the owner's call
   on `.*`, 31 of the 32 refusals its test pins (the other names a
   config folder outright and was refused already), and two rows a
   first version got wrong (a child sent to `/` by `--chdir` in the
@@ -423,7 +425,8 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   installed adapter (main's) does not use it yet, and left
   `~/code/brickson` on its branch with nothing changed.
 - **Real Codex jobs.** REAL-JOBS
-- **The suites.** `scripts/test-agent-bridge.py` whole: SUITE-COUNT tests pass.
+- **The suites.** `scripts/test-agent-bridge.py` whole: SUITE-COUNT tests pass,
+  with the Mac's own temporary folder and with `TMPDIR=/tmp`.
   `scripts/test-hooks.py` whole: 236 tests pass. The other checks in
   AGENTS.md, *Build and test*, that run on any machine all pass:
   `test-docs.py` (81 tests), `test-privacy.py` (153),
