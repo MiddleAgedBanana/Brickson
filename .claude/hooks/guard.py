@@ -326,6 +326,10 @@ PRIVACY_SECONDS = 6
 # the command, a marker word stands where its <<DELIMITER was, so that only
 # that command reads it.
 HERE_DOCUMENTS = []
+# Whether the command holds a glob that could name a config folder alone at
+# the start of a relative word (.*, as a regular expression writes it): the
+# folders its parts run in decide whether it is refused (reaches_list).
+ALONE_GLOB = {'found': False}
 HERE_MARK = ''
 # An unquoted $(...) is kept whole inside its word while the command is
 # split into words, as a quoted one is: split at its parentheses, it would
@@ -701,11 +705,14 @@ def shell_backticks(text):
 
 
 def protect_substitutions(command):
-    """Stand a marker in for each unquoted, closed $(...), and return the
-    command and what the markers stand for. The lexer would split one at
-    its parentheses, leaving its command an empty value and cutting the
-    words after it off from that command; kept whole, it stays in its word
-    as a double-quoted one does, and nested() reads its command."""
+    """Stand a marker in for each closed $(...) outside single quotes, and
+    return the command and what the markers stand for. The lexer would
+    split an unquoted one at its parentheses, leaving its command an empty
+    value and cutting the words after it off from that command; kept
+    whole, it stays in its word, and nested() reads its command. In double
+    quotes the shell reads the command inside afresh, so its own quotes
+    ("$(grep "a b" f)") do not end the outer ones, as the lexer would
+    have them."""
     output, saved, index, quote = [], [], 0, None
     while index < len(command):
         char = command[index]
@@ -713,18 +720,18 @@ def protect_substitutions(command):
             output.append(command[index:index + 2])
             index += 2
             continue
-        if quote:
-            if char == quote:
-                quote = None
-        elif char in ('"', "'"):
-            quote = char
-        elif command.startswith('$(', index):
+        if quote != "'" and command.startswith('$(', index):
             end = substitution_end(command, index + 2)
             if end is not None:
                 saved.append(command[index:end])
                 output.append(f'{SUBSTITUTION_MARK}{len(saved) - 1}{SUBSTITUTION_MARK}')
                 index = end
                 continue
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in ('"', "'"):
+            quote = char
         output.append(char)
         index += 1
     return ''.join(output), saved
@@ -2605,7 +2612,20 @@ def inspectable_here_documents(command):
                 body.append(candidate)
             bodies.append((unmarked(''.join(body)), quoted,
                            descriptor is None or int(descriptor[1]) == 0))
-        parts = list(segments(header))
+        # The line can close a quoted word opened lines before it
+        # (python3 -c "...", then <<'EOF'): it is read with the lines its
+        # quote opened on, whose commands are then checked with it. Read
+        # alone, it ended the guard in a Python error.
+        parts, alone = None, True
+        for start in range(len(output), -1, -1):
+            try:
+                parts = list(segments(''.join(output[start:]) + header))
+                alone = start == len(output)
+                break
+            except ValueError:
+                continue
+        if parts is None:
+            deny(UNKNOWN)
         shell_parts = [words for words, _ in parts
                        if (unwrapped := strip_wrappers(words)[0])
                        and os.path.basename(unwrapped[0]) in SHELLS]
@@ -2616,7 +2636,9 @@ def inspectable_here_documents(command):
                     and any(github_api_host(word) for word in unwrapped[1:])):
                 deny('Use HTTPie --raw or a bounded regular input file instead of a here-document.')
         if shell_parts:
-            if len(parts) != 1 or len(bodies) != 1:
+            # A shell given the here-document is rewritten as the line's
+            # command with -c, which a line read with others cannot be.
+            if len(parts) != 1 or len(bodies) != 1 or not alone:
                 deny(UNKNOWN)
             body, quoted, _ = bodies[0]
             if not quoted:
@@ -3317,6 +3339,38 @@ def inline_code_text(args, stdin=None):
     return HERE_DOCUMENTS[stdin]['text']
 
 
+# Words with which code moves a program, or one it starts, to another
+# folder: chdir in each language the guard knows as an interpreter
+# (os.chdir, os.fchdir, Dir.chdir, process.chdir, Perl's chdir, and a
+# child's --chdir), a shell's cd or pushd in a command the code runs, and
+# the folder a call gives a child process or a glob (cwd=, cwd:,
+# root_dir=, dir_fd=, Ruby's base:), but not a variable of that name
+# (cwd = os.getcwd()); and words with which code names the home folder
+# (expanduser, Path.home, Dir.home, homedir, the HOME variable read from
+# the environment). Case counts, so the app's Home and a CD are text.
+MOVES_FOLDER = re.compile(
+    r'\bf?chdir\b|\b(?:cd|pushd)\b|expanduser|\b(?:Path|Dir)\.home\b|homedir\b'
+    r'|environ\[\s*[\'"]HOME\b|getenv\(\s*[\'"]HOME\b|ENV\{HOME\}|ENV\[\s*[\'"]HOME\b'
+    r'|[(,{]\s*[\'"]?(?:cwd|root_dir|dir_fd|base)[\'"]?\s*[=:]')
+
+
+def code_moves_folder(unwrapped, cwd=None, stdin=None):
+    """Whether a command is an interpreter given code, on its command line
+    or in its here-document (as written, where the shell builds it), that
+    may move it, or a program it starts, to another folder (MOVES_FOLDER),
+    where a glob alone (glob_alone) matches names the guard cannot place.
+    As for the rest of the guard, code it is not shown (a script's file, a
+    pipe) is not judged."""
+    if not unwrapped or not INTERPRETERS.fullmatch(os.path.basename(unwrapped[0])):
+        return False
+    if not inline_code(unwrapped[1:], cwd):
+        return False
+    code = inline_code_text(unwrapped[1:], stdin)
+    if code is None and stdin is not None:
+        code = HERE_DOCUMENTS[stdin]['text']
+    return bool(code and MOVES_FOLDER.search(code))
+
+
 def note_writes(git_state, words, raw_words, unwrapped, shell_cwd, cwd, stdin=None):
     """Remember the files a command writes, as (directory, path), with None
     for a path the guard cannot name: the shell's > and >> targets, the
@@ -3640,14 +3694,19 @@ def prints_environment(words, unwrapped):
     return program == 'set' and not args
 
 
+def list_texts(command):
+    """A command as written and with its braces expanded."""
+    expanded = re.sub(r'\S+', lambda match: ' '.join(
+        brace_expansions(match[0]) if len(match[0]) <= 1024 else (match[0],)), command)
+    return tuple(dict.fromkeys([command, expanded]))
+
+
 def names_list(command):
     """Whether a command names the private list, its folder or a config
     folder that holds it, as written or with its braces expanded
     (cat ~/.config/{,}b*/*)."""
-    expanded = re.sub(r'\S+', lambda match: ' '.join(
-        brace_expansions(match[0]) if len(match[0]) <= 1024 else (match[0],)), command)
     return any(LIST_REFERENCE.search(text) or names_list_glob(text) or names_config_folder(text)
-               for text in dict.fromkeys([command, expanded]))
+               for text in list_texts(command))
 
 
 def names_list_glob(command):
@@ -4071,7 +4130,13 @@ def reaches_list(words, folders, environment=None, raw_words=None, logical=False
     stand in. A piece with a newline names no path the guard looks for. A
     recursive read of a folder that holds a config folder (grep -r . ~)
     is not refused. A logical cd's words are placed as path_reaches_list
-    says (logical)."""
+    says (logical). Where the command holds a glob alone (glob_alone), a
+    folder near a config folder, or one the guard cannot tell, is one it
+    may reach a config folder from; so is a word that names a folder near
+    one or above one (near_config_folder), which a program may match the
+    glob in (find ~ -name '.*')."""
+    if ALONE_GLOB['found'] and not all(far_from_config(folder) for folder in folders):
+        return True
     places = list_places()
     environment = dict(environment or {})
     hooks = {key: value for key, value in environment.items()
@@ -4085,6 +4150,8 @@ def reaches_list(words, folders, environment=None, raw_words=None, logical=False
                 if path is None and hooks != environment:
                     path = placed(text, folder, hooks)
                 if path and path_reaches_list(path, places, logical):
+                    return True
+                if ALONE_GLOB['found'] and path and near_config_folder(path, above=True):
                     return True
     return False
 
@@ -4109,25 +4176,76 @@ def word_texts(word, raw=None):
     return tuple(text for text in dict.fromkeys(texts) if text and '\n' not in text)
 
 
-def names_config_folder(command):
-    """Whether a word names a config folder itself, which a recursive or
-    wildcard read would reach the list's file through without naming it
-    (grep -r . ~/.config), or is a glob that could name the list's folder
-    or file through one (~/.c*/b*/*), in any case. Read deny rules do not
-    cover such a read, so the guard refuses it."""
+@functools.lru_cache(maxsize=4096)
+def near_config_folder(folder, above=False):
+    """Whether a folder holds a config folder the list may be in, is one,
+    or is in one: as written and as its real path, in the case the Mac's
+    file system ignores. Where the guard cannot tell (no folder), it is.
+    With above, a folder that holds one deeper down counts too, as a
+    program that searches it reaches it (find / -name '.*')."""
+    try:
+        forms = {os.path.normpath(folder).casefold(), os.path.realpath(folder).casefold()}
+    except (TypeError, ValueError, UnicodeError, OSError):
+        return True
+    for config, _, _ in list_places():
+        for form in forms:
+            if (form in (config, os.path.dirname(config))
+                    or form.startswith(config.rstrip(os.sep) + os.sep)
+                    or (above and config.startswith(form.rstrip(os.sep) + os.sep))):
+                return True
+    return False
+
+
+def far_from_config(folder):
+    """Whether a folder is known and not near a config folder."""
+    return isinstance(folder, str) and not near_config_folder(folder)
+
+
+def config_folder_parts(command):
+    """Each part of a word of the command that names a config folder or is
+    a glob that could, in any case: with the word, the part's place in it
+    and the parts after it."""
     for word in re.findall(r'[^\s;&|()<>`]+', command):
         word = re.sub(r'\$\{?XDG_CONFIG_HOME\}?', '/.config',
                       word.replace('"', '').replace("'", '')).casefold()
         parts = [part for part in word.split('/') if part not in ('', '.')]
         for index, part in enumerate(parts):
             # A shell glob matches a leading dot only when it writes one.
-            if not (part.startswith('.') and fnmatch.fnmatchcase('.config', part)):
-                continue
-            rest = parts[index + 1:]
-            if not rest or (len(rest) <= 2 and fnmatch.fnmatchcase('brickson', rest[0])
-                            and (len(rest) == 1
-                                 or fnmatch.fnmatchcase('private-words.txt', rest[1]))):
-                return True
+            if part.startswith('.') and fnmatch.fnmatchcase('.config', part):
+                yield word, index, part, parts[index + 1:]
+
+
+def glob_alone(word, index, part, rest):
+    """Whether a config folder part is a glob alone at the start of a
+    relative word (.*, as a regular expression writes it), which matches
+    only the names in the folder the command runs in."""
+    return (not rest and index == 0 and not word.startswith('/')
+            and bool(re.search(r'[*?[]', part)))
+
+
+def holds_glob_alone(command):
+    """Whether the command, as written or with its braces expanded, holds
+    a glob alone that could name a config folder (glob_alone)."""
+    return any(glob_alone(*found) for text in list_texts(command)
+               for found in config_folder_parts(text))
+
+
+def names_config_folder(command):
+    """Whether a word names a config folder itself, which a recursive or
+    wildcard read would reach the list's file through without naming it
+    (grep -r . ~/.config), or is a glob that could name the list's folder
+    or file through one (~/.c*/b*/*), in any case. Read deny rules do not
+    cover such a read, so the guard refuses it. A glob alone (glob_alone)
+    is not judged by its text: it matches the names of the folder a part
+    of the command runs in, and reaches_list refuses it wherever that
+    folder is near a config folder (near_config_folder), or unknown."""
+    for word, index, part, rest in config_folder_parts(command):
+        if glob_alone(word, index, part, rest):
+            continue
+        if not rest or (len(rest) <= 2 and fnmatch.fnmatchcase('brickson', rest[0])
+                        and (len(rest) == 1
+                             or fnmatch.fnmatchcase('private-words.txt', rest[1]))):
+            return True
     return False
 
 
@@ -4434,6 +4552,11 @@ def check_command(command, cwd, depth=0, environment=None, git_state=None):
             logical = program in ('cd', 'pushd') and not cd_options(
                 without_redirections(unwrapped)[1:])[0]
             if reaches_list(words, dict.fromkeys(folders), inherited, raw_words, logical):
+                deny(LIST_READ)
+            # A glob alone is judged by its text where code may move what
+            # matches it to a folder the guard cannot place.
+            if ALONE_GLOB['found'] and code_moves_folder(
+                    unwrapped, command_cwd, stdin_document(parts, given, part_index)):
                 deny(LIST_READ)
             unread = unread_variable(unwrapped, words)
             if unread:
@@ -4929,6 +5052,7 @@ def main():
         command = str(arguments.get('command', ''))
         if names_list(command):
             deny(LIST_READ)
+        ALONE_GLOB['found'] = holds_glob_alone(command)
         if PROCESS_ENVIRONMENT.search(command):
             deny(ENVIRONMENT_DUMP)
         state = {'branch_changed': False}

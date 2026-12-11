@@ -6901,7 +6901,21 @@ public:
    both ways), `$PWD`, a link (`..` after one is taken as the system
    takes it), braces (every number of a range; braces in quotes are
    text) and each part of `CDPATH`, or of an assignment, that a `:`
-   starts; any that sets `HOME`, `XDG_CONFIG_HOME`, `CDPATH` or a
+   starts; a glob alone at the start of a relative word that could name
+   a config folder (`.*`, as a regular expression writes it too) where a
+   part of the command runs near one, or in a folder the guard cannot
+   tell, where code an interpreter runs in the command may move it, or a
+   program it starts, to another folder (`chdir`, a shell's `cd`, or a
+   folder it gives a call) or names the home folder (`expanduser`, the
+   `HOME` variable and the like), words in the code's own text
+   included, or where a word in it hands a program the home folder, a
+   folder above it or a config folder (`find ~ -name '.*'`), but not
+   elsewhere, so that a search in the repository goes through
+   (*Owner's call, 2026-12-11*: keep that narrowing, with these checks
+   for what it freed beyond the folder a command runs in, so long as
+   they take back no ordinary search; judging all such code, or every
+   word the guard cannot place, would have refused 45 and 41 of a set
+   of 172 real commands with such a glob, so neither is done); any that sets `HOME`, `XDG_CONFIG_HOME`, `CDPATH` or a
    variable git reads (`GIT_DIR` and the like) with `for`, `select`,
    `read`, `mapfile`, `getopts`, `printf -v`, `${NAME:=…}` or a
    `declare -n` reference, whose value it cannot read; a command whose
@@ -7024,7 +7038,13 @@ public:
   call, and a mistyped command that `help.autocorrect` runs; a hook
   changed by a program it does not recognise, or by a merge, pull or
   rebase, in the same command as a push; a recursive read of a folder
-  that holds a config folder (`grep -r . ~`); a relative path after a
+  that holds a config folder (`grep -r . ~`); a glob alone that a
+  program matches in a folder the command does not show the guard
+  (code in a script's file or from a pipe, a folder code names other
+  than the home folder, or a folder a variable or a pipe gives a
+  program), which the guard refused, before that narrowing, only where
+  the command's text held `.*` alone;
+  a relative path after a
   `cd` it cannot place (to a folder the shell builds otherwise than
   through `$HOME`, `$XDG_CONFIG_HOME` or `$PWD`, or gives as a default
   it builds, `cd -` and `~-`, or a `cd` that `eval` or `source` runs, or
@@ -8420,7 +8440,7 @@ it.
 - **Checks before anything starts.** Signed in, quota left, the model
   valid, the brief at most 64 KiB, the guard hook refusing `git add -A`
   when asked; a failure is exit 2 with the reason, before any folder or
-  branch exists, except for the checks a write job makes where it runs
+  branch exists, except for the checks a Codex job makes in its set-up
   (below), which take away what they made. Chose refusing a long brief over cutting it, because a
   cut brief is a different job; 64 KiB leaves a wide margin under every
   model's context, and long material goes in a file the agent reads.
@@ -8435,10 +8455,11 @@ it.
   through, because a hook that cannot run the guard refuses every call.
   agy's guard is asked only once agy's folder is clean and at the latest
   `origin/main`, because asked directly it runs that folder's code
-  outside agy's sandbox. Codex's is asked in the checkout a read job or a
-  review runs in, whose guard code Codex's hook runs outside its sandbox
-  on every call anyway, so that half of the review's finding was
-  declined; a write job's only where it runs (below).
+  outside agy's sandbox. Codex's is asked only once the job's clean copy
+  of the guard is registered, through that copy ("The guard from a clean
+  copy"), never through the checkout's own code; until 2026-12-09 a read
+  job or a review asked the checkout's own guard, which Codex's hook ran
+  on every call anyway.
 - **Codex itself is seen running the guard.** Whenever the hook's
   settings may have changed (any `hooks.json`, `config.toml` or
   `requirements.toml` Codex reads, the system's, the owner's and the
@@ -8562,10 +8583,9 @@ it.
   before anything is made, because both run that checkout's guard code
   outside any sandbox and the job never runs that code (Codex's security
   review, on #140); a refusal there takes away the new worktree or
-  branch. This trusts the tracked guard code at the latest `origin/main`,
-  which only the owner merges; Codex's hook still runs the guard code of
-  whatever checkout a read job is pointed at, and a write job's own edit
-  to it (docs/HANDOFF.md, "Repository, CI and website").
+  branch. Since 2026-12-09 every kind of Codex job asks them only there,
+  through a clean copy of the guard from `origin/main`, which Codex's
+  hook then runs for the whole job ("The guard from a clean copy").
 - **A job that cannot be set up is taken back**, over taking
   back only what a failed check made, because a step after the checks
   could fail too and leave a branch, a listed job that never ran, or a
@@ -8711,15 +8731,28 @@ it.
   bridge's group, where Ctrl-C ended them first: the bridge then
   reported the guard broken or the fetch failed, and git cut off as it
   made a job's branch or worktree, or put a checkout back, left them
-  behind (Codex, on this pull request). A fetch can then never ask for
+  behind (Codex, on #142). A fetch can then never ask for
   a password at the terminal, which the bridge already turns off for
   https. Only steps a stop cuts short may wait on the network (the
   fetch, and the privacy check, which reads git's objects): every other
   git the bridge runs through `git()` runs with `GIT_NO_LAZY_FETCH` (its
-  two reads of git's settings run outside it, and read no objects), so
+  reads of git's settings run outside it, and read no objects), so
   in a partial clone a step no stop cuts short fails at once for an
   object it lacks, and the job is taken back, over fetching it on demand
-  from a remote that can stall (Codex, on #142). A stop
+  from a remote that can stall (Codex, on #142). Only a git with the
+  fixes of git's April 2024 security releases obeys that setting on
+  every path (read in git's source), so the bridge tests the git it
+  runs, once a run and before a command makes anything: in a throwaway
+  partial clone, `reset --hard` must fail with the setting and work
+  without it. Where it was not seen to, a test that could not be made
+  or that took over 60 s among it, each such step in a partial clone
+  (`extensions.partialClone`, a `remote.<name>.promisor` not plainly
+  false, or any `remote.<name>.partialCloneFilter`, as git's own code
+  reads them, read before every step, since an agent can change them) is
+  refused before it runs, and a full clone works as ever (CodeRabbit,
+  on #142). Chose a test over reading git's version, which a vendor's
+  build need not match, and over refusing every partial clone, which a
+  git that obeys the setting runs safely. A stop
   noted as such a step's command ends still ends what it left in its
   group, and one noted before the bridge's last look for a stop, right
   before the agent is started, means it never starts. A job once listed
@@ -8760,14 +8793,18 @@ it.
   and a helper still ending after its command has ended is given that
   time too (CodeRabbit, on #142). After KILL the bridge waits with no
   limit for a check it started (a fetch, a question to the guard or to
-  an agent's own command, a look at `ps`) to end, over giving up the
+  an agent's own command, a look at `ps`) and everything in its group
+  to end, sending KILL again each time it sees the group still there,
+  over waiting for the check alone (CodeRabbit, on #142) or giving up the
   wait, because a process held inside the system (a read that cannot be
   interrupted) ends only when that read returns, and a take-back, or
   the checkout given up, while it may still hold the checkout is what
   stopping it is for (CodeRabbit, on #142). The agent itself is given
   5 s after KILL, as on `main`; if it has not ended, `may_still_run` is
   true (below). Every other step a stop lets finish is short (git on
-  the Mac's own disk, the bridge's own files). The one reading of `ps`
+  the Mac's own disk, the bridge's own files); the longest is the test
+  of git above, which a stop also lets finish, since it can come first
+  in a take-back: about a tenth of a second, and at most 60 s. The one reading of `ps`
   a stop takes before it signals the agent's group is let finish, at
   most 10 seconds and normally a few hundredths, over signalling first,
   because it finds what the agent started while their parents still
@@ -8776,13 +8813,15 @@ it.
   stop that may have left a process running (one it could not send a
   stop, one sent a stop but not seen to end, one seen that no stop
   reached, or the agent itself), or any reading of `ps` that failed,
-  ends the job `left-running`, with `ok` false and the bridge committing
-  nothing (commits the agent made stay, and `commits` lists them),
-  and Codex's hook check refuses in the same case. A job told to stop
-  ends `stopped`, which comes first, but its summary's `may_still_run`
-  is true and `jobs` and `status` say so beside its outcome, so whoever
-  reads the list checks before using the checkout again (Codex, on this
-  pull request). Chose this over
+  means the bridge commits nothing (commits the agent made stay, and
+  `commits` lists them), `ok` is false and `may_still_run` is true, and
+  Codex's hook check refuses in the same case. The job ends
+  `left-running` only when no outcome the bridge ranks before it
+  applies: `stopped`, `guard-changed`, `wrong-folder`,
+  `changed-read-only`, `privacy-check` and `unsafe-settings` each win
+  (CodeRabbit, on #142). Whichever wins, `jobs` and `status` say beside
+  it that something may still run, so whoever reads the list checks
+  before using the checkout again (Codex, on #142). Chose this over
   committing with a note in `left_running`, because what still runs can
   change the checkout after the commit; a failed reading counts even
   when every later one was clean, because what ran between readings is
@@ -8796,7 +8835,7 @@ it.
   it saw, as long as its leader is the one seen or no leader runs, so a
   helper a command starts as it is stopped (in a TERM trap) is found by
   its group, even when the command was seen at one reading only (Codex,
-  on this pull request), or only once it had ended and was not yet
+  on #142), or only once it had ended and was not yet
   reaped, which still holds its group's number (Codex, on #142), and a
   group number given to something else later is not followed. Once a
   stopped check's command is reaped and its group is seen gone, or a
@@ -8821,6 +8860,12 @@ it.
   included), a process group or a session, and the owner's Mac gives them out in order, so the counter
   has to come round to exactly that number in that instant. Rare is not
   never: over a long job the counter can come most of the way round.
+  A stopped check's group is waited for until it is seen gone, with no
+  time limit: on the Mac, launchd reaps a group's ended members within
+  milliseconds. Where nothing reaps them (a Linux container whose first
+  process does not), a group of ended members would hold that wait
+  forever; the bridge runs only on the Mac, so that is left as it is
+  (Codex's sixth review, before this pull request opened).
   *Avery's decision of 2026-12-08*: both instants are accepted as named,
   over closing them, which would leave what the bridge cannot prove is
   the job's running and named, and the job's work uncommitted (for a
@@ -8845,3 +8890,276 @@ it.
   caught. Codex's copy is outside every job's folder, and in a real agy
   write job agy's sandbox refused a terminal command that wrote there
   (2026-12-08); whether agy's own file tools can has not been shown.
+
+## The guard from a clean copy
+
+*2026-12-09. The owner chose on 2026-12-08 that no Codex job may change
+the guard code Codex's hook runs; how is a default, reversible if the
+owner objects, and the owner decides on the merge
+([`log/2026-12-09-guard-clean-copy.md`](log/2026-12-09-guard-clean-copy.md)).*
+
+**Decision.** Before every Codex job, and in `status`, the bridge copies
+the guard's code (`.claude/hooks/guard.py` and the
+`scripts/privacy-check.py` it loads) from `origin/main` in the owner's
+own clone, `~/code/brickson`, as last fetched there, into a folder of
+its own outside every checkout, read-only, and
+registers that copy for the job's checkout. The guard adapter Codex's
+hook runs (`scripts/agent-hooks/brickson_guard_adapter.py`, installed
+in Codex's own hooks folder) then runs the copy for every call of a
+Codex session started in that checkout, whatever the job does to the
+checkout's own guard. A Codex job that changes the guard's code, or any
+file that runs outside the sandbox or decides what does, ends
+`guard-changed`, and nothing of a write job's work is committed: a job
+can still propose such a change in words, for a thread to make.
+
+- **Why `origin/main`'s guard.** Only the owner merges to `main`. A
+  read job or a review runs in a thread's worktree, whose branch, or a
+  pull request's under review, may change the guard; taking the copy
+  from there would let the work under review choose the guard it is
+  judged by (Codex's review of this decision's pull request, before it
+  opened). A write job started from `~/code/brickson` or one of its
+  worktrees has just fetched it there, other jobs and reviews run the
+  guard as last fetched there, and `status` fetches it first (the next
+  item). A branch that fixes a wrong refusal is judged by `main`'s
+  guard until it merges. The bridge
+  reads that commit and the guard's files with git's replacement objects
+  off, so a `git replace` in the checkout cannot put other code in their
+  place (Codex's second review, before this pull request opened).
+- **Why the owner's clone.** Every copy, a job's, `status`'s and the
+  one kept for sessions started outside Brickson (below), is taken from
+  `origin/main` in `~/code/brickson`, never in the checkout a job, a
+  review or `status` runs in. That checkout may be a worktree of
+  another clone, a fork's say, whose `main` the owner never merged, and
+  the copy kept for sessions started elsewhere serves the whole Mac
+  (Codex's fourth review, before this pull request opened). The bridge
+  uses the clone only once it is the folder `~/code/brickson` names,
+  reached without a link; a Brickson checkout; a repository of its own,
+  its git folder inside it, which no job's sandbox reaches (a Codex job
+  writes only in its own worktree, agy only in its own clone); and a
+  clone of the public repository, by the origin the clone names. It
+  does not check the address git would fetch from after a rewrite in
+  git's settings: those settings are the owner's own or in that clone's
+  git folder, where no job can write, and whatever could write there
+  could as well change `main` there or the copies themselves; and
+  checking the rewritten address would refuse the owner's clone after an
+  ordinary switch to reaching GitHub over SSH. The bridge's check of
+  agy's clone reads its origin the same way (Codex's fifth review,
+  before this pull request opened). Otherwise no copy is made and no
+  Codex job starts. `status` fetches `main` there first, within 20
+  seconds, so running it brings every copy up to date; when the fetch
+  fails or runs out of time, it says so and makes the copies from
+  `main` as last fetched, so it works offline. That fetch moves only
+  `origin/main` there, never the owner's branch or files: AGENTS.md
+  (*Build and test*) allows a fetch in `~/code/brickson`, and a pull
+  there is the owner's. This reverses "`status` does not fetch for it".
+  A copy is behind `main` only between a merge and the next fetch there
+  (every `status` run fetches there, as does a write job started from
+  `~/code/brickson` or one of its worktrees), and then it is the
+  guard `main` had before, never code the owner did not merge.
+- **Why a registered copy.** Chose it over Codex's permission profiles,
+  because a profile stops only the job's own commands from writing,
+  while the hook and `status` run outside the sandbox and would still
+  load the checkout's code; and over an environment variable from the
+  bridge, because Codex builds a hook's environment from its session and
+  `hooks.json`, not from the command that started it. The registration
+  sits in the bridge's folder, named by the checkout's resolved path,
+  and holds only a commit id; the adapter builds nothing from what a job
+  can write.
+- **The folder Codex was started in chooses the guard**, never the
+  folder a call names. Codex runs the hook in the folder it was started
+  in, but the call it passes names the folder a command runs in, which
+  the agent chooses. The adapter used the second, so a call could make
+  the hook run guard code from a folder other than the checkout's,
+  outside the sandbox (found while building this, 2026-12-09, by asking
+  the adapter directly; not shown with a real job). A session started
+  outside every Brickson checkout (the home folder, a folder above
+  one) has a call whose folder, as Codex gives it, is in one judged by
+  the clean copy of `main`'s guard that the bridge keeps for such
+  sessions, never by code from the folder the call names. The bridge notes which copy that is (a commit
+  id in its folder, `guard/outside`) each time it makes one, for a
+  Codex job or for `status` run from any folder, whatever adapter is
+  installed, so it is `main`'s guard as last fetched in the owner's
+  clone (above), and `status` names its commit. This pull request first
+  refused those
+  calls; that is reversed, because the owner would then have had to
+  start Codex inside the checkout to work there, a workaround for the
+  bridge's sake (the owner, before this pull request opened). Such a
+  call is refused only while there is no copy to run (the bridge has
+  never run on that Mac, its cache was cleared, or a job found the copy
+  changed and removed it, until the next job or `status` makes it
+  again), and the refusal says in plain words to run
+  `python3 ~/code/brickson/scripts/agent-bridge.py status` in Terminal,
+  and which of its lines shows the copy is there: the bridge in the
+  owner's clone, which makes the copy from any folder (Codex's fourth
+  review). The adapter knows a checkout by its guard and checker; knowing a
+  registered one by its registration as well belongs to the pull request
+  for every Codex session (docs/HANDOFF.md, *Next steps, in order*;
+  Codex's third and fifth reviews). Until then, a command from a session
+  started outside every checkout, run in a job's worktree whose guard
+  file the job has removed, is not checked, as on `main` before this
+  pull request: the installed adapter and this one answer it alike.
+  Nor is a command from such a session that moves into a checkout
+  itself (a `cd` inside the command, from a call whose folder is
+  outside every checkout): the adapter goes by the folder Codex gives a
+  call, as the adapter installed before this pull request did.
+  Following such a move changes the adapter, which the bridge's next
+  pull request changes anyway, so the owner installs it once, there,
+  rather than twice; it is that pull request's first item
+  (docs/HANDOFF.md, *Next steps, in order*; Codex's sixth review, before
+  this pull request opened).
+- **The registration is looked for first**, before the checkout's own
+  guard, so a job that deletes or moves that guard cannot switch the
+  guard off for its later calls. One the adapter cannot follow (a copy
+  missing or incomplete, a file it cannot read) refuses every call.
+- **The adapter never makes that copy itself**; it only reads which
+  copy to run, over having the hook make one when there is none. The
+  hook runs before every command, outside every sandbox: making a copy
+  there means running git in the checkout the command names, and git
+  reads settings and objects there that a job can change, so the hook
+  would run with what the agent chose, the very thing the copy exists
+  to avoid. The bridge reads each copy back after a job and removes one
+  that changed, and a hook making copies while a job runs would be a
+  second writer racing that check. And the hook has 20 seconds of the
+  30 Codex allows, while making a copy can take longer; Codex lets a
+  command run when its hook fails, so a slow hook would let it through.
+  The record holds only a commit id, like a registration, so the
+  adapter builds nothing from what a job can write.
+- **The guard always runs isolated** (`python3 -I`), Codex's and agy's
+  alike, so a module left beside it never loads in the standard
+  library's place.
+- **The adapter never imports from its own folder.** agy's copy sits in
+  agy's folder, which an agy job can write, and Python looks in a
+  script's own folder before the standard library, so the adapter takes
+  that folder off its search path before it imports anything, however
+  its hook line runs it (Codex's third review). This pull request first
+  changed agy's hook line to run the adapter isolated (`python3 -I`);
+  that is reversed: the line installed on 2026-11-08 stays as it is, so
+  nothing changes in agy's folder, and `main`'s bridge, which accepts
+  only that line, goes on running agy jobs between the adapter's
+  install and this pull request's merge (the owner, before this pull
+  request opened). Codex's line stays as it is too.
+- **The copy never changes.** Its files and folders are read-only, so
+  not even Python's bytecode cache is written there; a new copy is made
+  beside the others and renamed into place, one another job already
+  made that holds the same is used as it is, never removed under that
+  job, and a copy no registration names is removed seven days after it
+  was last used. After the job the bridge reads the
+  copy back: one that changed is removed, and the job ends
+  `guard-changed`.
+- **The bridge checks the installed adapter before every Codex job.** It
+  asks which guard the adapter would run (`--which-guard`) for a call in
+  the checkout and for one naming another folder it makes to look like a
+  checkout, then asks the guard through that second call: the copy must
+  answer both, and the other folder's code must not run. An adapter
+  older than the bridge refuses the job, saying how to install the new
+  one (docs/AGENT-BRIDGE.md, "Installing the guard adapter"). The guard
+  checks and Codex's hook check now run inside the job's set-up, once the
+  copy is registered, for every kind of Codex job: before it, they would
+  run the checkout's own code.
+- **Where a job's sandbox may write.** Every Codex job passes
+  `sandbox_workspace_write.writable_roots=[]` beside
+  `network_access=false`, so Codex's own settings cannot add folders its
+  sandbox may write: with codex-cli 0.175.0, the settings Codex resolved
+  lost a folder its settings file added once the override was given
+  (`codex debug prompt-input`, no model call). After the job, the bridge
+  reads where each turn's sandbox let commands write from Codex's record:
+  a turn that could write the copy's folder ends the job
+  `unsafe-settings`, and a write job whose record does not say is not
+  committed. Every turn's settings count, a later one's and a
+  subagent's as much as the first's: turns that disagree on the model,
+  effort, sandbox, network or approvals name every value, which no job
+  asks for, so a read job whose later turn could write is not taken for
+  read-only (Codex's third review). The folders every write sandbox
+  writes whatever its settings, the folder Codex runs in, /tmp and
+  $TMPDIR, are known before the job and checked then: where one of them
+  would reach the copy's folder, or $TMPDIR is not set, the job is
+  refused before anything is made, copied or registered for it (Codex's
+  third review). A folder reaches the copy's when it is that folder, a
+  folder inside it or one above it, by real path or by what each folder
+  is on disk, since macOS's file system does not tell capitals apart and
+  another spelling names the same folder (Codex's second review). A
+  managed Codex setting, which outranks the bridge's switches, could
+  still add a folder: that is found after the job, not prevented.
+- **Files that run outside the sandbox.** A Codex or agy job of any
+  kind that changes anything in the folders that hold Claude Code's
+  hooks, git's hooks, or Codex's and agy's settings for the checkout, or
+  Claude Code's settings files, the shared one and the personal one
+  (`HOOK_FILES` in the bridge), ends `guard-changed`, and a write job's
+  work is not committed, over committing it for review: each of them runs, or
+  decides what runs, outside any sandbox on the owner's Mac. A file
+  counts by its exact name, and a folder by its name or as the folder a
+  file sits in, so a file that only begins the same way, such as
+  `.claude/settings.json.example`, is the job's work (Codex's fourth
+  review, before this pull request opened). git ignores
+  some of them (`.agents/`, the personal settings file), so the bridge
+  reads each of these files itself before and after every job, read-only
+  ones too, with their permissions (taking a hook's run permission away
+  stops it running), as well as asking git after a write job, and refuses to
+  stage one when it commits. The line drawn: a file is in the list when
+  it runs, or decides what runs, from where the job left it, with no
+  person reading it first. The guard's own code is handled as before
+  (put back, and the job ends `guard-changed`), except after a Codex
+  read job or review: those ran read-only, in a thread's worktree, so a
+  change there while they ran may be the thread's own, and is left as
+  it is, as are the bytecode caches beside it, which a job given the
+  checkout read-only cannot have written, unless Codex's record does
+  not show that read-only sandbox (it shows another, or says nothing);
+  the registration is settled only once the record is read, so a job
+  that ends in an error first leaves it (Codex's reviews, before this
+  pull request opened). The bridge itself, the
+  adapter's source in `scripts/agent-hooks/` and the app run only after a
+  person has read the change, merged it and run or installed it, so a
+  job's change to them is committed for review like any other. That is
+  a different list from the paths #143 proposes to review before an
+  agent's work is brought in; whichever of the two merges second says
+  how they fit together.
+- **The registration is kept** when something the job started may still
+  run, when the guard's code could not be put back, when a read job or
+  a review left a change to it for a thread to read, or when a bytecode
+  cache beside it could not be removed, so those sessions go on running
+  the copy; and a later job there, which cannot tell whether that
+  reason has passed, keeps its own in its place rather than taking it
+  away, even when it never starts. A job refused before it starts
+  because something its checks started may still run keeps its own as
+  well, and says so with the command to remove it where its refusal is
+  read, since it leaves no summary. One is removed only by hand, once
+  its reason has passed: the job's `guard_registration` says why it
+  stays, and `status` names it with the command. This errs on the safe
+  side at a small cost: a registration is only ever left in a folder
+  where a bridge job ran, and it says why it stays and how to remove it
+  (Codex's second review, before this pull request opened).
+- **The adapter's source is in the repository**, at
+  `scripts/agent-hooks/`, with its tests in CI, over keeping it only on
+  the Mac (as the 2026-11-08 setup did), because a safety check that
+  exists only on one Mac cannot be reviewed or kept in step with the
+  guard. Installing it stays the owner's step.
+- **Bridge jobs only, for now.** A Codex session the owner starts by
+  hand still runs the guard code of the checkout it was started in, so
+  an agent there that edits that code is still judged by its own edit.
+  Covering every Codex session in a Brickson folder is a pull request of
+  its own after #143 and #145 merge, because a copy of the guard taken
+  from `main` could wrongly refuse those agents' branches while they are
+  being fixed (docs/HANDOFF.md, *Next steps, in order*). agy's hook,
+  which runs the guard code of agy's folder, moves to a clean copy in
+  that pull request too (the owner's choice of 2026-12-08 named Codex's
+  hook, and this one keeps to it); until then the bridge puts that code
+  back after every agy job, as before. The adapter's changes that apply
+  to every session ship now: the started-in folder chooses, a call
+  whose folder, as Codex gives it, is a checkout, from a session started
+  outside one, runs
+  the bridge's copy of `main`'s guard, and the guard runs isolated.
+
+## What the job-giver may grant without asking
+
+*2026-12-08. The owner's decision, given for the agent bridge's staged
+plan ([`work/agent-bridge-next.md`](work/agent-bridge-next.md)).*
+
+**Decision.** A thread that gives a bridge job may switch on, for that
+one job, anything the owner has already added to that app (a plugin, MCP
+server, connector or skill installed and signed in to), whether it is
+on or off in the app's settings. Anything new to install, and any new
+sign-in, is asked of the owner. An agent's words never count as the
+owner's approval, and what a tool does that leaves the Mac and cannot
+be undone (sending a message, posting, paying) still asks the owner
+first. Nothing is built on this yet: the plan's first stage that grants
+anything records each grant in `summary.json`.

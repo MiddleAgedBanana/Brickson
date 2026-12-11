@@ -849,6 +849,38 @@ class GuardTests(unittest.TestCase):
         self.assertDenied("echo '\n# literal text\n'; git add -A")
         self.assertAllowed("cat <<EOF\n\\$(git add -A)\nEOF")
 
+    def test_a_here_document_after_a_quoted_word_that_spans_lines_is_read(self):
+        # A here-document can start on the line that closes a quoted word
+        # opened lines before it (python3 -c "...", then python3 - <<'EOF').
+        # The guard reads that line with the lines its quote opened on. Read
+        # alone, the line ended the guard in a Python error, which blocked
+        # the command with a traceback in place of a reason.
+        self.assertAllowed('python3 -c "\nprint(1)\n"; python3 - x.txt <<\'EOF\'\n'
+                           'print("a b")\nEOF')
+        self.assertDenied('echo "\nx"; bash <<\'EOF\'\ngit add -A\nEOF')
+        self.assertDenied('python3 -c "\nprint(1)\n"; cat <<\'EOF\'\nx\nEOF\ngit add -A')
+        # A shell given such a here-document is read as the line's command
+        # run with -c and the document as its script, which a line read with
+        # the lines before it cannot be rewritten as: it stays refused.
+        for command in ['bash -s "\nx" <<\'EOF\'\ngit add -A\nEOF',
+                        'bash -c "\necho x\n" <<\'EOF\'\ngit status\nEOF']:
+            with self.subTest(command=command):
+                output = guard_output('Bash', {'command': command}, self.repo)
+                self.assertEqual(output and output['permissionDecision'], 'deny')
+                self.assertIn('cannot inspect', output['permissionDecisionReason'])
+
+    def test_a_quoted_substitution_whose_command_quotes_a_word_is_read(self):
+        # Inside "$(...)" the shell reads the command afresh, so its own
+        # quotes ("a b") do not end the outer ones. The guard reads it the
+        # same way: it neither refuses such a command as one it cannot read
+        # nor misses what the command inside runs.
+        self.assertAllowed('echo "left: $(ps -A | grep "a b" | wc -l)"')
+        self.assertAllowed('echo "$(git log -1 --format="%h %s")"')
+        output = guard_output('Bash', {'command': 'echo "$(git add -A && echo "a b")"'},
+                              self.repo)
+        self.assertEqual(output and output['permissionDecision'], 'deny')
+        self.assertIn('Stage only your own changes', output['permissionDecisionReason'])
+
     def test_here_document_substitutions_keep_outer_repository_context(self):
         with tempfile.TemporaryDirectory(dir=self.repo) as folder:
             init_repository(folder, 'main')
@@ -2938,6 +2970,121 @@ class PrivacyGuardTests(unittest.TestCase):
                         'cd "$HOME/.config/gh" && cat ../gh/hosts.yml',
                         'cd ~/.config/gh && cat ../*/hosts.yml', 'cd ~/.config/gh && grep -r x .',
                         f'cd {config}/gh && cat hosts.yml', 'cd .. && ls']:
+            with self.subTest(command=command):
+                self.assertAllowed(command)
+
+    def test_a_pattern_that_only_looks_like_a_dot_folder_glob_is_not_the_list(self):
+        # A regular expression's .* or .*? (in grep, sed or Python), or such
+        # a pattern in a here-document's text, names no folder: a glob at
+        # the start of a word matches in the folder the command runs in,
+        # which the guard places as it places any relative read (here, the
+        # repository, which holds no config folder).
+        loose = ["grep -n 'ran .* tests in' log.txt",
+                 "sed -e 's/<details>.*//' notes.txt",
+                 "python3 -c \"import re; print(re.sub(r'<p>.*?</p>', '', 'x'))\"",
+                 "python3 - <<'EOF'\nimport re\nprint(re.sub(r'<b>.*?</b>', '', 'x'))\nEOF",
+                 "cat >> notes.md <<'EOF'\nA `.*?` regex, and **bold**.**\nEOF",
+                 'ls .*']
+        for command in loose:
+            with self.subTest(command=command):
+                self.assertAllowed(command)
+        # Where such a glob reaches a config folder, it is still refused:
+        # under the home folder or another folder, also in a program's own
+        # text, or placed there by a cd.
+        for command in ['grep -r x ~/.*', 'cat ~/.*', 'ls $HOME/.c*', 'cd ~ && grep -r x .*',
+                        "python3 -c \"import glob, os; print(glob.glob(os.path.expanduser('~/.*')))\"",
+                        "python3 -c \"import glob; print(glob.glob(HOME + '/.c*'))\"",
+                        'cd ~ && cat .c*', 'cd "$HOME" && grep -r x .??????',
+                        "cd ~ && python3 -c \"import glob; print(glob.glob('.*'))\"",
+                        "cd ~ && python3 - <<'EOF'\nimport glob\nprint(glob.glob('.c*'))\nEOF",
+                        "cd ~ && grep -n 'ran .* tests in' log.txt",
+                        "cd ~ && python3 -c \"import re; print(re.sub(r'<p>.*?</p>', '', 'x'))\" .*"]:
+            with self.subTest(command=command):
+                self.assertIn('--status', self.assertDenied(command))
+        # Run in a folder that holds a config folder, is one or is in one,
+        # the text alone decides as before: a program there may glob it.
+        home = self.folder / 'home'
+        (home / '.config' / 'gh').mkdir(parents=True)
+        environment = {**self.env, 'HOME': str(home)}
+        for folder in [home, home / '.config', home / '.config' / 'gh']:
+            for command in loose:
+                with self.subTest(folder=folder.name, command=command):
+                    output = guard_output('Bash', {'command': command}, folder, environment)
+                    self.assertEqual(output and output['permissionDecision'], 'deny')
+                    self.assertIn('--status', output['permissionDecisionReason'])
+
+    def test_a_dot_folder_glob_a_program_takes_to_another_folder_is_judged_by_its_text(self):
+        # A glob alone is placed in the folder the command runs in, but a
+        # program can match it somewhere else: code an interpreter runs
+        # that moves it, or a program it starts, to another folder (chdir,
+        # cwd=, a shell's cd) or names the home folder (expanduser, HOME),
+        # or a word that hands a program the home folder, a folder above
+        # it or a config folder to search. There the glob is judged
+        # by its text, as before the guard placed it (docs/DECISIONS.md,
+        # "Personal details stay out of the repository").
+        config = self.folder / 'config'  # this test's XDG_CONFIG_HOME
+        for command in [
+                "python3 -c \"import os, glob; os.chdir(os.path.expanduser('~')); print(glob.glob('.*'))\"",
+                "python3 - <<'EOF'\nimport glob, os\nos.chdir(os.environ['HOME'])\nprint(glob.glob('.c*'))\nEOF",
+                "python3 -c \"import glob, os, sys; os.fchdir(3); print(glob.glob(sys.argv[1]))\" '.*'",
+                "python3 -c \"import subprocess, sys; subprocess.run(['ls', '-d', sys.argv[1]], cwd='/')\" '.*'",
+                "python3 -c \"import subprocess, sys; subprocess.run(['env', '--chdir=/', 'ls', '-d', sys.argv[1]])\" '.*'",
+                "python3 - <<EOF\nimport glob, os\nos.chdir('$HOME')\nprint(glob.glob('.*'))\nEOF",
+                "python3 -c \"import glob, sys; print(glob.glob(sys.argv[1], root_dir='/'))\" '.*'",
+                "python3 -c \"import glob, os, sys; print(glob.glob(sys.argv[1], dir_fd=os.open('/', os.O_RDONLY)))\" '.*'",
+                "node -e \"require('child_process').execFileSync('ls', ['-d', process.argv[1]], {cwd: '/', stdio: 'inherit'})\" '.*'",
+                "node -e \"require('child_process').execFileSync('ls', ['-d', process.argv[1]], {'cwd': '/', stdio: 'inherit'})\" '.*'",
+                "ruby -e 'puts Dir.glob(ARGV[0], base: \"/\")' '.*'",
+                "python3 -c \"import os, sys; os.system('cd / && ls -d ' + sys.argv[1])\" '.*'",
+                "python3 -c \"import subprocess, sys; subprocess.run('pushd / && ls -d ' + sys.argv[1], shell=True, executable='/bin/bash')\" '.*'",
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.path.expanduser('~')), sys.argv[1]))\" '.*'",
+                "python3 -c \"import pathlib, sys; print(list(pathlib.Path.home().glob(sys.argv[1])))\" '.*'",
+                "ruby -e 'Dir.entries(Dir.home).each { |name| puts name if File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
+                "node -e \"console.log(require('fs').readdirSync(require('os').homedir()).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.environ['HOME']), sys.argv[1]))\" '.*'",
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.getenv('HOME')), sys.argv[1]))\" '.*'",
+                "perl -e 'print join(\"\\n\", glob(\"$ENV{HOME}/\" . $ARGV[0]))' '.*'",
+                "ruby -e 'puts Dir.entries(ENV[\"HOME\"]).select { |name| File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
+                "ruby -e 'Dir.chdir(Dir.home) { puts Dir.glob(\".*\") }'",
+                "perl -e 'chdir $ENV{HOME}; print join(\"\\n\", glob(\".*\"))'",
+                "node -e \"process.chdir(require('os').homedir()); console.log(require('fs').readdirSync('.').filter(name => name.match('.*')))\"",
+                "find ~ -maxdepth 1 -name '.*'",
+                "find ~ -name '.*' -exec grep -r x {} +",
+                'find "$HOME" -name \'.c*\' -type d',
+                "find / -name '.*'",
+                "rg --hidden -g '.*' word ~",
+                "find .. -name '.*'",  # the repository's folder holds this test's config folder
+                f"find {config} -name '.*'",
+                "ls ~ && grep -n 'ran .* tests' log.txt"]:
+            with self.subTest(command=command):
+                self.assertIn('--status', self.assertDenied(command))
+        # Where the guard follows the move (cd, env --chdir, git -C), the
+        # folder a program is given holds no config folder, or the words
+        # are only written, the glob is placed as before.
+        (self.repo / 'scripts').mkdir()
+        for command in ["env --chdir=scripts grep -n 'ran .* tests' log.txt",
+                        "cd scripts && grep -n 'ran .* tests' log.txt",
+                        "git -C scripts grep -n 'ran .* tests'",
+                        "grep -rn 'ran .* tests' scripts",
+                        "find scripts -name '.*'",
+                        "find ~/code -name '.*'",
+                        "python3 -c \"import os, re; print(re.findall('ran .* tests', os.getcwd()))\"",
+                        "python3 -c \"import os, re; cwd = os.getcwd(); print(re.findall('ran .* tests', cwd))\"",
+                        "node -e \"console.log(process.cwd().match('ran .* tests'))\"",
+                        # The app's Home screen is not the home folder, and
+                        # a CD or a tilde in text moves nothing.
+                        "python3 -c \"import re; print(re.findall('Home.*View', open('README.md').read()))\"",
+                        "python3 -c \"import re; print(re.findall('ran .* tests', 'CI/CD ran 3 tests, ~ 2s'))\"",
+                        "cat >> notes.md <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
+                        "python3 scripts/privacy-check.py --text - <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
+                        "grep -rn -e 'chdir(.*)' scripts",
+                        "echo 'os.chdir then .* alone' >> notes.md"]:
+            with self.subTest(command=command):
+                self.assertAllowed(command)
+        # With no glob alone in it, a command that moves a program or names
+        # the home folder is not judged by this at all, as before.
+        for command in ["python3 -c \"import os; os.chdir(os.path.expanduser('~')); print(len(os.listdir('.')))\"",
+                        "find ~ -maxdepth 1 -name '*.md'", 'ls -a ~', 'grep -r word ~']:
             with self.subTest(command=command):
                 self.assertAllowed(command)
 
