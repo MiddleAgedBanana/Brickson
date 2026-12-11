@@ -485,11 +485,12 @@ CODE_RUNNERS = re.compile(r'(?:[gmn]?awk|php[0-9.]*|lua(?:jit)?[0-9.]*|g?make'
 # command starts a script, or follows a ;, a new line, a { or a }, after
 # its address: line numbers, $, steps, ranges, regular expressions in any
 # delimiter with their flags, and a ! (SED_ADDRESS, read loosely, so that
-# more counts as an address than sed takes, never less).
+# more counts as an address than sed takes, never less). The e command's
+# own command may follow it with no space between.
 SED = re.compile(r'g?sed')
 SED_ADDRESS = (r'(?:[\d$~+,!\sIM]|/(?:\\.|[^/\n])*/'
                r'|\\(?P<delimiter>[^\n\\])(?:\\.|(?!(?P=delimiter)).)*(?P=delimiter))*')
-SED_RUNS = re.compile(r'(?:^|[;\n{}])' + SED_ADDRESS + r'(?:e(?:\s|[;}]|$)'
+SED_RUNS = re.compile(r'(?:^|[;\n{}])' + SED_ADDRESS + r'(?:e'
                       r'|s(?P<s>[^\n\\])(?:\\.|(?!(?P=s)).)*(?P=s)(?:\\.|(?!(?P=s)).)*(?P=s)'
                       r'[a-zA-Z0-9]*e)', re.DOTALL)
 # sed's options that load no code: its flags, -i and -l with their values
@@ -3439,11 +3440,13 @@ def word_is_glob_alone(word):
 
 def runs_unseen_code(unwrapped, cwd=None, stdin=None):
     """How a command runs code the guard cannot read, which can take a glob
-    it is handed to any folder: 'pipe' for an interpreter that reads its
-    code from a pipe or an input file, where the glob may be anywhere in
-    the command; 'file' for an interpreter given a script file or a module
-    (-m), a code runner given its code in a file (awk -f, sed -f, a php
-    or lua script, a makefile), or a program run by its path from outside
+    it is handed to any folder: 'pipe' for an interpreter or a script
+    runner that reads its code from a pipe or an input file, or a sed
+    script that runs a shell command or comes with an option the guard
+    does not know, where the glob may be anywhere in the command; 'file'
+    for an interpreter given a script file or a module (-m), a code runner
+    given its code in a file or an option the guard does not know (awk -f,
+    a php or lua script, a makefile), or a program run by its path from outside
     the folders installed programs live in (INSTALLED_PROGRAMS), which a
     glob reaches as a word it is given; None for code the guard reads, or
     no code. A shell's code is refused or checked elsewhere
@@ -3458,23 +3461,25 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
             return 'pipe'
         return None
     if SED.fullmatch(program):
-        script, loads_code = sed_script(args)
-        if any(SED_RUNS.search(word) for word in script):
-            return 'pipe'  # a shell command, built from text the guard cannot read
-        return 'file' if loads_code else None
+        # A shell command, built from text the guard cannot read, or an
+        # option the guard does not know, which may give sed such a script.
+        script, unknown_option = sed_script(args)
+        if unknown_option or any(SED_RUNS.search(word) for word in script):
+            return 'pipe'
+        return None
     if CODE_RUNNERS.fullmatch(program):
         if re.fullmatch(r'g?make', program):
             return 'file'  # a makefile, or a recipe judged by its text above
         if SCRIPT_RUNNERS.fullmatch(program):
             # Its code is on the command line only where its first word is
             # the program's own inline-code option (INLINE_FLAGS) and no
-            # option follows the code; with no words and no here-document,
+            # option follows it; with no words and no here-document,
             # it reads its code from a pipe; anything else may be a
             # script's file or an option that loads one.
             if not args:
                 return 'pipe' if stdin is None else None
             if (args[0] in INLINE_FLAGS.get(re.sub(r'[0-9.]+$', '', program), ())
-                    and len(args) > 1 and not any(arg.startswith('-') for arg in args[2:])):
+                    and len(args) > 1 and not any(arg.startswith('-') for arg in args[1:])):
                 return None
             return 'file'
         return 'file' if awk_loads_code(args) else None
@@ -3493,12 +3498,12 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
 
 def sed_script(args):
     """How sed is given its script, as GNU sed reads it, the only sed that
-    runs commands: (the words of its script, whether an option may load
-    code). The words are the values of -e and --expression, or else the
-    first word that is not an option. An option that is not one of
-    SED_FLAGS or SED_LONG (-f, --file, an abbreviation, one the guard does
-    not know) may load code."""
-    given, operands, loads_code = [], [], False
+    runs commands: (the words of its script, whether an option is one the
+    guard does not know). The words are the values of -e and --expression,
+    or else the first word that is not an option. An option that is not
+    one of SED_FLAGS or SED_LONG (-f, --file, an abbreviation, one the
+    guard does not know) may give it a script the guard cannot read."""
+    given, operands, unknown = [], [], False
     index = 0
     while index < len(args):
         arg = args[index]
@@ -3512,7 +3517,7 @@ def sed_script(args):
         if arg.startswith('--'):
             name, has_value, value = arg.partition('=')
             if name not in SED_LONG:
-                loads_code = True
+                unknown = True
             elif name in ('--expression', '--line-length') and not has_value:
                 if index < len(args):
                     if name == '--expression':
@@ -3537,9 +3542,9 @@ def sed_script(args):
                 if not rest and index < len(args) and args[index].isdigit():
                     index += 1
             else:
-                loads_code = True
+                unknown = True
             break
-    return given or operands[:1], loads_code
+    return given or operands[:1], unknown
 
 
 def awk_loads_code(args):

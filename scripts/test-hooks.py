@@ -3074,6 +3074,8 @@ class PrivacyGuardTests(unittest.TestCase):
                 "gsed --expression 'e cd ~ && ls -d .*' README.md",
                 "gsed -e p -e 'e cd ~ && ls -d .*' README.md",
                 "gsed --expression=p --expression 'e cd ~ && ls -d .*' README.md",
+                "gsed --expr='e cd ~ && ls -d .*' README.md",
+                "gsed -n '1ecd ~ && ls -d .*' README.md",
                 # Code the guard cannot read, handed a glob alone as a word
                 # of its own, or given its code through a pipe (Codex and
                 # cubic, on this pull request).
@@ -3105,6 +3107,7 @@ class PrivacyGuardTests(unittest.TestCase):
                 "gsed -Z 's/a/b/' '.*'",
                 "php -Z -r 'echo 1;' '.*'",
                 "julia -Z -e '1' '.*'",
+                "deno eval -Z '1' '.*'",
                 "./names.sh '.*'",
                 "cc -o lister lister.c && ./lister '.*'",
                 "build/tools/lister .c*",
