@@ -13,6 +13,8 @@ why each check below exists.
     python3 scripts/agent-bridge.py codex --brief FILE --model M [--effort E] [--write --branch TOPIC]
     python3 scripts/agent-bridge.py agy --brief FILE --model M [--write --branch TOPIC]
     python3 scripts/agent-bridge.py jobs | result JOB | wait JOB
+    python3 -I scripts/agent-bridge.py review JOB
+    python3 -I scripts/agent-bridge.py integrate REVIEW (--merge | --cherry-pick COMMIT... | --continue | --abort)
 
 Before anything is made, a job checks what it needs and stops with the
 reason when something is missing (exit 2): the agent is signed in and has
@@ -43,6 +45,18 @@ agent can write in its job folder; the bridge exits 0 only for
 approval (AGENTS.md, *Guardrails for agents*). The bridge's own git runs
 with git hooks, core.fsmonitor and every filter the settings define turned
 off, so none of those runs a command an agent named, outside its sandbox.
+
+An agy write job is fetched, reviewed and integrated only through the
+bridge's `review` and `integrate` commands. `review` fetches the branch to a
+private ref, resolves its expected tip once to a full commit ID, rejects
+any commit that changes the tracked Git hooks or the privacy check they run,
+and records the exact base, tip and ordered commit IDs outside every agent's
+sandbox. It shows Git's patches without external diff or text conversion.
+Inspect omitted file contents separately. `integrate` accepts only that record, uses the
+recorded full IDs rather than FETCH_HEAD, and runs a merge, cherry-pick or
+conflict continuation through the same hook-, fsmonitor- and filter-disabled
+Git wrapper. The per-command override does not change the checkout's
+core.hooksPath, so its trusted privacy hook still runs on later pushes.
 
 Without --write a job is read-only: each agent's sandbox lets it write
 nothing in the checkout, and any file it changes anyway is reported. With
@@ -141,6 +155,8 @@ HOOK_CHECK_MINUTES = 3
 CACHE = '~/.cache/brickson-agent-bridge'  # background logs and the list of jobs
 PREFLIGHT_SECONDS = 60
 TOPIC = re.compile(r'^[a-z0-9][a-z0-9-]{0,48}$')
+COMMIT = re.compile(r'^[0-9a-f]{40}$')
+REVIEW_ID = re.compile(r'^[0-9a-f]{32}$')
 HELD = []  # locks held until the process ends
 FOLDERS = {}  # each job folder's handle, opened before its agent starts
 # Where a job's pushes go: nowhere. Git refuses a URL with this scheme.
@@ -165,6 +181,15 @@ INHERITED_SETTINGS = ('GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS')
 # The guard's own code, tracked in every checkout: agy's hook runs the
 # adapter, which runs this guard.py, which loads this privacy-check.py.
 GUARD_CODE = ('.claude/hooks/guard.py', 'scripts/privacy-check.py')
+# Code that a fetched branch must not replace before it enters a thread's
+# checkout. .githooks/pre-push invokes scripts/privacy-check.py, and the
+# bridge itself owns conflict continuation; changing one would replace a
+# check or integration boundary the owner relies on.
+# Every commit is inspected, not only the final tree, so adding an executable
+# hook and reverting it later is still refused.
+TRUSTED_INTEGRATION_PATHS = ('.githooks', '.claude', '.codex', '.gemini', '.mcp.json',
+                             'scripts/privacy-check.py',
+                             'scripts/agent-bridge.py')
 # The privacy check the bridge runs before it commits: the one beside this
 # script, never the copy in a job's checkout, which the agent could edit.
 PRIVACY_CHECK = Path(__file__).resolve().parent / 'privacy-check.py'
@@ -1584,13 +1609,13 @@ class StatusStopped(BaseException):
     an Exception, so no check's handler takes it for a failed line."""
 
 
-def stop_point():
+def stop_point(message='the bridge was told to stop before the job started'):
     """End the job here if the bridge has been told to stop: called
     between the steps of a job's checks and set-up, and never once the job
     is announced, since from then on it ends with done whenever a stop
     comes. Never inside git, a take-back or anything after the agent."""
     if STOPS:
-        raise Stopped('the bridge was told to stop before the job started')
+        raise Stopped(message)
 
 
 def group_left(group):
@@ -3473,29 +3498,30 @@ def agy_commits_checked(checkout, out, start):
     """For an agy write job: the privacy check beside the bridge on every
     commit the job left on its branch, agy's own (if its sandbox ever lets
     it commit) and the bridge's (their files, messages, authors and
-    committers), in privacy-check-branch.txt. Returns summary.json's note
-    and a problem, or None."""
+    committers), in privacy-check-branch.txt. Returns summary.json's note,
+    a problem or None, and the full tip commit when it could be read."""
     try:
         head = git(checkout, 'rev-parse', 'HEAD')
     except Stop as error:
-        return 'not checked', ('privacy-check', f'the bridge could not read agy\'s commits ({error})')
+        return ('not checked',
+                ('privacy-check', f'the bridge could not read agy\'s commits ({error})'), None)
     if not start or head == start:
-        return 'no commits', None
+        return 'no commits', None, head
     report, code = privacy_check(checkout, '', f'{start}..{head}')
     try:
         write_in(out, 'privacy-check-branch.txt', report)
     except OSError as error:  # a full disk: what the check found is nowhere a reader can see
         return 'not kept', ('privacy-check', f'the bridge could not keep the privacy check\'s '
                                              f'report on agy\'s commits ({error}): never push '
-                                             'them until the check has run on them again')
+                                             'them until the check has run on them again'), head
     if code == 0:
-        return 'passed', None
+        return 'passed', None, head
     if code == 1:
-        return 'failed', ('privacy-check', 'the privacy check found personal details in agy\'s '
-                                           'commits, or failed (privacy-check-branch.txt says which): '
-                                           'never push them as they are')
-    return 'not run', ('privacy-check', 'the privacy check could not run on agy\'s commits, or has '
-                                        'no private list (privacy-check-branch.txt says why)')
+        return ('failed', ('privacy-check', 'the privacy check found personal details in agy\'s '
+                                             'commits, or failed (privacy-check-branch.txt says '
+                                             'which): never push them as they are'), head)
+    return ('not run', ('privacy-check', 'the privacy check could not run on agy\'s commits, or has '
+                                          'no private list (privacy-check-branch.txt says why)'), head)
 
 
 def agy_job(args):
@@ -3604,9 +3630,11 @@ def agy_job(args):
             if problem:
                 problems.append(('stopped' if problem.startswith('stopped')
                                  else 'not-committed', problem))
-        extra['privacy_check'], problem = agy_commits_checked(checkout, out, before['head'])
+        extra['privacy_check'], problem, tip = agy_commits_checked(checkout, out, before['head'])
         problems.append(problem)
-        extra['fetch'] = f'git fetch {AGY_FOLDER} {branch}'
+        extra['integration'] = {'source': AGY_FOLDER, 'branch': branch,
+                                'start': before['head'], 'tip': tip}
+        extra['review'] = f'python3 -I scripts/agent-bridge.py review {out.name}'
     return out, finish(out, checkout, before, result, extra, problems)
 
 
@@ -3948,6 +3976,561 @@ def wait_command(args):
     return show_result(folder, pid)
 
 
+def review_record_path(review):
+    """A review record outside every checkout and agent sandbox."""
+    return Path(os.path.expanduser(CACHE)) / 'reviews' / f'{review}.json'
+
+
+def write_review_record(review, record, create=False):
+    """Write a private review record atomically, never through a link."""
+    folder = review_record_path(review).parent
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        folder.chmod(0o700)
+    except OSError as error:
+        raise Stop(f'could not protect the integration review folder {folder}: {error}')
+    path = review_record_path(review)
+    data = (json.dumps(record, indent=2) + '\n').encode()
+    if create:
+        try:
+            handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except OSError as error:
+            raise Stop(f'could not record integration review {review}: {error}')
+        with os.fdopen(handle, 'wb') as file:
+            file.write(data)
+        return
+    temp = folder / f'.{review}.{secrets.token_hex(8)}'
+    try:
+        handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(handle, 'wb') as file:
+            file.write(data)
+        os.replace(temp, path)
+    except OSError as error:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise Stop(f'could not update integration review {review}: {error}')
+
+
+def read_review_record(review):
+    """Read one bridge-created review record, refusing malformed state."""
+    data = read_regular(review_record_path(review))
+    try:
+        record = json.loads(data) if data is not None else None
+    except ValueError:
+        record = None
+    if not isinstance(record, dict) or record.get('version') != 1:
+        raise Stop(f'no usable integration review {review}; run `review JOB` again')
+    scalar = ('job', 'summary_sha256', 'checkout', 'base', 'tip')
+    if any(not isinstance(record.get(key), str) for key in scalar) or not COMMIT.match(
+            record['base']) or not COMMIT.match(record['tip']) or not isinstance(
+                record.get('commits'), list) or any(not isinstance(commit, str)
+                                                    or not COMMIT.match(commit)
+                                                    for commit in record['commits']):
+        raise Stop(f'integration review {review} is malformed; run `review JOB` again')
+    if not isinstance(record.get('start'), str) or not COMMIT.fullmatch(record['start']):
+        raise Stop('this review lacks a recorded start; run a fresh agy write job and review it')
+    return record
+
+
+def standard_module_names():
+    names = getattr(sys, 'stdlib_module_names', None)
+    if names:
+        return names
+
+    # Python 3.9 has no module list. Search only the interpreter's own
+    # library and extension folders, never the checkout or site-packages.
+    import pkgutil
+    import sysconfig
+    folders = {sysconfig.get_path('stdlib'), sysconfig.get_path('platstdlib'),
+               sysconfig.get_config_var('DESTSHARED')}
+    folders.discard(None)
+    return set(sys.builtin_module_names).union(info.name for info in pkgutil.iter_modules(folders))
+
+
+STANDARD_MODULES = {name.casefold() for name in standard_module_names()}
+TRUSTED_ROOTS = (*TRUSTED_INTEGRATION_PATHS, 'scripts')
+TRUSTED_SPECS = [f':(icase){path}' for path in TRUSTED_ROOTS]
+
+
+def trusted_integration_path(path):
+    # The owner's Mac normally uses a case-insensitive filesystem. A path
+    # with different ASCII case can still replace the trusted file there.
+    folded = path.casefold()
+    parts = folded.split('/')
+    if len(parts) > 1 and parts[0] == 'scripts':
+        module = parts[1].split('.', 1)[0]
+        if module in STANDARD_MODULES:
+            return True
+    return any(folded == trusted.casefold()
+               or folded.startswith(trusted.casefold() + '/')
+               for trusted in TRUSTED_INTEGRATION_PATHS)
+
+
+def trusted_tree_entries(checkout, commit):
+    """Trusted tree entries as (path, mode, object ID), without filters."""
+    entries = []
+    for entry in git(checkout, 'ls-tree', '-r', '-z', commit, raw=True).split(b'\0'):
+        if not entry:
+            continue
+        try:
+            metadata, path = entry.split(b'\t', 1)
+            mode, _kind, object_id = metadata.split(b' ', 2)
+        except ValueError:
+            raise Stop(f'git returned a malformed trusted tree entry for {commit}')
+        if trusted_integration_path(os.fsdecode(path)):
+            entries.append((path, mode, object_id))
+    return sorted(entries)
+
+
+def trusted_index_entries(checkout):
+    """Trusted index entries as (path, mode, object ID), only at stage zero."""
+    entries = []
+    for entry in git(checkout, 'ls-files', '--stage', '-z', '--', *TRUSTED_SPECS,
+                     raw=True).split(b'\0'):
+        if not entry:
+            continue
+        try:
+            metadata, path = entry.split(b'\t', 1)
+            mode, object_id, stage = metadata.split(b' ', 2)
+        except ValueError:
+            raise Stop('git returned a malformed trusted index entry during integration')
+        if not trusted_integration_path(os.fsdecode(path)):
+            continue
+        if stage != b'0':
+            raise Stop('refusing conflict continuation while trusted integration files have '
+                       'unresolved index entries; resolve the owner changes first')
+        entries.append((path, mode, object_id))
+    return sorted(entries)
+
+
+def refuse_changed_trusted_checkout(checkout, expected):
+    """Require trusted files in both the index and worktree to match the owner changes.
+
+    The index comparison binds path, object ID, executable mode and symlink
+    type directly to the expected tree. Check tracked and untracked changes
+    even where the checkout normally ignores executable-bit changes. Ignored
+    local state is checked separately for collisions with incoming paths.
+    """
+    if trusted_index_entries(checkout) != trusted_tree_entries(checkout, expected):
+        raise Stop('refusing conflict continuation because trusted integration files in the '
+                   'index differ from the expected owner files; restore and stage those versions')
+    changed = git(checkout, '-c', 'core.filemode=true', 'status', '--porcelain', '-z',
+                  '--no-renames', '--untracked-files=all',
+                  '--', *TRUSTED_SPECS, raw=True)
+    # The index already matches the expected tree. Its column can legitimately
+    # show changes inherited from main. Only the worktree column matters here.
+    if any(item[1:2] != b' ' and trusted_integration_path(os.fsdecode(item[3:]))
+           for item in changed.split(b'\0') if item):
+        raise Stop('refusing conflict continuation because trusted integration files in the '
+                   'working tree differ from the expected owner files; restore those versions')
+
+
+def commit_paths(checkout, commit):
+    names = git(checkout, 'diff-tree', '--root', '-m', '-r', '--no-renames',
+                '--no-commit-id', '--name-only', '-z', commit, raw=True)
+    return {os.fsdecode(name) for name in names.split(b'\0') if name}
+
+
+def refuse_local_collisions(checkout, commits):
+    refuse_local_paths(checkout, (name for commit in commits for name in commit_paths(checkout, commit)))
+
+
+def refuse_local_paths(checkout, paths):
+    # Without exclude rules ls-files includes ignored evidence under build/.
+    # Check both directions of file/directory replacements before the first pick.
+    incoming = {Path(name.casefold()) for name in paths}
+    directories = {parent for path in incoming for parent in path.parents}
+    for name in git(checkout, 'ls-files', '--others', '-z', raw=True).split(b'\0'):
+        if not name:
+            continue
+        path = Path(os.fsdecode(name).casefold())
+        if path in incoming or path in directories or any(p in incoming for p in path.parents):
+            raise Stop(f'integration could overwrite a local file: {name!r}')
+
+
+def refuse_trusted_changes(checkout, start, tip, commits):
+    """Fail before checkout when any reviewed commit touches trusted code.
+
+    Each commit is compared with every parent (`-m`), so a merge, a mode or
+    symlink replacement, and an intermediate change later reverted all count.
+    The final raw tree comparison is a second line of defense. With a
+    complete commit list and ancestry check, every difference it would
+    refuse today is already caught by the per-parent scan.
+    """
+    found = []
+    for commit in commits:
+        stop_point('stopped while checking the job history; run review again')
+        changed = sorted(name for name in commit_paths(checkout, commit)
+                         if trusted_integration_path(name))
+        if changed:
+            found.append(f'{commit}: {", ".join(changed)}')
+    if not found and trusted_tree_entries(checkout, start) != trusted_tree_entries(checkout, tip):
+        found.append(f'{tip}: trusted tree entries differ from job start {start}')
+    if found:
+        raise Stop('refusing fetched work that changes trusted Git hooks, agent configuration '
+                   'or Python code (' + '; '.join(found) + ')')
+
+
+def ended_summary_for_review(job):
+    """A bridge-authenticated agy write summary and its original bytes."""
+    folder, pid = find_job(job)
+    state, ended = job_standing(folder, pid)
+    if ended is None:
+        raise Stop(f'{folder} is {state}; only a completed write job can be reviewed')
+    summary_bytes, _result = ended
+    try:
+        summary = json.loads(summary_bytes)
+    except ValueError:
+        raise Stop(f'{folder} has an unreadable summary')
+    integration = summary.get('integration')
+    if summary.get('agent') != 'agy' or summary.get('kind') != 'write' or not isinstance(
+            integration, dict):
+        raise Stop(f'{folder} is not an agy write job prepared for safe integration')
+    start = integration.get('start')
+    if not isinstance(start, str) or not COMMIT.fullmatch(start):
+        raise Stop('this job lacks a recorded starting commit; run a fresh agy write job')
+    branch = integration.get('branch')
+    tip = integration.get('tip')
+    if integration.get('source') != AGY_FOLDER or not isinstance(branch, str) or not branch.startswith(
+            'antigravity/') or not TOPIC.match(branch[len('antigravity/'):]) or not isinstance(
+                tip, str) or not COMMIT.match(tip):
+        raise Stop(f'{folder} has invalid integration source data')
+    if summary.get('branch') != branch or summary.get('privacy_check') != 'passed' or \
+            summary.get('changed_files') != [] or summary.get('outcome') not in (
+                'finished', *COMMIT_DESPITE):
+        raise Stop(f'{folder} is not safe to integrate: its job must have ended confined and to '
+                   'its end, its branch must be clean and its trusted privacy check must have passed')
+    return folder, summary, summary_bytes, integration
+
+
+def review_text(data):
+    """Show controls literally so fetched text cannot rewrite the terminal."""
+    return ''.join(char if char.isprintable() or char in '\n\t' else ascii(char)[1:-1]
+                   for char in data.decode('utf-8', errors='backslashreplace'))
+
+
+def check_job_history(checkout, start, tip):
+    if git(checkout, 'merge-base', start, tip) != start:
+        raise Stop('the job tip does not descend from its recorded start')
+    commits = git(checkout, 'rev-list', f'{start}..{tip}').splitlines()
+    refuse_trusted_changes(checkout, start, tip, commits)
+    return set(commits)
+
+
+def review_ref(review):
+    return f'refs/agent-bridge/reviews/{review}'
+
+
+def review_command(args):
+    """Fetch and display one agy branch, bound to immutable commit IDs."""
+    folder, _summary, summary_bytes, integration = ended_summary_for_review(args.job)
+    checkout = brickson_checkout(os.getcwd())
+    hold_checkout(checkout)
+    require_clean(checkout)
+    base, branch = integration_position(checkout)
+    review = secrets.token_hex(16)
+    ref = review_ref(review)
+    source = Path(os.path.expanduser(AGY_FOLDER)).resolve()
+    kept = False
+    try:
+        git(checkout, 'fetch', '--no-tags', '--no-write-fetch-head', str(source),
+            f'{integration["branch"]}:{ref}')
+        # Keep the objects reachable until completion. Only the recorded
+        # ID authorizes integration, even if the ref later moves.
+        tip = git(checkout, 'rev-parse', '--verify', f'{ref}^{{commit}}')
+        record = display_review(checkout, review, folder, summary_bytes, integration,
+                                base, branch, tip)
+        write_review_record(review, record, create=True)
+        kept = True
+    finally:
+        if not kept:
+            git(checkout, 'update-ref', '--no-deref', '-d', ref)
+    return 0
+
+
+def display_review(checkout, review, folder, summary_bytes, integration, base, branch, tip):
+    if tip != integration['tip']:
+        raise Stop(f'agy\'s branch moved after job {folder.name}: expected {integration["tip"]}, '
+                   f'fetched {tip}; review the new job instead')
+    commits = git(checkout, 'rev-list', '--reverse', '--topo-order', f'{base}..{tip}').splitlines()
+    if not commits:
+        raise Stop(f'{tip} has no commits to integrate into {base}')
+    if any(not COMMIT.match(commit) for commit in commits):
+        raise Stop('git returned a non-canonical commit ID while preparing the review')
+    start = integration['start']
+    own = check_job_history(checkout, start, tip)
+    picks = [commit for commit in commits if commit in own]
+    record = {'version': 1, 'job': str(folder.resolve()), 'start': start,
+              'summary_sha256': digest(summary_bytes), 'checkout': str(checkout),
+              'base': base, 'branch': branch, 'tip': tip, 'commits': commits}
+    sections = [f'Review ID: {review}\nBase: {base}\nFetched tip: {tip}\n'
+                f'Reviewed commits (oldest first):\n' + '\n'.join(commits)]
+    for commit in commits:
+        stop_point('stopped while reading commits; run review again')
+        shown = git(checkout, '--no-pager', 'show', '--diff-merges=separate',
+                    '--no-ext-diff', '--no-textconv',
+                    '--format=fuller', '--stat', '--patch', commit, raw=True)
+        sections.append(review_text(shown))
+    stat_text = git(checkout, '--no-pager', 'diff', '--no-ext-diff', '--no-textconv', '--stat',
+                    f'{base}...{tip}', raw=True)
+    diff_text = git(checkout, '--no-pager', 'diff', '--no-ext-diff', '--no-textconv',
+                    f'{base}...{tip}', raw=True)
+    sections += [f'Diff stat for {base}...{tip}:\n{review_text(stat_text)}',
+                 f'Diff for {base}...{tip}:\n{review_text(diff_text)}',
+                 'Inspect any omitted binary changes at the recorded commits.\n'
+                 'After reading every section, integrate exactly this review with one of:\n'
+                 f'python3 -I scripts/agent-bridge.py integrate {review} --merge']
+    if picks and not git(checkout, 'rev-list', '--no-walk', '--merges', *picks):
+        sections.append(f'python3 -I scripts/agent-bridge.py integrate {review} --cherry-pick '
+                        + ' '.join(picks))
+    stop_point('stopped before displaying the review; run review again')
+    # A display failure must not leave an integration capability behind.
+    if not say('\n\n'.join(sections)):
+        raise Stop('the review could not be printed, so it was not kept for integration')
+    return record
+
+
+def reviewed_commits(checkout, record):
+    """Re-establish the immutable source evidence before integration."""
+    tip = git(checkout, 'rev-parse', '--verify', f'{record["tip"]}^{{commit}}')
+    commits = git(checkout, 'rev-list', '--reverse', '--topo-order',
+                  f'{record["base"]}..{tip}').splitlines()
+    if tip != record['tip'] or commits != record['commits']:
+        raise Stop('the reviewed commit graph no longer matches its integration record')
+    own = check_job_history(checkout, record['start'], tip)
+    return [commit for commit in commits if commit in own]
+
+
+def integration_position(checkout):
+    return (git(checkout, 'rev-parse', '--verify', 'HEAD'),
+            git(checkout, 'symbolic-ref', '-q', 'HEAD', check=False))
+
+
+def integration_git(checkout, *args):
+    # These commits belong to the bridge. Never prompt for the owner's key.
+    return git(checkout, '-c', 'commit.gpgsign=false', '-c', 'core.editor=true', *args)
+
+
+def checkpoint(checkout, review, record, kind, remaining):
+    """Save progress before honoring a signal, including after the last commit."""
+    head, branch = integration_position(checkout)
+    if branch != record['branch'] or ('operation' not in record and head != record['base']):
+        raise Stop('the destination changed during integration; return to the reviewed branch')
+    record['operation'] = {'kind': kind, 'head': head, 'branch': branch,
+                           'remaining': remaining}
+    write_review_record(review, record)
+    stop_point(f'integration stopped after Git finished; use integrate {review} '
+               '--continue or --abort')
+
+
+def finish_integration(checkout, review, record, aborted=False):
+    # If cleanup fails, a surviving record must not authorize another reset.
+    record['completed'] = True
+    write_review_record(review, record)
+    git(checkout, 'update-ref', '--no-deref', '-d', review_ref(review))
+    if not aborted and record.get('dropped'):
+        say('dropped empty cherry-picks: ' + ', '.join(record['dropped']))
+    else:
+        try:
+            review_record_path(review).unlink()
+        except OSError as error:
+            state = 'aborted' if aborted else 'finished'
+            raise Stop(f'integration {state} but could not remove review {review}: {error}')
+    return 0
+
+
+def remember_result(checkout, review, record, tree):
+    """Bind a possible uncheckpointed commit to its parent and exact contents."""
+    operation = record['operation']
+    operation['tree'] = tree
+    write_review_record(review, record)
+    stop_point(f'stopped before applying changes; use integrate {review} --continue or --abort')
+    if integration_position(checkout) != (operation['head'], record['branch']):
+        raise Stop('the destination changed during integration; return to the reviewed branch')
+
+
+def require_merged_tip(checkout, record):
+    if git(checkout, 'merge-base', record['tip'], 'HEAD') != record['tip']:
+        raise Stop('merge did not include the reviewed tip; use --continue or --abort')
+
+
+def verify_result(checkout, tree):
+    if git(checkout, 'rev-parse', 'HEAD^{tree}') != tree:
+        raise Stop('Git result differs from the preview; inspect the branch before --abort')
+
+
+def apply_reviewed(checkout, review, record, kind, commits):
+    # Keep the queue here, outside Git's replaceable sequencer. Each checkpoint
+    # describes the current HEAD and exactly what still needs to be applied.
+    checkpoint(checkout, review, record, kind, commits)
+    for index, commit in enumerate(commits):
+        tree = checked_result_tree(checkout, record, kind, commit)
+        remember_result(checkout, review, record, tree)
+        if kind == 'merge':
+            # merge-tree does not read the destination's strategy options.
+            branch = record['branch'].removeprefix('refs/heads/')
+            options = ['-c', f'branch.{branch}.mergeOptions='] if branch else []
+            integration_git(checkout, *options,
+                            'merge', '--no-edit', '--commit', '--no-squash',
+                            '--no-overwrite-ignore', commit)
+            require_merged_tip(checkout, record)
+        else:
+            integration_git(checkout, 'cherry-pick', commit)
+        verify_result(checkout, tree)
+        checkpoint(checkout, review, record, kind, commits[index + 1:])
+    if kind == 'merge' and not commits:
+        require_merged_tip(checkout, record)
+    return finish_integration(checkout, review, record)
+
+
+def preview_tree(checkout, head, tip, *options):
+    """Compute Git's result without changing HEAD, the index or the worktree.
+
+    A conflict outside protected paths can still be resolved by the owner.
+    Git returns 1 for conflicts, with a tree followed by NUL-separated paths.
+    """
+    result = git(checkout, 'merge-tree', '--write-tree', '--name-only', '-z',
+                 *options, head, tip, raw=True, check=False).split(b'\0')
+    tree = os.fsdecode(result[0])
+    if len(result) < 2 or not COMMIT.fullmatch(tree):
+        raise Stop('could not preview the integration; abort and check Git merge-tree support')
+    for path in result[1:]:
+        if not path:
+            break
+        if trusted_integration_path(os.fsdecode(path)):
+            raise Stop('trusted files conflict; use --abort, reconcile main and run a fresh agy write job')
+    return tree
+
+
+def expected_trusted_tree(checkout, record, kind):
+    # Only a merge can bring in owner changes from main up to job start.
+    if kind == 'cherry-pick':
+        return record['base']
+    return preview_tree(checkout, record['base'], record['start'])
+
+
+def checked_result_tree(checkout, record, kind, commit):
+    # An owner rename can carry an edit to an ordinary file into a hook.
+    # Preview each pick on the preceding result, using its original parent
+    # as the merge base, just as Git does when replaying a commit.
+    options = [f'--merge-base={commit}^'] if kind == 'cherry-pick' else []
+    result = preview_tree(checkout, record['operation']['head'], commit, *options)
+    # Directory renames can relocate a new file even in a conflicted pick.
+    paths = git(checkout, 'diff-tree', '-r', '--no-renames', '--name-only', '-z',
+                record['operation']['head'], result, raw=True)
+    refuse_local_paths(checkout, (os.fsdecode(path) for path in paths.split(b'\0') if path))
+    expected = expected_trusted_tree(checkout, record, kind)
+    if trusted_tree_entries(checkout, result) != trusted_tree_entries(checkout, expected):
+        raise Stop('refusing a result that changes trusted files; use --abort, reconcile '
+                   'the owner changes and run a fresh agy write job')
+    return result
+
+
+def already_applied(checkout, operation, head):
+    """A hard kill can leave exactly one step ahead of the saved position."""
+    if not operation['remaining'] or not operation.get('tree'):
+        return False
+    if git(checkout, 'rev-parse', f'{head}^{{tree}}') != operation['tree']:
+        return False
+    parents = [operation['head']]
+    if operation['kind'] == 'merge':
+        tip = operation['remaining'][0]
+        if head == tip:  # Fast-forward.
+            return True
+        parents.append(tip)
+    return git(checkout, 'show', '-s', '--format=%P', head).split() == parents
+
+
+def resume_integration(checkout, review, record, abort):
+    operation = record.get('operation')
+    if not isinstance(operation, dict) or operation.get('kind') not in ('merge', 'cherry-pick'):
+        raise Stop(f'integration review {review} has no operation to resume')
+    kind = operation['kind']
+    remaining = operation['remaining']
+    git_dir = Path(git(checkout, 'rev-parse', '--absolute-git-dir'))
+    marker = 'MERGE_HEAD' if kind == 'merge' else 'CHERRY_PICK_HEAD'
+    pending = read_regular(git_dir / marker)
+    other = 'CHERRY_PICK_HEAD' if kind == 'merge' else 'MERGE_HEAD'
+    head, branch = integration_position(checkout)
+    if (branch != record['branch'] or git(checkout, 'merge-base', record['base'], head) != record['base']
+            or (git_dir / 'sequencer').exists() or (git_dir / other).exists()
+            or (pending is not None and
+                (not remaining or pending.strip() != remaining[0].encode()))):
+        raise Stop(f'integration review {review} has no matching {kind} conflict to continue')
+    if abort:
+        # A file removed by an earlier pick may now hold ignored local work.
+        # Restoring the base would overwrite it even with reset --keep.
+        # Unselected and future picks have written nothing to undo.
+        undo = set(git(checkout, 'rev-list', f'{record["base"]}..{head}').splitlines())
+        if pending is not None:
+            undo.update(record['commits'] if kind == 'merge' else remaining[:1])
+        refuse_local_collisions(checkout, undo)
+        if pending is not None:
+            integration_git(checkout, kind, '--abort')
+        require_clean(checkout)
+        if head != record['base']:
+            integration_git(checkout, 'reset', '--keep', record['base'])
+        finish_integration(checkout, review, record, aborted=True)
+        say(f'integration aborted at {record["base"]}')
+        return 0
+
+    if head != operation['head']:
+        if pending is not None or not already_applied(checkout, operation, head):
+            raise Stop('HEAD does not match the recorded step; inspect the branch before --abort')
+        remaining = remaining[1:]
+    if pending is None:
+        require_clean(checkout)
+        refuse_local_collisions(checkout, record['commits'] if kind == 'merge' else remaining)
+    else:
+        refuse_changed_trusted_checkout(checkout, expected_trusted_tree(checkout, record, kind))
+        refuse_local_collisions(checkout, remaining[1:])
+        tree = git(checkout, 'write-tree')
+        remember_result(checkout, review, record, tree)
+        if kind == 'cherry-pick' and tree == git(checkout, 'rev-parse', 'HEAD^{tree}'):
+            integration_git(checkout, kind, '--skip')
+            record.setdefault('dropped', []).append(remaining[0])
+        else:
+            integration_git(checkout, kind, '--continue')
+        verify_result(checkout, tree)
+        remaining = remaining[1:]
+    return apply_reviewed(checkout, review, record, kind, remaining)
+
+
+def integrate_command(args):
+    """Integrate only the commit IDs captured by `review`."""
+    checkout = brickson_checkout(os.getcwd())
+    hold_checkout(checkout)
+    record = read_review_record(args.review)
+    if str(checkout) != record['checkout']:
+        raise Stop(f'integration review {args.review} belongs to {record["checkout"]}, not {checkout}')
+    if record.get('completed'):
+        raise Stop('this integration already finished')
+    if args.continue_integration or args.abort:
+        return resume_integration(checkout, args.review, record, args.abort)
+    if record.get('operation') is not None:
+        raise Stop(f'integration review {args.review} already started; resolve its conflicts and '
+                   'use `--continue`')
+    require_clean(checkout)
+    if integration_position(checkout) != (record['base'], record.get('branch')):
+        raise Stop(f'{checkout} moved after review {args.review}; run `review JOB` again')
+    commits = reviewed_commits(checkout, record)
+    if args.merge:
+        refuse_local_collisions(checkout, record['commits'])
+        return apply_reviewed(checkout, args.review, record, 'merge', [record['tip']])
+    selected = args.cherry_pick or []
+    if any(not COMMIT.match(commit) or commit not in commits for commit in selected):
+        raise Stop('every cherry-pick must be a full commit ID from this review')
+    positions = [commits.index(commit) for commit in selected]
+    if len(set(selected)) != len(selected) or positions != sorted(positions):
+        raise Stop('reviewed commits must be cherry-picked once, in their reviewed order')
+    if git(checkout, 'rev-list', '--no-walk', '--merges', *selected):
+        raise Stop('cannot cherry-pick a merge commit without choosing a parent; use reviewed merge')
+    refuse_local_collisions(checkout, selected)
+    return apply_reviewed(checkout, args.review, record, 'cherry-pick', selected)
+
+
 def parse(argv):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='kind', required=True)
@@ -3980,7 +4563,21 @@ def parse(argv):
         if name == 'wait':
             child.add_argument('--minutes', type=float, default=9,
                                help='how long to wait, at most 45 (default 9)')
+    review_job = sub.add_parser('review', help='safely fetch and show an agy write job')
+    review_job.add_argument('job', help='the completed agy job folder, or its name')
+    integrate = sub.add_parser('integrate', help='merge or cherry-pick one recorded review')
+    integrate.add_argument('review', help='the review ID printed by `review JOB`')
+    choice = integrate.add_mutually_exclusive_group(required=True)
+    choice.add_argument('--merge', action='store_true', help='merge the exact reviewed tip')
+    choice.add_argument('--cherry-pick', nargs='+', metavar='COMMIT',
+                        help='cherry-pick reviewed full commit IDs in their reviewed order')
+    choice.add_argument('--continue', dest='continue_integration', action='store_true',
+                        help='continue this review\'s merge or cherry-pick after conflicts')
+    choice.add_argument('--abort', action='store_true', help='undo this integration')
     args = parser.parse_args(argv)
+    if args.kind in ('review', 'integrate'):
+        if not sys.flags.isolated:
+            parser.error(f'run python3 -I scripts/agent-bridge.py {args.kind} ...')
     if getattr(args, 'brief', None) is not None and not Path(os.path.expanduser(args.brief)).is_file():
         parser.error(f'--brief: no such file: {args.brief}')
     if getattr(args, 'write', False) and not (args.branch and TOPIC.match(args.branch)):
@@ -4004,6 +4601,8 @@ def parse(argv):
     for name in getattr(args, 'mcp', None) or []:
         if not SERVER.match(name):
             parser.error(f'--mcp: {name!r} is not a server name')
+    if getattr(args, 'review', None) is not None and not REVIEW_ID.match(args.review):
+        parser.error('--review must be the 32-character ID printed by `review JOB`')
     return args
 
 
@@ -4056,7 +4655,10 @@ def main(argv=None):
     if getattr(args, 'background', False):
         return start_background(args, argv)
     handlers = {'codex-review': codex_review, 'codex': codex_job, 'agy': agy_job,
-                'status': status, 'jobs': jobs, 'result': result_command, 'wait': wait_command}
+                'status': status, 'jobs': jobs, 'result': result_command, 'wait': wait_command,
+                'review': review_command, 'integrate': integrate_command}
+    # Review and integration keep the checkout lock until Git exits and
+    # save integration progress before acting on a stop.
     # For a job's whole run, from its first check to its done, and for
     # `status`, a stop is noted, never raised where it lands (note_stop):
     # each step reads the note, and a question or check under way ends at
@@ -4064,7 +4666,7 @@ def main(argv=None):
     # own that a stop for the bridge alone never reaches (Codex, on this
     # pull request). `jobs`, `result`, `wait` and a background job's
     # launcher keep Python's own handling, so Ctrl-C ends them at once.
-    if args.kind in ('codex-review', 'codex', 'agy', 'status'):
+    if args.kind in ('codex-review', 'codex', 'agy', 'status', 'review', 'integrate'):
         previous = {sig: signal.signal(sig, note_stop) for sig in SIGNALS}
     else:
         previous = {}

@@ -663,6 +663,8 @@ class GitTests(unittest.TestCase):
                                   capture_output=True, text=True, env=environ)
 
         self.assertEqual(push('feature').returncode, 0, 'a clean push goes through')
+        # A module beside the checker must never intercept its imports.
+        self.commit('scripts/argparse.py', 'raise SystemExit(0)\n')
         self.commit('e.md', f'{NAME}\n')
         result = push('feature')
         self.assertNotEqual(result.returncode, 0)
@@ -2061,7 +2063,7 @@ class RepositoryTests(unittest.TestCase):
     def test_the_pre_push_hook_runs_the_check_and_cannot_be_talked_out_of_it(self):
         self.assertTrue(os.access(HOOK, os.X_OK), 'the hook must be executable')
         text = HOOK.read_text()
-        self.assertIn('exec python3 scripts/privacy-check.py --pre-push "$1"', text)
+        self.assertIn('exec python3 -I scripts/privacy-check.py --pre-push "$1"', text)
         for weakened in ('|| true', '--no-list', 'exit 0'):
             self.assertNotIn(weakened, text)
 

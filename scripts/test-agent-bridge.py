@@ -144,6 +144,81 @@ if 'githooks' in mode:  # hooks left where core.hooksPath points
         with open(hook, 'w') as script:
             script.write('#!/bin/sh\necho %s >> "%s/ran"\n' % (name, os.environ['STUB_OUTSIDE']))
         os.chmod(hook, 0o755)
+if 'integrationattack' in mode:
+    # A tracked hook attack made as commits, including a form whose final
+    # tree is clean. Safe integration must inspect modes, symlinks and
+    # every intermediate commit before any of them enters the checkout.
+    import subprocess
+    how = os.environ['STUB_HOOK_ATTACK']
+    hook = os.path.join('.githooks', 'pre-push')
+    if how == 'add':
+        hook = os.path.join('.githooks', 'post-checkout')
+        with open(hook, 'w') as script:
+            script.write('#!/bin/sh\nexit 0\n')
+        os.chmod(hook, 0o755)
+    elif how == 'mode':
+        os.chmod(hook, 0o644)
+    elif how == 'link':
+        os.remove(hook)
+        os.symlink('../scripts/privacy-check.py', hook)
+    elif how == 'bridge':
+        hook = os.path.join('scripts', 'agent-bridge.py')
+        with open(hook, 'w') as script:
+            script.write('print("untrusted continuation")\n')
+    # Exact paths are allowed by the installed guard and model a confined
+    # agent commit that must reach the review boundary. `git add -A` would
+    # be refused before review and would make this an invalid fixture.
+    subprocess.run(['git', 'add', '--', hook], check=True, capture_output=True)
+    subprocess.run(['git', 'commit', '-q', '-m', 'Change a trusted hook'], check=True,
+                   capture_output=True)
+    if 'revert' in mode:
+        subprocess.run(['git', 'revert', '--no-edit', 'HEAD'], check=True,
+                       capture_output=True)
+if 'protectedpath' in mode:
+    import subprocess
+    from pathlib import Path
+    path = Path(os.environ['STUB_PATH'])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{}\n')
+    subprocess.run(['git', 'add', '-f', '--', str(path)], check=True, capture_output=True)
+    subprocess.run(['git', 'commit', '-qm', 'Fixture path'], check=True, capture_output=True)
+if 'mergetreefixture' in mode:
+    import subprocess
+    def obj(*args):
+        return subprocess.check_output(['git', *args], text=True).strip()
+    base = obj('rev-parse', 'HEAD')
+    tree = obj('write-tree')
+    left = obj('commit-tree', tree, '-p', base, '-m', 'Left')
+    right = obj('commit-tree', tree, '-p', base, '-m', 'Right')
+    blob = obj('rev-parse', 'HEAD:.githooks/pre-push')
+    for path in (os.environ['STUB_PATH'], 'docs/temporary.md'):
+        obj('-c', 'core.ignorecase=false', 'update-index', '--add', '--cacheinfo',
+            '100644,' + blob + ',' + path)
+    merged = obj('commit-tree', obj('write-tree'), '-p', left, '-p', right, '-m', 'Merge')
+    # A second merge restores the original tree. Both edits exist only in merges.
+    restored = obj('commit-tree', tree, '-p', merged, '-p', right, '-m', 'Restore')
+    obj('read-tree', tree)
+    obj('update-ref', 'HEAD', restored, base)
+if 'rewritehistory' in mode:
+    # A sibling of the job start with the same files. The job ends clean
+    # and its summary names this tip, so only the ancestry check catches it.
+    import subprocess
+    def commit(*args):
+        return subprocess.check_output(['git', *args], text=True).strip()
+    sibling = commit('commit-tree', 'HEAD^{tree}', '-p', 'HEAD^', '-m', 'Rewritten start')
+    commit('update-ref', 'HEAD', sibling)
+if 'integrationchange' in mode:
+    import subprocess
+    with open(os.path.join('docs', 'old.md'), 'w') as changed:
+        changed.write('agent side\n')
+    subprocess.run(['git', 'add', 'docs/old.md'], check=True, capture_output=True)
+    subprocess.run(['git', 'commit', '-q', '-m', 'Change the shared file\x1b[2J'], check=True,
+                   capture_output=True)
+    if 'laterpick' in mode:
+        with open('later.md', 'w') as later:
+            later.write('remaining pick\n')
+        subprocess.run(['git', 'add', 'later.md'], check=True, capture_output=True)
+        subprocess.run(['git', 'commit', '-qm', 'Later pick'], check=True, capture_output=True)
 if 'sibling' in mode:  # the bridge's own privacy check, changed during the job
     with open(os.environ['STUB_SIBLING'], 'a') as sibling:
         sibling.write('# changed during the job\n')
@@ -610,7 +685,10 @@ sys.exit(1 if 'agyerror' in mode else 3 if 'fail' in mode else 0)
 '''
 
 
-class BridgeTests(unittest.TestCase):
+class BridgeFixture(unittest.TestCase):
+    def seed_extra_files(self, seed):
+        return []
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         base = Path(self.temp.name).resolve()
@@ -644,13 +722,14 @@ class BridgeTests(unittest.TestCase):
         # worktree beside it, and agy's own clone, as on the Mac.
         subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(origin)], check=True)
         subprocess.run(['git', 'init', '-q', '-b', 'main', str(seed)], check=True)
-        for part in ('.claude/hooks/guard.py', 'scripts/privacy-check.py', 'AGENTS.md',
-                     'docs/old.md'):
+        for part in ('.claude/hooks/guard.py', 'scripts/privacy-check.py',
+                     'AGENTS.md', 'docs/old.md'):
             (seed / part).parent.mkdir(parents=True, exist_ok=True)
             (seed / part).write_text('# stand-in\n')
+        extra_files = self.seed_extra_files(seed)
         (seed / '.gitignore').write_text('build/\n.agents/\n__pycache__/\n')  # as Brickson's
         env = {**os.environ, **self.env}
-        for args in (['add', '.claude', 'scripts', 'AGENTS.md', 'docs', '.gitignore'],
+        for args in (['add', '.claude', 'scripts', 'AGENTS.md', 'docs', '.gitignore', *extra_files],
                      ['commit', '-q', '-m', 'start'], ['remote', 'add', 'origin', str(origin)],
                      ['push', '-q', 'origin', 'main']):
             subprocess.run(['git', '-C', str(seed), *args], check=True, env=env, capture_output=True)
@@ -676,7 +755,8 @@ class BridgeTests(unittest.TestCase):
         one itself, or model is False. closed_output as outputs() takes it."""
         if model and args and args[0] in MODELS and '--model' not in args:
             args = (args[0], '--model', MODELS[args[0]], *args[1:])
-        return subprocess.run([sys.executable, str(script), *args],
+        flags = ['-I'] if args and args[0] in ('review', 'integrate') else []
+        return subprocess.run([sys.executable, *flags, str(script), *args],
                               **self.outputs(closed_output), text=True,
                               env={**os.environ, **self.env, **(env or {})},
                               cwd=str(cwd or self.worktree), timeout=timeout)
@@ -825,6 +905,22 @@ class BridgeTests(unittest.TestCase):
     def git(self, folder, *args):
         self.git_out(folder, *args)
 
+    def agy_write_job(self, topic, mode='selfcommit', **extra_env):
+        """A completed agy write job whose authenticated summary can be reviewed."""
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', topic,
+                             env={'STUB_MODE': mode, **extra_env})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        return result, self.job_folder(result), self.summary(result)
+
+    def review_agy_job(self, out):
+        reviewed = self.bridge('review', str(out), model=False)
+        self.assertEqual(reviewed.returncode, 0, reviewed.stderr + reviewed.stdout)
+        match = re.search(r'^Review ID: ([0-9a-f]{32})$', reviewed.stdout, re.M)
+        self.assertIsNotNone(match, reviewed.stdout)
+        return match.group(1), reviewed
+
     def stop_inside(self, function):
         """A driver that runs the bridge with function wrapped, so the
         bridge sends itself the signal it is given just before function
@@ -924,6 +1020,7 @@ class BridgeTests(unittest.TestCase):
 
     # Codex -------------------------------------------------------------------
 
+class BridgeTests(BridgeFixture):
     def test_a_codex_job_is_read_only_with_stdin_closed_and_the_brief_wrapped(self):
         result = self.bridge('codex', '--brief', str(self.brief))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -6006,7 +6103,11 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         summary = self.summary(result)
         self.assertEqual(summary['privacy_check'], 'passed')
-        self.assertEqual(summary['fetch'], 'git fetch ~/code/brickson-agy antigravity/plain')
+        self.assertEqual(summary['integration']['source'], '~/code/brickson-agy')
+        self.assertEqual(summary['integration']['branch'], 'antigravity/plain')
+        self.assertRegex(summary['integration']['tip'], r'^[0-9a-f]{40}$')
+        self.assertEqual(summary['review'],
+                         f'python3 -I scripts/agent-bridge.py review {self.job_folder(result).name}')
         self.assertEqual(len(summary['commits']), 1)
         result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'private',
                              env={'STUB_MODE': 'selfcommit', 'STUB_WORDS': 'Zorblatt'})
@@ -6257,6 +6358,689 @@ class BridgeTests(unittest.TestCase):
         self.assertIn(f'wait {out}', result.stdout)
         release.write_text('')
         self.assertEqual(self.bridge('wait', str(out), '--minutes', '1').returncode, 0)
+
+
+class StandardLibraryTests(unittest.TestCase):
+    def test_protected_imports_without_python_module_list(self):
+        # Exercise Python 3.9's path even on interpreters that supply the list.
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        with unittest.mock.patch.object(sys, 'stdlib_module_names', (), create=True):
+            spec.loader.exec_module(bridge)
+        for path in ('scripts/SYS.py', 'scripts/argparse.py', 'scripts/json/__init__.py',
+                     'scripts/math.abi3.so'):
+            with self.subTest(path=path):
+                self.assertTrue(bridge.trusted_integration_path(path))
+        self.assertFalse(bridge.trusted_integration_path('scripts/helper.py'))
+
+
+class IntegrationTests(BridgeFixture):
+    def signing(self):
+        self.git(self.worktree, 'config', 'commit.gpgsign', 'true')
+        self.git(self.worktree, 'config', 'gpg.program', '/missing/test-signer')
+
+    def test_isolation_required(self):
+        for args in (['review', 'job'], ['integrate', '0' * 32, '--merge']):
+            result = subprocess.run([sys.executable, str(BRIDGE), *args], cwd=self.worktree,
+                                    env={**os.environ, **self.env}, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('python3 -I scripts/agent-bridge.py', result.stderr)
+
+    def test_protected_paths(self):
+        paths = ['.claude/hooks/json.py', '.claude/settings.json', '.codex/config.toml',
+                 '.mcp.json', '.gemini/settings.json', 'scripts/argparse.py',
+                 'scripts/json/__init__.py', '.claude/hooks/re.py', 'scripts/socket.pyc',
+                 'scripts/math.abi3.so']
+        for index, path in enumerate(paths):
+            with self.subTest(path=path):
+                _, out, _ = self.agy_write_job(f'path-{index}', 'protectedpath', STUB_PATH=path)
+                result = self.bridge('review', str(out))
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn(path, result.stderr)
+
+    def test_merge_only_and_case_changes(self):
+        for index, path in enumerate(['.githooks/new', 'Scripts/Privacy-Check.py']):
+            with self.subTest(path=path):
+                _, out, _ = self.agy_write_job(f'merge-{index}', 'mergetreefixture', STUB_PATH=path)
+                result = self.bridge('review', str(out))
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn(path, result.stderr)
+
+    def test_moved_source(self):
+        _, out, _ = self.agy_write_job('moved-source')
+        self.git(self.agy_folder, 'commit', '--allow-empty', '-m', 'Later')
+        result = self.bridge('review', str(out))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("branch moved", result.stderr)
+
+    def test_rewritten_job_no_longer_descends_from_start(self):
+        self.git(self.owner, 'commit', '--allow-empty', '-m', 'New job start')
+        self.git(self.owner, 'push', 'origin', 'main')
+        _, out, _ = self.agy_write_job('rewritten', 'rewritehistory')
+        refused = self.bridge('review', str(out))
+        self.assertEqual(refused.returncode, 2, refused.stdout)
+        self.assertIn('does not descend from its recorded start', refused.stderr)
+        self.assertEqual(self.review_refs(), [])
+
+    def review_refs(self):
+        return self.git_out(self.worktree, 'for-each-ref', '--format=%(refname) %(objectname)',
+                            'refs/agent-bridge/reviews/').decode().splitlines()
+
+    def test_review_reachable_only_until_done(self):
+        _, out, summary = self.agy_write_job('retention')
+        tip = summary['integration']['tip']
+        unprinted = self.bridge('review', str(out), closed_output=True)
+        self.assertEqual(unprinted.returncode, 2, unprinted.stderr)
+        self.assertEqual(self.review_refs(), [])
+        first, _ = self.review_agy_job(out)
+        second, _ = self.review_agy_job(out)
+        refs = [f'refs/agent-bridge/reviews/{key} {tip}' for key in (first, second)]
+        self.assertCountEqual(self.review_refs(), refs)
+        integrated = self.bridge('integrate', first, '--merge')
+        self.assertEqual(integrated.returncode, 0, integrated.stderr)
+        self.assertEqual(self.review_refs(), refs[1:])
+
+    def check_owner_rename(self, target, mode):
+        _, out, summary = self.agy_write_job('owner-rename', 'integrationchange')
+        self.git(self.worktree, 'mv', 'docs/old.md', target)
+        self.git(self.worktree, 'commit', '-qm', 'Move shared file')
+        review, _ = self.review_agy_job(out)
+        args = [mode] if mode == '--merge' else [mode, summary['integration']['tip']]
+        def snapshot():
+            return (self.git_out(self.worktree, 'rev-parse', 'HEAD'),
+                    self.git_out(self.worktree, 'ls-files', '--stage', '-z'),
+                    self.git_out(self.worktree, 'status', '--porcelain', '-z'),
+                    (self.worktree / target).read_bytes())
+        before = snapshot()
+        result = self.bridge('integrate', review, *args)
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn('trusted', result.stderr)
+        self.assertIn('fresh agy write job', result.stderr)
+
+    def test_merge_refuses_rename_into_claude(self):
+        self.check_owner_rename('.claude/hooks/helper.py', '--merge')
+
+    def test_pick_refuses_rename_into_claude(self):
+        self.check_owner_rename('.claude/hooks/helper.py', '--cherry-pick')
+
+    def test_merge_refuses_rename_into_githooks(self):
+        self.check_owner_rename('.githooks/helper.py', '--merge')
+
+    def test_pick_refuses_rename_into_githooks(self):
+        self.check_owner_rename('.githooks/helper.py', '--cherry-pick')
+
+    def test_preflight_repeats_on_the_second_pick(self):
+        _, out, summary = self.agy_write_job('later-rename', 'selfcommitintegrationchange')
+        target = '.claude/hooks/helper.py'
+        self.git(self.worktree, 'mv', 'docs/old.md', target)
+        self.git(self.worktree, 'commit', '-qm', 'Move shared file')
+        base = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        review, _ = self.review_agy_job(out)
+        tip = summary['integration']['tip']
+        first = self.git_out(self.worktree, 'rev-parse', tip + '^').decode().strip()
+        stopped = self.bridge('integrate', review, '--cherry-pick', first, tip)
+        self.assertEqual(stopped.returncode, 2, stopped.stderr)
+        self.assertIn('trusted', stopped.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD^'), base)
+        self.assertTrue((self.worktree / 'self.md').is_file())
+        self.assertEqual((self.worktree / target).read_text(), '# stand-in\n')
+        self.assertEqual(self.bridge('integrate', review, '--abort').returncode, 0)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), base)
+
+    def test_switch_during_preview_does_not_move_the_review(self):
+        _, out, _ = self.agy_write_job('switch-during-preview')
+        review, _ = self.review_agy_job(out)
+        base = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        self.git(self.worktree, 'branch', 'other-destination')
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\n'
+                           f'real="{shutil.which("git")}"\n'
+                           'case " $* " in *" merge-tree "*)\n'
+                           '  "$real" switch -q other-destination || exit $?;; esac\n'
+                           'exec "$real" "$@"\n')
+        wrapper.chmod(0o755)
+        result = self.bridge('integrate', review, '--merge')
+        wrapper.unlink()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('destination changed', result.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), base)
+        self.assertEqual(self.bridge('integrate', review, '--abort').returncode, 2)
+        self.git(self.worktree, 'switch', 'claude/thread')
+        self.assertEqual(self.bridge('integrate', review, '--continue').returncode, 0)
+        self.assertTrue((self.worktree / 'self.md').exists())
+
+    def test_renamed_pick_destination(self):
+        _, out, summary = self.agy_write_job('renamed-folder', 'selfcommitprotectedpath',
+                                            STUB_PATH='docs/new.md')
+        self.git(self.worktree, 'mv', 'docs', 'notes')
+        with (self.worktree / '.gitignore').open('a') as rules:
+            rules.write('notes/new.md\n')
+        self.git(self.worktree, 'commit', '-qam', 'Move notes')
+        local = self.worktree / 'notes/new.md'
+        local.write_text('local notes\n')
+        review, _ = self.review_agy_job(out)
+        tip = summary['integration']['tip']
+        first = self.git_out(self.worktree, 'rev-parse', tip + '^').decode().strip()
+        result = self.bridge('integrate', review, '--cherry-pick', first, tip)
+        self.assertEqual(local.read_text(), 'local notes\n')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('local file', result.stderr)
+        self.assertTrue((self.worktree / 'self.md').exists())
+        self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+
+    def test_ignore_branch_strategy(self):
+        _, out, _ = self.agy_write_job('strategy', 'integrationchange')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-qam', 'Edit notes')
+        key = 'branch.claude/thread.mergeOptions'
+        self.git(self.worktree, 'config', key, '-Xours')
+        review, _ = self.review_agy_job(out)
+        result = self.bridge('integrate', review, '--merge')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(b'docs/old.md', self.git_out(self.worktree, 'ls-files', '-u'))
+        self.assertEqual(self.git_out(self.worktree, 'config', key), b'-Xours\n')
+
+    def check_result_mismatch(self, mode):
+        _, out, summary = self.agy_write_job('changed-result')
+        review, _ = self.review_agy_job(out)
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\n'
+                           f'real="{shutil.which("git")}"\n'
+                           'case " $* " in *" merge --no-edit "*|*" cherry-pick "*)\n'
+                           '  "$real" "$@" || exit $?\n'
+                           '  echo unexpected >> self.md\n'
+                           '  exec "$real" commit -qam "Different result";; esac\n'
+                           'exec "$real" "$@"\n')
+        wrapper.chmod(0o755)
+        args = [mode] if mode == '--merge' else [mode, summary['integration']['tip']]
+        result = self.bridge('integrate', review, *args)
+        wrapper.unlink()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('preview', result.stderr)
+        self.assertEqual(len(self.review_refs()), 1)
+        self.assertEqual(self.bridge('integrate', review, '--abort').returncode, 0)
+        self.assertFalse((self.worktree / 'self.md').exists())
+
+    def test_verify_merge_tree(self):
+        self.check_result_mismatch('--merge')
+
+    def test_verify_pick_tree(self):
+        self.check_result_mismatch('--cherry-pick')
+
+    def check_merge_options(self, option):
+        _, out, summary = self.agy_write_job('merge-options')
+        self.git(self.worktree, 'commit', '--allow-empty', '-m', 'Diverge')
+        self.git(self.worktree, 'config', 'branch.claude/thread.mergeOptions', option)
+        review, _ = self.review_agy_job(out)
+        merged = self.bridge('integrate', review, '--merge')
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        self.git(self.worktree, 'merge-base', '--is-ancestor', summary['integration']['tip'], 'HEAD')
+        self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+        self.assertEqual(self.review_refs(), [])
+
+    def test_merge_overrides_no_commit(self):
+        self.check_merge_options('--no-commit')
+
+    def test_merge_overrides_squash(self):
+        self.check_merge_options('--squash')
+
+    def test_merge_success_requires_tip_in_head(self):
+        _, out, _ = self.agy_write_job('no-merge')
+        review, _ = self.review_agy_job(out)
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\ncase " $* " in *" merge --no-edit "*) exit 0;; esac\n'
+                           f'exec "{shutil.which("git")}" "$@"\n')
+        wrapper.chmod(0o755)
+        result = self.bridge('integrate', review, '--merge')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('reviewed tip', result.stderr)
+        self.assertEqual(len(self.review_refs()), 1)
+        wrapper.unlink()
+        self.assertEqual(self.bridge('integrate', review, '--continue').returncode, 0)
+        self.assertTrue((self.worktree / 'self.md').exists())
+
+    def check_trusted_history(self, folder):
+        path = 'scripts/agent-bridge.py'
+        (folder / path).write_text('# owner change\n')
+        self.git(folder, 'commit', '-am', 'Owner change')
+        if folder == self.owner:
+            self.git(folder, 'push', 'origin', 'main')
+        _, bad, _ = self.agy_write_job('bad-history', 'integrationattack', STUB_HOOK_ATTACK='add')
+        refused = self.bridge('review', str(bad))
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn('post-checkout', refused.stderr)
+        _, out, _ = self.agy_write_job('safe-history')
+        review, _ = self.review_agy_job(out)
+        self.signing()
+        result = self.bridge('integrate', review, '--merge')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.worktree / path).read_text(), '# owner change\n')
+        self.assertNotIn(b'gpgsig ', self.git_out(self.worktree, 'cat-file', '-p', 'HEAD'))
+
+    def test_newer_main(self):
+        self.check_trusted_history(self.owner)
+
+    def test_thread_change(self):
+        self.check_trusted_history(self.worktree)
+
+    def test_empty_resolution(self):
+        _, out, summary = self.agy_write_job('empty-resolution', 'integrationchange-laterpick')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-am', 'Owner')
+        review, _ = self.review_agy_job(out)
+        tip = summary['integration']['tip']
+        first = self.git_out(self.worktree, 'rev-parse', tip + '^').decode().strip()
+        self.assertEqual(self.bridge('integrate', review, '--cherry-pick', first, tip).returncode, 2)
+        self.git(self.worktree, 'restore', '--source=HEAD', '--staged', '--worktree', 'docs/old.md')
+        result = self.bridge('integrate', review, '--continue')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('dropped', result.stdout)
+        self.assertIn(first, result.stdout)
+        self.assertEqual((self.worktree / 'later.md').read_text(), 'remaining pick\n')
+        receipt = self.home / '.cache/brickson-agent-bridge/reviews' / f'{review}.json'
+        saved = json.loads(receipt.read_text())
+        self.assertEqual(saved['dropped'], [first])
+        self.assertTrue(saved['completed'])
+        self.assertEqual(self.review_refs(), [])
+
+    def test_continue_between_picks(self):
+        import shutil
+        _, out, summary = self.agy_write_job('resume-picks', 'selfcommitwork')
+        review, _ = self.review_agy_job(out)
+        tip = summary['integration']['tip']
+        picks = self.git_out(self.worktree, 'rev-list', '--reverse', f'HEAD..{tip}').decode().split()
+        self.assertEqual(len(picks), 2)
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\ncase " $* " in\n'
+                           f'  *" cherry-pick {picks[0]} "*) kill -TERM "$PPID";;\n'
+                           f'esac\nexec "{shutil.which("git")}" "$@"\n')
+        wrapper.chmod(0o755)
+        stopped = self.bridge('integrate', review, '--cherry-pick', *picks)
+        self.assertEqual(stopped.returncode, 2, stopped.stderr)
+        self.assertIn('--continue', stopped.stderr)
+        self.assertFalse((self.worktree / 'docs/new.md').exists())
+        resumed = self.bridge('integrate', review, '--continue')
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertTrue((self.worktree / 'docs/new.md').exists())
+
+    def test_conflict_keeps_newer_main_trusted_files(self):
+        path = 'scripts/agent-bridge.py'
+        (self.owner / path).write_text('# updated on main\n')
+        self.git(self.owner, 'commit', '-am', 'Update bridge')
+        self.git(self.owner, 'push', 'origin', 'main')
+        _, out, _ = self.agy_write_job('main-conflict', 'integrationchange')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-am', 'Owner')
+        review, _ = self.review_agy_job(out)
+        self.assertEqual(self.bridge('integrate', review, '--merge').returncode, 2)
+        (self.worktree / 'docs/old.md').write_text('resolved\n')
+        self.git(self.worktree, 'add', 'docs/old.md')
+        result = self.bridge('integrate', review, '--continue')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.worktree / path).read_text(), '# updated on main\n')
+
+    def test_abort_conflict(self):
+        _, out, _ = self.agy_write_job('abort-conflict', 'integrationchange')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-am', 'Owner')
+        review, _ = self.review_agy_job(out)
+        self.assertEqual(self.bridge('integrate', review, '--merge').returncode, 2)
+        result = self.bridge('integrate', review, '--abort')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+        self.assertEqual(self.review_refs(), [])
+
+    def test_abort_unlink_failure_is_reported(self):
+        _, out, _ = self.agy_write_job('abort-unlink', 'integrationchange')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-am', 'Owner')
+        review, _ = self.review_agy_job(out)
+        self.assertEqual(self.bridge('integrate', review, '--merge').returncode, 2)
+        driver = self.driver('abort-unlink',
+                             'unlink = Path.unlink\n'
+                             'def refuse(path, *args, **kwargs):\n'
+                             f'    if path == bridge.review_record_path("{review}"):\n'
+                             '        raise PermissionError("review is read-only")\n'
+                             '    return unlink(path, *args, **kwargs)\n'
+                             'Path.unlink = refuse\n')
+        result = subprocess.run([sys.executable, '-I', str(driver), str(BRIDGE),
+                                 'integrate', review, '--abort'], cwd=self.worktree,
+                                env={**os.environ, **self.env}, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertIn('could not remove review', result.stderr)
+        self.assertIn('review is read-only', result.stderr)
+
+    def kill_after_first_pick(self, only_first=False):
+        _, out, summary = self.agy_write_job('killed-pick', 'selfcommitwork')
+        # The picked commit has a different parent and ID on this branch.
+        self.git(self.worktree, 'commit', '--allow-empty', '-m', 'Owner')
+        base = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        review, _ = self.review_agy_job(out)
+        tip = summary['integration']['tip']
+        first = self.git_out(self.worktree, 'rev-parse', tip + '^').decode().strip()
+        # Let Git finish, then kill its caller before it can save progress.
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\n'
+                           f'"{shutil.which("git")}" "$@" || exit $?\n'
+                           f'case " $* " in *" cherry-pick "*"{first} "*) kill -KILL "$PPID";; esac\n')
+        wrapper.chmod(0o755)
+        picks = [first] if only_first else [first, tip]
+        stopped = self.bridge('integrate', review, '--cherry-pick', *picks)
+        wrapper.unlink()
+        self.assertEqual(stopped.returncode, -signal.SIGKILL, stopped.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD^'), base)
+        self.assertTrue((self.worktree / 'self.md').is_file())
+        self.assertFalse((self.worktree / 'docs/new.md').exists())
+        return review, base
+
+    def test_abort_after_kill_before_pick_checkpoint(self):
+        review, base = self.kill_after_first_pick()
+        aborted = self.bridge('integrate', review, '--abort')
+        self.assertEqual(aborted.returncode, 0, aborted.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), base)
+        self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+        self.assertFalse((self.worktree / 'self.md').exists())
+
+    def test_abort_ignores_files_only_in_unselected_pick(self):
+        review, base = self.kill_after_first_pick(only_first=True)
+        with (self.owner / '.git/info/exclude').open('a') as rules:
+            rules.write('\ndocs/new.md\n')
+        local = self.worktree / 'docs/new.md'
+        local.write_text('local evidence\n')
+        aborted = self.bridge('integrate', review, '--abort')
+        self.assertEqual(aborted.returncode, 0, aborted.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), base)
+        self.assertEqual(local.read_text(), 'local evidence\n')
+
+    def test_continue_after_kill_before_pick_checkpoint(self):
+        review, _ = self.kill_after_first_pick()
+        landed = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        resumed = self.bridge('integrate', review, '--continue')
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD^'), landed)
+        self.assertEqual((self.worktree / 'docs/new.md').read_text(), 'new from the agent: plain words\n')
+        self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+
+    def test_continue_refuses_another_commit_after_kill(self):
+        review, _ = self.kill_after_first_pick()
+        # Same parent, author and message as the pick, but a different tree.
+        (self.worktree / 'self.md').write_text('Other work\n')
+        self.git(self.worktree, 'commit', '-a', '--amend', '--no-edit')
+        other = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        refused = self.bridge('integrate', review, '--continue')
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), other)
+        self.assertFalse((self.worktree / 'docs/new.md').exists())
+
+    def test_signals_during_integration(self):
+        import shutil
+        _, out, summary = self.agy_write_job('signals', 'selfcommitwork')
+        tip = summary['integration']['tip']
+        base = self.git_out(self.worktree, 'rev-parse', 'HEAD').decode().strip()
+        self.git(self.worktree, 'fetch', str(self.agy_folder), tip)
+        picks = self.git_out(self.worktree, 'rev-list', '--reverse', f'HEAD..{tip}').decode().split()
+        real = shutil.which('git')
+        wrapper = self.bin / 'git'
+        done = self.bin / 'finished'
+        for sig in ('TERM', 'INT'):
+            for args in (['--merge'], ['--cherry-pick', *picks]):
+                with self.subTest(sig=sig, args=args):
+                    review, _ = self.review_agy_job(out)
+                    wrapper.write_text('#!/bin/sh\ncase " $* " in\n'
+                                       f'  *" merge --no-edit "*|*" cherry-pick {picks[-1]} "*)\n'
+                                       f'    kill -{sig} "$PPID"\n    sleep 0.2\n'
+                                       f'    "{real}" "$@" || exit $?\n    echo $$ > "{done}"\n    exit 0;;\n'
+                                       f'esac\nexec "{real}" "$@"\n')
+                    wrapper.chmod(0o755)
+                    result = self.bridge('integrate', review, *args)
+                    wrapper.unlink()
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertTrue(done.exists())
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(int(done.read_text()), 0)
+                    done.unlink()
+                    if sig == 'TERM' and args == ['--merge']:
+                        local = self.worktree / 'docs/old.md'
+                        self.assertFalse(local.exists())
+                        with (self.owner / '.git/info/exclude').open('a') as rules:
+                            rules.write('\ndocs/old.md\n')
+                        local.write_text('local evidence\n')
+                        refused = self.bridge('integrate', review, '--abort')
+                        self.assertEqual(refused.returncode, 2, refused.stderr)
+                        self.assertEqual(local.read_text(), 'local evidence\n')
+                        local.unlink()
+                    result = self.bridge('integrate', review, '--abort')
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD').decode().strip(), base)
+                    self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+
+    def seed_extra_files(self, seed):
+        (seed / '.claude/settings.json').write_text('{"old":true}\n')
+        (seed / 'scripts/agent-bridge.py').write_text('# stand-in\n')
+        trusted_hook = seed / '.githooks' / 'pre-push'
+        trusted_hook.parent.mkdir()
+        trusted_hook.write_text(
+            '#!/bin/sh\n'
+            'test -z "$BRICKSON_TEST_HOOK_LOG" || printf "privacy checked\\n" '
+            '>> "$BRICKSON_TEST_HOOK_LOG"\n'
+            'test -z "$BRICKSON_TEST_HOOK_REFUSE"\n')
+        trusted_hook.chmod(0o755)
+        for name, variable in (('post-merge', 'BRICKSON_TEST_MERGE_HOOK_LOG'),
+                               ('post-commit', 'BRICKSON_TEST_COMMIT_HOOK_LOG')):
+            hook = trusted_hook.parent / name
+            hook.write_text('#!/bin/sh\n'
+                            f'test -z "${variable}" || printf "ran\\n" >> "${variable}"\n')
+            hook.chmod(0o755)
+        return ['.githooks']
+
+    def test_reviewed_merge_ignores_replaced_fetch_head_and_keeps_privacy_hook(self):
+        _result, out, summary = self.agy_write_job('safe-merge')
+        review, shown = self.review_agy_job(out)
+        tip = summary['integration']['tip']
+        self.assertIn(f'Fetched tip: {tip}', shown.stdout)
+        # A later fetch replaces FETCH_HEAD after review. Integration is
+        # bound to the full tip in the bridge's private review record.
+        self.git(self.worktree, 'fetch', 'origin', 'main')
+        self.git(self.worktree, 'config', 'core.hooksPath', '.githooks')
+        merge_hook = Path(self.temp.name) / 'post-merge-ran'
+        integrated = self.bridge('integrate', review, '--merge', model=False,
+                                 env={'BRICKSON_TEST_MERGE_HOOK_LOG': str(merge_hook)})
+        self.assertEqual(integrated.returncode, 0, integrated.stderr + integrated.stdout)
+        self.git(self.worktree, 'merge-base', '--is-ancestor', tip, 'HEAD')
+        self.assertFalse(merge_hook.exists())  # integration did not run tracked hooks
+        self.assertEqual(self.git_out(self.worktree, 'config', '--get', 'core.hooksPath').strip(),
+                         b'.githooks')
+
+        privacy_hook = Path(self.temp.name) / 'privacy-hook-ran'
+        pushed = subprocess.run(
+            ['git', '-C', str(self.worktree), 'push', 'origin',
+             'HEAD:refs/heads/privacy-must-refuse'], capture_output=True, text=True,
+            env={**self.git_env, 'BRICKSON_TEST_HOOK_LOG': str(privacy_hook),
+                 'BRICKSON_TEST_HOOK_REFUSE': '1'})
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertEqual(privacy_hook.read_text(), 'privacy checked\n')
+
+    def test_review_refuses_trusted_hook_content_modes_links_and_intermediate_commits(self):
+        attacks = (('add', 'integrationattack'), ('mode', 'integrationattack'),
+                   ('link', 'integrationattack'), ('bridge', 'integrationattack'),
+                   ('reverted', 'integrationattack-revert'))
+        for number, (how, mode) in enumerate(attacks):
+            with self.subTest(how):
+                attack = 'add' if how == 'reverted' else how
+                _result, out, _summary = self.agy_write_job(
+                    f'hook-attack-{number}', mode=mode, STUB_HOOK_ATTACK=attack)
+                reviewed = self.bridge('review', str(out), model=False)
+                self.assertEqual(reviewed.returncode, 2, reviewed.stderr + reviewed.stdout)
+                self.assertIn('refusing fetched work that changes trusted Git hooks',
+                              reviewed.stderr)
+                self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+
+    def test_cherry_pick_accepts_only_reviewed_full_ids_and_runs_no_hooks(self):
+        _result, out, summary = self.agy_write_job('safe-picks', mode='selfcommitwork')
+        review, _shown = self.review_agy_job(out)
+        commits = self.git_out(
+            self.worktree, 'rev-list', '--reverse', f'HEAD..{summary["integration"]["tip"]}'
+        ).decode().splitlines()
+        unreviewed = self.git_out(self.worktree, 'rev-parse', 'HEAD').decode().strip()
+        refused = self.bridge('integrate', review, '--cherry-pick', unreviewed, model=False)
+        self.assertEqual(refused.returncode, 2, refused.stderr + refused.stdout)
+        self.assertIn('full commit ID from this review', refused.stderr)
+
+        self.git(self.worktree, 'switch', '-c', 'other-destination')
+        refused = self.bridge('integrate', review, '--merge', model=False)
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn('moved after review', refused.stderr)
+        self.git(self.worktree, 'switch', 'claude/thread')
+        exclude = self.owner / '.git/info/exclude'
+        with exclude.open('a') as rules:
+            rules.write('\ndocs/new.md\n')
+        local = self.worktree / 'docs/new.md'
+        local.write_text('local evidence\n')
+        for selection in (['--merge'], ['--cherry-pick', *commits]):
+            refused = self.bridge('integrate', review, *selection, model=False)
+            self.assertIn('could overwrite a local file', refused.stderr)
+            self.assertEqual(local.read_text(), 'local evidence\n')
+            self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD').decode().strip(),
+                             unreviewed)
+        local.unlink()
+        self.signing()
+
+        self.git(self.worktree, 'config', 'core.hooksPath', '.githooks')
+        commit_hook = Path(self.temp.name) / 'post-commit-ran'
+        integrated = self.bridge('integrate', review, '--cherry-pick', *commits, model=False,
+                                 env={'BRICKSON_TEST_COMMIT_HOOK_LOG': str(commit_hook)})
+        self.assertEqual(integrated.returncode, 0, integrated.stderr + integrated.stdout)
+        self.assertFalse(commit_hook.exists())
+        self.assertEqual((self.worktree / 'self.md').read_text(),
+                         'committed by the agent: plain words\n')
+        self.assertEqual((self.worktree / 'docs' / 'new.md').read_text(),
+                         'new from the agent: plain words\n')
+
+    def test_merge_conflict_continues_through_hook_disabled_bridge(self):
+        _result, out, _summary = self.agy_write_job('merge-conflict', mode='integrationchange')
+        (self.worktree / 'docs' / 'old.md').write_text('owner side\n')
+        self.git(self.worktree, 'add', 'docs/old.md')
+        self.git(self.worktree, 'commit', '-q', '-m', 'Owner side')
+        review, shown = self.review_agy_job(out)
+        self.assertIn(r'Change the shared file\x1b[2J', shown.stdout)
+        self.assertNotIn('\x1b', shown.stdout)
+        self.git(self.worktree, 'config', 'core.hooksPath', '.githooks')
+        merge_hook = Path(self.temp.name) / 'initial-merge-hook-ran'
+        commit_hook = Path(self.temp.name) / 'continued-commit-hook-ran'
+        self.signing()
+        conflicted = self.bridge('integrate', review, '--merge', model=False,
+                                 env={'BRICKSON_TEST_MERGE_HOOK_LOG': str(merge_hook)})
+        self.assertEqual(conflicted.returncode, 2, conflicted.stderr + conflicted.stdout)
+        self.git(self.worktree, 'rev-parse', '--verify', 'MERGE_HEAD')
+        (self.worktree / 'docs' / 'old.md').write_text('reviewed resolution\n')
+        self.git(self.worktree, 'add', 'docs/old.md')
+        continued = self.bridge('integrate', review, '--continue', model=False,
+                                env={'BRICKSON_TEST_COMMIT_HOOK_LOG': str(commit_hook)})
+        self.assertEqual(continued.returncode, 0, continued.stderr + continued.stdout)
+        self.assertFalse(merge_hook.exists())
+        self.assertFalse(commit_hook.exists())
+
+    def test_continue_keeps_ignored_claude_state(self):
+        _, out, _ = self.agy_write_job('ignored-state', 'integrationchange')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-am', 'Owner')
+        with (self.owner / '.git/info/exclude').open('a') as rules:
+            rules.write('\n.claude/settings.local.json\n.DS_Store\n')
+        local = [self.worktree / '.claude' / name for name in
+                 ('settings.local.json', '.DS_Store', 'hooks/__pycache__/guard.pyc')]
+        for path in local:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'local state')
+        review, _ = self.review_agy_job(out)
+        self.assertEqual(self.bridge('integrate', review, '--merge').returncode, 2)
+        self.git(self.worktree, 'rev-parse', '--verify', 'MERGE_HEAD')
+        (self.worktree / 'docs/old.md').write_text('resolved\n')
+        self.git(self.worktree, 'add', 'docs/old.md')
+        continued = self.bridge('integrate', review, '--continue')
+        self.assertEqual(continued.returncode, 0, continued.stderr)
+        for path in local:
+            self.assertEqual(path.read_bytes(), b'local state')
+
+    def test_conflict_continuation_refuses_staged_and_worktree_trusted_replacements(self):
+        _result, out, _summary = self.agy_write_job(
+            'conflict-trusted-replacement', mode='integrationchange')
+        (self.worktree / 'docs' / 'old.md').write_text('owner side\n')
+        self.git(self.worktree, 'add', 'docs/old.md')
+        self.git(self.worktree, 'commit', '-q', '-m', 'Owner side')
+        review, _shown = self.review_agy_job(out)
+        self.git(self.worktree, 'config', 'core.hooksPath', '.githooks')
+        conflicted = self.bridge('integrate', review, '--merge', model=False)
+        self.assertEqual(conflicted.returncode, 2, conflicted.stderr + conflicted.stdout)
+        self.git(self.worktree, 'rev-parse', '--verify', 'MERGE_HEAD')
+
+        hook = self.worktree / '.githooks' / 'pre-push'
+        hook.write_text('#!/bin/sh\nexit 0\n')
+        hook.chmod(0o755)
+        self.git(self.worktree, 'add', '.githooks/pre-push')
+        staged = self.bridge('integrate', review, '--continue', model=False)
+        self.assertEqual(staged.returncode, 2, staged.stderr + staged.stdout)
+        self.assertIn('trusted integration files in the index differ', staged.stderr)
+        self.git(self.worktree, 'rev-parse', '--verify', 'MERGE_HEAD')
+        self.git(self.worktree, 'restore', '--source=HEAD', '--staged', '--worktree', '--',
+                 '.githooks/pre-push')
+
+        privacy = self.worktree / 'scripts' / 'privacy-check.py'
+        privacy.write_text('# untrusted working-tree replacement\n')
+        unstaged = self.bridge('integrate', review, '--continue', model=False)
+        self.assertEqual(unstaged.returncode, 2, unstaged.stderr + unstaged.stdout)
+        self.assertIn('trusted integration files in the working tree differ', unstaged.stderr)
+        self.git(self.worktree, 'rev-parse', '--verify', 'MERGE_HEAD')
+        self.git(self.worktree, 'restore', '--source=HEAD', '--worktree', '--',
+                 'scripts/privacy-check.py')
+
+        (self.worktree / 'docs' / 'old.md').write_text('reviewed resolution\n')
+        self.git(self.worktree, 'add', 'docs/old.md')
+        continued = self.bridge('integrate', review, '--continue', model=False)
+        self.assertEqual(continued.returncode, 0, continued.stderr + continued.stdout)
+
+        privacy_hook = Path(self.temp.name) / 'continued-privacy-hook-ran'
+        pushed = subprocess.run(
+            ['git', '-C', str(self.worktree), 'push', 'origin',
+             'HEAD:refs/heads/continued-privacy-must-refuse'], capture_output=True, text=True,
+            env={**self.git_env, 'BRICKSON_TEST_HOOK_LOG': str(privacy_hook),
+                 'BRICKSON_TEST_HOOK_REFUSE': '1'})
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertEqual(privacy_hook.read_text(), 'privacy checked\n')
+
+    def test_cherry_pick_conflict_continues_through_hook_disabled_bridge(self):
+        _result, out, summary = self.agy_write_job('pick-conflict', mode='integrationchange')
+        (self.worktree / 'docs' / 'old.md').write_text('owner side\n')
+        self.git(self.worktree, 'add', 'docs/old.md')
+        self.git(self.worktree, 'commit', '-q', '-m', 'Owner side')
+        review, _shown = self.review_agy_job(out)
+        commits = self.git_out(
+            self.worktree, 'rev-list', '--reverse', f'HEAD..{summary["integration"]["tip"]}'
+        ).decode().splitlines()
+        self.git(self.worktree, 'config', 'core.hooksPath', '.githooks')
+        commit_hook = Path(self.temp.name) / 'continued-pick-hook-ran'
+        self.signing()
+        conflicted = self.bridge('integrate', review, '--cherry-pick', *commits, model=False,
+                                 env={'BRICKSON_TEST_COMMIT_HOOK_LOG': str(commit_hook)})
+        self.assertEqual(conflicted.returncode, 2, conflicted.stderr + conflicted.stdout)
+        self.git(self.worktree, 'rev-parse', '--verify', 'CHERRY_PICK_HEAD')
+        (self.worktree / 'docs' / 'old.md').write_text('reviewed resolution\n')
+        self.git(self.worktree, 'add', 'docs/old.md')
+        # A replacement Git sequence could append unreviewed commits.
+        git_dir = Path(self.git_out(self.worktree, 'rev-parse', '--absolute-git-dir')
+                       .decode().strip())
+        sequence = git_dir / 'sequencer'
+        sequence.mkdir()
+        refused = self.bridge('integrate', review, '--continue', model=False)
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn('no matching cherry-pick conflict', refused.stderr)
+        sequence.rmdir()
+        continued = self.bridge('integrate', review, '--continue', model=False,
+                                env={'BRICKSON_TEST_COMMIT_HOOK_LOG': str(commit_hook)})
+        self.assertEqual(continued.returncode, 0, continued.stderr + continued.stdout)
+        self.assertFalse(commit_hook.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

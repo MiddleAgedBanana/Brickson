@@ -1,0 +1,102 @@
+# Review agent work before integration
+
+*2026-12-09. PR #143 (`codex/review-agent-integration`). Codex.*
+
+## What changed and why
+
+The bridge records the start and tip of an agy write job. Review shows the
+incoming history and checks each job commit against every parent. This
+keeps owner changes on main or the destination separate from agent changes.
+It refuses changes to tracked hooks, agent settings, the bridge, its
+privacy checker and paths that could shadow Python standard library imports.
+Both integration commands require isolated Python. The push hook also uses it.
+
+The bridge applies reviewed IDs with signing and hooks disabled for those
+Git commands. It keeps the checkout locked until Git exits, records remaining
+picks before honoring a stop, and supports continuation or rollback. A
+resolved empty pick leaves a receipt. The earlier guide suggested raw Git
+recovery for old reviews. No such reviews are in use and those commands
+miss the bridge's collision checks, so this revision removes them. The
+guide now names agy write jobs and explains how to inspect files Git
+leaves out of a patch. See “The agent bridge” in `docs/DECISIONS.md`.
+
+The bridge keeps the reviewed tip reachable, previews the result of each
+step before writing files and checks a merge actually included the tip.
+It recognises a commit made just before a hard stop by its parents and
+tree. Ignored local state can stay through conflict resolution. The
+import check also works with the system Python used by the unit job.
+
+## Commits
+
+- `6113af1` added review and integration on top of #142.
+- `fbdf1ff` addressed the first review findings, including
+  signed Git configurations, job ancestry, import names and recovery.
+- The follow-up to `fbdf1ff` covers Python 3.9, destination renames, hard
+  stops, ignored local files and the second round of reviews.
+- The final follow-up checks ignored files at the paths in each preview,
+  clears branch merge options for the command, verifies the complete
+  result before advancing and restores the stop decision.
+
+## Verified
+
+- On `1ded9bf` the new second-pick fixture lost its ignored notes file,
+  the branch strategy silently resolved a conflict, and a changed tree
+  passed after both merge and pick. The decision test caught the missing
+  sentence. All five passed after the fixes. The mismatch tests also
+  require a retained review and successful abort.
+- In a separate fixture the owner moved ten lines into a hook folder and
+  changed six. With the branch rename threshold at 30 percent, the merge
+  stopped in conflict, left the owner's file intact and aborted cleanly.
+
+- On macOS, ran `python3 scripts/test-agent-bridge.py -v IntegrationTests`
+  with temporary repositories and stand-in agents. Reproduced signing,
+  protected-path, history and recovery failures before correcting them.
+  Confirmed TERM and INT wait for Git during merges and second picks.
+- In three scratch copies, removed parent diffs, case folding or the
+  fetched-tip comparison. Each corresponding test failed. The hook fixture
+  now adds a previously absent post-checkout hook.
+- Reproduced an ignored file being overwritten during abort. The bridge
+  now checks for local collisions before restoring the base.
+- On macOS, the original bridge changed the checkout in all four
+  combinations of a merge or pick and an owner move into `.claude/hooks/`
+  or `.githooks/`. The fixtures compare HEAD, index entries, status and
+  the file bytes. They also exercise a move affecting only a second pick.
+- The system Python refused review before the fallback. The new tests
+  check built-ins, source modules, packages and extensions without the
+  interpreter's module list. A conflict fixture keeps ignored settings,
+  a Finder file and cached bytecode in place.
+- Killed the bridge after Git committed the first pick. Both resume and
+  abort failed before the fix. Changing the landed tree must still stop
+  continuation. A separate failure to remove the record must produce a
+  plain message. Other fixtures require independent review refs and
+  committed merges even with squash or no-commit configured.
+- In disposable copies, removing the ancestry check admitted a rewritten
+  history and enabling hooks on merge continuation ran the fixture's
+  post-commit hook. Each made its regression test fail.
+- Removing the proposed-tree comparison made the four rename tests and
+  the second-pick test fail. Switching branches during the preview must
+  stop integration. Abort must leave ignored files from unselected picks
+  alone.
+- On December 11, all eight Python suites passed with `/usr/bin/python3`
+  on the Mac, including 225 bridge tests. Earlier runs had intermittent
+  job setup and process-list failures. After a build database I/O error,
+  the complete `CI=true scripts/test.sh unit` run passed with fresh
+  DerivedData on the iPad Pro 13-inch simulator. Xcode reported 1,110
+  passed, 13 expected failures, one skip and zero failures.
+
+The final follow-up passed all eight system Python suites (994 tests).
+All 229 bridge tests also passed on Homebrew Python on an unchanged
+rerun after a failed process listing affected two job setup cases.
+The iPhone 18 Pro simulator reported a termination signal during
+`onlyTheGridFollowsTheLibrary()`. The entire built unit suite then
+passed on the iPad Pro 13-inch simulator with 1,110 passes, 13 expected
+failures, one skip and zero failures.
+
+## Not verified
+
+The fixtures exercise real Git with stand-in agents. No live agent,
+local UI or physical-device run. See the PR for CI checks on each push.
+
+## Follow-ups
+
+If #145 lands first, merge main and reconcile the pre-push hook and its tests.
