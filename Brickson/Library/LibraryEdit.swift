@@ -33,6 +33,10 @@ nonisolated enum LibraryEdit: Equatable, Sendable {
     /// Adds what a backup has that the library lacks. Moves, renames and
     /// deletes nothing (`LibraryImport.merge`).
     case merge(LibrarySnapshot)
+    /// Adds one bounded part of a larger v1 backup. `baseline` is the library
+    /// from before its first part, so repeats split across parts are kept as
+    /// one whole-file Add would keep them (`LibraryImport.recover`).
+    case recover(LibrarySnapshot, baseline: LibrarySnapshot)
     /// Makes the library match a backup (`LibraryImport.replace`).
     case replace(LibrarySnapshot)
 
@@ -53,7 +57,7 @@ nonisolated enum LibraryEdit: Equatable, Sendable {
         case .editPhrase: .editPhrase
         case .movePhrase: .movePhrase
         case .deletePhrase: .deletePhrase
-        case .merge: .merge
+        case .merge, .recover: .merge
         case .replace: .replace
         }
     }
@@ -126,6 +130,7 @@ nonisolated extension LibraryEdit {
         guard library.hasUniqueIDs else { throw .libraryNeedsRepair }
         var after = library
         var importReport: LibraryImportReport?
+        var importSource: LibrarySnapshot?
         var needsSafetyCopy = false
 
         switch self {
@@ -201,7 +206,7 @@ nonisolated extension LibraryEdit {
                    }) {
                     throw .emergencyCategoryNeedsAPhrase
                 }
-                _ = try LibraryRules.phraseText(phrase.text, in: library.categories[destinationCategory], excluding: id)
+                try LibraryRules.checkPhraseIsAvailable(phrase.text, in: library.categories[destinationCategory], excluding: id)
             }
             after.categories[source.category].phrases.remove(at: source.phrase)
             let phrases = after.categories[destinationCategory].phrases
@@ -219,16 +224,43 @@ nonisolated extension LibraryEdit {
             after.categories[location.category].phrases.remove(at: location.phrase)
 
         case let .merge(incoming):
+            importSource = incoming
             let merged = LibraryImport.merge(incoming, into: library, makeID: makeID)
             after = merged.library
             importReport = merged.report
 
+        case let .recover(incoming, baseline):
+            importSource = incoming
+            let merged = LibraryImport.recover(
+                incoming,
+                into: library,
+                baseline: baseline,
+                makeID: makeID
+            )
+            after = merged.library
+            importReport = merged.report
+
         case let .replace(incoming):
+            importSource = incoming
             let replaced = LibraryImport.replace(library, with: incoming, makeID: makeID)
             after = replaced.library
             importReport = replaced.report
             let ownWords = library.ownWords(comparedWith: starter)
             needsSafetyCopy = !ownWords.isEmpty && !after.contains(ownWords)
+        }
+
+        // Validate the complete result, including retained emergency words,
+        // once for each import path before a plan can reach the store.
+        if let importSource {
+            do {
+                _ = try BackupCodec.encode(after)
+            } catch BackupEncodeError.phraseTooLong {
+                throw importSource.hasOverlongPhrase ? .phraseTooLong : .existingPhraseTooLongForRestore
+            } catch BackupEncodeError.categoryNameTooLong {
+                throw importSource.hasOverlongCategoryName ? .categoryNameTooLong : .existingCategoryNameTooLongForRestore
+            } catch {
+                throw .restoreExceedsResourceBudget
+            }
         }
 
         // Backstops for every kind of edit, including any added later: no

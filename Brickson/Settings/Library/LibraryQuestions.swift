@@ -343,7 +343,7 @@ private struct LibraryPictureContent: View {
                 SettingsParagraph(verbatim: String(localized: "This isn't in your phrases any more."))
             }
         } back: {
-            LibraryWayBack(title: "Keep This Picture", path: $path)
+            LibraryWayBack(title: "Keep Picture", path: $path)
         } choices: {
             if let category {
                 ForEach(LibraryRules.symbolChoices, id: \.self) { symbol in
@@ -417,7 +417,11 @@ enum LibraryRestoreWords {
     /// The lines a restore can leave, numbers aside.
     static var results: [String] {
         let note = LibraryRules.restoredSharedNameNote
-        return [replaced, "\(replaced) \(note)", "\(added(categories: 4, phrases: 999)) \(note)"]
+        return [
+            replaced,
+            "\(replaced) \(note)",
+            "\(added(categories: LibraryRules.mostEverydayCategories + 1, phrases: BackupCodec.maximumByteCount / BackupRecovery.phraseOverhead)) \(note)",
+        ]
     }
 }
 
@@ -440,11 +444,20 @@ private struct LibraryRestoreContent: View {
     @Binding var path: [SettingsRoute]
 
     @Environment(LibraryModel.self) private var library
+    @Environment(SetupStore.self) private var setup
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
     @State private var result: String?
     /// A choice was made: both choices dim, and Cancel reads Done.
     @State private var isDone = false
+    /// The one choice currently being planned away from the main actor.
+    /// Its identity prevents a late result from an earlier screen or backup
+    /// from being applied.
+    @State private var planRequestID: UUID?
+    /// The bounded part of a larger v1 backup currently offered.
+    @State private var recoveryPart = 0
+    /// At least one recovery part was saved, so the way back reads Done.
+    @State private var hasRecovered = false
 
     var body: some View {
         LibraryQuestion {
@@ -452,19 +465,35 @@ private struct LibraryRestoreContent: View {
                 SettingsParagraph(verbatim: Self.summary(of: choices.backup))
                 SettingsParagraph("Add to My Phrases adds what this backup has that your phrases don't. It removes and moves nothing.")
                 LibraryResultLine(
-                    text: refusal(choices.add),
-                    alternatives: [refusal(choices.add)].compactMap { $0 },
+                    text: choices.add.refusal?.message,
+                    alternatives: [choices.add.refusal?.message].compactMap { $0 },
                     identifier: "libraryRestoreAddReason"
                 )
                 SettingsParagraph("Replace My Phrases makes your phrases match this backup, in its order.")
                 LibraryResultLine(
-                    text: refusal(choices.replace),
-                    alternatives: [refusal(choices.replace)].compactMap { $0 },
+                    text: choices.replace.refusal?.message,
+                    alternatives: [choices.replace.refusal?.message].compactMap { $0 },
                     identifier: "libraryRestoreReplaceReason"
                 )
                 LibraryResultLine(
                     text: result,
-                    alternatives: LibraryRestoreWords.results + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
+                    alternatives: LibraryRestoreWords.results + [Self.checking] + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
+                    identifier: "libraryQuestionResult"
+                )
+            } else if let recovery = library.recovery {
+                SettingsParagraph(verbatim: Self.recoverySummary(recovery.backup))
+                SettingsParagraph(verbatim: Self.oneStepLimits)
+                SettingsParagraph(verbatim: Self.recoveryExplanation)
+                SettingsReservedParagraph(
+                    text: Text(verbatim: Self.partSummary(recovery.backup.position(of: recoveryPart))),
+                    alternatives: Self.partAlternatives(recovery.backup)
+                )
+                .monospacedDigit()
+                LibraryResultLine(
+                    text: result,
+                    alternatives: LibraryRestoreWords.results + [Self.checking, BackupDecodeError.phraseTooLong.message, BackupDecodeError.categoryNameTooLong.message]
+                        + [LibraryEditRejection.existingPhraseTooLongForRestore, .existingCategoryNameTooLongForRestore].map(\.message)
+                        + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
                     identifier: "libraryQuestionResult"
                 )
             } else {
@@ -475,28 +504,56 @@ private struct LibraryRestoreContent: View {
         } choices: {
             if let choices = library.restore {
                 Button {
-                    restore(choices.add, words: { LibraryRestoreWords.added($0.changes) })
+                    restore(.add, from: choices)
                 } label: {
                     SettingsRowLabel(title: "Add to My Phrases", systemImage: "plus.square.on.square")
                 }
                 .settingsRowStyle()
-                .disabled(isDone || refusal(choices.add) != nil)
+                .disabled(isDone || planRequestID != nil || choices.add.refusal != nil)
                 .accessibilityIdentifier("libraryRestoreAdd")
 
                 Button {
-                    restore(choices.replace, words: { _ in LibraryRestoreWords.replaced })
+                    restore(.replace, from: choices)
                 } label: {
                     SettingsRowLabel(title: "Replace My Phrases", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .settingsRowStyle()
-                .disabled(isDone || refusal(choices.replace) != nil)
+                .disabled(isDone || planRequestID != nil || choices.replace.refusal != nil)
                 .accessibilityIdentifier("libraryRestoreReplace")
+            } else if let recovery = library.recovery {
+                Button {
+                    selectRecoveryPart(recoveryPart - 1)
+                } label: {
+                    SettingsRowLabel(title: "Previous Part", systemImage: "arrow.up")
+                }
+                .settingsRowStyle()
+                .disabled(planRequestID != nil || recoveryPart == 0)
+                .accessibilityIdentifier("libraryRestorePreviousPart")
+
+                Button {
+                    recover(recoveryPart, from: recovery)
+                } label: {
+                    SettingsRowLabel(title: "Add This Part", systemImage: "plus.square.on.square")
+                }
+                .settingsRowStyle()
+                .disabled(planRequestID != nil)
+                .accessibilityIdentifier("libraryRestoreAddPart")
+
+                Button {
+                    selectRecoveryPart(recoveryPart + 1)
+                } label: {
+                    SettingsRowLabel(title: "Next Part", systemImage: "arrow.down")
+                }
+                .settingsRowStyle()
+                .disabled(planRequestID != nil || recoveryPart + 1 >= recovery.backup.partCount)
+                .accessibilityIdentifier("libraryRestoreNextPart")
             }
         }
+        .holdsSettingsIdleReset(planRequestID != nil)
     }
 
     private var backTitle: LocalizedStringKey {
-        if isDone {
+        if isDone || hasRecovered {
             return "Done"
         }
         return "Cancel"
@@ -507,27 +564,139 @@ private struct LibraryRestoreContent: View {
         return String(localized: "Categories in this backup: \(backup.categories.count). Phrases in it: \(phrases).")
     }
 
-    private func refusal(_ choice: Result<LibraryPlan, RestoreChoices.Refusal>) -> String? {
-        switch choice {
-        case .success: nil
-        case .failure(let refusal): refusal.message
+    private static let checking = String(localized: "Checking the backup…")
+
+    private static func recoverySummary(_ backup: BackupRecovery) -> String {
+        String(localized: "Categories in this backup: \(backup.categoryCount). Phrases in it: \(backup.phraseCount).")
+    }
+
+    private static let oneStepLimits = String(localized: "Brickson saves backups up to 8 MiB. Each phrase can have up to \(MessageComposer.maximumLength) characters and \(MessageComposer.maximumUTF8Bytes / 1024) KiB of text.")
+
+    private static let recoveryExplanation = String(localized: "This file needs to be restored in parts. Add up to \(BackupRecovery.maximumPhrasesPerPart) phrases at a time. You can skip a part that doesn't fit. The file stays unchanged.")
+
+    /// Reserve both wordings with the largest numbers in the file, so
+    /// paging cannot move Add This Part under a held look.
+    private static func partAlternatives(_ backup: BackupRecovery) -> [Text] {
+        [0, backup.phraseCount].map { count in
+            Text(verbatim: partSummary(BackupRecovery.PartPosition(
+                number: backup.partCount, count: backup.partCount,
+                categoryNumber: backup.categoryCount, categoryCount: backup.categoryCount,
+                firstPhraseNumber: count, lastPhraseNumber: count, phraseCountInCategory: count
+            )))
         }
     }
 
-    private func restore(_ choice: Result<LibraryPlan, RestoreChoices.Refusal>, words: (LibraryPlan) -> String) {
+    private static func partSummary(_ part: BackupRecovery.PartPosition?) -> String {
+        guard let part else {
+            return BackupDecodeError.damaged.message
+        }
+        if part.phraseCountInCategory == 0 {
+            return String(localized: "Part \(part.number) of \(part.count). Category \(part.categoryNumber) of \(part.categoryCount). This category has no phrases.")
+        }
+        return String(localized: "Part \(part.number) of \(part.count). Category \(part.categoryNumber) of \(part.categoryCount). Phrases \(part.firstPhraseNumber) through \(part.lastPhraseNumber) of \(part.phraseCountInCategory).")
+    }
+
+    private func selectRecoveryPart(_ part: Int) {
         activity?.recordActivity()
-        guard !isDone, case .success(let plan) = choice else { return }
-        // Either way, the other choice was planned against the library as
-        // it was, so both dim now.
-        isDone = true
-        switch library.apply(plan, in: modelContext.container) {
-        case .saved(let saved):
-            let line = LibraryRestoreWords.line(words(saved), after: saved)
-            result = line
-            library.backupResult = line
-        case .refused(let reason):
-            result = reason
-            library.backupResult = reason
+        guard let recovery = library.recovery,
+              part >= 0,
+              part < recovery.backup.partCount,
+              planRequestID == nil
+        else { return }
+        recoveryPart = part
+        result = nil
+    }
+
+    private func restore(
+        _ choice: RestoreChoices.Choice,
+        from choices: RestoreChoices
+    ) {
+        activity?.recordActivity()
+        guard !isDone, planRequestID == nil else { return }
+        let requestID = UUID()
+        planRequestID = requestID
+        result = Self.checking
+        Task {
+            let planned = await choices.plan(for: choice)
+            guard planRequestID == requestID,
+                  !isDone,
+                  path.last == .restoreBackup,
+                  library.restore?.id == choices.id
+            else { return }
+            planRequestID = nil
+            let plan: LibraryPlan
+            switch planned {
+            case .success(let checked):
+                plan = checked
+            case .failure(let refusal):
+                result = refusal.message
+                library.backupResult = refusal.message
+                return
+            }
+            // Either way, the other choice was planned against the library
+            // as it was, so both dim now. `LibraryEditor.apply` makes the
+            // final before-snapshot check before its one save.
+            isDone = true
+            switch library.apply(plan, in: modelContext.container) {
+            case .saved(let saved):
+                let words = switch choice {
+                case .add: LibraryRestoreWords.added(saved.changes)
+                case .replace: LibraryRestoreWords.replaced
+                }
+                let line = LibraryRestoreWords.line(words, after: saved)
+                result = line
+                library.backupResult = line
+            case .refused(let reason):
+                result = reason
+                library.backupResult = reason
+            }
+        }
+    }
+
+    private func recover(
+        _ part: Int,
+        from recovery: RecoveryRestore
+    ) {
+        activity?.recordActivity()
+        guard planRequestID == nil,
+              let current = library.snapshot,
+              recovery.backup.position(of: part) != nil
+        else { return }
+        let requestID = UUID()
+        planRequestID = requestID
+        result = Self.checking
+        Task {
+            let planned = await RestoreChoices.planRecoveryPart(
+                part,
+                from: recovery,
+                library: current,
+                restBoard: setup.record.restBoardCategory
+            )
+            guard planRequestID == requestID,
+                  path.last == .restoreBackup,
+                  recoveryPart == part,
+                  library.recovery?.id == recovery.id
+            else { return }
+            planRequestID = nil
+            let plan: LibraryPlan
+            switch planned {
+            case .success(let checked):
+                plan = checked
+            case .failure(let refusal):
+                result = refusal.message
+                library.backupResult = refusal.message
+                return
+            }
+            switch library.apply(plan, in: modelContext.container) {
+            case .saved(let saved):
+                hasRecovered = true
+                let line = LibraryRestoreWords.line(LibraryRestoreWords.added(saved.changes), after: saved)
+                result = line
+                library.backupResult = line
+            case .refused(let reason):
+                result = reason
+                library.backupResult = reason
+            }
         }
     }
 }

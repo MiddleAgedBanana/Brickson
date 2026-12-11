@@ -53,9 +53,11 @@ and docs/DECISIONS.md holds what was decided.*
 - **Constraints:**
   - Invariant 1: standard `Button`s and `NavigationLink`s, at least
     Settings' 64-point rows; the text fields are standard `TextField`s.
-  - Invariant 2: Home is untouched; every phrase still speaks on the
-    first activation. No edit mode on Home (docs/DECISIONS.md, "Editing
-    the library": a Library screen inside Settings for 1.0).
+  - Invariant 2: every phrase still speaks in full on the first activation.
+    Only legacy values above 2,000 characters or 64 KiB get shortened tile
+    and spoken-message previews. Each preview ends between whole characters.
+    No edit mode is added to Home (docs/DECISIONS.md, "Editing the library":
+    a Library screen inside Settings for 1.0).
   - Invariant 3: changes happen only on these screens. Delete, Add from
     a backup and Replace ask first; Keep takes the asking control's place
     and the confirmation appears where a repeat cannot reach it.
@@ -223,7 +225,7 @@ a control that cannot act is dimmed in place, never removed.
    Move Category, Change Picture and a chosen backup each open a screen
    built the same way (`LibraryQuestionPlace`):
    - **The way back** (**Keep Phrase**, **Keep Category**, **Leave It
-     Here**, **Keep This Picture**, **Cancel**) takes the frame, in the
+     Here**, **Keep Picture**, **Cancel**) takes the frame, in the
      window, of the row that opened the screen, so a repeated activation
      meets it and goes back: Keep takes the asking control's place
      (invariant 3), and a held look goes back and forth between two
@@ -276,7 +278,7 @@ a control that cannot act is dimmed in place, never removed.
 10. **Export a Backup.** The system share sheet with one file,
     "Brickson Phrases 2026-11-05.json" (the date of the export in the
     name, never in the file: docs/DECISIONS.md, "Backup file format").
-    Where the library cannot be encoded (over 8 MB), Export is dimmed
+    When a backup exceeds 8 MiB or a phrase exceeds the editor limit, Export is dimmed
     with the reason.
 
 ### Rules the library core gains
@@ -454,6 +456,10 @@ Each is recorded, with its reason, in docs/DECISIONS.md.
 - **The idle reset:** the Restore question does not hold it, and the share
   sheet cannot ("The Library in Settings").
 - **The route** is `restoreBackup`, not `importBackup`.
+- **Version 1 recovery** (2026-12-11). Every export through 8 MiB offers
+  Add and Replace. A file beyond the writer’s limits opens Previous Part,
+  Add This Part and Next Part. An overlong phrase occupies its own refused
+  part and the source stays intact ("Backup file format").
 - **The share sheet** is not opened by a UI test: whether it opens, and
   AirDrop and Mail from it, are device checks.
 - **A category shorter than Home's grid.** Editing lets a family make a

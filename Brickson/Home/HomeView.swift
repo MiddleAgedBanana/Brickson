@@ -475,10 +475,11 @@ private struct MessageText: View {
 
     var body: some View {
         let font = LabelFont.message
-        let text = speech.lastSpokenText ?? (showsSetupHint ? FirstRunHint.text : String(
+        let completeText = speech.lastSpokenText ?? (showsSetupHint ? FirstRunHint.text : String(
             localized: "Choose a phrase to speak it.",
             comment: "Shown where the spoken message appears, before anything has been spoken."
         ))
+        let text = HomePhraseLabel.visibleText(completeText)
 
         Text(verbatim: " ")
             .font(font.font)
@@ -488,21 +489,33 @@ private struct MessageText: View {
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) {
                 GeometryReader { proxy in
-                    let fit = font.legible(legibilityWeight).messageFit(for: text, at: dynamicTypeSize, width: proxy.size.width)
+                    let passages = HomePhraseLabel.passages(in: text)
                     ScrollView {
-                        // Primary ink, not the system's secondary gray, which
-                        // measures under 4.5:1 (invariant 6). The same view
-                        // whichever way it fits, so the audit compares it
-                        // with itself as the text grows.
-                        Text(verbatim: fit.lines.map { $0.joined(separator: "\n") } ?? text)
-                            .font(font.font)
-                            .lineLimit(fit.lines.map { max($0.count, 1) })
-                            .minimumScaleFactor(fit.smallestScale)
-                            .textSize(fit.cap)
-                            // The words without the line breaks, for
-                            // VoiceOver, Voice Control and the UI tests.
-                            .accessibilityLabel(Text(verbatim: text))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Group {
+                            if passages.count <= 1 {
+                                passage(text, width: proxy.size.width)
+                            } else {
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(passages.indices, id: \.self) { index in
+                                        // The original unbroken word already exceeds the
+                                        // message width. Keep the same fallback size across
+                                        // all passages, as for one word that will not fit.
+                                        Text(verbatim: passages[index])
+                                            .font(font.font)
+                                            .textSize(min(dynamicTypeSize, .large))
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityAddTraits(.isStaticText)
+                            }
+                        }
+                        .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(completeText, visible: text)))
+                        .accessibilityHint(
+                            text == completeText
+                                ? Text(verbatim: "")
+                                : Text("The display shows part of the phrase. Again uses the full phrase.")
+                        )
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     // A new view, so a new scroll position, on every phrase
@@ -511,6 +524,19 @@ private struct MessageText: View {
                     .id(speech.phraseStartCount)
                 }
             }
+    }
+
+    /// Primary ink and the same Text view at every size, including when
+    /// a word is wider than the message and has to wrap.
+    private func passage(_ text: String, width: CGFloat) -> some View {
+        let font = LabelFont.message
+        let fit = font.legible(legibilityWeight).messageFit(for: text, at: dynamicTypeSize, width: width)
+        return Text(verbatim: fit.lines.map { $0.joined(separator: "\n") } ?? text)
+            .font(font.font)
+            .lineLimit(fit.lines.map { max($0.count, 1) })
+            .minimumScaleFactor(fit.smallestScale)
+            .textSize(fit.cap)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1134,6 +1160,73 @@ private struct CategoryCell: View {
 
 // MARK: - Phrases
 
+/// The scrolling message includes every character a person can type.
+/// Older stores can still contain longer words. Keep their previews
+/// within today's limits without splitting a character or changing speech.
+nonisolated enum HomePhraseLabel {
+    static func visibleText(_ text: String) -> String {
+        let byteLimit = MessageComposer.maximumUTF8Bytes
+        // Include one complete scalar beyond the byte limit so an unfinished
+        // character crossing it can be discarded, even for a very long run
+        // of combining marks. Never segment the entire oversized field.
+        let sample = text.utf8.count > byteLimit
+            ? String(decoding: text.utf8.prefix(byteLimit + 4), as: UTF8.self)
+            : text
+        var prefix = sample.prefix(MessageComposer.maximumLength)
+        while prefix.utf8.count > byteLimit {
+            prefix = prefix.dropLast()
+        }
+        return prefix.utf8.count == text.utf8.count ? text : String(prefix) + "…"
+    }
+
+    /// Long, unbroken runs of flags or joined characters take much longer
+    /// for Text to shape than ordinary words. A 512-flag run took about
+    /// 130 ms at AX5 on the Mac simulator, and 768 flags took 300 ms.
+    /// A run of 1,024 family emoji took about 125 ms. Keep smaller runs
+    /// and ordinary paragraphs together, and defer layout of larger runs.
+    static func passages(in text: String) -> [String] {
+        guard WordFit.words(in: text).contains(where: needsDeferredLayout) else { return [text] }
+        var remaining = text[...]
+        var result: [String] = []
+        while !remaining.isEmpty {
+            let next = remaining.prefix(128)
+            if next.endIndex == remaining.endIndex {
+                result.append(String(remaining))
+                break
+            }
+            let end = next.lastIndex(where: \.isWhitespace).map { next.index(after: $0) } ?? next.endIndex
+            result.append(String(remaining[..<end]))
+            remaining = remaining[end...]
+        }
+        return result
+    }
+
+    private static func needsDeferredLayout(_ word: Substring) -> Bool {
+        var regionalIndicators = 0
+        var joiners = 0
+        for scalar in word.unicodeScalars {
+            switch scalar.value {
+            case 0x1F1E6...0x1F1FF:
+                regionalIndicators += 1
+                if regionalIndicators > 1_024 { return true }
+            case 0x200D:
+                joiners += 1
+                if joiners > 3_072 { return true }
+            default:
+                break
+            }
+        }
+        return false
+    }
+
+    /// Preserve distinguishable endings for assistive technologies within
+    /// the byte limit. A legacy field of several megabytes stays out of the
+    /// accessibility tree as well as the visual layout.
+    static func accessibleText(_ text: String, visible: String) -> String {
+        text.utf8.count <= MessageComposer.maximumUTF8Bytes ? text : visible
+    }
+}
+
 /// The selected category's phrases in a fixed grid, dimmed while typing.
 /// Position never depends on use (invariant 8): the order is the stored order, the columns come
 /// from the width, and the rows from the largest category, so a tile keeps
@@ -1168,10 +1261,11 @@ private struct PhraseGrid: View {
             let sizing = layout.reflow(in: CGRect(origin: .zero, size: proxy.size), phraseCount: largestCategoryCount)
             if let phrases {
                 let grid = FixedColumns(phrases, layout: sizing) { phrase in
+                    let visibleText = HomePhraseLabel.visibleText(phrase.text)
                     Button {
                         speech.speak(phrase.text)
                     } label: {
-                        FittedLabel(phrase.text, font: tileFont)
+                        FittedLabel(visibleText, font: tileFont)
                     }
                     .buttonStyle(HomeButtonStyle(
                         fill: isEmergency ? Palette.emergencyFill : Palette.phraseFill
@@ -1180,6 +1274,12 @@ private struct PhraseGrid: View {
                     // Lets the UI tests tell phrase tiles from controls
                     // (LaunchTests' accessibility audit). Not spoken.
                     .accessibilityIdentifier("phraseTile")
+                    .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(phrase.text, visible: visibleText)))
+                    .accessibilityHint(
+                        visibleText == phrase.text
+                            ? Text(verbatim: "")
+                            : Text("The full phrase is spoken when this is chosen.")
+                    )
                 }
 
                 // Keep native pan cancellation even when every tile fits:

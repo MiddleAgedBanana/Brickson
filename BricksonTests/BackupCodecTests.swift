@@ -19,7 +19,7 @@ struct BackupCodecTests {
         "It’s “quoted” and it's \"quoted\"",
         "  leading and trailing spaces  ",
         "slash / backslash \\ and <html>",
-        String(repeating: "A long phrase that keeps going. ", count: 300),
+        String(repeating: "A long phrase that keeps going. ", count: 60),
     ]
 
     static var hardLibrary: LibrarySnapshot {
@@ -118,24 +118,141 @@ struct BackupCodecTests {
         }
     }
 
-    private static let validCategory = """
-    {"uuid": "00000000-0000-4000-8000-000000000100", "name": "Basics", "symbolName": "star.fill", "isEmergency": false, "phrases": []}
-    """
+    /// Writes the documented JSON shape without using `BackupCodec.encode`,
+    /// so tests can present a structurally valid file outside its budget.
+    static func uncheckedData(_ library: LibrarySnapshot) throws -> Data {
+        let categories: [[String: Any]] = library.categories.map { category in
+            [
+                "uuid": category.id.uuidString,
+                "name": category.name,
+                "symbolName": category.symbolName,
+                "isEmergency": category.isEmergency,
+                "phrases": category.phrases.map { phrase in
+                    ["uuid": phrase.id.uuidString, "text": phrase.text]
+                },
+            ]
+        }
+        return try JSONSerialization.data(withJSONObject: [
+            "format": BackupCodec.format,
+            "formatVersion": BackupCodec.formatVersion,
+            "categories": categories,
+        ])
+    }
+
+    private func category(
+        _ number: Int,
+        name: String? = nil,
+        symbolName: String = "star.fill",
+        phraseTexts: [String] = []
+    ) -> LibrarySnapshot.Category {
+        LibrarySnapshot.Category(
+            id: F.id(10_000 + number),
+            name: name ?? "Category \(number)",
+            symbolName: symbolName,
+            isEmergency: false,
+            phrases: phraseTexts.enumerated().map { index, text in
+                LibrarySnapshot.Phrase(id: F.id(1_000_000 + number * 1_000 + index), text: text)
+            }
+        )
+    }
+
+    private func recovery(_ data: Data) throws -> BackupRecovery? {
+        guard case .recovery(let recovery) = try BackupCodec.contents(data) else { return nil }
+        return recovery
+    }
+
+    /// Extensions in each object are ignored even when they contain nested
+    /// values. The optional UTF-8 mark counts towards the file size.
+    @Test func extensionsAndByteOrderMarkAreAcceptedAtEveryLevel() throws {
+        let json = """
+        {"format":"brickson.library","formatVersion":1,"extra":[{"version":2}],
+        "categories":[{"uuid":"\(F.basicsID)","name":"Basics","symbolName":"star",
+        "other":null,"isEmergency":false,"phrases":[{"flag":{"nested":true},
+        "uuid":"\(F.id(101))","text":"Hello."}]}]}
+        """
+        for prefix in [Data(), Data([0xEF, 0xBB, 0xBF])] {
+            let data = prefix + Data(json.utf8)
+            let restored = try BackupCodec.decode(data)
+            #expect(restored.categories.first?.phrases.first == F.basics.phrases.first)
+            let longer = json.replacingOccurrences(of: "Hello.", with: String(repeating: "z", count: 2_001))
+            let recovery = try #require(try recovery(prefix + Data(longer.utf8)))
+            #expect(recovery.originalData == prefix + Data(longer.utf8))
+        }
+    }
 
     @Test func aFileTooLargeIsRefusedBeforeReading() {
         let data = Data(repeating: UInt8(ascii: " "), count: BackupCodec.maximumByteCount + 1)
         #expect(refusal(data) == .tooLarge)
     }
 
-    /// Fails if export can write a file that import would refuse as too
-    /// large.
-    @Test func aLibraryTooLargeToReadBackIsNotWritten() {
+    /// A compact file can fit on disk while the same words in Brickson's
+    /// indented v1 file would be too large. It must use recovery.
+    @Test func compactFileMustFitAfterFormatting() throws {
+        let words = String(repeating: "x", count: 1_980)
         let library = LibrarySnapshot(categories: [
-            .init(id: F.id(100), name: "Long", symbolName: "star.fill", isEmergency: false, phrases: [
-                .init(id: F.id(101), text: String(repeating: "a", count: BackupCodec.maximumByteCount)),
-            ]),
+            category(0, phraseTexts: Array(repeating: words, count: 4_050)),
         ])
+        let data = try Self.uncheckedData(library)
+        #expect(data.count < BackupCodec.maximumByteCount)
         #expect(throws: BackupEncodeError.tooLarge) { try BackupCodec.encode(library) }
+        let indexed = try #require(try recovery(data))
+        #expect(indexed.phraseCount == 4_050)
+        #expect(try indexed.part(at: 0).snapshot.phraseCount == BackupRecovery.maximumPhrasesPerPart)
+        #expect(try indexed.part(at: indexed.partCount - 1).snapshot.phraseCount == 18)
+        #expect(indexed.originalData == data)
+    }
+
+    /// Neither escaping nor combining all the scalars into one character
+    /// can bypass the editor's budget. Valid neighbours stay available.
+    @Test func checkDecodedWordsBeforePlanning() throws {
+        let escaped = String(repeating: "\\u0061", count: MessageComposer.maximumLength + 1)
+        let json = """
+        {"format":"brickson.library","formatVersion":1,"categories":[{
+        "uuid":"\(F.basicsID)","name":"Basics","symbolName":"star","isEmergency":false,
+        "phrases":[{"uuid":"\(F.id(1))","text":"\(escaped)"}]}]}
+        """
+        #expect(refusal(json) == .recoveryRequired)
+        for text in [
+            String(repeating: "x", count: 2_001),
+            String(repeating: "x", count: BackupRecovery.maximumTextBytesPerPart + 1),
+            "a" + String(repeating: "\u{301}", count: MessageComposer.maximumUTF8Bytes)
+        ] {
+            let library = LibrarySnapshot(categories: [category(0, phraseTexts: ["Before", text, "After"])])
+            let bytes = try Self.uncheckedData(library)
+            let indexed = try #require(try recovery(bytes))
+            #expect(indexed.partCount == 3)
+            #expect(try indexed.part(at: 0).snapshot.categories[0].phrases[0].text == "Before")
+            #expect(throws: BackupDecodeError.phraseTooLong) { try indexed.part(at: 1) }
+            #expect(try indexed.part(at: 2).snapshot.categories[0].phrases[0].text == "After")
+            #expect(indexed.originalData == bytes)
+            #expect(throws: BackupEncodeError.phraseTooLong) { try BackupCodec.encode(library) }
+        }
+    }
+
+    /// Version 1 predates structural limits. Files above the first
+    /// remediation thresholds but inside today's one-step budget still use
+    /// ordinary byte-lossless restore.
+    @Test func largerVersionOneBackupsStillRestoreNormally() throws {
+        let moreCategories = LibrarySnapshot(categories: (0...32).map { category($0) })
+        let moreInOneCategory = LibrarySnapshot(categories: [
+            category(0, phraseTexts: Array(repeating: "Phrase.", count: 129)),
+        ])
+        let morePhrases = LibrarySnapshot(categories: [
+            category(0, phraseTexts: Array(repeating: "First.", count: 257)),
+            category(1, phraseTexts: Array(repeating: "Second.", count: 256)),
+        ])
+        let longerField = LibrarySnapshot(categories: [
+            category(0, phraseTexts: [String(repeating: "👨‍👩‍👧‍👦", count: MessageComposer.maximumLength)]),
+        ])
+        let moreText = LibrarySnapshot(categories: [
+            category(0, phraseTexts: Array(repeating: String(repeating: "x", count: 2_000), count: 1_100)),
+        ])
+
+        for legacy in [moreCategories, moreInOneCategory, morePhrases, longerField, moreText] {
+            let encoded = try BackupCodec.encode(legacy)
+            #expect(try BackupCodec.decode(encoded) == legacy)
+            #expect(try BackupCodec.encode(BackupCodec.decode(encoded)) == encoded)
+        }
     }
 
     @Test func somethingThatIsNotJSONIsUnreadable() throws {
@@ -149,6 +266,10 @@ struct BackupCodecTests {
     @Test func jsonThatIsNotABackupIsSaidToBeSo() {
         #expect(refusal("[]") == .notABackup)
         #expect(refusal("42") == .notABackup)
+        for scalar in ["true", "false", "null", #""words""#] {
+            #expect(refusal(scalar) == .notABackup)
+        }
+        #expect(refusal("true false") == .unreadable)
         #expect(refusal("{}") == .notABackup)
         #expect(refusal(#"{"format": "something.else", "formatVersion": 1, "categories": []}"#) == .notABackup)
         #expect(refusal(#"{"format": 7, "formatVersion": 1, "categories": []}"#) == .notABackup)
@@ -157,6 +278,7 @@ struct BackupCodecTests {
     /// Fails if a newer file is read on a best guess.
     @Test func aBackupFromANewerVersionIsNotGuessedAt() {
         #expect(refusal(#"{"format": "brickson.library", "formatVersion": 2, "categories": []}"#) == .newerVersion)
+        #expect(refusal(#"{"categories": {}, "format": "brickson.library", "formatVersion": 2}"#) == .newerVersion)
         #expect(refusal(#"{"format": "brickson.library", "formatVersion": 2, "pages": {}}"#) == .newerVersion)
     }
 
@@ -183,7 +305,8 @@ struct BackupCodecTests {
     /// Every refusal has a sentence for the family, and none of them claims
     /// something was changed.
     @Test func everyRefusalExplainsItself() {
-        let all: [BackupDecodeError] = [.tooLarge, .unreadable, .notABackup, .newerVersion, .damaged]
+        let all: [BackupDecodeError] = [.tooLarge, .recoveryRequired, .unreadable, .notABackup, .newerVersion, .damaged]
+        #expect(BackupDecodeError.phraseTooLong.message.contains("file is unchanged"))
         for error in all {
             #expect(error.message.hasSuffix("Nothing was changed."), "\(error)")
         }

@@ -308,6 +308,32 @@ struct LibraryEditTests {
         #expect(between.after.location(ofPhrase: F.id(101))?.category == 2)
     }
 
+    /// The stored words may predate today's length limit. Moving preserves
+    /// every byte, while adding a second copy in the same category is refused.
+    @Test func aLegacyLongPhraseMovesWithoutChangingItsWords() throws {
+        var library = library
+        let text = " " + String(repeating: "e\u{301}", count: MessageComposer.maximumLength + 1) + " "
+        library.categories[0].phrases[0].text = text
+        let move = LibraryEdit.movePhrase(F.id(101), category: F.needsID, before: nil)
+        let moved = try makePlan(move, in: library).after
+        let phrase = try #require(moved.categories[2].phrases.last)
+        #expect(phrase.id == F.id(101))
+        #expect(phrase.text.utf8.elementsEqual(text.utf8))
+
+        library.categories[2].phrases.append(.init(id: F.id(302), text: LibraryText.trimmed(text)))
+        #expect(throws: LibraryEditRejection.duplicatePhrase) {
+            try makePlan(move, in: library)
+        }
+    }
+
+    /// The editor never stores the surrounding spaces. They must not make
+    /// an otherwise valid phrase cross the stored length limit.
+    @Test func phraseLengthIsMeasuredAfterTrimming() throws {
+        let text = String(repeating: "a", count: MessageComposer.maximumLength)
+        let plan = try makePlan(.addPhrase(text: " " + text + " ", category: F.basicsID))
+        #expect(plan.after.categories[0].phrases.last?.text == text)
+    }
+
     @Test func aPhraseCannotMoveIntoACategoryThatAlreadySaysIt() {
         var library = library
         library.categories[2].phrases.append(.init(id: F.id(302), text: "hello."))
@@ -992,6 +1018,80 @@ struct LibraryImportTests {
         #expect(twice.after == once.after)
     }
 
+    /// A legacy-sized Add may exceed the first remediation's 128-phrase
+    /// threshold. Fails if it is locked out, if a second Add grows it again,
+    /// or if the accepted result cannot be exported and decoded losslessly.
+    @Test func aLargeMergeRepeatsAndReopensSafely() throws {
+        let incoming = LibrarySnapshot(categories: [
+            .init(
+                id: F.basicsID,
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: (0..<200).map { index in
+                    .init(id: F.id(10_000 + index), text: "Recovered phrase \(index).")
+                }
+            ),
+        ])
+        let once = try merge(incoming)
+        #expect(once.after.categories[0].phrases.count == F.basics.phrases.count + 200)
+
+        let twice = try LibraryEdit.merge(incoming).plan(
+            in: once.after,
+            makeID: SequentialIDs(startingAt: 20_000).make
+        )
+        #expect(twice.changes.isEmpty)
+        #expect(twice.after == once.after)
+
+        let exported = try BackupCodec.encode(once.after)
+        let reopened = try BackupCodec.decode(exported)
+        #expect(reopened == once.after)
+        #expect(try BackupCodec.encode(reopened) == exported)
+    }
+
+    /// Each incoming category fits one-step restore, while byte-equal names
+    /// make their result exceed the former 512-phrase boundary. Fails if
+    /// that boundary is incorrectly applied to an existing result that still
+    /// fits version 1's original encoded-size contract.
+    @Test func aMergePast512PhrasesStillReexports() throws {
+        let incoming = LibrarySnapshot(categories: (0..<2).map { category in
+            .init(
+                id: F.id(30_000 + category),
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: (0..<256).map { phrase in
+                    .init(
+                        id: F.id(40_000 + category * 1_000 + phrase),
+                        text: "Recovered \(category)-\(phrase)."
+                    )
+                }
+            )
+        })
+        #expect(try BackupCodec.decode(BackupCodec.encode(incoming)) == incoming)
+        let plan = try LibraryEdit.merge(incoming).plan(in: library, makeID: SequentialIDs().make)
+        #expect(plan.after.categories[0].phrases.count > 512)
+        #expect(try BackupCodec.encode(plan.after).count <= BackupCodec.maximumByteCount)
+    }
+
+    /// Fails if Add can persist a result that no longer fits the original
+    /// 8 MiB v1 export contract. The refusal is computed before any save.
+    @Test func aMergeWhoseResultCannotBeReexportedIsRefusedWhole() throws {
+        var nearLimit = library
+        nearLimit.categories[0].phrases += (0..<3_988).map {
+            .init(id: F.id(80_000 + $0), text: String(repeating: "x", count: MessageComposer.maximumLength))
+        }
+        #expect(try BackupCodec.encode(nearLimit).count <= BackupCodec.maximumByteCount)
+        var category = F.basics
+        category.phrases = (0..<8).map { index in
+            .init(id: F.id(90_000 + index), text: String(repeating: "y", count: 1_990) + String(index))
+        }
+        let incoming = LibrarySnapshot(categories: [category])
+        #expect(throws: LibraryEditRejection.restoreExceedsResourceBudget) {
+            try LibraryEdit.merge(incoming).plan(in: nearLimit, makeID: SequentialIDs().make)
+        }
+    }
+
     /// The local phrase keeps its words and identity; the backup's words are
     /// added under a new identity. Fails if merge overwrites by identity.
     @Test func theSameIdentityWithDifferentWordsKeepsBoth() throws {
@@ -1051,7 +1151,7 @@ struct LibraryImportTests {
     /// into import.
     @Test(arguments: ["Yes", "Repeat", "  👩‍💻  ", "  🎉 \n"])
     func importKeepsWhatTheEditorWouldRefuse(categoryName: String) throws {
-        let long = String(repeating: "Very long words. ", count: 400)
+        let long = String(String(repeating: "Very long words. ", count: 400).prefix(MessageComposer.maximumLength))
         let incoming = LibrarySnapshot(categories: [
             .init(id: F.id(800), name: categoryName, symbolName: "no.such.symbol", isEmergency: false, phrases: [
                 .init(id: F.id(801), text: "  spaced  "),

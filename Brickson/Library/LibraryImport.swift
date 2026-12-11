@@ -41,9 +41,33 @@ nonisolated enum LibraryImport {
         into library: LibrarySnapshot,
         makeID: () -> UUID
     ) -> (library: LibrarySnapshot, report: LibraryImportReport) {
+        merge(incoming, into: library, deduplicatingWordsAgainst: library, makeID: makeID)
+    }
+
+    /// Adds one part of a larger v1 backup. Exact words that were present
+    /// before recovery began are still skipped, as one whole-file Add would
+    /// skip them. Words added by an earlier part are not in `baseline`, so a
+    /// repeated phrase later in the same source file is preserved. Stable
+    /// recovery identities still make selecting one part twice harmless.
+    static func recover(
+        _ incoming: LibrarySnapshot,
+        into library: LibrarySnapshot,
+        baseline: LibrarySnapshot,
+        makeID: () -> UUID
+    ) -> (library: LibrarySnapshot, report: LibraryImportReport) {
+        merge(incoming, into: library, deduplicatingWordsAgainst: baseline, makeID: makeID)
+    }
+
+    private static func merge(
+        _ incoming: LibrarySnapshot,
+        into library: LibrarySnapshot,
+        deduplicatingWordsAgainst baseline: LibrarySnapshot,
+        makeID: () -> UUID
+    ) -> (library: LibrarySnapshot, report: LibraryImportReport) {
         var result = library
         var report = LibraryImportReport()
         var ids = LibraryIDs(library)
+        var categoryIndex = CategoryIndex(library.categories)
         // What the library held before this import. Phrases added by this
         // import are not remembered, so a repeat in the backup (even one
         // with a repeated identity) is kept, not taken for a duplicate.
@@ -53,12 +77,14 @@ nonisolated enum LibraryImport {
             for phrase in category.phrases {
                 knownPhrases[phrase.id] = Array(phrase.text.utf8)
             }
+        }
+        for category in baseline.categories {
             wordsBefore[category.id, default: []].formUnion(category.phrases.map { Array($0.text.utf8) })
         }
 
         for incomingCategory in incoming.categories {
             let target: Int
-            if let match = matchingCategory(for: incomingCategory, in: result) {
+            if let match = categoryIndex.match(for: incomingCategory) {
                 target = match
             } else {
                 result.categories.append(LibrarySnapshot.Category(
@@ -69,6 +95,7 @@ nonisolated enum LibraryImport {
                     phrases: []
                 ))
                 target = result.categories.endIndex - 1
+                categoryIndex.add(result.categories[target], at: target)
             }
             let existing = wordsBefore[result.categories[target].id] ?? []
 
@@ -167,20 +194,40 @@ nonisolated enum LibraryImport {
         return (result, report)
     }
 
-    private static func matchingCategory(
-        for incoming: LibrarySnapshot.Category,
-        in library: LibrarySnapshot
-    ) -> Int? {
-        if incoming.isEmergency {
-            return library.categories.firstIndex(where: \.isEmergency)
+    /// The first category each merge rule would find, indexed once so a
+    /// backup cannot make planning repeatedly scan a growing result.
+    private struct CategoryIndex {
+        private struct IdentityAndName: Hashable {
+            let id: UUID
+            let name: [UInt8]
         }
-        let sameName = { (category: LibrarySnapshot.Category) in
-            !category.isEmergency && LibraryText.sameBytes(category.name, incoming.name)
+
+        private var emergency: Int?
+        private var identitiesAndNames: [IdentityAndName: Int] = [:]
+        private var names: [[UInt8]: Int] = [:]
+
+        init(_ categories: [LibrarySnapshot.Category]) {
+            for (index, category) in categories.enumerated() {
+                add(category, at: index)
+            }
         }
-        if let index = library.categories.firstIndex(where: { $0.id == incoming.id && sameName($0) }) {
-            return index
+
+        mutating func add(_ category: LibrarySnapshot.Category, at index: Int) {
+            if category.isEmergency {
+                if emergency == nil { emergency = index }
+                return
+            }
+            let name = Array(category.name.utf8)
+            let identityAndName = IdentityAndName(id: category.id, name: name)
+            if identitiesAndNames[identityAndName] == nil { identitiesAndNames[identityAndName] = index }
+            if names[name] == nil { names[name] = index }
         }
-        return library.categories.firstIndex(where: sameName)
+
+        func match(for incoming: LibrarySnapshot.Category) -> Int? {
+            guard !incoming.isEmergency else { return emergency }
+            let name = Array(incoming.name.utf8)
+            return identitiesAndNames[IdentityAndName(id: incoming.id, name: name)] ?? names[name]
+        }
     }
 }
 

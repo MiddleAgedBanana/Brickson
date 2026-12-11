@@ -52,6 +52,8 @@ import SwiftData
 /// - `--restore-sample-backup`: with test storage only, the Library's
 ///   Restore from a Backup opens a sample backup (`sampleBackup(from:)`)
 ///   instead of the system's file picker, which UI tests cannot drive.
+/// - `--restore-recovery-backup`: with test storage only, read a three-part
+///   JSON backup whose last phrase exceeds the editor limit.
 /// - `--check-in-due`: with test storage only, the setup record is made
 ///   due for a check-in at launch (`CheckInPolicy.makeDue`), so UI tests
 ///   reach Family Setup's check-in card without waiting three months.
@@ -145,7 +147,7 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     /// Never applied to ordinary storage or in a release build.
     var homeFollowsAnswer = false
     /// Never applied to ordinary storage or in a release build.
-    var restoresSampleBackup = false
+    var restoreFixture: RestoreFixture?
     /// Never applied to ordinary storage or in a release build.
     var checkInDue = false
     /// Nil is the app's own: UIKit animates as it always does. Never
@@ -214,8 +216,8 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
                 options.homeProfile = homeProfiles[value]
             case ("home-profile", let value?) where value == homeSizesFromTheAnswer:
                 options.homeFollowsAnswer = true
-            case ("restore-sample-backup", nil):
-                options.restoresSampleBackup = true
+            case (_, nil) where RestoreFixture(rawValue: name) != nil:
+                options.restoreFixture = RestoreFixture(rawValue: name)
             case ("check-in-due", nil):
                 options.checkInDue = true
             case ("uikit-animations", let value?) where UIKitAnimations(rawValue: value) != nil:
@@ -248,9 +250,9 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
 
     /// Whether a test asked Restore from a Backup to open the sample backup
     /// instead of the file picker, only with test storage in a debug build.
-    var activeRestoresSampleBackup: Bool {
-        guard Self.readsLaunchArguments, storage != .standard else { return false }
-        return restoresSampleBackup
+    var activeRestoreFixture: RestoreFixture? {
+        guard Self.readsLaunchArguments, storage != .standard else { return nil }
+        return restoreFixture
     }
 
     /// Whether a test asked for a check-in to be due at launch, only with
@@ -265,6 +267,46 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     var activeUIKitAnimations: UIKitAnimations? {
         guard Self.readsLaunchArguments, storage != .standard else { return nil }
         return uikitAnimations
+    }
+
+    nonisolated enum RestoreFixture: String, CaseIterable, Sendable {
+        case sample = "restore-sample-backup"
+        case recovery = "restore-recovery-backup"
+
+        /// Only the file picker is replaced. The recovery sample goes
+        /// through the same classifier and planner as a selected file.
+        @concurrent
+        func read(from starter: LibrarySnapshot) async -> Result<BackupContents, BackupDecodeError> {
+            switch self {
+            case .sample:
+                return .success(.ordinary(LaunchOptions.sampleBackup(from: starter)))
+            case .recovery:
+                let limit = MessageComposer.maximumLength
+                let whole = String(String(repeating: "Read ", count: limit).prefix(limit - 1)) + "."
+                let texts = [LaunchOptions.samplePhrase, whole, whole + "!"]
+                let everyday = starter.categories.filter { !$0.isEmergency }
+                let categories: [[String: Any]] = zip(everyday, texts).map { category, text in
+                    [
+                        "uuid": category.id.uuidString, "name": category.name,
+                        "symbolName": category.symbolName, "isEmergency": false,
+                        "phrases": [["uuid": UUID().uuidString, "text": text]],
+                    ]
+                }
+                // The last phrase makes this a file Brickson cannot export.
+                let document: [String: Any] = [
+                    "format": BackupCodec.format, "formatVersion": BackupCodec.formatVersion,
+                    "categories": categories,
+                ]
+                guard let data = try? JSONSerialization.data(withJSONObject: document) else {
+                    return .failure(.damaged)
+                }
+                do {
+                    return .success(try BackupCodec.contents(data))
+                } catch {
+                    return .failure(error)
+                }
+            }
+        }
     }
 
     /// The phrase the sample backup brings that the starter library does

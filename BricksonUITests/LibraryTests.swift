@@ -278,7 +278,7 @@ final class LibraryTests: XCTestCase {
         heart.tap()
         waitUntil(heart, "isSelected == true", "the chosen picture is not marked")
         app.buttons["libraryWayBack"].tap()
-        waitToAppear(app.navigationBars["Outings"], "Keep This Picture did not go back")
+        waitToAppear(app.navigationBars["Outings"], "Keep Picture did not go back")
 
         // A new name.
         open("libraryRename", leaving: "libraryRename", in: app)
@@ -335,6 +335,86 @@ final class LibraryTests: XCTestCase {
         )
     }
 
+    /// Fails if a held look can add a part, paging moves Add, or the
+    /// Library cannot reopen with a phrase at the editor's limit.
+    @MainActor
+    func testRecoveryAddsAMaximumLengthPhrase() throws {
+        try checkTheChains(textSize: .large, recovery: true)
+    }
+
+    @MainActor
+    func testRecoveryAtTheLargestTextInDark() throws {
+        try checkTheChains(textSize: .ax5, recovery: true)
+    }
+
+    /// Read the actual controls and passive words before activating a
+    /// choice. The whole tree includes rows that require scrolling at AX5.
+    @MainActor
+    private func checkRecovery(in app: XCUIApplication, window: CGRect) throws -> LibraryChains.Screens {
+        let restore = app.buttons[LibraryChains.restore]
+        waitToAppear(restore, "Restore is missing")
+        let list = app.scrollViews.containing(.button, identifier: LibraryChains.restore).firstMatch
+        for _ in 0..<8 where !restore.isHittable {
+            list.swipeUp()
+        }
+        XCTAssertTrue(restore.isHittable)
+        let row = restore.frame
+        let library = try read(app, window: window)
+        restore.tap()
+        let wayBack = app.buttons[LibraryChains.wayBack]
+        let previous = app.buttons[LibraryChains.previousPart]
+        let addPart = app.buttons[LibraryChains.addPart]
+        let next = app.buttons[LibraryChains.nextPart]
+        waitToAppear(addPart, "The recovery backup did not open in parts")
+        waitToDisappear(restore, "The recovery question did not settle")
+        expectInRowsPlace(wayBack, row: row, "Cancel must replace Restore", in: app)
+        let question = try screenControls(in: app, window: window).filter {
+            !Self.fixedOnHome.contains($0.name) && $0.name != "phraseTile"
+        }
+        let words = app.descendants(matching: .any).matching(identifier: LibraryChains.words).firstMatch
+        waitToAppear(words, "Recovery has no passive words to score")
+        let screens = LibraryChains.Screens(
+            library: Self.named(library), categoryRow: "libraryCategory1", category: nil,
+            recovery: Self.named(question), words: [LibraryChains.recovery: words.frame]
+        )
+        attachCapture(app, name: "recovery-question")
+
+        // Relative to Cancel, so scrolling the three rows into view
+        // cannot mask a choice moving as the part or the result changes.
+        func addPosition() -> CGRect {
+            addPart.frame.offsetBy(dx: 0, dy: -wayBack.frame.minY)
+        }
+        let original = addPosition()
+        XCTAssertFalse(previous.isEnabled)
+        next.tap()
+        waitUntil(previous, "isEnabled == true", "Next did not reach the middle part")
+        expectSameFrame(addPosition(), original, "Paging moved Add This Part")
+        next.tap()
+        waitUntil(next, "isEnabled == false", "Next did not stop at the last part")
+        expectSameFrame(addPosition(), original, "The last part moved Add This Part")
+        addPart.tap()
+        waitForLine("libraryQuestionResult", saying: "A phrase in this part is too long.", in: app)
+        XCTAssertEqual(wayBack.label, "Cancel", "The oversized phrase changed the library")
+        expectSameFrame(addPosition(), original, "Refusing a part moved Add This Part")
+        previous.tap()
+        waitUntil(next, "isEnabled == true", "Previous did not return to the middle part")
+        addPart.tap()
+        let line = "Added. New categories: 0. New phrases: 1. Nothing was removed or moved."
+        waitForLine("libraryQuestionResult", saying: line, in: app)
+        waitUntil(wayBack, "label == 'Done'", "Cancel did not read Done after adding the part")
+        expectSameFrame(addPosition(), original, "Adding a part moved Add This Part")
+        wayBack.tap()
+        waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library")
+        waitForLine("libraryBackupResult", saying: line, in: app)
+        closeSettings(in: app)
+        openLibrary(in: app)
+        open("libraryCategory1", leaving: "libraryAddCategory", in: app)
+        waitToAppear(app.navigationBars["Needs"], "Needs did not open with a maximum-length phrase")
+        let phrase = phraseRow(String(repeating: "Read ", count: 399) + "Read.", in: app)
+        waitToAppear(phrase, "Needs did not keep all 2,000 characters")
+        return screens
+    }
+
     // MARK: Audits
 
     /// Apple's audit on the Library's screens in light: the Library, a
@@ -366,7 +446,7 @@ final class LibraryTests: XCTestCase {
             waitToAppear(app.buttons["libraryWayBack"], "Change Picture did not ask")
             try audit(app, "Change Picture, \(appearance)", oneKindAtATime: true)
             app.buttons["libraryWayBack"].tap()
-            waitToAppear(app.navigationBars["Basics"], "Keep This Picture did not go back")
+            waitToAppear(app.navigationBars["Basics"], "Keep Picture did not go back")
         }
         open("libraryPhrase0", leaving: "libraryAddPhrase", in: app)
         waitToAppear(app.navigationBars["Edit Phrase"], "the phrase's row did not open its editor")
@@ -425,12 +505,15 @@ final class LibraryTests: XCTestCase {
     }
 
     @MainActor
-    private func checkTheChains(textSize: UITestTextSize) throws {
+    private func checkTheChains(textSize: UITestTextSize, recovery: Bool = false) throws {
         continueAfterFailure = true
-        let app = launchedApp(textSize: textSize, shortTimeouts: false)
+        let app = launchedApp(
+            textSize: textSize, appearance: recovery && textSize == .ax5 ? .dark : .light,
+            arguments: recovery ? ["--restore-recovery-backup"] : [], shortTimeouts: false
+        )
         let window = app.windows.firstMatch.frame
         let context = "\(textSize.name), \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"), window \(window.size)"
-        let home = try Self.onScreen(screenControls(in: app), in: window)
+        let home = try Self.onScreen(screenControls(in: app, window: window), in: window)
 
         app.buttons["settings"].tap()
         waitToAppear(app.buttons["familySetup"], "Settings did not open (\(context))")
@@ -440,6 +523,49 @@ final class LibraryTests: XCTestCase {
         let familySetup = try read(app, window: window)
         open("library", leaving: "library", in: app)
         waitToAppear(app.navigationBars["Phrases and Categories"], "the Library did not open (\(context))")
+        let libraryScreens = recovery
+            ? try checkRecovery(in: app, window: window)
+            : try readEditingScreens(in: app, window: window, context: context)
+
+        guard let frames = HomeChains.frames(from: Self.named(home), categories: Self.everydayCategories) else {
+            XCTFail("Home is missing a control the chains need (\(context)): \(home)")
+            return
+        }
+        // Launched fresh: nothing spoken, the alarm quiet, and the category
+        // showing the one Home shows selected (none while Emergency shows).
+        let showing = home.first { $0.isSelected && Self.everydayCategories.contains($0.name) }
+        let state = HomeChains.State(
+            hasSpoken: false, showing: showing.flatMap { Self.everydayCategories.firstIndex(of: $0.name) }, sounding: false
+        )
+        let atRest = HomeChains.name(of: state, categories: Self.everydayCategories)
+        let settings = SettingsChains.map(
+            SettingsChains.Screens(root: Self.named(root), familySetup: Self.named(familySetup), firstStep: nil),
+            closingOnto: atRest
+        )
+        let screens = LibraryChains.map(libraryScreens, closingOnto: atRest)
+        XCTAssertEqual(settings.unknown, [], "the chains do not know what these controls in Settings do (\(context))")
+        XCTAssertEqual(screens.unknown, [], "the chains do not know what these controls in the Library do (\(context))")
+        let map = HomeChains.map(frames).merging(settings.map).merging(screens.map)
+        let hazards = map.hazards(from: LibraryChains.starts(in: map))
+        func findings(_ kind: LibraryChains.Kind) -> [String] {
+            ChainFinding.findings(in: hazards.filter { LibraryChains.kind(of: $0) == kind }).map(\.description)
+        }
+        let report = XCTAttachment(string: LibraryChains.Kind.allCases.map { kind in
+            ([kind.rawValue] + findings(kind)).joined(separator: "\n")
+        }.joined(separator: "\n\n"))
+        report.name = "library-chains-\(context)".replacingOccurrences(of: ", ", with: "-")
+        report.lifetime = .keepAlways
+        add(report)
+
+        XCTAssertEqual(findings(.changesTheLibrary), [], "a held look changes the library (\(context))")
+        XCTAssertEqual(findings(.closesUnderTheLook), [], "a held look closes Settings under the look (\(context))")
+        XCTAssertEqual(findings(.unexpected), [], "a chain through the Library meets a new hazard (\(context))")
+    }
+
+    @MainActor
+    private func readEditingScreens(
+        in app: XCUIApplication, window: CGRect, context: String
+    ) throws -> LibraryChains.Screens {
         let library = try read(app, window: window)
         attachCapture(app, name: "library-chains-library-\(context)".replacingOccurrences(of: ", ", with: "-"))
 
@@ -482,46 +608,11 @@ final class LibraryTests: XCTestCase {
         )
         let deleteCategory = try ask("libraryDeleteCategory", from: category, returningTo: "libraryRename", state: LibraryChains.deleteCategory, words: &words, in: app, window: window, context: context)
 
-        guard let frames = HomeChains.frames(from: Self.named(home), categories: Self.everydayCategories) else {
-            XCTFail("Home is missing a control the chains need (\(context)): \(home)")
-            return
-        }
-        // Launched fresh: nothing spoken, the alarm quiet, and the category
-        // showing the one Home shows selected (none while Emergency shows).
-        let showing = home.first { $0.isSelected && Self.everydayCategories.contains($0.name) }
-        let state = HomeChains.State(
-            hasSpoken: false, showing: showing.flatMap { Self.everydayCategories.firstIndex(of: $0.name) }, sounding: false
+        return LibraryChains.Screens(
+            library: Self.named(library), categoryRow: "libraryCategory3", category: Self.named(category),
+            editor: Self.named(editor), deletePhrase: deletePhrase, movePhrase: movePhrase,
+            picture: picture, moveCategory: moveCategory, deleteCategory: deleteCategory, words: words
         )
-        let atRest = HomeChains.name(of: state, categories: Self.everydayCategories)
-        let settings = SettingsChains.map(
-            SettingsChains.Screens(root: Self.named(root), familySetup: Self.named(familySetup), firstStep: nil),
-            closingOnto: atRest
-        )
-        let screens = LibraryChains.map(
-            LibraryChains.Screens(
-                library: Self.named(library), categoryRow: "libraryCategory3", category: Self.named(category),
-                editor: Self.named(editor), deletePhrase: deletePhrase, movePhrase: movePhrase,
-                picture: picture, moveCategory: moveCategory, deleteCategory: deleteCategory, words: words
-            ),
-            closingOnto: atRest
-        )
-        XCTAssertEqual(settings.unknown, [], "the chains do not know what these controls in Settings do (\(context))")
-        XCTAssertEqual(screens.unknown, [], "the chains do not know what these controls in the Library do (\(context))")
-        let map = HomeChains.map(frames).merging(settings.map).merging(screens.map)
-        let hazards = map.hazards(from: LibraryChains.starts(in: map))
-        func findings(_ kind: LibraryChains.Kind) -> [String] {
-            ChainFinding.findings(in: hazards.filter { LibraryChains.kind(of: $0) == kind }).map(\.description)
-        }
-        let report = XCTAttachment(string: LibraryChains.Kind.allCases.map { kind in
-            ([kind.rawValue] + findings(kind)).joined(separator: "\n")
-        }.joined(separator: "\n\n"))
-        report.name = "library-chains-\(context)".replacingOccurrences(of: ", ", with: "-")
-        report.lifetime = .keepAlways
-        add(report)
-
-        XCTAssertEqual(findings(.changesTheLibrary), [], "a held look changes the library (\(context))")
-        XCTAssertEqual(findings(.closesUnderTheLook), [], "a held look closes Settings under the look (\(context))")
-        XCTAssertEqual(findings(.unexpected), [], "a chain through the Library meets a new hazard (\(context))")
     }
 
     /// Scrolls a category to its foot, then back toward its top by held
@@ -535,13 +626,17 @@ final class LibraryTests: XCTestCase {
     /// across it. Returns the bar's frame and the screen's foot.
     @MainActor
     private func showTheRowsThatAsk(in app: XCUIApplication, window: CGRect, context: String) -> (bar: CGRect, foot: CGFloat) {
+        // An app-wide swipe can miss a narrow iPad window. Keep both
+        // gestures inside the category's scroll view.
+        let list = app.scrollViews.containing(.button, identifier: "libraryRename").firstMatch
         let rename = app.buttons["libraryRename"]
-        for _ in 0..<4 where !(rename.isHittable && window.contains(rename.frame)) {
-            app.swipeUp()
+        for _ in 0..<8 {
+            if rename.isHittable && window.contains(rename.frame) { break }
+            list.swipeUp()
         }
         let bar = app.navigationBars.firstMatch.frame
         let changePicture = app.buttons["libraryChangePicture"]
-        let middle = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.midX, dy: window.midY))
+        let middle = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         for _ in 0..<8 where changePicture.frame.minY < bar.maxY + Self.gutter {
             middle.press(forDuration: 0.2, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 40)), withVelocity: .slow, thenHoldForDuration: 0.5)
         }
@@ -580,7 +675,7 @@ final class LibraryTests: XCTestCase {
         if let asked {
             expectInRowsPlace(wayBack, row: asked.frame, "\(state)'s way back is not in \(row)'s place (\(context))", in: app)
         }
-        let tree = try screenControls(in: app)
+        let tree = try screenControls(in: app, window: window)
         if placesOfOneHeight {
             expectPlacesOfOneHeight(tree, in: state, context: context)
         }
@@ -601,7 +696,7 @@ final class LibraryTests: XCTestCase {
     /// accessibility tree beneath it.
     @MainActor
     private func read(_ app: XCUIApplication, window: CGRect) throws -> [ScreenControl] {
-        Self.cover(try screenControls(in: app), in: window)
+        Self.cover(try screenControls(in: app, window: window), in: window)
     }
 
     /// Of every control in the accessibility tree, the Settings cover's in

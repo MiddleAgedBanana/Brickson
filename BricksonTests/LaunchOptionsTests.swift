@@ -134,23 +134,44 @@ struct LaunchOptionsTests {
         #expect(options.unrecognized == typos)
     }
 
-    // The sample backup stands in for the file picker only in a UI test:
-    // reaching a person's launch, or one without test storage, fails this,
-    // and so does a misspelt or valued option being taken for it.
-    @Test func theSampleBackupRequiresDebugAndTestStorage() {
-        #expect(LaunchOptions.standard.activeRestoresSampleBackup == false)
-        let ordinary = LaunchOptions.parse(["--restore-sample-backup"])
-        #expect(ordinary.restoresSampleBackup)
-        #expect(ordinary.activeRestoresSampleBackup == false)
-        for storage in ["--test-storage", "--fresh-test-storage"] {
-            let options = LaunchOptions.parse([storage, "--restore-sample-backup"])
-            #expect(options.activeRestoresSampleBackup == LaunchOptions.readsLaunchArguments)
-            #expect(options.unrecognized.isEmpty)
+    /// Neither file-picker fixture may reach ordinary storage. Fails if
+    /// a release build, misspelling or valued flag enables either one.
+    @Test func theSampleBackupsRequireDebugAndTestStorage() {
+        #expect(LaunchOptions.standard.activeRestoreFixture == nil)
+        for fixture in LaunchOptions.RestoreFixture.allCases {
+            let flag = "--" + fixture.rawValue
+            let ordinary = LaunchOptions.parse([flag])
+            #expect(ordinary.restoreFixture == fixture)
+            #expect(ordinary.activeRestoreFixture == nil)
+            for storage in ["--test-storage", "--fresh-test-storage"] {
+                let options = LaunchOptions.parse([storage, flag])
+                #expect(options.activeRestoreFixture == (LaunchOptions.readsLaunchArguments ? fixture : nil))
+                #expect(options.unrecognized.isEmpty)
+            }
         }
-        let typos = ["--restore-sample-backup=yes", "--restore-sample"]
+        let typos = ["--restore-sample-backup=yes", "--restore-sample", "--restore-recovery-backup=yes"]
         let options = LaunchOptions.parse(["--test-storage"] + typos)
-        #expect(options.restoresSampleBackup == false)
+        #expect(options.restoreFixture == nil)
         #expect(options.unrecognized == typos)
+    }
+
+    /// Fails if the fixture skips file classification, cannot reach all
+    /// three paging states or no longer adds exactly one phrase at the limit.
+    @Test func theRecoverySampleAddsOneMaximumLengthPhrase() async throws {
+        let starter = try StarterLibrary.bundled()
+        let contents = try await LaunchOptions.RestoreFixture.recovery.read(from: starter).get()
+        guard case .recovery(let backup) = contents else {
+            Issue.record("Expected the recovery question")
+            return
+        }
+        #expect(backup.partCount == 3)
+        let session = await RecoveryRestore.prepare(id: UUID(), backup: backup, baseline: starter)
+        let result = await RestoreChoices.planRecoveryPart(1, from: session, library: starter, restBoard: nil)
+        let plan = try result.get()
+        #expect(plan.changes.phrasesAdded == 1)
+        #expect(plan.changes.categoriesAdded == 0)
+        let needs = try #require(plan.after.categories.first { $0.name == "Needs" })
+        #expect(needs.phrases.last?.text.count == MessageComposer.maximumLength)
     }
 
     // A check-in is made due only in a UI test: reaching a person's launch,
@@ -210,8 +231,8 @@ struct LaunchOptionsTests {
         let everyday = try #require(backup.categories.first { !$0.isEmergency })
         #expect(everyday.phrases.last?.text == LaunchOptions.samplePhrase)
         let choices = RestoreChoices(backup: backup, library: starter, starter: starter, restBoard: nil)
-        #expect(try choices.add.get().changes.phrasesAdded == 1)
-        #expect(try choices.replace.get().changes.phrasesRemoved == 0)
+        #expect(try choices.planNow(for: .add).get().changes.phrasesAdded == 1)
+        #expect(try choices.planNow(for: .replace).get().changes.phrasesRemoved == 0)
     }
 
     // A fixture must use the supplied window and safe area rather than a

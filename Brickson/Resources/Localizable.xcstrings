@@ -37,13 +37,34 @@
     "A button on Home that must always be one step away already answers to this. Add another word, such as “Help me.” or “Yes, please.”" : {
 
     },
+    "A category in this backup has a name too long for Home's category buttons. The backup file was not changed." : {
+
+    },
+    "A category in this backup has a picture name too long to use safely. The backup file was not changed." : {
+
+    },
     "A category in this backup has “%@” in its name, which is too wide for Home's category buttons." : {
+
+    },
+    "A category name already in your library is too long for a backup. Shorten it in the Library, then try again." : {
+
+    },
+    "A category name is too long for a backup. Shorten it in the Library before exporting." : {
 
     },
     "A category with fewer than four phrases can't be chosen until it has four." : {
 
     },
     "A partner can point to phrases on the screen for the person to choose with a look, a blink or a nod, then tap the one chosen." : {
+
+    },
+    "A phrase already in your library is too long for a backup. Shorten it in the Library, then try again." : {
+
+    },
+    "A phrase in this part is too long. This part wasn’t added. The backup file is unchanged." : {
+
+    },
+    "A phrase is too long for a backup. Shorten it in the Library before exporting." : {
 
     },
     "A simpler iPhone or iPad with only the apps chosen for it. Inside it, %@ fills the screen above the Back button." : {
@@ -65,6 +86,9 @@
 
     },
     "Add Switch Control to Settings > Accessibility > Accessibility Shortcut: once it is on, the usual touches cannot turn it off, and a triple-click can." : {
+
+    },
+    "Add This Part" : {
 
     },
     "Add a Category" : {
@@ -163,6 +187,16 @@
     "Book" : {
 
     },
+    "Brickson saves backups up to 8 MiB. Each phrase can have up to %lld characters and %lld KiB of text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Brickson saves backups up to 8 MiB. Each phrase can have up to %1$lld characters and %2$lld KiB of text."
+          }
+        }
+      }
+    },
     "Calendar" : {
 
     },
@@ -188,6 +222,9 @@
 
     },
     "Check-ins are off. Set Up Step by Step is always here." : {
+
+    },
+    "Checking the backup…" : {
 
     },
     "Choose a phrase to speak it." : {
@@ -499,7 +536,7 @@
     "Keep Phrase" : {
 
     },
-    "Keep This Picture" : {
+    "Keep Picture" : {
 
     },
     "Keeps the iPhone or iPad in one app until a passcode is entered." : {
@@ -581,6 +618,9 @@
 
     },
     "Next" : {
+
+    },
+    "Next Part" : {
 
     },
     "No" : {
@@ -697,6 +737,12 @@
     "Other settings in iOS that can help. Each is in Settings > Accessibility." : {
 
     },
+    "Part %lld of %lld. Category %lld of %lld. Phrases %lld through %lld of %lld." : {
+
+    },
+    "Part %lld of %lld. Category %lld of %lld. This category has no phrases." : {
+
+    },
     "Paw Print" : {
 
     },
@@ -743,6 +789,9 @@
 
     },
     "Press and hold the Action button to use it." : {
+
+    },
+    "Previous Part" : {
 
     },
     "Privacy Policy" : {
@@ -937,7 +986,13 @@
     "The Action button" : {
 
     },
+    "The display shows part of the phrase. Again uses the full phrase." : {
+
+    },
     "The file couldn't be opened. Nothing was changed." : {
+
+    },
+    "The full phrase is spoken when this is chosen." : {
 
     },
     "The iPhone or iPad learns a word or a sound of the person's own and runs an action when it hears it. It suits someone who can still make a few sounds the same way each time. While it is on, the microphone is in use; what it hears is handled on the device." : {
@@ -976,7 +1031,13 @@
     "This backup is damaged and couldn't be read. Nothing was changed." : {
 
     },
+    "This backup needs to be recovered in smaller parts. Nothing was changed." : {
+
+    },
     "This backup was made by a newer version of the app. Update the app, then try again. Nothing was changed." : {
+
+    },
+    "This backup would make your phrase library too large for one backup file. Nothing was changed." : {
 
     },
     "This category already has this phrase." : {
@@ -992,6 +1053,9 @@
 
     },
     "This file isn't a phrase backup. Nothing was changed." : {
+
+    },
+    "This file needs to be restored in parts. Add up to %lld phrases at a time. You can skip a part that doesn't fit. The file stays unchanged." : {
 
     },
     "This iPhone or iPad can't use Personal Voice. %@ speaks with the voice chosen below." : {

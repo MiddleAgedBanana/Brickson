@@ -109,6 +109,38 @@ struct LibraryChainsTests {
         #expect(LibraryChains.starts(in: modelled.map).contains { $0.chosen == nil }, "no start rests on a question's words")
     }
 
+    /// The last Library row leads to recovery after selecting a file.
+    /// Fails if a held look can Add while reading or paging, or if moving
+    /// Add under Restore would go undetected.
+    @Test func recoveryScoresTheAskingRowWordsAndEveryPart() {
+        let restore = Self.row(7)
+        let question = Self.question(
+            from: restore, isLast: true,
+            choices: [LibraryChains.previousPart, LibraryChains.addPart, LibraryChains.nextPart]
+        )
+        var screens = LibraryChains.Screens(
+            library: Self.library + [(LibraryChains.export, Self.row(6)), (LibraryChains.restore, restore)],
+            categoryRow: "libraryCategory0", category: nil,
+            recovery: question.controls, words: [LibraryChains.recovery: question.words]
+        )
+        let model = LibraryChains.map(screens, closingOnto: "Home")
+        #expect(model.unknown.isEmpty)
+        let starts = LibraryChains.starts(in: model.map)
+        for state in LibraryChains.recoveryStates {
+            #expect(starts.contains { $0.state == state && $0.restingOn == LibraryChains.words })
+            #expect(starts.contains { $0.state == state && $0.chosen?.name == LibraryChains.addPart })
+        }
+        #expect(model.map.hazards(from: starts).isEmpty)
+
+        screens.recovery = Self.bar + [
+            (LibraryChains.wayBack, Self.row(0)), (LibraryChains.addPart, restore),
+        ]
+        let unsafe = LibraryChains.map(screens, closingOnto: "Home").map
+        #expect(unsafe.hazards(from: LibraryChains.starts(in: unsafe)).contains {
+            $0.start.chosen?.name == LibraryChains.restore && $0.hazard?.control.name == LibraryChains.addPart
+        })
+    }
+
     /// The same screens with Delete for Good where Delete Phrase was, and
     /// the way back at the top. Fails if the surface could not see the
     /// hazard the placement prevents: a look still resting where Delete

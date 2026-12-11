@@ -37,7 +37,11 @@ struct LibraryRulesTests {
     @Test func everyLibraryEditRejectionCaseHasANonEmptyUserFacingMessage() {
         let cases: [LibraryEditRejection] = [
             .emptyName,
+            .categoryNameTooLong,
             .emptyText,
+            .phraseTooLong,
+            .existingPhraseTooLongForRestore,
+            .existingCategoryNameTooLongForRestore,
             .duplicateCategoryName,
             .duplicatePhrase,
             .reservedCategoryName,
@@ -56,6 +60,7 @@ struct LibraryRulesTests {
             .restBoardComesBackShort("Family"),
             .notFound,
             .libraryNeedsRepair,
+            .restoreExceedsResourceBudget,
         ]
         for rejection in cases {
             #expect(!rejection.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
