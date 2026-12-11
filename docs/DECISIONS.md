@@ -9148,6 +9148,18 @@ can still propose such a change in words, for a thread to make.
   whose folder, as Codex gives it, is a checkout, from a session started
   outside one, runs
   the bridge's copy of `main`'s guard, and the guard runs isolated.
+- **agy write jobs are paused until agy's hook moves** (2026-12-11),
+  over leaving them on with the hook put back after each job: agy runs
+  a command when its hook is missing or fails (measured on agy 1.5.29;
+  docs/AGENT-BRIDGE.md, "agy write jobs are paused"), and a write job
+  may write agy's hook folder, so a job that broke the adapter would
+  run its later commands unguarded, and the put-back after the job
+  comes too late for them. The pause is one constant in the bridge,
+  checked before anything is made, with no flag to lift it, so lifting
+  it is a reviewed change; the tests run every agy write case through a
+  copy of the bridge with only that line changed. Read jobs, whose
+  sandbox cannot change the adapter, run as before. The pull request
+  that moves agy's hook where no job can write it removes the pause.
 
 ## What the job-giver may grant without asking
 

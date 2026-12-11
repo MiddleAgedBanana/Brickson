@@ -493,6 +493,31 @@ the folder back with `git -C ~/code/brickson-agy checkout --detach
 origin/main` after removing the job's files, and delete its
 `antigravity/<topic>` branch once nothing on it is wanted.
 
+## agy write jobs are paused
+
+Until agy's guard hook sits where no agy job can write it (the bridge's
+next pull request), the bridge refuses every agy job given `--write`
+before it makes anything, and says to run agy without `--write`, or to
+give the change to a Codex write job. Read jobs run as before, and
+`status` shows the pause. No flag lifts it; the pull request that moves
+the hook removes it.
+
+Why: agy runs a command without its guard when its hook is missing or
+fails. Measured on agy 1.5.29, a hook that exits with an error, cannot
+be found, runs past its timeout or answers with something that is not
+JSON lets the command run; only an answer that refuses stops it. The
+adapter turns every failure of the guard it can catch into a refusal,
+so a guard that crashes or runs too long still refuses. But a write
+job's sandbox lets agy write its whole folder, `.agents/hooks/`
+included, so a job that removed or broke the adapter would run the
+rest of its commands unguarded. The bridge puts the hook back after the
+job and ends it `guard-changed`, but only once those commands have run.
+A read job's sandbox cannot change the adapter: there the same removal
+fails and the next command is still refused. agy 1.5.3 was measured on
+2026-11-08 to refuse a command when its hook failed
+(`docs/log/2026-11-08-codex-antigravity-setup.md`); that is no longer
+true.
+
 ## Known limits
 
 - A real 60-minute Remote Control idle stop has not been tried. What was

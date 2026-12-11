@@ -47,6 +47,11 @@ for key in ('BRICKSON_PRIVATE_WORDS', 'XDG_CONFIG_HOME', 'CODEX_HOME'):
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / 'scripts' / 'agent-bridge.py'
+# The bridge's pause on agy write jobs (docs/AGENT-BRIDGE.md, "agy write jobs
+# are paused"). test_agy_write_jobs_are_paused runs the bridge itself; every
+# other agy write job here runs a copy with this one line changed
+# (unpaused_bridge), so the tests of what such a job does still run.
+PAUSE_LINE = 'AGY_WRITE_PAUSED = True\n'
 AGY_ORIGIN = 'https://github.com/MiddleAgedBanana/Brickson.git'  # agy's folder's origin
 # The guard's adapter, which Codex's and agy's hooks run (installed from
 # here: docs/AGENT-BRIDGE.md, "Installing the guard adapter").
@@ -847,10 +852,38 @@ class BridgeTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def bridge(self, *args, env=None, cwd=None, script=BRIDGE, model=True, timeout=120,
+    def script_for(self, args):
+        """The bridge to run args with: the bridge itself, or for an agy
+        write job, which the bridge refuses while its pause holds, a copy
+        with the pause lifted (unpaused_bridge). The one place the tests
+        choose it, so every agy write job any test starts gets the copy;
+        test_agy_write_jobs_are_paused names the bridge itself."""
+        if args[:1] == ('agy',) and '--write' in args:
+            return self.unpaused_bridge()
+        return BRIDGE
+
+    def unpaused_bridge(self):
+        """A copy of the bridge, with the privacy check it runs beside it,
+        whose agy write jobs are not paused: PAUSE_LINE changed, and
+        nothing else. Made once for each test; the test fails unless the
+        bridge holds that line exactly once, so no agy write job here runs
+        a copy that is still paused or changed anywhere else."""
+        copy = Path(self.temp.name) / 'unpaused' / 'scripts'
+        script = copy / 'agent-bridge.py'
+        if not script.exists():
+            text = BRIDGE.read_text()
+            self.assertEqual(text.count(PAUSE_LINE), 1, 'the bridge\'s agy write pause line')
+            copy.mkdir(parents=True)
+            script.write_text(text.replace(PAUSE_LINE, 'AGY_WRITE_PAUSED = False\n'))
+            shutil.copyfile(ROOT / 'scripts' / 'privacy-check.py', copy / 'privacy-check.py')
+        return script
+
+    def bridge(self, *args, env=None, cwd=None, script=None, model=True, timeout=120,
                closed_output=False):
         """Run the bridge; a job names the stand-in's model unless it names
-        one itself, or model is False. closed_output as outputs() takes it."""
+        one itself, or model is False. closed_output as outputs() takes it.
+        Without script, the bridge itself runs (script_for)."""
+        script = script or self.script_for(args)
         if model and args and args[0] in MODELS and '--model' not in args:
             args = (args[0], '--model', MODELS[args[0]], *args[1:])
         return subprocess.run([sys.executable, str(script), *args],
@@ -1041,9 +1074,10 @@ class BridgeTests(unittest.TestCase):
 
     def drive(self, driver, *args, env=None, closed_output=False):
         """Run the bridge through driver, as bridge() runs it."""
+        script = self.script_for(args)
         if args and args[0] in MODELS and '--model' not in args:
             args = (args[0], '--model', MODELS[args[0]], *args[1:])
-        return subprocess.run([sys.executable, str(driver), str(BRIDGE), *args],
+        return subprocess.run([sys.executable, str(driver), str(script), *args],
                               **self.outputs(closed_output), text=True,
                               env={**os.environ, **self.env, **(env or {})},
                               cwd=str(self.worktree), timeout=120)
@@ -7260,6 +7294,36 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.calls(), [])
         for folder in (self.worktree, self.agy_folder):
             self.assertFalse((folder / 'build' / 'agent-bridge').exists())
+
+    def test_agy_write_jobs_are_paused(self):
+        # agy runs a command without its guard when its hook is missing or
+        # fails, and a write job's sandbox lets it remove the hook from its
+        # own folder: until the hook sits where no job can write, the bridge
+        # refuses every agy write job before it makes or runs anything, in
+        # the background too, and status says so. No flag or setting lifts
+        # the pause: the other tests run a copy of the bridge with its one
+        # line changed (unpaused_bridge).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        head = self.git_out(self.agy_folder, 'rev-parse', 'HEAD')
+        branches = self.git_out(self.agy_folder, 'branch', '--list')
+        listed = self.home / '.cache' / 'brickson-agent-bridge' / 'jobs.jsonl'
+        for extra in ((), ('--background',)):
+            with self.subTest(extra=extra):
+                result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch',
+                                     'paused', *extra, script=BRIDGE)
+                self.refused_before_anything(result, 'agy write jobs are paused')
+                self.assertIn('without --write', result.stderr)
+                self.assertEqual(self.calls(every=True), [])
+                self.assertEqual(self.git_out(self.agy_folder, 'rev-parse', 'HEAD'), head)
+                self.assertEqual(self.git_out(self.agy_folder, 'branch', '--list'), branches)
+                self.assertEqual(self.git_out(self.agy_folder, 'status', '--porcelain'), b'')
+                self.assertFalse(listed.exists())
+        self.assertIn('agy write jobs: paused', self.bridge('status').stdout)
+        # A read job still runs, through the bridge itself.
+        result = self.bridge('agy', '--brief', str(self.brief), script=BRIDGE)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(self.summary(result)['outcome'], 'finished')
 
     def test_a_brief_can_name_its_model_and_effort(self):
         self.brief.write_text('---\nmodel: gpt-stub\neffort: high\n---\nList the files.\n')

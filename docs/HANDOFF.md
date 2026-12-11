@@ -1334,6 +1334,16 @@ release in docs/ROADMAP.md when no thread has it yet.
   fires. `SettingsPairLabel` draws the icons above Hear and Use at a fixed
   20 points, so they do not grow with the person's text size.
   *(the new design)*
+- agy runs a command without its guard when its hook is missing or
+  fails: measured on agy 1.5.29, a hook that exits with an error,
+  cannot be found, runs past its timeout or answers with something that
+  is not JSON lets the command run (agy 1.5.3 refused instead, measured
+  on 2026-11-08). The adapter turns every failure of the guard it can
+  catch into a refusal, but an agy write job may write agy's hook
+  folder, so the bridge refuses agy write jobs until the hook sits where
+  no job can write it (docs/AGENT-BRIDGE.md, "agy write jobs are
+  paused"). An agy session started by hand in agy's folder can write its
+  hook folder too. *(the agent bridge's next pull request)*
 
 ## Next steps, in order
 

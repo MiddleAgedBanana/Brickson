@@ -119,6 +119,18 @@ AGY_ORIGIN = PUBLIC_ORIGIN
 AGY_PROJECTS = '~/.gemini/config/projects'
 AGY_CONFIG = '~/.gemini/config/config.json'
 AGY_BRAIN = '~/.gemini/antigravity-cli/brain'
+# agy runs a command without its guard when its hook is missing or fails
+# (exits with an error, runs out of time, or prints no decision), and a
+# write job's sandbox lets agy remove the hook from its own folder. Until
+# the hook sits where no job can write, every agy write job is refused
+# before anything is made for it (docs/AGENT-BRIDGE.md, "agy write jobs
+# are paused"). No flag or setting lifts the pause: lifting it is a change
+# to this line, reviewed like any other.
+AGY_WRITE_PAUSED = True
+AGY_WRITE_PAUSE = ('agy write jobs are paused: agy runs a command without its guard when its '
+                   'hook is missing or fails, and a write job could remove the hook '
+                   '(docs/AGENT-BRIDGE.md, "agy write jobs are paused"). Run agy without '
+                   '--write, or give the change to a Codex write job')
 # agy's effort levels; a model name ending in one already sets it.
 AGY_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 # The owner's own clone, where every clean copy of the guard is taken from.
@@ -4870,6 +4882,9 @@ def status(_args):
     show('agy models', lambda: ', '.join(agy_models()))
     show('agy folder', agy_folder)
     show('agy guard hook', agy_guard)
+    show('agy write jobs', lambda: ('paused: refused until agy\'s guard hook sits where no '
+                                    'job can write (docs/AGENT-BRIDGE.md, "agy write jobs are '
+                                    'paused"); read jobs run') if AGY_WRITE_PAUSED else 'run')
     show('agy project', agy_project_line)
     say('recent jobs:' + (''.join(f'\n  {line}' for line in recent_jobs()) or ' none'))
     if STOPS:  # noted after the last check: a stopped status never ends as if it had not been
@@ -5158,6 +5173,9 @@ def start_background(args, argv):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     args = parse(argv)
+    if args.kind == 'agy' and args.write and AGY_WRITE_PAUSED:  # before anything is made
+        say(f'agent-bridge: {AGY_WRITE_PAUSE}', sys.stderr)
+        return 2
     if getattr(args, 'background', False):
         return start_background(args, argv)
     handlers = {'codex-review': codex_review, 'codex': codex_job, 'agy': agy_job,
