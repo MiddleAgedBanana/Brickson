@@ -3114,6 +3114,9 @@ class PrivacyGuardTests(unittest.TestCase):
                 "printf '<?php print_r(glob(\".*\"));' | php",
                 "php -dauto_prepend_file=names.php -r 'echo 1;' '.*'",
                 "php -r 'echo 1;' -d auto_prepend_file=names.php '.*'",
+                # An option right after the inline-code option counts too,
+                # for a program that hands its words to its code.
+                "php -r -d auto_prepend_file=names.php 'echo 1;' '.*'",
                 "lua -lnames -e 'x = 1' '.*'",
                 # lua and luajit run the word after their inline code as a
                 # script's file (the verifier, on this pull request); bun's
