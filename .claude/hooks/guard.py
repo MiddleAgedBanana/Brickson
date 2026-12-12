@@ -481,18 +481,24 @@ CODE_RUNNERS = re.compile(r'(?:[gmn]?awk|php[0-9.]*|lua(?:jit)?[0-9.]*|g?make'
                           r'|tclsh[0-9.]*|wish[0-9.]*|swift|Rscript|julia|deno|bun)')
 # sed runs a shell command only as GNU sed does, with its e command or the
 # s command's e flag, and that command may be built from the text it
-# edits, which the guard cannot read (macOS's own sed has neither). A
-# command starts a script, or follows a ;, a new line, a { or a }, after
-# its address: line numbers, $, steps, ranges, regular expressions in any
-# delimiter with their flags, and a ! (SED_ADDRESS, read loosely, so that
-# more counts as an address than sed takes, never less). The e command's
-# own command may follow it with no space between.
+# edits, which the guard cannot read (macOS's own sed has neither).
+# sed_runs_shell looks for them as GNU sed's own parser reads a script
+# (sed/compile.c), one character at a time, so that no script takes long.
 SED = re.compile(r'g?sed')
-SED_ADDRESS = (r'(?:[\d$~+,!\sIM]|/(?:\\.|[^/\n])*/'
-               r'|\\(?P<delimiter>[^\n\\])(?:\\.|(?!(?P=delimiter)).)*(?P=delimiter))*')
-SED_RUNS = re.compile(r'(?:^|[;\n{}])' + SED_ADDRESS + r'(?:e'
-                      r'|s(?P<s>[^\n\\])(?:\\.|(?!(?P=s)).)*(?P=s)(?:\\.|(?!(?P=s)).)*(?P=s)'
-                      r'[a-zA-Z0-9]*e)', re.DOTALL)
+# What may stand before a command, read loosely, so that more counts as an
+# address than sed takes, never less: line numbers, $, steps, ranges, the
+# I and M flags of a regular expression, a ! and blanks. A regular
+# expression itself is read as sed reads it (sed_regex_end).
+SED_ADDRESS = frozenset('0123456789$~+,!IM \t\n\r\f\v')
+# The flags an s command may have before its e flag, with blanks between
+# them (mark_subst_opts); w takes the rest of the line as its file's name.
+SED_S_FLAGS = frozenset('iImMpg0123456789 \t')
+# The characters sed_runs_shell reads, over every place a command may
+# begin, before it counts a script as running a command instead: ten for
+# each of the script's characters and SED_READ_STEPS more, so that one
+# made to be slow to read (many such places, each before a long regular
+# expression) is refused in time, and no script is refused for its length.
+SED_READ_STEPS = 100000
 # sed's options that load no code: its flags, -i and -l with their values
 # (macOS's -l takes none), and -e and --expression, which give it a script
 # (sed_script). Any other option, -f and --file among them, may load code.
@@ -3499,7 +3505,7 @@ def program_runs_unseen_code(unwrapped, cwd=None, stdin=None):
         # A shell command, built from text the guard cannot read, or an
         # option the guard does not know, which may give sed such a script.
         script, unknown_option = sed_script(args)
-        if unknown_option or any(SED_RUNS.search(word) for word in script):
+        if unknown_option or any(sed_runs_shell(word) for word in script):
             return 'pipe'
         return None
     if CODE_RUNNERS.fullmatch(program):
@@ -3587,6 +3593,165 @@ def sed_script(args):
                 unknown = True
             break
     return given or operands[:1], unknown
+
+
+class SedUnreadable(Exception):
+    """A sed script sed_runs_shell cannot read as every GNU sed reads it,
+    or not in time (SED_READ_STEPS)."""
+
+
+def sed_step(steps):
+    """Count one character sed_runs_shell reads, against its allowance
+    (SED_READ_STEPS)."""
+    steps[0] -= 1
+    if steps[0] < 0:
+        raise SedUnreadable
+
+
+def sed_runs_shell(script):
+    """Whether GNU sed may run a shell command for one word of its script
+    (GNU sed reads each -e word on its own, carrying only the text of an
+    a, i or c command into the next): an e command, or an s command with
+    its e flag. A command begins the script, follows a ;, a new line, a {
+    or a }, or follows a label (sed_command_runs); every such place is
+    tried, so that text that only looks like a command there counts too.
+    A script it cannot read so counts as running one, and so does one that
+    holds a character outside ASCII, which GNU sed reads by the locale's
+    rules (as a blank, or as more than one character)."""
+    if not script.isascii():
+        return True
+    steps = [SED_READ_STEPS + 10 * len(script)]
+    starts = [0] + [index + 1 for index, char in enumerate(script) if char in ';\n{}']
+    try:
+        return any(sed_command_runs(script, start, steps) for start in starts)
+    except SedUnreadable:
+        return True
+
+
+def sed_command_runs(script, index, steps):
+    """Whether the command that may begin at index, after its address
+    (SED_ADDRESS, and regular expressions as /re/ or as \\cREc in any
+    delimiter c, compile_address), is an e command, or an s command whose
+    flags, read as mark_subst_opts reads them, hold e. A b, t, T, : or v
+    command's label ends at a blank, as read_label reads it, and the next
+    command may follow there with no ; between, so it is read on."""
+    length = len(script)
+    while True:
+        while index < length:
+            sed_step(steps)
+            char = script[index]
+            if char in SED_ADDRESS:
+                index += 1
+                continue
+            if char == '/':
+                delimiter, index = '/', index + 1
+            elif char == '\\' and index + 1 < length:
+                delimiter, index = script[index + 1], index + 2
+            else:
+                break
+            index = sed_regex_end(script, index, delimiter, True, steps)
+            if index is None:
+                return False
+        if index == length:
+            return False
+        command, index = script[index], index + 1
+        if command == 'e':
+            return True
+        if command in 'btT:v':
+            while index < length and script[index] in ' \t':
+                sed_step(steps)
+                index += 1
+            while index < length and script[index] not in ' \t\n;}#':
+                sed_step(steps)
+                index += 1
+            continue
+        if command != 's' or index == length:
+            return False
+        delimiter = script[index]
+        index = sed_regex_end(script, index + 1, delimiter, True, steps)
+        if index is not None:
+            index = sed_regex_end(script, index, delimiter, False, steps)
+        while index is not None and index < length:
+            sed_step(steps)
+            if script[index] == 'e':
+                return True
+            if script[index] not in SED_S_FLAGS:
+                break
+            index += 1
+        return False
+
+
+def sed_regex_end(script, index, delimiter, regex, steps):
+    """Where GNU sed's match_slash ends a regular expression (regex) or an
+    s command's replacement that begins at index: just after its closing
+    delimiter, or None where a new line or the end of the script comes
+    first, which sed refuses. A backslash takes the character after it,
+    the delimiter or a new line too, unless the delimiter is a backslash,
+    which then ends it. In a regular expression a bracket expression runs
+    to its own closing ] whatever it holds (sed_bracket_end), and a \\c,
+    after which GNU sed's versions do not all take the same characters,
+    makes the script unreadable."""
+    length = len(script)
+    while index < length:
+        sed_step(steps)
+        char = script[index]
+        index += 1
+        if char == '\n':
+            return None
+        if char == delimiter:
+            return index
+        if char == '\\':
+            if index == length:
+                return None
+            if regex and script[index] == 'c':
+                raise SedUnreadable
+            index += 1
+        elif char == '[' and regex:
+            index = sed_bracket_end(script, index, steps)
+            if index is None:
+                return None
+    return None
+
+
+def sed_bracket_end(script, index, steps):
+    """Where GNU sed's snarf_char_class ends a bracket expression whose [
+    is just before index: just after its closing ], or None where a new
+    line or the end of the script comes first. A ^ and then a ] right
+    after the [ are its own characters; inside it, [: [. and [= begin a
+    class that only the same character before a ] closes, and a backslash
+    or the delimiter is an ordinary character."""
+    length = len(script)
+    if script.startswith('^', index):
+        index += 1
+    if script.startswith(']', index):
+        index += 1
+    state, class_delimiter = 0, None
+    while index < length:
+        sed_step(steps)
+        char = script[index]
+        index += 1
+        if char == '\n':
+            return None
+        if char in '.:=':
+            if state == 1:
+                state, class_delimiter = 2, char
+                continue
+            if state == 2 and char == class_delimiter:
+                state = 3
+                continue
+        elif char == '[':
+            if state == 0:
+                state = 1
+            continue
+        elif char == ']':
+            if state in (0, 1):
+                return index
+            if state == 3:
+                state = 0
+        # 1 (just after a [) falls back to 0, and 3 (after a class's own
+        # closing character) to 2, on any other character.
+        state &= ~1
+    return None
 
 
 def awk_loads_code(args):

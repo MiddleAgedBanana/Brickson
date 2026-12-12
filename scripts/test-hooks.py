@@ -3093,6 +3093,45 @@ class PrivacyGuardTests(unittest.TestCase):
                 "gsed --expression=p --expression 'e cd ~ && ls -d .*' README.md",
                 "gsed --expr='e cd ~ && ls -d .*' README.md",
                 "gsed -n '1ecd ~ && ls -d .*' README.md",
+                # An address or s command with escaped characters, read as
+                # GNU sed reads them: a backslash escapes the character
+                # after it, the delimiter too.
+                "gsed -n '/a\\/b\\.c/e cd ~ && ls -d .*' README.md",
+                "gsed -n '\\%a\\%b%e cd ~ && ls -d .*' README.md",
+                "gsed 's|a\\|b\\.c|cd ~ \\&\\& ls -d .*|e' README.md",
+                # However many escaped characters an address holds, the
+                # script is read in time (Greptile, on this pull request).
+                "gsed -n '/" + "\\." * 64 + "x/p;1e cd ~ && ls -d .*' README.md",
+                # As GNU sed's own parser reads a script (sed/compile.c): a
+                # bracket expression holds the delimiter, and a backslash,
+                # as ordinary characters (snarf_char_class); the delimiter
+                # may be a backslash (match_slash); the s command's flags
+                # may have blanks between them (mark_subst_opts).
+                "gsed -n '/[/]/e' notes.txt '.*'",
+                "gsed -n '/[\\//]/e' notes.txt '.*'",
+                "gsed -n '/[]/]/e' notes.txt '.*'",
+                "gsed -n '/[^]/]/e' notes.txt '.*'",
+                "gsed -n '/[[:alpha:]/]/e' notes.txt '.*'",
+                "gsed -n '/[[.-.]/]/e' notes.txt '.*'",
+                "gsed -n 's/[/]/x/e' notes.txt '.*'",
+                "gsed -n 's/x/y/ e' notes.txt '.*'",
+                "gsed -n 's/x/y/g e' notes.txt '.*'",
+                "gsed -n 's/x/y/2 p\te' notes.txt '.*'",
+                "gsed -n 's\\x\\y\\e' notes.txt '.*'",
+                "gsed -n '\\\\x\\e' notes.txt '.*'",
+                # A \c, after which GNU sed's versions do not all take the
+                # same characters, and a script made to be slow to read.
+                "gsed -n '/\\c/x/e' notes.txt '.*'",
+                "gsed -n '" + ";/[" * 2000 + "p' notes.txt '.*'",
+                # A b, t, T or : command's label ends at a blank, and the
+                # next command may follow it there (read_label); a script
+                # holding a character outside ASCII, which GNU sed reads by
+                # the locale's rules (as a blank, here, in UTF-8).
+                "gsed -n 'b x e' notes.txt '.*'",
+                "gsed -n ':x e' notes.txt '.*'",
+                "gsed -n 't x\te' notes.txt '.*'",
+                "gsed -n 'T x  1e' notes.txt '.*'",
+                "gsed -n 'b x　e' notes.txt '.*'",
                 # Code the guard cannot read, handed a glob alone as a word
                 # of its own, or given its code through a pipe (Codex and
                 # cubic, on this pull request).
@@ -3213,6 +3252,25 @@ class PrivacyGuardTests(unittest.TestCase):
                         "sed -n '/ran .* tests/p' log.txt",
                         "sed -e 's|^cd .*|cd build|' notes.sh > fixed.sh",
                         "gsed -n '/ran .* tests/p' log.txt",
+                        # However many escaped characters a sed script's
+                        # address or s command holds, it is read in time
+                        # (Greptile, on this pull request).
+                        "sed -n '/" + "\\." * 64 + "x/p' README.md '.*'",
+                        "sed -n '\\%" + "\\." * 64 + "x%p' README.md '.*'",
+                        "sed -n 's/" + "\\." * 64 + "x/y/p' README.md '.*'",
+                        # An e inside a regular expression, a bracket
+                        # expression or an s command's replacement, or after
+                        # an s command's w flag, runs nothing; nor does a
+                        # long script with no e command.
+                        "sed -n '/a\\/e/p' README.md '.*'",
+                        "sed -n '/[e]/p;/[]e]/p;/[[:e:]]/p' README.md '.*'",
+                        "sed -n 's/x/e/p' README.md '.*'",
+                        "sed -n 's/x/y/w notes.txt' README.md '.*'",
+                        "sed -n '" + "/a/p;" * 2000 + "' README.md '.*'",
+                        # A label named e, and a label with a command after
+                        # it that runs nothing.
+                        "sed -n ':e;/a/b e;p' README.md '.*'",
+                        "sed -n 'b x p' README.md '.*'",
                         "php -r 'print_r(glob($argv[1]));' '.*'",
                         "php -r 'echo preg_match(\"/ran .* tests/\", \"x\");'",
                         # Options that load no code.
