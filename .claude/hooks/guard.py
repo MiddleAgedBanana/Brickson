@@ -3422,10 +3422,13 @@ def program_name(word):
     judged (code_moves_folder, runs_unseen_code): the last part of its
     path, without a version an installer puts on the name (digits and
     dots, after a hyphen or not, and a build letter: perl5.34, lua-5.5,
-    luajit-2.1.1795877850, python3.14t). So INTERPRETERS, CODE_RUNNERS and
-    the tables keyed by a runner's name know each program by every such
-    name; a name with more after the version (python3.14-config) is
-    another program's."""
+    luajit-2.1.1795877850, python3.14t, python3m). So INTERPRETERS,
+    CODE_RUNNERS and the tables keyed by a runner's name know each program
+    by every such name; a name with more after the version
+    (python3.14-config) is another program's. Taking a name for a known
+    program's only adds checks: a program run by its path from outside the
+    installed programs' folders counts as unseen code first
+    (runs_from_outside), whatever its name."""
     return re.sub(r'-?[0-9][0-9.]*[a-z]?$', '', os.path.basename(word))
 
 
@@ -3471,11 +3474,20 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
     a php or lua script, a makefile, a word after lua's inline code), or a
     program run by its path from outside
     the folders installed programs live in (INSTALLED_PROGRAMS), which a
-    glob reaches as a word it is given; None for code the guard reads, or
-    no code. Each program is known by program_name. A shell's code is
-    refused or checked elsewhere (shell_reads_external_program)."""
+    glob reaches as a word it is given, whatever its name says it is;
+    None for code the guard reads, or no code. A shell's code is refused
+    or checked elsewhere (shell_reads_external_program)."""
     if not unwrapped:
         return None
+    unseen = program_runs_unseen_code(unwrapped, cwd, stdin)
+    if unseen != 'pipe' and runs_from_outside(unwrapped[0], cwd):
+        return 'file'
+    return unseen
+
+
+def program_runs_unseen_code(unwrapped, cwd=None, stdin=None):
+    """runs_unseen_code's answer for the program a command names, known by
+    program_name, as though it were the installed program of that name."""
     program, args = program_name(unwrapped[0]), unwrapped[1:]
     if INTERPRETERS.fullmatch(program):
         if not inline_code(args, cwd):
@@ -3508,17 +3520,22 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
                 return None
             return 'file'
         return 'file' if awk_loads_code(args) else None
-    if '/' in unwrapped[0]:
-        # A program run by its path, a script or one built in the command,
-        # unless it is one of the system's or an installer's own.
-        path = os.path.expanduser(unwrapped[0])
-        if not os.path.isabs(path):
-            if cwd is None:
-                return 'file'
-            path = os.path.join(cwd, path)
-        if not os.path.normpath(path).startswith(INSTALLED_PROGRAMS):
-            return 'file'
     return None
+
+
+def runs_from_outside(word, cwd=None):
+    """Whether a command's program is run by its path from outside the
+    folders installed programs live in (INSTALLED_PROGRAMS): a script, or
+    one built in the command, whose code the guard cannot read, unless it
+    is one of the system's or an installer's own."""
+    if '/' not in word:
+        return False
+    path = os.path.expanduser(word)
+    if not os.path.isabs(path):
+        if cwd is None:
+            return True
+        path = os.path.join(cwd, path)
+    return not os.path.normpath(path).startswith(INSTALLED_PROGRAMS)
 
 
 def sed_script(args):

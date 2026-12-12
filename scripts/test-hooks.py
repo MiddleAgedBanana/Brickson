@@ -3129,6 +3129,7 @@ class PrivacyGuardTests(unittest.TestCase):
                 "/usr/bin/perl5.34 names.pl '.*'",
                 "perl5.34 -e 'print join(\"\\n\", glob(\"$ENV{HOME}/\" . $ARGV[0]))' '.*'",
                 "python3.14t names.py '.*'",
+                "python3m names.py '.*'",
                 "ruby3.4 names.rb '.*'",
                 "node22 names.js '.*'",
                 "lua-5.5 names.lua '.*'",
@@ -3138,6 +3139,16 @@ class PrivacyGuardTests(unittest.TestCase):
                 "luajit-2.1.1795877850 names.lua '.*'",
                 "php-8.4 names.php '.*'",
                 "gawk-5.3.1 -f names.awk '.*'",
+                # A program run by its path from outside the installed
+                # programs' folders is code the guard cannot read, whatever
+                # its name says it is, inline code and all (found on this
+                # pull request); a sed script there that runs a shell
+                # command is refused wherever the glob is, as an installed
+                # one's is.
+                "./tools/perl -e 'print 1' '.*'",
+                "tools/node22 -e '1' '.*'",
+                "./tools/awk 'BEGIN { print 1 }' '.*'",
+                "./tools/gsed -n '1e cd ~ && ls -d .*' README.md",
                 "bun -r ./names.ts -e '1' '.*'",
                 "deno run names.ts '.*'",
                 "make names '.*'",
