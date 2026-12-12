@@ -798,9 +798,10 @@ and 0.177.1 for the real jobs after the first review round:
   as running code and the folders it counts as installed programs'
   that an agent can write (*Not verified*), the guard's other checks
   knowing a program by its name with a version on it, as the checks on
-  a glob alone now do, and two refusals `main`'s guard makes too that
-  were not needed (a short awk program and a short Python program, each
-  taken for a push the guard could not inspect). Owner:
+  a glob alone now do, and a refusal this branch's guard makes, as
+  `main`'s does, that was not needed (a short Python program reading a
+  file of test commands, taken for a push the guard could not
+  inspect). Owner:
   a thread on the Mac, once the owner says to start it.
 - Then the stages in
   [`work/agent-bridge-next.md`](../work/agent-bridge-next.md), in order.

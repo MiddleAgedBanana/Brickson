@@ -9175,6 +9175,17 @@ can still propose such a change in words, for a thread to make.
   copy of the bridge with only that line changed. Read jobs, whose
   sandbox cannot change the adapter, run as before. The pull request
   that moves agy's hook where no job can write it removes the pause.
+- **Declined in #146's first review round**, after checking it: letting
+  through a command that hands `ls` the home folder beside a lone `.*`
+  (cubic). `main` refuses it too, and the owner's call of 2026-12-11
+  keeps a glob alone refused wherever a word hands a program the home
+  folder (docs/DECISIONS.md, "Personal details stay out of the
+  repository"). **Left for the bridge's next pull request** from the same
+  round: the adapter's own refusal of a clean copy reached through a
+  link, and of a call whose input is not an object (Copilot), since
+  that pull request changes the adapter anyway and the owner installs it
+  once; the bridge's check after each job already finds and removes
+  such a copy (docs/HANDOFF.md, *Next steps, in order*).
 
 ## What the job-giver may grant without asking
 
