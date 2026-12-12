@@ -6905,18 +6905,24 @@ public:
    a config folder (`.*`, as a regular expression writes it too) where a
    part of the command runs near one, or in a folder the guard cannot
    tell, where code an interpreter or another program that runs code
-   (awk, php, lua, make) runs in the command may move it, or a program
+   (awk, php, lua, make; each known by its name with or without a
+   version on it) runs in the command may move it, or a program
    it starts, to another folder (`chdir`, a shell's `cd`, or a folder
-   it gives a call) or names the home folder (`expanduser`, the `HOME`
-   variable named in the code, quoted, as `$HOME` or as the language's
-   own field for it, and the like; not a name the code builds from
-   pieces, a tilde, or the home folder found some other way), words in
+   it gives a call) or names the home folder (`expanduser`, `HOME`
+   written out as it is, in capitals and as a word of its own, however
+   the code around it is spelled, and the like; not a name the code
+   builds from pieces or spells another way, a variable whose name only
+   ends in `HOME`, a tilde, or the home folder found some other way),
+   words in
    the code's own text included, where the command hands the glob to code
-   the guard cannot read (a script or a program run from its file,
-   given the glob as a word of its own, or code read from a pipe, as a
+   the guard cannot read (a script, or a program run from its file
+   whatever its name and even with its code on the command line, given
+   the glob as a word of its own, or code read from a pipe, as a
    GNU sed script that runs a shell command is; an option of sed, awk
    or a script runner that the guard does not know as one that loads no
-   code counts as one that does), or where a word in it hands a program
+   code counts as one that does, and so does a word after a script
+   runner's inline code unless the program's own documentation says it
+   hands that word to the code), or where a word in it hands a program
    the home folder, a folder above it or a config folder
    (`find ~ -name '.*'`), but not
    elsewhere, so that a search in the repository goes through

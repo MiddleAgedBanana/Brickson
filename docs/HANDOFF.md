@@ -2083,7 +2083,9 @@ settings, date) and summarise it here.
   guard cannot tell, where code in the command moves a program to
   another folder or names the home folder, where the command hands it
   to code the guard cannot read (a script or a program run from its
-  file, code read from a pipe, a sed script that runs a shell command,
+  file, a program run by its path from outside the folders installed
+  programs live in whatever its name, code read from a pipe, a sed
+  script that runs a shell command,
   or code an option of sed, awk or a script runner may load, which
   counts for any option the guard does not know), or where a word hands
   a program the home folder, a folder above it or a config folder (the

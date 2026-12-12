@@ -284,7 +284,7 @@ The guard refused three kinds of harmless commands (71b32c1):
   php, lua, make, GNU sed's `e`), runs in the command holds a word that
   moves it, or a program it starts, to another folder (`chdir`, a
   shell's `cd`, or a folder it gives a call) or names the home folder
-  (`expanduser`, the `HOME` variable named in the code, and the like),
+  (`expanduser`, the word `HOME` on its own in the code, and the like),
   or a word names the home folder, a folder above it or a config
   folder, the glob is judged by its text again, as before.
   Words count by their case, so the app's Home screen and a CD are
@@ -352,7 +352,13 @@ once.
   knows every option as one that loads no code; any other counts as
   one that may, and the command is refused as on `main`. A script
   runner's code counts as read only where its first word is that
-  program's own inline-code option and no option follows it. sed's
+  program's own inline-code option, no option follows it, and any word
+  after that code is one the program's own documentation says it hands
+  to the code (php, julia and Rscript; lua and luajit run such a word as
+  a script's file, and bun's and deno `eval`'s documentation do not say,
+  so their word counts as one too). The guard knows each of these
+  programs, and each interpreter, by its name with or without a version
+  on it (`perl5.34`, `lua-5.5`, `python3.14t`). sed's
   shell command is found wherever a command can start, after any
   address, whether or not a space comes before its command, and a sed script
   that runs one is refused wherever the command holds `.*` alone, since
@@ -360,7 +366,8 @@ once.
   script with no such command runs nothing (macOS's own sed has none).
   Programs the system and Homebrew install count as installed, since
   Codex runs its own copy of `rg` from Homebrew's folder (*Not
-  verified*).
+  verified*); a program run by its path from anywhere else counts as
+  code the guard cannot read, whatever its name says it is.
 - **The clean copy is checked for links and permissions** (Copilot and
   cubic). A copy already made is used only when it is reached from the
   bridge's store with no link on the way and its files and folders are
@@ -377,21 +384,67 @@ once.
   purpose: `main` refuses it too, and this pull request narrows that
   refusal only where nothing in the command hands a program the home
   folder (the owner's call above).
-- **What the verifier found** before the round's push. Node's
-  `process.env['HOME']` and Python's `os.path.expandvars('$HOME')`
-  named the home folder unseen. The guard now sees the `HOME` variable
-  named in the code: quoted (backticks too), as `$HOME` or `${HOME}`,
-  as `env.HOME` or `env?.HOME`, and as Perl's `$ENV{HOME}`. It sees
-  `$HOME` after a backslash too, since awk, Perl and Ruby drop the
-  backslash before a shell they start reads it; so a command whose code
-  only holds `\$HOME` as text, in a regular expression, is refused, as
-  on `main` (*Verified*). It does not see a name the code builds from
-  pieces, a tilde in code, or the home folder found some other way
-  (*Not verified*). A Codex write job's own commits, the only write
+- **What the verifier found** before the round's push, in four checks.
+  Node's `process.env['HOME']` and Python's
+  `os.path.expandvars('$HOME')` named the home folder unseen; once the
+  guard listed more spellings, others in Perl, Ruby, Tcl and JavaScript
+  still did. So the guard now takes the word `HOME` on its own anywhere
+  in the code as naming the home folder, however the code around it is
+  spelled. A variable whose name only ends in `HOME` (`JAVA_HOME`), a
+  word that only begins with it and the app's Home stay text. A
+  command whose code holds `$HOME` only as text, in a regular
+  expression, is refused, as on `main` (*Verified*); `$HOME` after a
+  backslash cannot be told from a name, since awk, Perl and Ruby drop
+  the backslash before a shell they start reads it. Of the `HOME`
+  variable, the guard sees only `HOME` written out as it is, in capitals
+  and as a word of its own (*Not verified*). A Codex write job's own commits, the only write
   jobs that run while agy's are paused, had no test; they have the
   same cases as agy's now. The clean copy's test spoiled it only by its
   bytes; it now also changes a permission alone and puts a link to the
-  same bytes in its place.
+  same bytes in its place. Its third check found that lua and luajit,
+  given code on the command line and then a word, run that word as a
+  script's file, so a glob alone handed on after it reached code the
+  guard cannot read, which `main` refuses; such a word now counts as a
+  script the program may run, for every script runner whose own
+  documentation does not say it hands the word to the code. Its fourth
+  found that the guard knew these programs and the interpreters only by
+  their plain names, so a glob alone handed to one installed under a name
+  with a version on it, as the system installs Perl and Homebrew installs
+  Lua and LuaJIT, reached code the guard cannot read, which `main`
+  refuses; the guard now knows each by every such name, while a name
+  with more after the version stays another program's. Each of the 24
+  names on the Mac's `PATH` that the guard now knows a program by was
+  then refused when given a script and the glob, as itself and as its
+  full path (48 commands). The 62 other names on it that hold such a
+  name, most of them other programs, are judged by the folder alone, as
+  a program the guard does not know is; a few are a known program under
+  a second name, or a program a known one runs for it (*Not verified*).
+  It also found that deno's own page for `eval` does not say
+  where a word after the code goes, so that word now counts as a script,
+  as bun's does.
+- **Found after the verifier's fourth check**: a program run by its
+  path from outside the folders installed programs live in, under the
+  name of a program the guard knows, was taken for that program, so a
+  glob alone given with its inline code reached code the guard cannot
+  read, which `main` refuses. The guard as this pull request opened let
+  such a command through, and this round's fix for names with a version
+  on them (178c65d) let one more kind through: a known name with a
+  version, run that way, which the commit before it refused. The
+  guard now checks where such a program is run from first, so knowing a
+  name only adds checks. A narrower reading of a version, with a build
+  letter only after a dotted one, was tried and left out: with the
+  path checked first it would only let more through, and an older
+  Python's own name (`python3m`) would no longer count as Python.
+- **The verifier's last check**, at 4dcc09c, found this round's claims
+  held, and three things this record now says rather than fixes, since
+  none is a regression of this branch or a known program reached by a
+  version on its name or by its path: a known program installed under a
+  second name, or a program a known one runs for it, is judged by the
+  folder alone, as a program the guard does not know is; the owner's
+  account can write two more of the folders the guard counts as
+  installed programs', besides Homebrew's (both *Not verified*); and its
+  own session was refused on one more command, which `main`'s guard
+  refuses too (*Verified*).
 
 ### The plan, and a decision for later
 
@@ -434,11 +487,25 @@ Nothing of either is built here.
   (b7bf55e).
 - c01491c: what the verifier found: more ways code names `HOME`, a
   Codex job's own commits, and the clean copy's link and permission
-  cases; then this record's results for it.
+  cases; then this record's results for it (1baf3d3).
+- f1f4abe: what the verifier's second check found: the word `HOME` on
+  its own in code counts, however the code around it is spelled.
+- 38af5b4: what its third check found: a word after lua's inline code
+  counts as a script it may run; then this record's results for both.
+- 178c65d: what its fourth check found: the guard knows a program by
+  its name with a version on it, and a word after deno `eval`'s code
+  counts as a script.
+- d9b2b81: what was found after that: a program run by its path from
+  outside the installed programs' folders counts as code the guard
+  cannot read, whatever its name.
+- 4dcc09c: a test case for an option right after php's inline-code
+  option, which no case held once deno's word counted as a script; then
+  this record's results for the round.
 
 ## Verified
 
-On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
+On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0,
+and 0.177.1 for the real jobs after the first review round:
 
 - **Failing first.** Each change above has tests that failed on the code
   before it: the two stop-while-output-waits tests (both hung); the
@@ -532,7 +599,8 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   ("fetched just now"), kept the copy at 331f9d79184b, said the
   installed adapter (main's) does not use it yet, and left
   `~/code/brickson` on its branch with nothing changed.
-- **Real jobs.** Through this branch's bridge at its final code, with
+- **Real jobs.** Through this branch's bridge at 94380a7, before the
+  first review round, with
   the adapter as installed (the same file as this branch's, byte for
   byte): `status` said every line ready, with the clean copies from
   `main` at 331f9d79184b, fetched just now. A Codex read job, a review
@@ -553,8 +621,8 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   `cd` inside the command was not refused, as *Not verified* says;
   Codex's read-only sandbox stopped that command before it changed
   anything. Codex ran the installed hook in every one without asking
-  for it to be trusted again, and everything the proofs made (the write
-  job's worktree and branch, and the folders) was removed.
+  for it to be trusted again, and the write job's worktree and branch,
+  and the folders the outside session used, were removed.
 - **The suites.** `scripts/test-agent-bridge.py` whole: 242 tests pass,
   with the Mac's own temporary folder and with `TMPDIR=/tmp`.
   `scripts/test-hooks.py` whole: 236 tests pass. The other checks in
@@ -573,39 +641,85 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
 - **The first review round.** Each new test of a change to the code
   failed on the code before it: the pause (three failures), the commits
   a job makes (every case committed and finished), and the clean copy
-  (all four cases used the spoiled copy). The guard's tests gain 68
-  refused commands, each let
-  through by the guard as this pull request opened, and 17 allowed
-  ones, each passing there and here; one earlier refused case now reads
-  `HOME` from the environment. Each new check was then broken on
-  purpose, one way at a time: 62 breakages of the guard, the earlier
-  dot-star ones whose text changed made again, and 11 of the bridge;
-  every one made a test fail, and the clean copy's permission and link
-  cases are each the only one that fails when its own check is broken.
-  The tests for the two gaps that needed only a test (a Codex job's
-  commits, the copy's permission and link) pass on the bridge as it
-  was, and fail when the check they cover is broken. On a set of 187
-  real commands, each holding such a glob alone, `main` refuses all
-  187; the guard as this pull request opened allows 138 and this branch
-  137. The one taken back, refused by `main` too, is a command whose
-  code holds `\$HOME` only as text in a regular expression (*What the
-  verifier found*). Through the real bridge on the Mac, an agy write
-  job was refused with exit 2 before anything was made (the worktrees, agy
-  branches and job records numbered the same before and after), and
-  `status` said agy write jobs are paused. At c01491c, the round's last
-  code, `scripts/test-agent-bridge.py` passed whole (245 tests) with the
-  Mac's own temporary folder and with `TMPDIR=/tmp` on
-  `/usr/bin/python3` (3.9), and on Homebrew's Python 3.15;
-  `test-hooks.py` (236), `test-privacy.py` (153),
-  `test-forbidden-code.py` (114), `test-runner.py` (152), `test-site.py`
-  (7) and `test-select-xcode.py` (23) passed on both, and `test-docs.py`
-  (81) passed on this record. Through this branch's bridge at c01491c,
-  with the adapter as installed and codex-cli 0.177.1, a real Codex
-  read job and a write job each registered the clean copy of `main`'s
-  guard (331f9d79184b) for Codex's hook, left the guard's code as it
-  was and removed their registration, and the bridge committed the
-  write job's change on its own branch; `status` there said agy write
-  jobs are paused. Everything the proofs made was removed.
+  (all four cases used the spoiled copy). The guard's tests gain 96
+  refused commands, each let through by the guard as this pull request
+  opened, and 27 allowed ones, each passing there and here; one earlier
+  refused case now reads `HOME` from the environment. Each later change
+  was also run against the guard just before it, as committed: the five
+  refused commands added for the word `HOME` on its own were let
+  through by c01491c's guard, the three for a word after a script
+  runner's inline code by f1f4abe's, the fourteen for names with a
+  version on them and deno's word by 38af5b4's, and three of the five
+  added with d9b2b81, each a known program run by its path from outside
+  the installed programs' folders, by 178c65d's (the other two, a sed
+  script run that way and an older Python's name, hold what it already
+  did). Each
+  of the 24 names on the Mac's `PATH` that the guard knows a program by
+  was then refused when given a script and the glob, as itself and as
+  its full path; the 62 other names that hold such a name are judged by
+  the folder alone (*Not verified*). A known program with its code on
+  the command line, run from a
+  folder whose name only begins like an installed programs' folder, or
+  that reaches one only through `..`, is refused; the same from an
+  installed programs' folder goes through.
+  Each new check was then broken on purpose, one way at a time, in a
+  copy of the final code (d9b2b81, with 4dcc09c's case): 68 breakages
+  of the guard and 11 of the bridge, and all but one made a test fail.
+  The one left takes a program run by a relative path, from a folder
+  the guard cannot follow, for an installed one; every such command
+  tried was refused anyway, since a glob alone in a folder the guard
+  cannot follow is refused for that folder alone. One more first
+  survived: once deno's word counted as a script, ignoring an option
+  right after the inline-code option broke no case, and 4dcc09c adds
+  one that it breaks. The clean copy's permission and link cases are
+  each the only one of that test's cases that fails when its own check
+  is broken, and each breakage of the rule for words after inline code
+  that changes one program fails only that program's cases. Fifteen
+  earlier breakages of the guard, each of which removed one listed way
+  of naming `HOME`, no longer apply now that the rule is one word;
+  removing that word, either of its edges or its case each makes a test
+  fail instead, and those four are among the 68, as are four earlier
+  ones aimed again at lines later commits rewrote; one more, which kept
+  a version on a program's name, gave way to the breakages of the rule
+  for names with a version on them. The tests for the two gaps that
+  needed only a test (a Codex job's commits, the copy's permission and
+  link) pass on the bridge as it was, and fail when the check they
+  cover is broken. On a set of 197 real commands, each holding such a
+  glob alone, `main` refuses all 197; the guard as this pull request
+  opened allows 143 and this branch 141, and the guard before d9b2b81
+  judges all 197 as this branch does. The two taken back, refused by
+  `main` too and by this branch since c01491c, are commands whose code
+  holds `HOME` only as text (in a regular expression, and in words the
+  code writes to a file; *What the verifier found*). The verifier's own
+  session, which runs `main`'s guard, was refused on nine distinct
+  commands: searches of the repository's files, writes of probe and
+  note files, an archive of the repository into a scratch folder, small
+  Perl, Ruby, Node and Python programs, runs of the guard's tests on a
+  scratch copy and a run of the privacy check. This branch's guard lets
+  six of them through and refuses the other three, as `main` does: a
+  probe file written from a here-document that holds such a glob, a
+  search for a pattern that names a config folder, and a short Python
+  program reading a file of test commands, which both guards took for a
+  push they could not inspect (*Follow-ups*). Through the real
+  bridge on the Mac, an agy write job was refused with exit 2 before
+  anything was made (the worktrees, agy branches and job records
+  numbered the same before and after), and `status` said agy write jobs
+  are paused. At the round's last code (4dcc09c),
+  `scripts/test-agent-bridge.py` whole passes, 245 tests, on
+  `/usr/bin/python3` (3.9) with the Mac's own temporary folder and with
+  `TMPDIR=/tmp`, and on Homebrew's Python; `test-hooks.py` (236),
+  `test-privacy.py` (153), `test-forbidden-code.py` (114),
+  `test-runner.py` (152), `test-site.py` (7), `test-select-xcode.py`
+  (23) and `test-docs.py` (81) pass on both, and `test-docs.py` again
+  on both at this record's last commit. Through this branch's bridge at c01491c,
+  f1f4abe, 38af5b4 and again at d9b2b81, with the adapter as installed
+  and codex-cli 0.177.1, a real Codex read job and a write job each
+  registered the clean copy of `main`'s guard (331f9d79184b) for Codex's
+  hook, left the guard's code as it was and removed their registration,
+  and the bridge committed the write job's change on its own branch;
+  `status` there said agy write jobs are paused. Each write job's
+  worktree and branch were removed; the worktree the proofs ran from,
+  with their job records, is kept until this pull request merges.
 
 ## Not verified
 
@@ -649,7 +763,14 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   programs in, is taken to be the installed program and is not judged,
   though an agent can write Homebrew's folder; refusing every such
   program handed a glob would refuse ordinary searches again (the
-  owner's call above).
+  owner's call above). The owner's account can also write two more
+  folders the guard counts as installed programs', which that call did
+  not cover. A program the guard does not know as one that runs code
+  (a known program installed under a second name, or a program a known
+  one runs for it, among them), or one started through a program it
+  does not know as a wrapper, is judged like any other, by the folder
+  alone, where `main` refuses a glob alone; the bridge's next pull
+  request takes this up.
 - agy write jobs stay paused until the bridge's next pull request; an
   agy session started by hand in agy's folder can still remove its own
   hook (docs/HANDOFF.md, *Known gaps*).
@@ -657,10 +778,13 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   through a call whose input is not an object; the bridge's check after
   each job removes such a copy, and the adapter's own fixes come with
   the bridge's next pull request, so the owner installs it once.
-- Code that names the home folder in a way the guard does not see: a
-  name the code builds from pieces, a tilde in code (Ruby's
-  `File.expand_path('~')`), or the home folder found some other way,
-  such as from the account's record.
+- Code that names the home folder in a way the guard does not list: by
+  the `HOME` variable written other than as `HOME` itself, in capitals
+  and as a word of its own (a name the code builds from pieces or spells
+  another way), by a tilde in code, or found some other way, such as
+  from the account's record.
+- A glob alone in code is not always seen as one, on `main` too; the
+  bridge's next pull request takes it up.
 
 ## Follow-ups
 
@@ -669,7 +793,14 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   agy's hook (docs/HANDOFF.md, *Next steps, in order*), with the two
   answers to Codex's third review left for it (above), and first, a
   command from a session started outside Brickson that moves into a
-  Brickson folder itself (*Codex's sixth review*). Owner: a thread
-  on the Mac, once the owner says to start it.
+  Brickson folder itself (*Codex's sixth review*), a glob alone in code
+  that the guard does not always see, programs the guard does not know
+  as running code and the folders it counts as installed programs'
+  that an agent can write (*Not verified*), the guard's other checks
+  knowing a program by its name with a version on it, as the checks on
+  a glob alone now do, and two refusals `main`'s guard makes too that
+  were not needed (a short awk program and a short Python program, each
+  taken for a push the guard could not inspect). Owner:
+  a thread on the Mac, once the owner says to start it.
 - Then the stages in
   [`work/agent-bridge-next.md`](../work/agent-bridge-next.md), in order.
