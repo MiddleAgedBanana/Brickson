@@ -484,15 +484,30 @@ CODE_RUNNERS = re.compile(r'(?:[gmn]?awk|php[0-9.]*|lua(?:jit)?[0-9.]*|g?make'
 # edits, which the guard cannot read (macOS's own sed has neither).
 # sed_runs_shell looks for them as GNU sed's own parser reads a script
 # (sed/compile.c), one character at a time, so that no script takes long.
+# Every tagged release from 4.1 to the current source reads a script that
+# holds only tabs, new lines and printable ASCII characters the same way,
+# but for a \c in a regular expression (sed_regex_end), a [ inside a
+# bracket expression (sed_bracket_end) and the flags of builds with Perl's
+# regular expressions (SED_ADDRESS, SED_S_FLAGS); where they differ, the
+# guard counts the script as running a command.
 SED = re.compile(r'g?sed')
+# A character whose meaning in a script the locale decides (GNU sed reads
+# blanks and spaces, which end a label or come before a command, by the
+# locale's rules, and a character outside ASCII as one or more), so that a
+# script holding one counts as running a command: any but a tab, a new
+# line and printable ASCII.
+SED_LOCALE_CHARACTER = re.compile(r'[^\t\n -~]')
 # What may stand before a command, read loosely, so that more counts as an
 # address than sed takes, never less: line numbers, $, steps, ranges, the
-# I and M flags of a regular expression, a ! and blanks. A regular
-# expression itself is read as sed reads it (sed_regex_end).
-SED_ADDRESS = frozenset('0123456789$~+,!IM \t\n\r\f\v')
+# I and M flags of a regular expression (and S and X, where a release
+# before 4.6 was built with Perl's regular expressions), a ! and blanks. A
+# regular expression itself is read as sed reads it (sed_regex_end).
+SED_ADDRESS = frozenset('0123456789$~+,!IMSX \t\n\r\f\v')
 # The flags an s command may have before its e flag, with blanks between
 # them (mark_subst_opts); w takes the rest of the line as its file's name.
-SED_S_FLAGS = frozenset('iImMpg0123456789 \t')
+# s, S, x and X are flags too where a release before 4.6 was built with
+# Perl's regular expressions.
+SED_S_FLAGS = frozenset('iImMpg0123456789 \tsSxX')
 # The characters sed_runs_shell reads, over every place a command may
 # begin, before it counts a script as running a command instead: ten for
 # each of the script's characters and SED_READ_STEPS more, so that one
@@ -3616,9 +3631,10 @@ def sed_runs_shell(script):
     or a }, or follows a label (sed_command_runs); every such place is
     tried, so that text that only looks like a command there counts too.
     A script it cannot read so counts as running one, and so does one that
-    holds a character outside ASCII, which GNU sed reads by the locale's
-    rules (as a blank, or as more than one character)."""
-    if not script.isascii():
+    holds a character GNU sed reads by the locale's rules
+    (SED_LOCALE_CHARACTER: as a blank or a space, or as more than one
+    character)."""
+    if SED_LOCALE_CHARACTER.search(script):
         return True
     steps = [SED_READ_STEPS + 10 * len(script)]
     starts = [0] + [index + 1 for index, char in enumerate(script) if char in ';\n{}']
@@ -3719,7 +3735,10 @@ def sed_bracket_end(script, index, steps):
     line or the end of the script comes first. A ^ and then a ] right
     after the [ are its own characters; inside it, [: [. and [= begin a
     class that only the same character before a ] closes, and a backslash
-    or the delimiter is an ordinary character."""
+    or the delimiter is an ordinary character. A [ that comes inside such a
+    class, or just after a [, makes the script unreadable: releases before
+    4.2.1 read it as part of the class's opening or closing, so they end
+    the bracket expression somewhere else."""
     length = len(script)
     if script.startswith('^', index):
         index += 1
@@ -3740,8 +3759,9 @@ def sed_bracket_end(script, index, steps):
                 state = 3
                 continue
         elif char == '[':
-            if state == 0:
-                state = 1
+            if state != 0:
+                raise SedUnreadable
+            state = 1
             continue
         elif char == ']':
             if state in (0, 1):

@@ -3132,6 +3132,20 @@ class PrivacyGuardTests(unittest.TestCase):
                 "gsed -n 't x\te' notes.txt '.*'",
                 "gsed -n 'T x  1e' notes.txt '.*'",
                 "gsed -n 'b x　e' notes.txt '.*'",
+                # A control character other than a tab or a new line, which
+                # a locale may count as a blank or a space; a label holding
+                # one still ends at a blank. Where a release before 4.6 was
+                # built with Perl's regular expressions, s, S, x and X are
+                # s flags and S and X address flags.
+                "gsed -n ':x\r e' notes.txt '.*'",
+                "gsed -n 'b x\x0be' notes.txt '.*'",
+                "gsed -n 's/a/b/xe' notes.txt '.*'",
+                "gsed -n '/a/Se' notes.txt '.*'",
+                # A [ just after another inside a bracket expression, or
+                # inside a class, which releases before 4.2.1 read as a
+                # step of the class's opening or closing.
+                "gsed -n 's/[[[]/x/[]]/y/e' notes.txt '.*'",
+                "gsed -n 's/[[.[.]]/x/.]]/y/e' notes.txt '.*'",
                 # Code the guard cannot read, handed a glob alone as a word
                 # of its own, or given its code through a pipe (Codex and
                 # cubic, on this pull request).
@@ -3264,6 +3278,9 @@ class PrivacyGuardTests(unittest.TestCase):
                         # long script with no e command.
                         "sed -n '/a\\/e/p' README.md '.*'",
                         "sed -n '/[e]/p;/[]e]/p;/[[:e:]]/p' README.md '.*'",
+                        # A bracket expression that holds the delimiter
+                        # (every release reads it so).
+                        "sed -n 's/[^/]*$//p' README.md '.*'",
                         "sed -n 's/x/e/p' README.md '.*'",
                         "sed -n 's/x/y/w notes.txt' README.md '.*'",
                         "sed -n '" + "/a/p;" * 2000 + "' README.md '.*'",
