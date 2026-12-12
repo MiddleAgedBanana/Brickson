@@ -3060,6 +3060,13 @@ class PrivacyGuardTests(unittest.TestCase):
                 "ruby -e 'puts Dir.entries(ENV.fetch(\"HOME\")).select { |name| File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
                 "perl -e 'print join(\"\\n\", glob($ENV{\"HOME\"} . \"/\" . $ARGV[0]))' '.*'",
                 "php -r 'print_r(glob($_SERVER[\"HOME\"] . \"/\" . $argv[1]));' '.*'",
+                # HOME as a word of its own, however the code around it is
+                # spelled (the verifier, on this pull request).
+                "perl -e 'print join(\"\\n\", glob($ENV {HOME} . \"/\" . $ARGV[0]))' '.*'",
+                "perl -e 'print join(\"\\n\", glob($ENV{q(HOME)} . \"/\" . $ARGV[0]))' '.*'",
+                "ruby -e 'puts Dir.glob(File.join(ENV[%q(HOME)], ARGV[0]))' '.*'",
+                "node -e \"const {HOME} = process.env; console.log(require('fs').readdirSync(HOME).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "tclsh <<'EOF'\nputs [glob -nocomplain -directory $env(HOME) .* ]\nEOF",
                 # Other programs that run code they are given: their words
                 # and here-documents are judged by their text.
                 "awk 'BEGIN { system(\"cd ~ && ls -d .*\") }'",
@@ -3156,6 +3163,9 @@ class PrivacyGuardTests(unittest.TestCase):
                         "python3 -c \"import re; print(re.findall('Home.*View', open('README.md').read()))\"",
                         "python3 -c \"import re; print(re.findall('ran .* tests', 'CI/CD ran 3 tests, ~ 2s'))\"",
                         "python3 -c \"import re, sys; print(re.findall(sys.argv[1], 'HOMEWORK, Home, home'))\" '.*'",
+                        # A variable whose name only ends in HOME names
+                        # another folder, not the home folder.
+                        "python3 -c \"import os, re, sys; print(re.findall(sys.argv[1], os.environ.get('JAVA_HOME', '')))\" '.*'",
                         "cat >> notes.md <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
                         "python3 scripts/privacy-check.py --text - <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
                         "grep -rn -e 'chdir(.*)' scripts",
