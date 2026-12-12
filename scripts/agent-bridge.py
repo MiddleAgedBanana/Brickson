@@ -171,6 +171,11 @@ CACHE = '~/.cache/brickson-agent-bridge'  # background logs and the list of jobs
 PREFLIGHT_SECONDS = 60
 # How long `status` waits for its fetch of main in the owner's clone.
 STATUS_FETCH_SECONDS = 20
+# git's arguments to fetch main: into origin/main, named in full, which the
+# bridge then reads (main_commit, and origin/main where a job starts), so a
+# clone whose own fetch settings map main elsewhere, or not at all, still
+# moves it (CodeRabbit, on #146).
+FETCH_MAIN = ('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main')
 TOPIC = re.compile(r'^[a-z0-9][a-z0-9-]{0,48}$')
 HELD = []  # locks held until the process ends
 FOLDERS = {}  # each job folder's handle, opened before its agent starts
@@ -1505,7 +1510,7 @@ def agy_project(checkout):
 def refresh_agy_folder(checkout):
     """agy's folder detached at the latest origin/main before a job, so
     the guard the bridge asks, and the code it runs, are main's."""
-    git(checkout, 'fetch', '-q', 'origin', 'main', stoppable=True)
+    git(checkout, *FETCH_MAIN, stoppable=True)
     git(checkout, 'checkout', '-q', '--detach', 'origin/main')
 
 
@@ -1536,7 +1541,7 @@ def start_branch(folder, branch):
     if git(folder, 'status', '--porcelain', '--untracked-files=no'):
         raise Stop(f'{folder} has uncommitted changes; the job needs a clean start')
     refuse_taken_branch(folder, branch)
-    git(folder, 'fetch', '-q', 'origin', 'main', stoppable=True)
+    git(folder, *FETCH_MAIN, stoppable=True)
     git(folder, 'switch', '-q', '-c', branch, '--no-track', 'origin/main')
 
 
@@ -2224,7 +2229,11 @@ def end_group(child, grace=0):
     is seen gone, with no time limit: its caller then takes back what the
     check was given (a new worktree, say), which a member KILL has not
     ended yet (one held inside the system) could otherwise still be using
-    (CodeRabbit, on #142)."""
+    (CodeRabbit, on #142). A group whose members have all ended but are not
+    yet reaped still answers as left, for as long as a parent that never
+    reaps them runs (on macOS too, measured), and holds nothing but its
+    number: once ps shows nothing of it still running (group_ended), it
+    counts as gone (CodeRabbit, on #146)."""
     gone = False  # once seen gone, never asked about or signalled again
 
     def seen_gone():
@@ -2259,9 +2268,25 @@ def end_group(child, grace=0):
     # first KILL missed and does nothing more to one it reached. On macOS a
     # group whose members have all ended answers as left (EPERM) until
     # launchd has reaped them, a few milliseconds (measured on the Mac).
+    looked = time.monotonic()
     while not seen_gone():
         time.sleep(STOP_SLICE / 4)
         send(signal.SIGKILL)
+        if not gone and time.monotonic() - looked >= 1:
+            gone = group_ended(child.pid)
+            looked = time.monotonic()
+
+
+def group_ended(group):
+    """Whether ps shows that nothing of a process group still runs: each
+    process it lists in the group has ended (a zombie, state Z, which holds
+    the group's number and nothing else until its parent reaps it), or it
+    lists none. A list that cannot be read, or a member in any other state,
+    is not: only what ps shows counts (CodeRabbit, on #146)."""
+    table = process_table()
+    return table is not None and all(
+        state.startswith('Z') for _parent, member_group, state, _started, _name
+        in table.values() if member_group == group)
 
 
 def child_run(command, timeout=None, text=True, env=None, cwd=None, input=None, stoppable=True):
@@ -4099,7 +4124,7 @@ def codex_job(args):
     # again (CodeRabbit, on #140).
     with SetUp() as setup:
         if new:
-            git(here, 'fetch', '-q', 'origin', 'main', stoppable=True)
+            git(here, *FETCH_MAIN, stoppable=True)
             refuse_taken_branch(here, branch)
             # The branch first, then the worktree, each taken back on its
             # own: `worktree add -b` keeps the branch it made when the
@@ -4704,7 +4729,7 @@ def status(_args):
             try:
                 clone = owner_clone()
                 try:
-                    git(clone, 'fetch', '-q', 'origin', 'main', stoppable=True,
+                    git(clone, *FETCH_MAIN, stoppable=True,
                         timeout=STATUS_FETCH_SECONDS)
                     source['fetched'] = 'fetched just now'
                 except Stopped:
@@ -4729,6 +4754,32 @@ def status(_args):
                          f'{entry.get("default_reasoning_level")})'
                          for slug, entry in sorted(models.items()) if entry.get('visibility') == 'list')
 
+    def copy_made_again(left):
+        """'' when the clean copy that the registration an earlier job left
+        names is there as the guard's adapter looks for it (copy_named, in
+        scripts/agent-hooks/); without it the adapter refuses every Codex
+        call in the checkout, so it is made again from origin/main's commit
+        it names in the owner's clone, the registration, which keeps the
+        checkout's own guard code from running, staying as it is, and that
+        is said; a Stop, with what to do, when it cannot be (CodeRabbit, on
+        #146)."""
+        copy = guard_home() / 'copies' / left
+        if re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', left) is None:
+            problem = 'its registration names no commit'
+        elif all((copy / name).is_file() for name in GUARD_CODE):
+            return ''
+        else:
+            try:
+                clean_guard(guard_source()[0], left)
+                return ', whose copy was not all there and is made again now'
+            except Stopped:
+                raise
+            except (Stop, OSError) as error:
+                problem = f'its copy is not all there and could not be made again ({error})'
+        raise Stop(f'an earlier job left Codex here running the clean copy of the guard from '
+                   f'{left[:12]}, but {problem}, so every command a Codex session runs here is '
+                   'refused; the next Codex job here makes a copy and registers it in its place')
+
     def codex_guard():
         problem = codex_home_problem()
         if problem:
@@ -4748,9 +4799,10 @@ def status(_args):
                     'it before it starts')
         left = registered_commit(here)
         if left:
+            remade = copy_made_again(left)
             return (f'{home_path(adapter)}; an earlier job left Codex here running the clean copy '
-                    f'of the guard from {left[:12]} (its summary\'s guard_registration says why); '
-                    'Codex jobs here keep it, so remove it by hand (`rm '
+                    f'of the guard from {left[:12]}{remade} (its summary\'s guard_registration '
+                    'says why); Codex jobs here keep it, so remove it by hand (`rm '
                     f'{home_path(guard_registration(here))}`) once nothing such a job started '
                     'still runs and a thread has read any change to the guard\'s code here, '
                     'and the caches beside it')
@@ -5159,6 +5211,15 @@ def parse(argv):
     return args
 
 
+def announced_folder(text):
+    """The job folder a background job's log names (announce_job), once its
+    whole line is there, or None: the job writes a long line in parts
+    (write_line), and a line read before its end is never taken for the
+    folder (CodeRabbit, on #146)."""
+    found = re.search(r'^Job folder: (.+)\n', text, re.M)
+    return found.group(1) if found else None
+
+
 def start_background(args, argv):
     """Start the job detached, in a session of its own, kept awake by
     caffeinate where the Mac has it, and print its job folder once the job
@@ -5181,10 +5242,10 @@ def start_background(args, argv):
         # made no folder.
         code = child.poll()
         text = Path(path).read_text(errors='replace')
-        found = re.search(r'^Job folder: (.+)$', text, re.M)
+        found = announced_folder(text)
         if found:
-            if not say(f'Job folder: {found.group(1)}\nRunning in the background (its log: '
-                       f'{path}). `python3 scripts/agent-bridge.py wait {found.group(1)}` waits '
+            if not say(f'Job folder: {found}\nRunning in the background (its log: '
+                       f'{path}). `python3 scripts/agent-bridge.py wait {found}` waits '
                        'for it; summary.json, then done, appear when it ends.'):
                 # The job runs on: it was set up, and its own output is its
                 # log (review of #140 before its last push).

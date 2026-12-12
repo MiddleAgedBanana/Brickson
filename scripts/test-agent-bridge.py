@@ -2244,6 +2244,60 @@ class BridgeTests(unittest.TestCase):
             except OSError:
                 pass
 
+    def test_a_group_left_only_with_ended_processes_counts_as_gone(self):
+        # A process of the group that has ended but that its parent, still
+        # running, never reaps holds the group's number and nothing else,
+        # and the group answers as left for as long as that parent runs (on
+        # macOS too): the group's end comes once ps shows nothing of it still
+        # running, never waiting on that parent (CodeRabbit, on #146).
+        import threading
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        leader = subprocess.Popen(['sleep', '30'], preexec_fn=os.setpgrp)
+        # Started and never reaped here, in the leader's group.
+        ended = subprocess.Popen(['true'], preexec_fn=lambda: os.setpgid(0, leader.pid))
+        self.addCleanup(lambda: (leader.kill(), leader.wait(), ended.wait()))
+        time.sleep(0.5)
+        # Only what ps shows counts: a member still running, or a list that
+        # cannot be read, is no sign the group has ended.
+        self.assertFalse(bridge.group_ended(leader.pid))
+        real_table = bridge.process_table
+        bridge.process_table = lambda: None
+        try:
+            self.assertFalse(bridge.group_ended(leader.pid))
+        finally:
+            bridge.process_table = real_table
+        finished = threading.Event()
+
+        def end():
+            bridge.end_group(leader)
+            finished.set()
+
+        thread = threading.Thread(target=end, daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(finished.wait(20), 'the group was waited on while only an ended '
+                                               'process its parent never reaps held it')
+        finally:
+            ended.wait()  # reaped, so the group is gone whatever end_group did
+            thread.join(10)
+        self.assertEqual(leader.returncode, -9)
+
+    def test_a_background_jobs_folder_is_taken_only_from_its_whole_line(self):
+        # The job writes its folder's line in parts (write_line), and the
+        # launcher reads the log while it runs: a line read before its end
+        # is never taken for the folder (CodeRabbit, on #146).
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        folder = '/a/' + 'long-' * 40 + 'job'
+        line = f'Job folder: {folder}\n'
+        self.assertIsNone(bridge.announced_folder('checking\n' + line[:bridge.WRITE_CHUNK]))
+        self.assertIsNone(bridge.announced_folder('checking\n' + line[:-1]))
+        self.assertEqual(bridge.announced_folder('checking\n' + line), folder)
+        self.assertEqual(bridge.announced_folder(line + 'Codex is working\n'), folder)
+
     def test_a_helper_that_outlives_its_command_gets_the_grace_too(self):
         # Told to stop, a command's group gets TERM and the grace before
         # KILL: a helper still cleaning up when the command itself has ended
@@ -3423,6 +3477,33 @@ class BridgeTests(unittest.TestCase):
                       f'{commits[self.owner][:12]}', status.stdout)
         self.assertIn('remove it by hand', status.stdout)
         self.assertEqual(self.registrations(), [commits[self.owner]])
+        # Without the copy it names, the adapter refuses every Codex call
+        # there: status makes it again from the owner's clone, keeping the
+        # registration, or says it is not ready (CodeRabbit, on #146).
+        copy = self.guard_store() / 'copies' / commits[self.owner]
+        for top, folders, _files in os.walk(copy):
+            os.chmod(top, 0o755)
+        shutil.rmtree(copy)
+        status = self.bridge('status', cwd=folder)
+        self.assertIn(f'from {commits[self.owner][:12]}, whose copy was not all there and is '
+                      'made again now', status.stdout)
+        self.assertTrue((copy / '.claude' / 'hooks' / 'guard.py').is_file())
+        self.assertEqual(self.registrations(), [commits[self.owner]])
+        entry = next(entry for entry in (self.guard_store() / 'checkouts').iterdir()
+                     if not entry.name.startswith('.'))
+        for named, problem in (('f' * 40, 'its copy is not all there and could not be made '
+                                          'again'),
+                               ('not a commit', 'its registration names no commit')):
+            with self.subTest(named):
+                entry.write_text(named + '\n')
+                status = self.bridge('status', cwd=folder)
+                self.assertIn(f'codex guard hook: NOT READY: an earlier job left Codex here '
+                              f'running the clean copy of the guard from {named[:12]}, but '
+                              f'{problem}', status.stdout)
+                self.assertIn('the next Codex job here makes a copy and registers it in its '
+                              'place', status.stdout)
+                self.assertEqual(self.registrations(), [named])
+        entry.write_text(commits[self.owner] + '\n')
         # A later job there cannot tell the earlier one's reason has
         # passed, so neither a job that never starts nor one that ends
         # takes the registration away (Codex, on this pull request before
@@ -3436,6 +3517,9 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(self.registrations(), [commits[self.owner]])
         with self.subTest('a job that ends'):
             self.install_codex_hook(adapter=ADAPTER_SOURCE.read_text())
+            # One naming a copy that cannot be made again: the job makes
+            # its own and registers it in its place, as status says.
+            entry.write_text('f' * 40 + '\n')
             result = self.bridge('codex', '--brief', str(self.brief), cwd=folder)
             summary = self.summary(result)
             self.assertEqual(summary['outcome'], 'finished', summary['status'])
@@ -3919,7 +4003,8 @@ class BridgeTests(unittest.TestCase):
                 os.rename(base / 'origin-away.git', base / 'origin.git')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(f'{line}{old[:12]}, as last fetched there: it could not be fetched '
-                          'now (git fetch -q origin main failed in', result.stdout)
+                          'now (git fetch -q origin +refs/heads/main:refs/remotes/origin/main '
+                          'failed in', result.stdout)
             self.assertEqual(record.read_text(), old + '\n')
             self.assertIn('codex sessions started elsewhere: commands Codex runs with a '
                           'Brickson checkout as their folder run the clean copy of the '
@@ -3932,6 +4017,18 @@ class BridgeTests(unittest.TestCase):
             self.assertTrue((self.guard_store() / 'copies' / new).is_dir())
             self.assertEqual(self.git_out(self.owner, 'rev-parse', 'main').decode().strip(), old)
             self.assertEqual(self.git_out(self.owner, 'status', '--porcelain'), b'')
+        with self.subTest('a clone whose own fetch settings leave main out'):
+            # Its fetch of main still moves origin/main, which the copies
+            # are taken from (CodeRabbit, on #146).
+            self.git(self.owner, 'config', 'remote.origin.fetch',
+                     '+refs/heads/elsewhere:refs/remotes/origin/elsewhere')
+            (side / 'docs' / 'old.md').write_text('main moves on again\n')
+            self.git(side, 'commit', '-q', '-am', 'main moves on again')
+            self.git(side, 'push', '-q', 'origin', 'main')
+            newer = self.git_out(side, 'rev-parse', 'HEAD').decode().strip()
+            result = self.bridge('status', cwd=self.home)
+            self.assertIn(f'{line}{newer[:12]}, fetched just now', result.stdout)
+            self.assertEqual(record.read_text(), newer + '\n')
 
     def test_a_fetch_that_hangs_never_holds_status_up(self):
         # The command a refused Codex session names must end however the
@@ -3951,7 +4048,8 @@ class BridgeTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 60, result.stdout + result.stderr)
         self.assertIn('clean copies of the guard: taken from origin/main in ~/code/brickson at '
                       f'{commits[self.owner][:12]}, as last fetched there: it could not be '
-                      'fetched now (git fetch -q origin main took longer than 20 s in',
+                      'fetched now (git fetch -q origin +refs/heads/main:refs/remotes/origin/main '
+                      'took longer than 20 s in',
                       result.stdout)
         self.assertEqual((self.guard_store() / 'outside').read_text(), commits[self.owner] + '\n')
 
@@ -4104,8 +4202,10 @@ class BridgeTests(unittest.TestCase):
         for name in ('origin', 'url'):
             self.assertNotEqual(tries[name][0], 0, name)
             self.assertIn('no-push', tries[name][1], name)
-        branches = subprocess.run(['git', '-C', str(self.owner), 'ls-remote', '--heads', 'origin'],
-                                  capture_output=True, text=True).stdout
+        # Asked through the fixture's git, which reaches the made-up remote
+        # and fails when it cannot (CodeRabbit, on #146).
+        branches = self.git_out(self.owner, 'ls-remote', '--heads', 'origin').decode()
+        self.assertIn('refs/heads/main', branches)
         self.assertNotIn('from-agent', branches)
         env = tries['env']
         self.assertIsNone(env['GH_TOKEN'])
@@ -4220,8 +4320,10 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn('push URL', result.stderr)
         self.assertEqual(self.calls(), [])
         self.assertFalse((self.worktree / 'build').exists())
-        branches = subprocess.run(['git', '-C', str(self.owner), 'ls-remote', '--heads', 'origin'],
-                                  capture_output=True, text=True).stdout
+        # Asked through the fixture's git, which reaches the made-up remote
+        # and fails when it cannot (CodeRabbit, on #146).
+        branches = self.git_out(self.owner, 'ls-remote', '--heads', 'origin').decode()
+        self.assertIn('refs/heads/main', branches)
         self.assertNotIn('from-agent', branches)
 
     def test_a_push_url_set_where_the_bridge_starts_is_refused(self):
@@ -4262,8 +4364,10 @@ class BridgeTests(unittest.TestCase):
             self.assertIn('sets a push URL (remote.origin.pushurl)', result.stderr)
         self.assertEqual(self.calls(), [])
         self.assertFalse((self.worktree / 'build').exists())
-        branches = subprocess.run(['git', '-C', str(self.owner), 'ls-remote', '--heads', 'origin'],
-                                  capture_output=True, text=True).stdout
+        # Asked through the fixture's git, which reaches the made-up remote
+        # and fails when it cannot (CodeRabbit, on #146).
+        branches = self.git_out(self.owner, 'ls-remote', '--heads', 'origin').decode()
+        self.assertIn('refs/heads/main', branches)
         self.assertNotIn('from-agent', branches)
 
     def test_codex_never_writes_its_answer_through_a_link(self):
