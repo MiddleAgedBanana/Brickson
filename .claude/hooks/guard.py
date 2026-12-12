@@ -3394,16 +3394,18 @@ def inline_code_text(args, stdin=None):
 # the folder a call gives a child process or a glob (cwd=, cwd:,
 # root_dir=, dir_fd=, Ruby's base:), but not a variable of that name
 # (cwd = os.getcwd()); and words with which code names the home folder
-# (expanduser, Path.home, Dir.home, homedir, the HOME variable read from
-# the environment: os.environ['HOME'] and .get, getenv, process.env.HOME,
-# Ruby's ENV['HOME'] and ENV.fetch, Perl's $ENV{HOME}, awk's ENVIRON,
-# PHP's $_SERVER and $_ENV). Case counts, so the app's Home and a CD are
-# text.
+# (expanduser, Path.home, Dir.home, homedir, and the HOME variable named
+# in the code: as a quoted name, which is how os.environ, getenv,
+# process.env[...], Ruby's ENV, awk's ENVIRON and PHP's $_SERVER and
+# $_ENV read it, as $HOME or ${HOME}, which expandvars and a shell the
+# code starts read, even after a backslash, which awk, Perl and Ruby
+# drop, as process.env.HOME or env?.HOME, and as Perl's $ENV{HOME}).
+# A name the code builds from pieces, a tilde in code, and the home
+# folder looked up some other way are not seen. Case counts, so the
+# app's Home and a CD are text.
 MOVES_FOLDER = re.compile(
     r'\bf?chdir\b|\b(?:cd|pushd)\b|expanduser|\b(?:Path|Dir)\.home\b|homedir\b'
-    r'|environ(?:\[|\.get\()\s*[\'"]HOME\b|getenv\(\s*[\'"]HOME\b|\benv\.HOME\b'
-    r'|ENV\{\s*[\'"]?HOME\b|ENV(?:\[|\.fetch\()\s*[\'"]HOME\b|ENVIRON\[\s*[\'"]HOME\b'
-    r'|_(?:SERVER|ENV)\[\s*[\'"]HOME\b'
+    r'|[\'"`]HOME[\'"`]|\$\{?HOME\b|\benv\??\.HOME\b|ENV\{\s*HOME\b'
     r'|[(,{]\s*[\'"]?(?:cwd|root_dir|dir_fd|base)[\'"]?\s*[=:]')
 
 

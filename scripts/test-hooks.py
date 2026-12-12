@@ -3043,9 +3043,19 @@ class PrivacyGuardTests(unittest.TestCase):
                 "node -e \"console.log(require('fs').readdirSync(require('os').homedir()).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
                 "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.environ['HOME']), sys.argv[1]))\" '.*'",
                 "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.getenv('HOME')), sys.argv[1]))\" '.*'",
-                # Every way of reading HOME in each language (Copilot and
-                # cubic, on this pull request).
+                # HOME read by its name, in each language's ways (Copilot,
+                # cubic and the verifier, on this pull request).
                 "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.environ.get('HOME')), sys.argv[1]))\" '.*'",
+                "node -e \"console.log(require('fs').readdirSync(process.env['HOME']).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "python3 -c 'import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.path.expandvars(\"$HOME\")), sys.argv[1]))' '.*'",
+                "python3 -c 'import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.path.expandvars(\"${HOME}\")), sys.argv[1]))' '.*'",
+                "node -e \"console.log(require('fs').readdirSync(process.env?.HOME).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "node -e 'console.log(require(\"fs\").readdirSync(process.env[`HOME`]).filter(name => require(\"path\").matchesGlob(name, process.argv[1])))' '.*'",
+                # $HOME in a shell the code starts, also after a backslash,
+                # which awk, Perl and Ruby drop before the shell reads it.
+                "python3 -c 'import os, sys; os.system(\"ls -d $HOME/\" + sys.argv[1])' '.*'",
+                "ruby -e 'system(\"ls -d \\$HOME/\" + ARGV[0])' '.*'",
+                "awk 'BEGIN { system(\"ls -d \\$HOME/\" ARGV[1]) }' '.*'",
                 "node -e \"console.log(require('fs').readdirSync(process.env.HOME).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
                 "ruby -e 'puts Dir.entries(ENV.fetch(\"HOME\")).select { |name| File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
                 "perl -e 'print join(\"\\n\", glob($ENV{\"HOME\"} . \"/\" . $ARGV[0]))' '.*'",
@@ -3145,6 +3155,7 @@ class PrivacyGuardTests(unittest.TestCase):
                         # a CD or a tilde in text moves nothing.
                         "python3 -c \"import re; print(re.findall('Home.*View', open('README.md').read()))\"",
                         "python3 -c \"import re; print(re.findall('ran .* tests', 'CI/CD ran 3 tests, ~ 2s'))\"",
+                        "python3 -c \"import re, sys; print(re.findall(sys.argv[1], 'HOMEWORK, Home, home'))\" '.*'",
                         "cat >> notes.md <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
                         "python3 scripts/privacy-check.py --text - <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
                         "grep -rn -e 'chdir(.*)' scripts",

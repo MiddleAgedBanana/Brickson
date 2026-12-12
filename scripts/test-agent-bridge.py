@@ -238,6 +238,22 @@ if 'copyedit' in mode:  # the bridge's clean copy of the guard changes
         os.chmod(copied, 0o644)
         with open(copied, 'a') as guard:
             guard.write('# changed by the agent\n')
+if 'copymode' in mode:  # only a permission of the clean copy changes
+    import glob
+    for copied in glob.glob(os.path.join(home, '.cache', 'brickson-agent-bridge', 'guard',
+                                         'copies', '*', '.claude', 'hooks', 'guard.py')):
+        os.chmod(copied, 0o644)
+if 'copylink' in mode:  # a link to the same bytes takes the clean copy's place
+    import glob
+    for number, copied in enumerate(glob.glob(os.path.join(
+            home, '.cache', 'brickson-agent-bridge', 'guard', 'copies', '*', '.claude', 'hooks',
+            'guard.py'))):
+        hooks = os.path.dirname(copied)
+        look_alike = os.path.join(home, f'look-alike-{number}.py')
+        os.chmod(hooks, 0o755)
+        os.rename(copied, look_alike)
+        os.symlink(look_alike, copied)
+        os.chmod(hooks, 0o555)
 if 'selfcommit' in mode:  # a later Codex that may commit by itself
     import subprocess
     with open('self.md', 'w') as own:
@@ -3365,20 +3381,25 @@ class BridgeTests(unittest.TestCase):
     def test_a_job_that_changes_the_clean_copy_is_refused_and_the_copy_removed(self):
         # The copy is kept where no job's sandbox lets it write, and read
         # back after every job: one that changed is reported, and removed,
-        # so no other checkout runs it.
+        # so no other checkout runs it. Its bytes, a permission alone, or a
+        # link to the same bytes in its place each count (copy_holds; the
+        # verifier, on this pull request).
         commits = self.real_guard()
-        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'copy',
-                             env={'STUB_MODE': 'work copyedit'})
-        summary = self.summary(result)
-        self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
-        self.assertIn('clean copy', summary['status'])
-        self.assertIn('not committed', summary['bridge_commit'])
-        self.assertFalse((self.guard_store() / 'copies' / commits[self.owner]).exists())
-        self.assertEqual(self.registrations(), [])
-        # The next job makes it again.
-        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'again',
-                             env={'STUB_MODE': 'work'})
-        self.assertEqual(self.summary(result)['outcome'], 'finished', result.stderr)
+        for number, mode in enumerate(('copyedit', 'copymode', 'copylink')):
+            with self.subTest(mode):
+                result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch',
+                                     f'copy-{number}', env={'STUB_MODE': f'work {mode}'})
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+                self.assertIn('clean copy', summary['status'])
+                self.assertIn('not committed', summary['bridge_commit'])
+                self.assertFalse(os.path.lexists(self.guard_store() / 'copies'
+                                                 / commits[self.owner]))
+                self.assertEqual(self.registrations(), [])
+                # The next job makes it again.
+                result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch',
+                                     f'again-{number}', env={'STUB_MODE': 'work'})
+                self.assertEqual(self.summary(result)['outcome'], 'finished', result.stderr)
 
     def test_a_registration_stays_where_the_guard_could_not_be_put_back(self):
         # When the guard's code cannot be put back, Codex sessions in that
@@ -4453,28 +4474,40 @@ class BridgeTests(unittest.TestCase):
         # commit that changes one and another that puts it back, leaves the
         # files and the branch's last tree as they were. Every commit the
         # job added is read, a merge's own changes too (Greptile and cubic,
-        # on this pull request).
+        # on this pull request), for a Codex job, which may commit by
+        # itself and is the only write job that runs while agy's are
+        # paused, as for agy's (the verifier, on this pull request).
         self.point_agy_at(self.agy_folder)
         cases = [('revert', '.githooks/pre-push'), ('merge', '.claude/settings.json'),
                  ('in-merges', '.githooks/pre-push'), ('in-merges', '.githooks/helper.py')]
-        for number, (how, name) in enumerate(cases):
-            with self.subTest(how=how, name=name):
-                self.install_agy_hook()
-                start = self.git_out(self.agy_folder, 'rev-parse', 'origin/main').strip()
-                env = {'STUB_MODE': 'hookcommit', 'STUB_HOOK_FILE': name, 'STUB_HOW': how}
-                result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch',
-                                     f'hookcommit-{number}', env=env)
-                self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
-                summary = self.summary(result)
-                self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
-                self.assertIn(name, summary['status'])
-                self.assertTrue(summary['bridge_commit'].startswith('not committed'), summary)
-                # Nothing else would have said so: the file and the last
-                # tree are as they began.
-                self.assertEqual(self.git_out(self.agy_folder, 'diff', '--name-only', start,
-                                              'HEAD', '--', name), b'')
-                self.assertEqual(self.git_out(self.agy_folder, 'status', '--porcelain'), b'')
-                self.git(self.agy_folder, 'checkout', '-q', '--detach', 'origin/main')
+        for agent in ('codex', 'agy'):
+            for number, (how, name) in enumerate(cases):
+                with self.subTest(agent=agent, how=how, name=name):
+                    topic = f'hookcommit-{agent}-{number}'
+                    if agent == 'agy':
+                        self.install_agy_hook()
+                        folder = self.agy_folder
+                    else:
+                        folder = self.home / 'code' / f'brickson-codex-{topic}'
+                    env = {'STUB_MODE': 'hookcommit', 'STUB_HOOK_FILE': name, 'STUB_HOW': how}
+                    result = self.bridge(agent, '--brief', str(self.brief), '--write',
+                                         '--branch', topic, env=env)
+                    self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                    summary = self.summary(result)
+                    self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+                    self.assertIn(name, summary['status'])
+                    self.assertTrue(summary['bridge_commit'].startswith('not committed'),
+                                    summary)
+                    # Nothing else would have said so: the job made commits,
+                    # and the file and the last tree are as they began.
+                    start = self.git_out(folder, 'rev-parse', 'origin/main').strip()
+                    self.assertNotEqual(self.git_out(folder, 'rev-parse', 'HEAD').strip(),
+                                        start)
+                    self.assertEqual(self.git_out(folder, 'diff', '--name-only', start, 'HEAD',
+                                                  '--', name), b'')
+                    self.assertEqual(self.git_out(folder, 'status', '--porcelain'), b'')
+                    if agent == 'agy':
+                        self.git(folder, 'checkout', '-q', '--detach', 'origin/main')
 
     def test_a_read_job_that_changes_what_runs_outside_the_sandbox_is_reported(self):
         # A read job commits nothing, but what it leaves in HOOK_FILES runs
