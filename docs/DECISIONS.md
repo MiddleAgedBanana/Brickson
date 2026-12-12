@@ -6908,8 +6908,10 @@ public:
    (awk, php, lua, make) runs in the command may move it, or a program
    it starts, to another folder (`chdir`, a shell's `cd`, or a folder
    it gives a call) or names the home folder (`expanduser`, the `HOME`
-   variable however the language reads it, and the like), words in the
-   code's own text included, where the command hands the glob to code
+   variable named in the code, quoted, as `$HOME` or as the language's
+   own field for it, and the like; not a name the code builds from
+   pieces, a tilde, or the home folder found some other way), words in
+   the code's own text included, where the command hands the glob to code
    the guard cannot read (a script or a program run from its file,
    given the glob as a word of its own, or code read from a pipe, as a
    GNU sed script that runs a shell command is; an option of sed, awk

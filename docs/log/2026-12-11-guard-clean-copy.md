@@ -284,9 +284,9 @@ The guard refused three kinds of harmless commands (71b32c1):
   php, lua, make, GNU sed's `e`), runs in the command holds a word that
   moves it, or a program it starts, to another folder (`chdir`, a
   shell's `cd`, or a folder it gives a call) or names the home folder
-  (`expanduser`, the `HOME` variable however the language reads it,
-  and the like), or a word names the home folder, a folder above it or
-  a config folder, the glob is judged by its text again, as before.
+  (`expanduser`, the `HOME` variable named in the code, and the like),
+  or a word names the home folder, a folder above it or a config
+  folder, the glob is judged by its text again, as before.
   Words count by their case, so the app's Home screen and a CD are
   text. Code the guard is not shown (a script's file, a pipe) cannot
   be judged, so since the first review round a command that hands such
@@ -307,10 +307,12 @@ itself.
 
 ### The first review round
 
-The reviews of the opened pull request, and a measurement of agy, found
-five things. Each is fixed here with tests that failed first, except
-two changes to the adapter, which wait for the bridge's next pull
-request so the owner installs the adapter once.
+The reviews of the opened pull request, a measurement of agy and the
+verifier found six things. Each is fixed here with tests that failed
+first, or, where only a test was missing, with tests that a breakage
+of the code makes fail, except two changes to the adapter, which wait
+for the bridge's next pull request so the owner installs the adapter
+once.
 
 - **agy write jobs are paused.** agy runs a command when its hook is
   missing or fails: on agy 1.5.29 a hook that exits with an error,
@@ -338,8 +340,9 @@ request so the owner installs the adapter once.
 - **The guard's check on `.*` looks further** (Copilot, Codex and
   cubic). Besides the interpreters' code, it now judges by its text the
   code that awk, php, lua, make and similar programs run, and GNU sed's
-  command that runs a shell command; it knows each way the languages it
-  judges read `HOME`; and where a command holds `.*` alone it refuses,
+  command that runs a shell command; it sees more ways code names the
+  `HOME` variable (below, *What the verifier found*); and where a
+  command holds `.*` alone it refuses,
   as `main` does, a command that hands it to code the guard cannot read:
   a script or a program run from its file and given the glob as a word
   of its own, or code read from a pipe. Reading a program's options by
@@ -374,6 +377,21 @@ request so the owner installs the adapter once.
   purpose: `main` refuses it too, and this pull request narrows that
   refusal only where nothing in the command hands a program the home
   folder (the owner's call above).
+- **What the verifier found** before the round's push. Node's
+  `process.env['HOME']` and Python's `os.path.expandvars('$HOME')`
+  named the home folder unseen. The guard now sees the `HOME` variable
+  named in the code: quoted (backticks too), as `$HOME` or `${HOME}`,
+  as `env.HOME` or `env?.HOME`, and as Perl's `$ENV{HOME}`. It sees
+  `$HOME` after a backslash too, since awk, Perl and Ruby drop the
+  backslash before a shell they start reads it; so a command whose code
+  only holds `\$HOME` as text, in a regular expression, is refused, as
+  on `main` (*Verified*). It does not see a name the code builds from
+  pieces, a tilde in code, or the home folder found some other way
+  (*Not verified*). A Codex write job's own commits, the only write
+  jobs that run while agy's are paused, had no test; they have the
+  same cases as agy's now. The clean copy's test spoiled it only by its
+  bytes; it now also changes a permission alone and puts a link to the
+  same bytes in its place.
 
 ### The plan, and a decision for later
 
@@ -412,7 +430,11 @@ Nothing of either is built here.
   a write job makes read, the clean copy checked for links and
   permissions, the guard's check on `.*` widened and its reading of
   program options turned around, two stop tests pointed at the unpaused
-  copy, and the pause's citation kept on one line; then this record.
+  copy, and the pause's citation kept on one line; then this record
+  (b7bf55e).
+- c01491c: what the verifier found: more ways code names `HOME`, a
+  Codex job's own commits, and the clean copy's link and permission
+  cases; then this record's results for it.
 
 ## Verified
 
@@ -548,28 +570,42 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   said a write job always fetches `main` in `~/code/brickson`; one
   started elsewhere fetches it only where it was started, and the
   sentences now say so.
-- **The first review round.** Each new test failed on the code before
-  it: the pause (three failures), the commits a job makes (every case
-  committed and finished), and the clean copy (all four cases used the
-  spoiled copy). The guard's tests gain 60 refused commands, each let
-  through by the guard as this pull request opened, and 18 allowed
-  ones, each passing there and here. Each new check was then broken on
-  purpose, one way at a time: 56 breakages of the guard, the earlier
-  dot-star ones whose text changed made again, and 8 of the bridge;
-  every one made a test fail. On a set of 184 real commands, each
-  holding such a glob alone, `main` refuses all 184, and this branch
-  allows the same 137 before the round and after it: nothing taken
-  back. Through the real bridge on the Mac, an agy write job was
-  refused with exit 2 before anything was made (the worktrees, agy
+- **The first review round.** Each new test of a change to the code
+  failed on the code before it: the pause (three failures), the commits
+  a job makes (every case committed and finished), and the clean copy
+  (all four cases used the spoiled copy). The guard's tests gain 68
+  refused commands, each let
+  through by the guard as this pull request opened, and 17 allowed
+  ones, each passing there and here; one earlier refused case now reads
+  `HOME` from the environment. Each new check was then broken on
+  purpose, one way at a time: 62 breakages of the guard, the earlier
+  dot-star ones whose text changed made again, and 11 of the bridge;
+  every one made a test fail, and the clean copy's permission and link
+  cases are each the only one that fails when its own check is broken.
+  The tests for the two gaps that needed only a test (a Codex job's
+  commits, the copy's permission and link) pass on the bridge as it
+  was, and fail when the check they cover is broken. On a set of 187
+  real commands, each holding such a glob alone, `main` refuses all
+  187; the guard as this pull request opened allows 138 and this branch
+  137. The one taken back, refused by `main` too, is a command whose
+  code holds `\$HOME` only as text in a regular expression (*What the
+  verifier found*). Through the real bridge on the Mac, an agy write
+  job was refused with exit 2 before anything was made (the worktrees, agy
   branches and job records numbered the same before and after), and
-  `status` said agy write jobs are paused. At a6d9ec0, the round's last
+  `status` said agy write jobs are paused. At c01491c, the round's last
   code, `scripts/test-agent-bridge.py` passed whole (245 tests) with the
   Mac's own temporary folder and with `TMPDIR=/tmp` on
   `/usr/bin/python3` (3.9), and on Homebrew's Python 3.15;
   `test-hooks.py` (236), `test-privacy.py` (153),
   `test-forbidden-code.py` (114), `test-runner.py` (152), `test-site.py`
   (7) and `test-select-xcode.py` (23) passed on both, and `test-docs.py`
-  (81) passed on this record.
+  (81) passed on this record. Through this branch's bridge at c01491c,
+  with the adapter as installed and codex-cli 0.177.1, a real Codex
+  read job and a write job each registered the clean copy of `main`'s
+  guard (331f9d79184b) for Codex's hook, left the guard's code as it
+  was and removed their registration, and the bridge committed the
+  write job's change on its own branch; `status` there said agy write
+  jobs are paused. Everything the proofs made was removed.
 
 ## Not verified
 
@@ -621,6 +657,10 @@ On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0:
   through a call whose input is not an object; the bridge's check after
   each job removes such a copy, and the adapter's own fixes come with
   the bridge's next pull request, so the owner installs it once.
+- Code that names the home folder in a way the guard does not see: a
+  name the code builds from pieces, a tilde in code (Ruby's
+  `File.expand_path('~')`), or the home folder found some other way,
+  such as from the account's record.
 
 ## Follow-ups
 
