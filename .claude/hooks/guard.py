@@ -510,6 +510,12 @@ AWK_VALUE_OPTIONS = ('-F', '-v', '--field-separator', '--assign')
 INLINE_FLAGS = {'php': {'-r'}, 'lua': {'-e'}, 'luajit': {'-e'}, 'Rscript': {'-e'},
                 'julia': {'-e', '--eval', '-E', '--print'}, 'deno': {'eval'},
                 'bun': {'-e', '--eval'}}
+# Of those, the ones whose own documentation says they hand every word
+# after their inline code to that code (php's $argv, julia's ARGS, deno
+# eval's Deno.args, Rscript's args). Any other may run the first such word
+# as a script's file, as lua and luajit do, so its inline code counts as
+# the code only with no word after it.
+WORDS_TO_INLINE_CODE = {'php', 'julia', 'deno', 'Rscript'}
 # The folders the system, its developer tools and package installers put
 # programs in (Codex runs its own rg from Homebrew's Caskroom): a program
 # run by its path from anywhere else (./tool, build/tool, ~/bin/tool, a
@@ -3400,10 +3406,11 @@ def inline_code_text(args, stdin=None):
 # ENVIRON, PHP's $_SERVER, Perl's $ENV{HOME}, Tcl's $env(HOME), and
 # $HOME or ${HOME} for expandvars or a shell the code starts, even after
 # a backslash, which awk, Perl and Ruby drop before the shell reads it).
-# A name the code builds from pieces, a variable whose name only ends in
-# HOME (JAVA_HOME), a tilde in code, and the home folder looked up some
-# other way are not seen. Case counts, so the app's Home, HOMEWORK and a
-# CD are text.
+# Only HOME written out as it is, in capitals and as a word of its own, is
+# seen: not a name the code builds from pieces or spells another way, a
+# variable whose name only ends in HOME (JAVA_HOME), a tilde in code, or
+# the home folder looked up some other way. So the app's Home, HOMEWORK
+# and a CD are text.
 MOVES_FOLDER = re.compile(
     r'\bf?chdir\b|\b(?:cd|pushd)\b|expanduser|\b(?:Path|Dir)\.home\b|homedir\b|\bHOME\b'
     r'|[(,{]\s*[\'"]?(?:cwd|root_dir|dir_fd|base)[\'"]?\s*[=:]')
@@ -3448,7 +3455,8 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
     does not know, where the glob may be anywhere in the command; 'file'
     for an interpreter given a script file or a module (-m), a code runner
     given its code in a file or an option the guard does not know (awk -f,
-    a php or lua script, a makefile), or a program run by its path from outside
+    a php or lua script, a makefile, a word after lua's inline code), or a
+    program run by its path from outside
     the folders installed programs live in (INSTALLED_PROGRAMS), which a
     glob reaches as a word it is given; None for code the guard reads, or
     no code. A shell's code is refused or checked elsewhere
@@ -3474,14 +3482,17 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
             return 'file'  # a makefile, or a recipe judged by its text above
         if SCRIPT_RUNNERS.fullmatch(program):
             # Its code is on the command line only where its first word is
-            # the program's own inline-code option (INLINE_FLAGS) and no
-            # option follows it; with no words and no here-document,
-            # it reads its code from a pipe; anything else may be a
-            # script's file or an option that loads one.
+            # the program's own inline-code option (INLINE_FLAGS), no
+            # option follows it, and any word after that code is one the
+            # program hands to it (WORDS_TO_INLINE_CODE); with no words and
+            # no here-document, it reads its code from a pipe; anything
+            # else may be a script's file or an option that loads one.
             if not args:
                 return 'pipe' if stdin is None else None
-            if (args[0] in INLINE_FLAGS.get(re.sub(r'[0-9.]+$', '', program), ())
-                    and len(args) > 1 and not any(arg.startswith('-') for arg in args[1:])):
+            runner = re.sub(r'[0-9.]+$', '', program)
+            if (args[0] in INLINE_FLAGS.get(runner, ())
+                    and len(args) > 1 and not any(arg.startswith('-') for arg in args[1:])
+                    and (len(args) == 2 or runner in WORDS_TO_INLINE_CODE)):
                 return None
             return 'file'
         return 'file' if awk_loads_code(args) else None

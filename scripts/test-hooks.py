@@ -3115,6 +3115,12 @@ class PrivacyGuardTests(unittest.TestCase):
                 "php -dauto_prepend_file=names.php -r 'echo 1;' '.*'",
                 "php -r 'echo 1;' -d auto_prepend_file=names.php '.*'",
                 "lua -lnames -e 'x = 1' '.*'",
+                # lua and luajit run the word after their inline code as a
+                # script's file (the verifier, on this pull request); bun's
+                # documentation does not say, so its word counts as one too.
+                "lua -e 'x = 1' names.lua '.*'",
+                "luajit -e 'x = 1' names.lua '.*'",
+                "bun -e '1' names.ts '.*'",
                 "bun -r ./names.ts -e '1' '.*'",
                 "deno run names.ts '.*'",
                 "make names '.*'",
@@ -3182,7 +3188,11 @@ class PrivacyGuardTests(unittest.TestCase):
                         "awk -F: -v n=1 '{ print $n }' '.*'",
                         "gsed -nE -e 's/a/b/' -i.bak '.*'",
                         "sed -i .bak 's/a/b/' '.*'",
+                        # Words after the inline code that each program's
+                        # documentation says it hands to that code.
                         "julia -e 'println(ARGS)' '.*'",
+                        "deno eval 'console.log(Deno.args)' '.*'",
+                        "Rscript -e 'commandArgs(TRUE)' names.R '.*'",
                         "php8.4 -r 'print_r(glob($argv[1]));' '.*'",
                         "python3 names.py 'ran .* tests'",
                         "./names.sh 'ran .* tests'",
