@@ -511,11 +511,12 @@ INLINE_FLAGS = {'php': {'-r'}, 'lua': {'-e'}, 'luajit': {'-e'}, 'Rscript': {'-e'
                 'julia': {'-e', '--eval', '-E', '--print'}, 'deno': {'eval'},
                 'bun': {'-e', '--eval'}}
 # Of those, the ones whose own documentation says they hand every word
-# after their inline code to that code (php's $argv, julia's ARGS, deno
-# eval's Deno.args, Rscript's args). Any other may run the first such word
-# as a script's file, as lua and luajit do, so its inline code counts as
-# the code only with no word after it.
-WORDS_TO_INLINE_CODE = {'php', 'julia', 'deno', 'Rscript'}
+# after their inline code to that code (php's $argv, julia's ARGS,
+# Rscript's args). Any other may run the first such word as a script's
+# file, as lua and luajit do, or its documentation does not say (bun's,
+# deno eval's), so its inline code counts as the code only with no word
+# after it.
+WORDS_TO_INLINE_CODE = {'php', 'julia', 'Rscript'}
 # The folders the system, its developer tools and package installers put
 # programs in (Codex runs its own rg from Homebrew's Caskroom): a program
 # run by its path from anywhere else (./tool, build/tool, ~/bin/tool, a
@@ -3406,14 +3407,26 @@ def inline_code_text(args, stdin=None):
 # ENVIRON, PHP's $_SERVER, Perl's $ENV{HOME}, Tcl's $env(HOME), and
 # $HOME or ${HOME} for expandvars or a shell the code starts, even after
 # a backslash, which awk, Perl and Ruby drop before the shell reads it).
-# Only HOME written out as it is, in capitals and as a word of its own, is
-# seen: not a name the code builds from pieces or spells another way, a
-# variable whose name only ends in HOME (JAVA_HOME), a tilde in code, or
-# the home folder looked up some other way. So the app's Home, HOMEWORK
-# and a CD are text.
+# Of the HOME variable, only HOME written out as it is, in capitals and as
+# a word of its own, is seen: not a name the code builds from pieces or
+# spells another way, or a variable whose name only ends in HOME
+# (JAVA_HOME); nor is a tilde in code, or the home folder found in a way
+# not listed here. So the app's Home, HOMEWORK and a CD are text.
 MOVES_FOLDER = re.compile(
     r'\bf?chdir\b|\b(?:cd|pushd)\b|expanduser|\b(?:Path|Dir)\.home\b|homedir\b|\bHOME\b'
     r'|[(,{]\s*[\'"]?(?:cwd|root_dir|dir_fd|base)[\'"]?\s*[=:]')
+
+
+def program_name(word):
+    """The name a command's program is known by where a glob alone is
+    judged (code_moves_folder, runs_unseen_code): the last part of its
+    path, without a version an installer puts on the name (digits and
+    dots, after a hyphen or not, and a build letter: perl5.34, lua-5.5,
+    luajit-2.1.1795877850, python3.14t). So INTERPRETERS, CODE_RUNNERS and
+    the tables keyed by a runner's name know each program by every such
+    name; a name with more after the version (python3.14-config) is
+    another program's."""
+    return re.sub(r'-?[0-9][0-9.]*[a-z]?$', '', os.path.basename(word))
 
 
 def code_moves_folder(unwrapped, cwd=None, stdin=None):
@@ -3422,12 +3435,12 @@ def code_moves_folder(unwrapped, cwd=None, stdin=None):
     it, or a program it starts, to another folder (MOVES_FOLDER), where a
     glob alone (glob_alone) matches names the guard cannot place: an
     interpreter's inline code, or any word or here-document of a program
-    that runs code it is given (CODE_RUNNERS). Code the guard is not shown
-    (a script's file, a pipe, the text a sed script's shell command is
-    built from) is runs_unseen_code's."""
+    that runs code it is given (CODE_RUNNERS), each known by program_name.
+    Code the guard is not shown (a script's file, a pipe, the text a sed
+    script's shell command is built from) is runs_unseen_code's."""
     if not unwrapped:
         return False
-    program = os.path.basename(unwrapped[0])
+    program = program_name(unwrapped[0])
     if CODE_RUNNERS.fullmatch(program):
         document = HERE_DOCUMENTS[stdin]['text'] if stdin is not None else ''
         return bool(MOVES_FOLDER.search('\n'.join([*unwrapped[1:], document])))
@@ -3459,11 +3472,11 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
     program run by its path from outside
     the folders installed programs live in (INSTALLED_PROGRAMS), which a
     glob reaches as a word it is given; None for code the guard reads, or
-    no code. A shell's code is refused or checked elsewhere
-    (shell_reads_external_program)."""
+    no code. Each program is known by program_name. A shell's code is
+    refused or checked elsewhere (shell_reads_external_program)."""
     if not unwrapped:
         return None
-    program, args = os.path.basename(unwrapped[0]), unwrapped[1:]
+    program, args = program_name(unwrapped[0]), unwrapped[1:]
     if INTERPRETERS.fullmatch(program):
         if not inline_code(args, cwd):
             return 'file'
@@ -3489,10 +3502,9 @@ def runs_unseen_code(unwrapped, cwd=None, stdin=None):
             # else may be a script's file or an option that loads one.
             if not args:
                 return 'pipe' if stdin is None else None
-            runner = re.sub(r'[0-9.]+$', '', program)
-            if (args[0] in INLINE_FLAGS.get(runner, ())
+            if (args[0] in INLINE_FLAGS.get(program, ())
                     and len(args) > 1 and not any(arg.startswith('-') for arg in args[1:])
-                    and (len(args) == 2 or runner in WORDS_TO_INLINE_CODE)):
+                    and (len(args) == 2 or program in WORDS_TO_INLINE_CODE)):
                 return None
             return 'file'
         return 'file' if awk_loads_code(args) else None

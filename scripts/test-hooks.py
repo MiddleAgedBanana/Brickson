@@ -3117,10 +3117,27 @@ class PrivacyGuardTests(unittest.TestCase):
                 "lua -lnames -e 'x = 1' '.*'",
                 # lua and luajit run the word after their inline code as a
                 # script's file (the verifier, on this pull request); bun's
-                # documentation does not say, so its word counts as one too.
+                # and deno eval's documentation do not say, so their word
+                # counts as one too.
                 "lua -e 'x = 1' names.lua '.*'",
                 "luajit -e 'x = 1' names.lua '.*'",
                 "bun -e '1' names.ts '.*'",
+                "deno eval 'console.log(Deno.args)' '.*'",
+                # A program the guard knows, under a name with a version on
+                # it (the verifier, on this pull request).
+                "perl5.34 names.pl '.*'",
+                "/usr/bin/perl5.34 names.pl '.*'",
+                "perl5.34 -e 'print join(\"\\n\", glob(\"$ENV{HOME}/\" . $ARGV[0]))' '.*'",
+                "python3.14t names.py '.*'",
+                "ruby3.4 names.rb '.*'",
+                "node22 names.js '.*'",
+                "lua-5.5 names.lua '.*'",
+                "/opt/homebrew/bin/lua-5.5 names.lua '.*'",
+                "lua-5.5 -e 'x = 1' names.lua '.*'",
+                "lua-5.5 -e 'os.execute(\"cd ~ && ls -d .*\")'",
+                "luajit-2.1.1795877850 names.lua '.*'",
+                "php-8.4 names.php '.*'",
+                "gawk-5.3.1 -f names.awk '.*'",
                 "bun -r ./names.ts -e '1' '.*'",
                 "deno run names.ts '.*'",
                 "make names '.*'",
@@ -3191,9 +3208,19 @@ class PrivacyGuardTests(unittest.TestCase):
                         # Words after the inline code that each program's
                         # documentation says it hands to that code.
                         "julia -e 'println(ARGS)' '.*'",
-                        "deno eval 'console.log(Deno.args)' '.*'",
                         "Rscript -e 'commandArgs(TRUE)' names.R '.*'",
                         "php8.4 -r 'print_r(glob($argv[1]));' '.*'",
+                        "php-8.4 -r 'print_r(glob($argv[1]));' '.*'",
+                        # A name that only begins like a known program's, or
+                        # has a version after another program's name, is not
+                        # taken for it.
+                        "perldoc5.34 names.pl '.*'",
+                        "python3.14-config names.py '.*'",
+                        "luac-5.5 names.lua '.*'",
+                        "swiftc names.swift '.*'",
+                        "swiftlint names.swift '.*'",
+                        "swiftformat names.swift '.*'",
+                        "swiftgen names.swift '.*'",
                         "python3 names.py 'ran .* tests'",
                         "./names.sh 'ran .* tests'",
                         "/usr/bin/grep -rn -e '.*' docs",
