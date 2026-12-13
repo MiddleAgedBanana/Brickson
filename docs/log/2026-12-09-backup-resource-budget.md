@@ -66,7 +66,7 @@ longer name words from the file, so their reserved space is a fixed list.
   the queue's steps so the Library keeps only a later step's answer, and
   fixes the Family Setup row, which still called the read the old way
   and stopped `eafc9c9` from building.
-- The commit that adds this line answers the rest of that review: words
+- `9675738` answers the rest of that review: words
   over 64 characters drawn cut, every word kept in an older phrase's
   accessibility label, a preview's byte check that never walks the
   whole text, idle holds for every library save, a new category's name
@@ -77,13 +77,22 @@ longer name words from the file, so their reserved space is a fixed list.
   also fixes a test `eafc9c9` added, which inserted an oversized
   character and expected the field to be told to update, though a
   refused insert changes nothing in the field; it now replaces the
-  draft, as pasting does. With it, from CodeRabbit's review of the same
-  commits: Export refuses a picture name restore would refuse, Add This
-  Part reads the library again after a failed read, a recovery part
-  already added says so of the part, `compactFileMustFitAfterFormatting`
-  now reaches the writer's exact size check, and
-  `LibraryEditorTests` fills a category to the 500-phrase limit rather
-  than past it, which `eafc9c9` left failing.
+  draft, as pasting does.
+- `f478398` answers CodeRabbit's review of the same commits: Export
+  refuses a picture name restore would refuse, Add This Part reads the
+  library again after a failed read, a recovery part already added says
+  so of the part, `compactFileMustFitAfterFormatting` now reaches the
+  writer's exact size check, and `LibraryEditorTests` fills a category
+  to the 500-phrase limit rather than past it, which `eafc9c9` left
+  failing.
+- The commit that adds this line answers the two findings in the body
+  of that review. Recovery tells the phrases a file's own parts added
+  from the library's other words by a mark the file's identities carry
+  (`RecoveryMark`), not by the library as it was when the file was
+  opened, so a phrase the file repeats in a later part is kept after the
+  file is opened again, and adding a part again after an edit brings its
+  words back once rather than once for every Add. A restore test also
+  now refuses a character only the per-character scalar limit catches.
 
 ## Verified
 
@@ -287,7 +296,14 @@ What makes each new test fail:
   or refusing one at the limit; a restore into a library holding one
   refused for another reason; a file that passes the reader's quick
   size check opening in one step though Brickson's own file of it would
-  be too large.
+  be too large; restore taking a character of 33 scalars, or refusing
+  one of 32.
+- `RestoreChoicesTests` (in `BackupExportImportTests.swift`): a phrase the
+  file repeats in a later part skipped after the file is opened again,
+  or a result that differs from the file staying open; a part added
+  again after an edit adding its words more than once; words typed
+  during recovery added again by a part; recovery's identities losing
+  the file's mark, or two files one byte apart sharing it.
 - `LibraryMovePlaceTests`: two phrases that start alike giving the Move
   question two places VoiceOver and Voice Control cannot tell apart,
   short words read differently from how they show, or places that leave
@@ -343,7 +359,6 @@ voice.
 
 ## Follow-ups
 
-Take the Mac timings listed above and add them here (the project's Mac
-thread). The two large-library entries are gone from Known gaps in
+Take the Mac timings listed above on a Mac and add them here. The two large-library entries are gone from Known gaps in
 docs/HANDOFF.md. See the real-device checks there for what still needs
 hardware.

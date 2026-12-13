@@ -335,7 +335,7 @@ struct RestoreChoices {
             return .failure(refusal)
         }
         return checkEdit(
-            .recover(incoming, baseline: recovery.baseline),
+            .recover(incoming, mark: recovery.backup.mark),
             in: library,
             starter: nil,
             restBoard: restBoard,

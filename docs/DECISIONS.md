@@ -1648,7 +1648,12 @@ One JSON file, read and written by `BackupCodec`:
   one, so every file Brickson writes opens. Every picture the Library
   offers is far shorter; only a library saved before restore checked
   picture names can hold a longer one, and Export, Add and Replace then
-  say to choose that category's picture again.
+  say to choose that category's picture again. Export's reason, like
+  its other three, says what to fix and not which category: each needs
+  a library saved before these checks, and a picture name that long is
+  never one of Apple's symbols, so that category is the one the Library
+  shows with no picture. A review asked to name the category; naming
+  categories in Export's reasons would change all four, not this one.
 - Each phrase follows the editor's 2,000-character limit. Joined emoji
   and accented letters each count as one character. A 64 KiB UTF-8
   ceiling also bounds a single character made of many combining marks,
@@ -1673,7 +1678,19 @@ One JSON file, read and written by `BackupCodec`:
   Add This Part refuses it with a specific explanation and leaves the
   source intact. Valid neighbours stay available. Matching uses the
   identities in the original library and stable identities for new items,
-  so selecting a part twice is harmless.
+  so selecting a part twice is harmless. Every identity recovery gives
+  begins with a mark made from every byte of the file
+  (`RecoveryMark`), and a part skips a phrase whose words its category
+  already holds under an identity without that mark, as one whole-file
+  Add skips words the library had before it.
+  So a phrase the file says twice, in two parts, is kept twice even
+  after the file is opened again, and adding a part again after the
+  family edited one of its phrases brings the file's words back once,
+  as one whole-file Add would, and then adds nothing. Chosen *over the
+  library as it was when the file was opened*, which forgot a part's
+  words once the file was opened again and kept adding a copy after an
+  edit, and *over saving recovery's progress*, which would keep a second
+  record of the family's words.
 - Every Add, recovery Add and Replace checks the complete resulting
   library before saving, including any retained Emergency phrases.
   This also keeps a sequence of imports within the export limit.
@@ -2289,7 +2306,13 @@ now bounded and the library's saves run off the main thread:
   word, with an ellipsis; VoiceOver, Voice Control and the UI tests still
   get the whole phrase, so two phrases that start alike stay two places
   in the Move question (`LibraryMovePlace`), and a phrase of 120
-  characters or fewer looks as before. A category's rows are lazy above 64 phrases. After a delete the
+  characters or fewer looks as before. Two phrases whose first 120
+  characters match show the same preview in both lists, and a sighted
+  reader tells them apart by their place, which the Move question keeps
+  in Home's order. Chosen *over showing a phrase's end, or a number,
+  in the Move question's rows only* (a review asked for a visible
+  difference), which would make those rows read differently from the
+  category's own list. A category's rows are lazy above 64 phrases. After a delete the
   screen says "Deleted the phrase." rather than repeating its words, so
   the result line no longer reserves one hidden sentence for each phrase.
   The Move question measures each row once.

@@ -41,27 +41,32 @@ nonisolated enum LibraryImport {
         into library: LibrarySnapshot,
         makeID: () -> UUID
     ) -> (library: LibrarySnapshot, report: LibraryImportReport) {
-        merge(incoming, into: library, deduplicatingWordsAgainst: library, makeID: makeID)
+        merge(incoming, into: library, ownWords: { _ in true }, makeID: makeID)
     }
 
-    /// Adds one part of a larger v1 backup. Exact words that were present
-    /// before recovery began are still skipped, as one whole-file Add would
-    /// skip them. Words added by an earlier part are not in `baseline`, so a
-    /// repeated phrase later in the same source file is preserved. Stable
-    /// recovery identities still make selecting one part twice harmless.
+    /// Adds one part of a larger v1 backup. A phrase is skipped where one
+    /// whole-file Add would skip it: its exact words are in its category,
+    /// or its identity holds its words (the part was added before). Words
+    /// that this file's recovery added (`mark`) do not count as the
+    /// category's, so a phrase the file repeats in a later part is kept, in
+    /// this session or after the file is opened again. Every other phrase,
+    /// typed by the family or brought back after an edit, counts, so adding
+    /// a part again after an edit brings its words back once, not each time.
     static func recover(
         _ incoming: LibrarySnapshot,
         into library: LibrarySnapshot,
-        baseline: LibrarySnapshot,
+        mark: RecoveryMark,
         makeID: () -> UUID
     ) -> (library: LibrarySnapshot, report: LibraryImportReport) {
-        merge(incoming, into: library, deduplicatingWordsAgainst: baseline, makeID: makeID)
+        merge(incoming, into: library, ownWords: { !mark.isOn($0) }, makeID: makeID)
     }
 
+    /// `ownWords` says which of the library's phrases count as words the
+    /// category already has.
     private static func merge(
         _ incoming: LibrarySnapshot,
         into library: LibrarySnapshot,
-        deduplicatingWordsAgainst baseline: LibrarySnapshot,
+        ownWords: (UUID) -> Bool,
         makeID: () -> UUID
     ) -> (library: LibrarySnapshot, report: LibraryImportReport) {
         var result = library
@@ -75,11 +80,12 @@ nonisolated enum LibraryImport {
         var wordsBefore: [UUID: Set<[UInt8]>] = [:]
         for category in library.categories {
             for phrase in category.phrases {
-                knownPhrases[phrase.id] = Array(phrase.text.utf8)
+                let bytes = Array(phrase.text.utf8)
+                knownPhrases[phrase.id] = bytes
+                if ownWords(phrase.id) {
+                    wordsBefore[category.id, default: []].insert(bytes)
+                }
             }
-        }
-        for category in baseline.categories {
-            wordsBefore[category.id, default: []].formUnion(category.phrases.map { Array($0.text.utf8) })
         }
 
         for incomingCategory in incoming.categories {

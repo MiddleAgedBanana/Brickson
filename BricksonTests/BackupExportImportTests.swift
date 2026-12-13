@@ -343,6 +343,105 @@ struct RestoreChoicesTests {
         #expect(exported.count <= BackupCodec.maximumByteCount)
     }
 
+    /// A Basics backup too large for one step (its last phrase is over the
+    /// limit), opened for recovery. Its first part repeats Basics' first
+    /// phrase under another identity; "Repeat." is in the first part and
+    /// again in the second, as a family's library can say a thing twice.
+    private static func repeatingRecovery() throws -> BackupRecovery? {
+        let phrases: [LibrarySnapshot.Phrase] = (0...512).map { number in
+            let text = switch number {
+            case 0, BackupRecovery.maximumPhrasesPerPart: "Repeat."
+            case 1: F.basics.phrases[0].text
+            case 512: String(repeating: "a", count: MessageComposer.maximumLength + 1)
+            default: "Recovered \(number)."
+            }
+            return .init(id: F.id(30_000 + number), text: text)
+        }
+        let source = LibrarySnapshot(categories: [
+            .init(id: F.basicsID, name: "Basics", symbolName: "star.fill", isEmergency: false, phrases: phrases),
+        ])
+        guard case .recovery(let backup) = try BackupCodec.contents(BackupCodecTests.uncheckedData(source)) else {
+            return nil
+        }
+        return backup
+    }
+
+    /// Fails if a part added after the file is opened again treats words
+    /// that the file's own earlier parts added as words the library had
+    /// before: the second "Repeat." would be skipped, and the library would
+    /// hold one where the file and one whole-file Add hold two. Words that
+    /// were there before recovery stay skipped, and the first part still
+    /// adds nothing when chosen again.
+    @Test func recoveryKeepsARepeatAfterTheFileIsOpenedAgain() async throws {
+        let backup = try #require(try Self.repeatingRecovery())
+        let first = await RecoveryRestore.prepare(id: F.id(980), backup: backup, baseline: F.library)
+        let partOne = try await RestoreChoices.planRecoveryPart(0, from: first, library: F.library, restBoard: nil).get()
+        // Every phrase but the one whose words Basics already has.
+        #expect(partOne.changes.phrasesAdded == BackupRecovery.maximumPhrasesPerPart - 1)
+
+        // The family closes Settings and opens the same file again.
+        let reopened = await RecoveryRestore.prepare(id: F.id(981), backup: backup, baseline: partOne.after)
+        let partTwo = try await RestoreChoices.planRecoveryPart(1, from: reopened, library: partOne.after, restBoard: nil).get()
+        #expect(partTwo.changes.phrasesAdded == BackupRecovery.maximumPhrasesPerPart)
+        let basics = try #require(partTwo.after.categories.first { $0.id == F.basicsID })
+        #expect(basics.phrases.filter { $0.text == "Repeat." }.count == 2)
+        #expect(basics.phrases.filter { $0.text == F.basics.phrases[0].text }.count == 1)
+
+        // The same as if the file had stayed open.
+        let stayedOpen = try await RestoreChoices.planRecoveryPart(1, from: first, library: partOne.after, restBoard: nil).get()
+        #expect(stayedOpen.after == partTwo.after)
+        #expect(await RestoreChoices.planRecoveryPart(0, from: reopened, library: partTwo.after, restBoard: nil) == .failure(.nothingToAdd))
+    }
+
+    /// Fails if adding a part again after the family edited one of its
+    /// phrases keeps adding the part's words, a copy for every Add. Like
+    /// one whole-file Add after an edit, the first Add brings the file's
+    /// words back once, and the next adds nothing. Words that recovery did
+    /// not add under the file's own identities, typed by the family or
+    /// brought back after an edit, are the library's own, so a later part
+    /// holding the same words skips them as one whole-file Add would.
+    @Test func recoveryAddsAPartsWordsOnceAfterAnEdit() async throws {
+        let backup = try #require(try Self.repeatingRecovery())
+        let recovery = await RecoveryRestore.prepare(id: F.id(982), backup: backup, baseline: F.library)
+        let added = try await RestoreChoices.planRecoveryPart(0, from: recovery, library: F.library, restBoard: nil).get()
+
+        var edited = added.after
+        let basics = try #require(edited.categoryIndex(of: F.basicsID))
+        let repeated = try #require(edited.categories[basics].phrases.firstIndex { $0.text == "Repeat." })
+        edited.categories[basics].phrases[repeated].text = "Repeat, please."
+        // Typed by hand, the same words as a phrase in the second part.
+        edited.categories[basics].phrases.append(.init(id: F.id(39_999), text: "Recovered 70."))
+
+        let again = try await RestoreChoices.planRecoveryPart(0, from: recovery, library: edited, restBoard: nil).get()
+        #expect(again.changes.phrasesAdded == 1)
+        #expect(again.after.categories[basics].phrases.last?.text == "Repeat.")
+        #expect(await RestoreChoices.planRecoveryPart(0, from: recovery, library: again.after, restBoard: nil) == .failure(.nothingToAdd))
+
+        let partTwo = try await RestoreChoices.planRecoveryPart(1, from: recovery, library: again.after, restBoard: nil).get()
+        #expect(partTwo.changes.phrasesAdded == BackupRecovery.maximumPhrasesPerPart - 2)
+        #expect(partTwo.after.categories[basics].phrases.filter { $0.text == "Recovered 70." }.count == 1)
+        #expect(partTwo.after.categories[basics].phrases.filter { $0.text == "Repeat." }.count == 1)
+    }
+
+    /// Fails if recovery's identities stop carrying the file's mark, if
+    /// another file's or an ordinary identity carries it, or if two files
+    /// that differ by one byte share a mark.
+    @Test func recoveryMarksOnlyItsOwnFilesIdentities() throws {
+        let backup = try #require(try Self.repeatingRecovery())
+        let part = try backup.part(at: 0).snapshot
+        #expect(backup.mark.isOn(part.categories[0].id))
+        #expect(part.categories[0].phrases.allSatisfy { backup.mark.isOn($0.id) })
+        #expect(!F.library.categories.flatMap(\.phrases).contains { backup.mark.isOn($0.id) })
+        #expect(!backup.mark.isOn(UUID()))
+
+        guard case .recovery(let changed) = try BackupCodec.contents(backup.originalData + Data(" ".utf8)) else {
+            Issue.record("Expected recovery for the same file with a space after it")
+            return
+        }
+        #expect(changed.mark != backup.mark)
+        #expect(!part.categories[0].phrases.contains { changed.mark.isOn($0.id) })
+    }
+
     /// A rejected part cannot introduce words the editor would refuse.
     @Test func recoveryRefusesAnOverlongPhraseAndLeavesTheFileAlone() async throws {
         var source = F.library
@@ -357,7 +456,7 @@ struct RestoreChoicesTests {
         let planned = await RestoreChoices.planRecoveryPart(0, from: recovery, library: F.library, restBoard: nil)
         #expect(planned == .failure(.phraseTooLong))
         #expect(backup.originalData == bytes)
-        for edit in [LibraryEdit.merge(source), .replace(source), .recover(source, baseline: F.library)] {
+        for edit in [LibraryEdit.merge(source), .replace(source), .recover(source, mark: backup.mark)] {
             #expect(throws: LibraryEditRejection.phraseTooLong) {
                 try edit.plan(in: F.library)
             }

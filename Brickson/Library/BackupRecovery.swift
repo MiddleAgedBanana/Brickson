@@ -13,6 +13,9 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
 
     /// Exact source bytes. Recovery never rewrites or truncates this data.
     let originalData: Data
+    /// What begins every identity this file's recovery gives, so a later
+    /// Add knows the phrases this file added from the library's own.
+    let mark: RecoveryMark
     fileprivate let categories: [CategoryReference]
     /// The first global part number for each category. Built once while the
     /// file is inspected off-main, so recovery navigation never scans an
@@ -84,7 +87,7 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
         // Match items already present before recovery, even after a move.
         // New items still need stable per-position IDs for repeated source IDs.
         let matchesCategory = identities.names[sourceCategoryID]?.utf8.elementsEqual(name.utf8) == true
-        let categoryID = matchesCategory ? sourceCategoryID : Self.recoveryID(
+        let categoryID = matchesCategory ? sourceCategoryID : mark.identity(
             source: sourceCategoryID,
             category: location.category,
             phrase: nil,
@@ -94,7 +97,7 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
             let text: String = try reference.text.decode(from: originalData)
             let sourceID: UUID = try reference.uuid.decode(from: originalData)
             return LibrarySnapshot.Phrase(
-                id: identities.words[sourceID]?.utf8.elementsEqual(text.utf8) == true ? sourceID : Self.recoveryID(
+                id: identities.words[sourceID]?.utf8.elementsEqual(text.utf8) == true ? sourceID : mark.identity(
                     source: sourceID,
                     category: location.category,
                     phrase: range.lowerBound + offset,
@@ -140,31 +143,53 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
         let category = lower - 1
         return (category, requested - partStarts[category])
     }
+}
 
-    /// Stable recovery identities make selecting the same part again
-    /// idempotent while giving repeated source identities at different
-    /// positions distinct identities. The person's words remain unchanged.
-    private static func recoveryID(
-        source: UUID,
-        category: Int,
-        phrase: Int?,
-        text: String
-    ) -> UUID {
-        var first: UInt64 = 0xcbf29ce484222325
-        var second: UInt64 = 0x84222325cbf29ce4
-        func add<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
-            for byte in bytes {
-                first = (first ^ UInt64(byte)) &* 0x100000001b3
-                second = (second ^ UInt64(byte)) &* 0x100000001b3
-                second ^= first >> 32
+/// What begins every identity recovery gives one file's categories and
+/// phrases: eight bytes made from every byte of the file. The rest of an
+/// identity comes from the item's source identity, its place in the file and
+/// its words, so the same part gives the same identities in every session,
+/// and choosing it again adds nothing. The mark is how a later Add, before
+/// or after the file is opened again, tells the phrases this file's recovery
+/// added from the library's own words (`LibraryImport.recover`): a repeat
+/// split across parts is kept, as one whole-file Add keeps it, and words the
+/// library had before stay skipped (docs/DECISIONS.md, "Backup file format").
+nonisolated struct RecoveryMark: Equatable, Hashable, Sendable {
+    /// The first eight bytes of the identity, with its version (4) set.
+    private let prefix: [UInt8]
+
+    /// Reads the file eight bytes at a time: it can be 8 MiB, and every
+    /// file opened for restore is read once to make its mark.
+    init(fileBytes: some ContiguousBytes) {
+        var hash = Self.Hash()
+        fileBytes.withUnsafeBytes { raw in
+            var offset = 0
+            while offset + 8 <= raw.count {
+                hash.add(word: raw.loadUnaligned(fromByteOffset: offset, as: UInt64.self))
+                offset += 8
             }
+            hash.add(raw[offset...])
+            hash.add(word: UInt64(raw.count))
         }
-        add(source.uuidString.utf8)
-        add("|\(category)|\(phrase.map { String($0) } ?? "category")|".utf8)
-        add(text.utf8)
-        var bytes = (0..<8).map { UInt8(truncatingIfNeeded: first >> ($0 * 8)) }
-        bytes += (0..<8).map { UInt8(truncatingIfNeeded: second >> ($0 * 8)) }
-        bytes[6] = (bytes[6] & 0x0f) | 0x40
+        var prefix = hash.bytes
+        prefix[6] = (prefix[6] & 0x0f) | 0x40
+        self.prefix = prefix
+    }
+
+    /// Whether `id` is one this file's recovery gives. A random identity
+    /// carries the mark by chance about once in 2^60.
+    func isOn(_ id: UUID) -> Bool {
+        withUnsafeBytes(of: id.uuid) { $0.prefix(8).elementsEqual(prefix) }
+    }
+
+    /// The identity for an item of this file: stable for its source
+    /// identity, its place and its words. The person's words are unchanged.
+    func identity(source: UUID, category: Int, phrase: Int?, text: String) -> UUID {
+        var hash = Self.Hash()
+        hash.add(source.uuidString.utf8)
+        hash.add("|\(category)|\(phrase.map { String($0) } ?? "category")|".utf8)
+        hash.add(text.utf8)
+        var bytes = prefix + hash.bytes
         bytes[8] = (bytes[8] & 0x3f) | 0x80
         return UUID(uuid: (
             bytes[0], bytes[1], bytes[2], bytes[3],
@@ -172,6 +197,26 @@ nonisolated struct BackupRecovery: Equatable, Sendable {
             bytes[8], bytes[9], bytes[10], bytes[11],
             bytes[12], bytes[13], bytes[14], bytes[15]
         ))
+    }
+
+    /// FNV-1a, 64 bits. Not for secrecy: only to tell files and items apart.
+    nonisolated private struct Hash {
+        private var value: UInt64 = 0xcbf29ce484222325
+
+        mutating func add<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
+            for byte in bytes {
+                value = (value ^ UInt64(byte)) &* 0x100000001b3
+            }
+        }
+
+        /// Each step is one-to-one, so files that differ in one word never
+        /// share a hash; the shift carries the high bits down.
+        mutating func add(word: UInt64) {
+            value = (value ^ word) &* 0x100000001b3
+            value ^= value >> 32
+        }
+
+        var bytes: [UInt8] { (0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
     }
 }
 
@@ -195,18 +240,18 @@ nonisolated struct RecoveryIdentities: Equatable, Sendable {
     }
 }
 
-/// A recovery session and the library that existed before any of its parts
-/// were added. The baseline keeps duplicate words in later parts just as one
-/// whole-file Add would, while stable part identities keep repeats harmless.
+/// A recovery session: the file, and the identities of the library it was
+/// opened into, so an item already there keeps its own identity. Which
+/// words a part skips follows the file's mark, not the session, so opening
+/// the file again changes nothing (`RecoveryMark`).
 nonisolated struct RecoveryRestore: Equatable, Sendable {
     let id: UUID
     let backup: BackupRecovery
-    let baseline: LibrarySnapshot
     let identities: RecoveryIdentities
 
     @concurrent
     static func prepare(id: UUID, backup: BackupRecovery, baseline: LibrarySnapshot) async -> Self {
-        Self(id: id, backup: backup, baseline: baseline, identities: RecoveryIdentities(baseline))
+        Self(id: id, backup: backup, identities: RecoveryIdentities(baseline))
     }
 }
 
@@ -386,6 +431,7 @@ nonisolated extension BackupRecovery {
                 // ends; a mapped source file cannot later change under this
                 // index or become unavailable between selected parts.
                 originalData: Data(bytes),
+                mark: RecoveryMark(fileBytes: bytes),
                 categories: categories,
                 partStarts: partStarts,
                 phraseCount: budget.phraseCount,

@@ -33,10 +33,11 @@ nonisolated enum LibraryEdit: Equatable, Sendable {
     /// Adds what a backup has that the library lacks. Moves, renames and
     /// deletes nothing (`LibraryImport.merge`).
     case merge(LibrarySnapshot)
-    /// Adds one bounded part of a larger v1 backup. `baseline` is the library
-    /// from before its first part, so repeats split across parts are kept as
-    /// one whole-file Add would keep them (`LibraryImport.recover`).
-    case recover(LibrarySnapshot, baseline: LibrarySnapshot)
+    /// Adds one bounded part of a larger v1 backup. `mark` begins the
+    /// identities the file's recovery gives, so repeats split across parts
+    /// are kept as one whole-file Add would keep them
+    /// (`LibraryImport.recover`).
+    case recover(LibrarySnapshot, mark: RecoveryMark)
     /// Makes the library match a backup (`LibraryImport.replace`).
     case replace(LibrarySnapshot)
 
@@ -229,12 +230,12 @@ nonisolated extension LibraryEdit {
             after = merged.library
             importReport = merged.report
 
-        case let .recover(incoming, baseline):
+        case let .recover(incoming, mark):
             importSource = incoming
             let merged = LibraryImport.recover(
                 incoming,
                 into: library,
-                baseline: baseline,
+                mark: mark,
                 makeID: makeID
             )
             after = merged.library

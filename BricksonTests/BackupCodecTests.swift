@@ -238,10 +238,17 @@ struct BackupCodecTests {
         "phrases":[{"uuid":"\(F.id(1))","text":"\(escaped)"}]}]}
         """
         #expect(refusal(json) == .recoveryRequired)
+        // One character of one scalar too many: within every other limit,
+        // so only the scalar check refuses it.
+        let oneScalarTooMany = "a" + String(repeating: "\u{301}", count: MessageComposer.maximumScalarsPerCharacter)
+        #expect(oneScalarTooMany.count == 1)
+        #expect(oneScalarTooMany.unicodeScalars.count == MessageComposer.maximumScalarsPerCharacter + 1)
+        #expect(oneScalarTooMany.utf8.count < MessageComposer.maximumUTF8Bytes)
         for text in [
             String(repeating: "x", count: 2_001),
             String(repeating: "x", count: BackupRecovery.maximumTextBytesPerPart + 1),
-            "a" + String(repeating: "\u{301}", count: MessageComposer.maximumUTF8Bytes)
+            "a" + String(repeating: "\u{301}", count: MessageComposer.maximumUTF8Bytes),
+            oneScalarTooMany,
         ] {
             let library = LibrarySnapshot(categories: [category(0, phraseTexts: ["Before", text, "After"])])
             let bytes = try Self.uncheckedData(library)
@@ -253,6 +260,19 @@ struct BackupCodecTests {
             #expect(indexed.originalData == bytes)
             #expect(throws: BackupEncodeError.phraseTooLong) { try BackupCodec.encode(library) }
         }
+
+        // The control: a character of exactly the most scalars opens in
+        // one step, byte for byte.
+        let atTheLimit = "a" + String(repeating: "\u{301}", count: MessageComposer.maximumScalarsPerCharacter - 1)
+        #expect(atTheLimit.unicodeScalars.count == MessageComposer.maximumScalarsPerCharacter)
+        let library = LibrarySnapshot(categories: [category(0, phraseTexts: ["Before", atTheLimit, "After"])])
+        let bytes = try Self.uncheckedData(library)
+        guard case .ordinary(let restored) = try BackupCodec.contents(bytes) else {
+            Issue.record("Expected a character of the most scalars to open in one step")
+            return
+        }
+        #expect(restored == library)
+        #expect(Array(restored.categories[0].phrases[1].text.utf8) == Array(atTheLimit.utf8))
     }
 
     /// Version 1 predates structural limits. Files above the first
