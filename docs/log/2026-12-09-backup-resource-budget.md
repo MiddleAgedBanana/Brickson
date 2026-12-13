@@ -1484,6 +1484,48 @@ names the iOS it was seen on, and with each new major iOS the move to
 its Xcode runs the Move question's test without them
 (docs/ACCESSIBILITY.md, "Keeping this list current").
 
+### Apple's text-clipping check changes the text size
+
+On the Mac's first run of `590d501` on an iPhone simulator, the Move
+question's contrast check passed with both exceptions used: the place
+under the bar excused as under the bar, the place of flags as colour
+emoji. Element detection, hit regions and element descriptions passed.
+Then the test failed: place 8 was gone after the text-clipping check
+(kind 131072). The Mac's screen recording showed that check growing
+the text through several sizes, as Dynamic Type's check does. Every
+row regrew to the tallest place's height at each size, and the list
+kept its offset from its top, so it showed earlier places; when the
+check ended, place 8 was no longer built. The test stopped there,
+since a failure stops it, though `auditWhereItStands` said each kind
+runs after another fails.
+
+What a person sees: when the text size changes while the Move question
+is scrolled, the rows regrow and the list shows other places. Settings'
+scroll view is the one `main` has, and it binds no scroll position.
+Apple's documentation says a scroll view "may consult the anchor" when
+its content size changes ([`defaultScrollAnchor(_:)`](https://developer.apple.com/documentation/swiftui/view/defaultscrollanchor(_:))),
+and keeps a chosen view in sight through changes the system makes only
+where the app binds one
+([`scrollPosition(id:anchor:)`](https://developer.apple.com/documentation/swiftui/view/scrollposition(id:anchor:))).
+So `main` shows other places too, where with the largest backup each
+place was 7,138 points tall on the iPad at the default size and 64,820
+at the largest.
+
+The text-clipping check now runs last with Dynamic Type's
+(`auditKindsChangingTheTextSize`). The five kinds that keep the text
+size still fail if any place showing whole has moved or gone after
+each. After the two that change it, every row built must be one height
+again, as before, and the places that showed must show again as wide,
+as tall and as far from one another as they were: the last and then
+the first are brought whole, and each place must be built at least
+once and stand where it stood beside the one brought whole. A place
+that went, moved among the others or kept another size still fails,
+wherever the list was left; where it was left is printed
+(`TEXT-SIZE-CHECKS`) and captured. Bringing a place back may now drag
+toward the question's top, for a place before every place built. The
+audit now runs with `continueAfterFailure` on and puts it back after,
+so one run reports every kind, as its comment said.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the

@@ -639,12 +639,21 @@ final class LibraryTests: XCTestCase {
     }
 
     /// Apple's audit of the Move question as it stands, one kind at a
-    /// time, so that no kind judges a list another kind has moved. Every
-    /// kind but Dynamic Type is named with the places showing whole as it
-    /// starts, and fails if any of them has moved or gone by its end.
-    /// Dynamic Type's check changes the text size, which regrows the rows
-    /// and has left the list scrolled elsewhere, so it runs last; after
-    /// it every row built is one height again, `height`. Each kind runs
+    /// time, so that no kind judges a list another kind has moved. The
+    /// places showing whole as it starts are named in every kind's
+    /// context. The kinds that keep the text size run first, and each
+    /// fails if any of those places has moved or gone by its end. The
+    /// kinds that change the text size while they run
+    /// (`auditKindsChangingTheTextSize`) regrow every row. A scroll view
+    /// keeps a view in sight through a change of size only where the app
+    /// binds a scroll position (`scrollPosition(id:anchor:)`), and
+    /// Settings' scroll view, the same as on `main`, binds none, so they
+    /// leave the list showing other places; they run last. After them
+    /// every row built must be `height` again, and the places that showed
+    /// must show again, each as wide, as tall and as far from the others
+    /// as before (`expectPlacesShowAgain`): a place that went, moved among
+    /// the others or kept another size still fails, wherever the list was
+    /// left. Where it was left is captured and printed. Each kind runs
     /// even after another fails, so one run reports them all; every
     /// finding stays a failure. `colourEmojiShowing` and
     /// `listUnderTheBar` declare colour emoji in a person's words and the
@@ -655,11 +664,15 @@ final class LibraryTests: XCTestCase {
         _ app: XCUIApplication, window: CGRect, height: CGFloat, _ context: String, colourEmojiShowing: Bool = false,
         listUnderTheBar: Bool = false, file: StaticString = #filePath, line: UInt = #line
     ) throws {
+        let continued = continueAfterFailure
+        continueAfterFailure = true
+        defer { continueAfterFailure = continued }
         let held = try placesShowingWhole(in: app, window: window)
         XCTAssertFalse(held.isEmpty, "no place shows whole for the audit (\(context))", file: file, line: line)
         let named = "\(context), with \(held.map(\.name).joined(separator: ", ")) showing"
         attachCapture(app, name: "library-\(context)".replacingOccurrences(of: ", ", with: "-"))
-        let kinds = Self.auditKinds.filter { $0 != .dynamicType } + [XCUIAccessibilityAuditType.dynamicType]
+        let changing = Self.auditKindsChangingTheTextSize
+        let kinds = Self.auditKinds.filter { kind in !changing.contains { $0 == kind } } + changing
         for kind in kinds {
             let kindContext = "\(named), audit kind \(kind.rawValue)"
             do {
@@ -670,7 +683,7 @@ final class LibraryTests: XCTestCase {
             } catch {
                 XCTFail("Apple's audit stopped (\(kindContext)): \(error)", file: file, line: line)
             }
-            guard kind != .dynamicType else { continue }
+            guard !changing.contains(where: { $0 == kind }) else { continue }
             let now = try builtPlaces(in: app, window: window)
             for place in held {
                 guard let still = now.first(where: { $0.name == place.name }) else {
@@ -683,9 +696,58 @@ final class LibraryTests: XCTestCase {
                 )
             }
         }
-        _ = try expectBuiltPlacesOfOneHeight(
-            height, in: app, window: window, "after Apple's Dynamic Type check (\(context))", file: file, line: line
+        let left = try placesShowingWhole(in: app, window: window)
+        print("TEXT-SIZE-CHECKS \(context): \(held.map(\.name)) showed whole before, \(left.map(\.name)) after")
+        attachCapture(
+            app, name: "library-\(context)-after the checks that change the text size".replacingOccurrences(of: ", ", with: "-")
         )
+        _ = try expectBuiltPlacesOfOneHeight(
+            height, in: app, window: window, "after Apple's checks that change the text size (\(context))", file: file,
+            line: line
+        )
+        try expectPlacesShowAgain(held, in: app, window: window, context, file: file, line: line)
+    }
+
+    /// Fails unless every place of `held`, places that showed whole
+    /// together, shows again as wide, as tall and as far from the others
+    /// as it was. The last of them and then the first are brought whole
+    /// (`showWhole`) from wherever the list stands, and each time every
+    /// one of them built must stand where it stood beside the one brought
+    /// whole; each must be built at least once. Between them the two
+    /// cover every place of `held`, which fitted on one screen, wherever
+    /// in the band `showWhole` leaves each.
+    @MainActor
+    private func expectPlacesShowAgain(
+        _ held: [ScreenControl], in app: XCUIApplication, window: CGRect, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let ordered = held.sorted { $0.frame.minY < $1.frame.minY }
+        guard let first = ordered.first, let last = ordered.last else { return }
+        var seen: Set<String> = []
+        for brought in [last, first] {
+            try showWhole(brought.name, in: app, window: window, file: file, line: line)
+            let now = try builtPlaces(in: app, window: window)
+            guard let anchor = now.first(where: { $0.name == brought.name }) else {
+                XCTFail(
+                    "\(brought.name) did not show again after Apple's checks that change the text size (\(context)): \(now)",
+                    file: file, line: line
+                )
+                continue
+            }
+            let shift = anchor.frame.minY - brought.frame.minY
+            for place in ordered {
+                guard let again = now.first(where: { $0.name == place.name }) else { continue }
+                seen.insert(place.name)
+                expectSameFrame(
+                    again.frame.offsetBy(dx: 0, dy: -shift), place.frame,
+                    "\(place.name) is not where it stood beside \(brought.name) after Apple's checks that change the text size (\(context))",
+                    file: file, line: line
+                )
+            }
+        }
+        for place in ordered where !seen.contains(place.name) {
+            XCTFail("\(place.name) was gone after Apple's checks that change the text size (\(context))", file: file, line: line)
+        }
     }
 
     /// The Move question's places that show whole between the navigation
@@ -703,6 +765,13 @@ final class LibraryTests: XCTestCase {
     private static let auditKinds: [XCUIAccessibilityAuditType] = [
         .contrast, .dynamicType, .elementDetection, .hitRegion, .sufficientElementDescription, .textClipped, .trait,
     ]
+
+    /// The kinds of `auditKinds` that change the text size while they run
+    /// and regrow every row: Dynamic Type's check, and the text-clipping
+    /// check, which the Mac's recording of the Move question's test
+    /// showed growing the text through several sizes on 2026-12-13
+    /// (docs/log/2026-12-09-backup-resource-budget.md).
+    private static let auditKindsChangingTheTextSize: [XCUIAccessibilityAuditType] = [.textClipped, .dynamicType]
 
     // MARK: Chains
 
@@ -971,8 +1040,10 @@ final class LibraryTests: XCTestCase {
     /// gutter under the navigation bar and one above the screen's foot,
     /// building a long list's rows on the way. Each drag aims the control
     /// at the middle of that band, or goes as far as a held drag may while
-    /// the control is not built yet, so every drag is long, and each must
-    /// move the question's controls only with the finger (`heldDrag`).
+    /// the control is not built yet: toward the question's foot, or toward
+    /// its top for a place before every place built. So every drag is
+    /// long, and each must move the question's controls only with the
+    /// finger (`heldDrag`).
     @MainActor
     private func showWhole(_ name: String, in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
         let control = app.buttons[name]
@@ -990,6 +1061,11 @@ final class LibraryTests: XCTestCase {
                 let towardTheMiddle = frame.midY - (top + bottom) / 2
                 let length = min(max(abs(towardTheMiddle), Self.leastHeldDrag), reach)
                 distance = towardTheMiddle < 0 ? -length : length
+            } else if let wanted = Self.placeIndex(name),
+                      let nearest = try builtPlaces(in: app, window: window).compactMap({ Self.placeIndex($0.name) }).min(),
+                      wanted < nearest {
+                // The finger moves down, bringing the places before into view.
+                distance = -reach
             }
             try heldDrag(in: list, between: top, and: bottom, by: distance, "showing \(name)", file: file, line: line) {
                 try screenControls(in: app, window: window).filter {
@@ -1204,6 +1280,13 @@ final class LibraryTests: XCTestCase {
     @MainActor
     private func builtPlaces(in app: XCUIApplication, window: CGRect) throws -> [ScreenControl] {
         try screenControls(in: app, window: window).filter { $0.name.hasPrefix(LibraryChains.movePlacePrefix) }
+    }
+
+    /// A Move question's place's index from its identifier
+    /// (`libraryMovePlace12` is 12); nil for any other control.
+    private static func placeIndex(_ name: String) -> Int? {
+        guard name.hasPrefix(LibraryChains.movePlacePrefix) else { return nil }
+        return Int(name.dropFirst(LibraryChains.movePlacePrefix.count))
     }
 
     /// Fails unless the Move question has built only the places near the
