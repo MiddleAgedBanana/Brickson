@@ -235,7 +235,8 @@ What makes each new test fail:
 - `RestoreResultLineTests`: a refusal with no result line, or one whose
   result line names a word from the file.
 - `LibraryModelTests`: a slow read replacing a later save, a save that
-  leaves earlier result lines, or Export's check not following a change.
+  leaves earlier result lines, a refused save showing the planned library
+  rather than the stored one, or Export's check not following a change.
 - `LaunchOptionsTests.theLargestSampleFillsEveryCategoryInOneStep`: the
   largest sample no longer filling every category to 500 with phrases
   of 2,000 characters in one step.

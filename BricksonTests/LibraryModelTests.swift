@@ -77,6 +77,31 @@ struct LibraryModelTests {
         #expect(model.readFailure == nil)
     }
 
+    /// A plan the store no longer matches is refused when its turn comes in
+    /// the queue. Fails if a refused save shows the planned library rather
+    /// than the one stored, says nothing, or clears the lines of earlier
+    /// changes.
+    @Test func aRefusedSaveShowsTheLibraryAsStoredAndKeepsTheLines() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        await model.refresh(container)
+        let planned = try LibraryEdit.addPhrase(text: "Please.", category: LibraryFixtures.basicsID)
+            .plan(in: try #require(model.snapshot))
+        // The store changes after the plan was made.
+        await model.perform(.renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil)
+        let stored = try #require(model.snapshot)
+        model.categoryResults[LibraryFixtures.needsID] = "A line."
+        model.backupResult = "A restore's line."
+
+        let outcome = await model.apply(planned, in: container)
+        #expect(outcome == .refused(LibraryEditError.libraryChanged.message))
+        #expect(model.snapshot == stored)
+        #expect(model.snapshot != planned.after)
+        #expect(model.categoryResults[LibraryFixtures.needsID] == "A line.")
+        #expect(model.backupResult == "A restore's line.")
+    }
+
     /// A read asked before another but answered after it never brings back
     /// the older library. Fails if `LibraryModel` keeps every answer as it
     /// comes, whatever was asked since.
