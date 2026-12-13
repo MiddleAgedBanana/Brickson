@@ -1,7 +1,7 @@
 # Clean up the app and the checks around it
 
-*2026-12-12. This pull request (`codex/repository-cleanup`). Codex on
-the owner's Mac, from `331f9d7`.*
+*2026-12-12. [Pull request #147](https://github.com/MiddleAgedBanana/Brickson/pull/147)
+(`codex/repository-cleanup`). Codex on the owner's Mac, from `331f9d7`.*
 
 ## What changed and why
 
@@ -30,8 +30,8 @@ the owner's Mac, from `331f9d7`.*
   and too long for Antigravity. It now fits both. The 12 invariants and
   Code Review Rules match the base byte for byte. See the
   [snapshots](../archive/README.md). Claude imports the same file.
-  The reviewer settings preserve the author's description, leave
-  approval to the owner and follow the existing review schedule.
+  The Greptile and CodeRabbit files request separate summaries.
+  Approvals stay with the owner. See docs/DECISIONS.md, "Code review".
 - The accessibility guide had five speeds and the handoff still listed
   #142 as open. Corrected those and the old CI and setup instructions.
   The site explains the speeds and locates Get Attention by window
@@ -56,6 +56,12 @@ the owner's Mac, from `331f9d7`.*
   needed exactly five. Allow at most ten, ending as soon as no new
   processes need attention. Keep the readback and stop on failure.
   Neither the UI time limits nor the GitHub job limits changed.
+- When #147 opened, Xcode timed out during the first iPad launch
+  in one group. For UI jobs that boot their own simulator, CI now
+  waits for three quiet readings or two minutes of steady low load
+  under the same twenty-minute cap. The script's introduction had
+  the order backward. It restores priority before measuring load.
+  See docs/DECISIONS.md, "Tests".
 
 ## Commits
 
@@ -68,20 +74,65 @@ the owner's Mac, from `331f9d7`.*
 - `b7af15c` adds source checks and handles simulator startup bursts.
 - `48abc70` updates the setup, decisions and handoff and adds this record.
 - `2a2f447` checks the bridge job's completion record.
-- A final documentation pass clarifies device builds and the advisory scan.
+- `01738b2` clarifies device builds, the unused-code scan and the
+  simulator audio comparison.
+- `0a06308` waits for sustained low load before CI's first UI launch.
+
+The [complete commit list for #147](https://github.com/MiddleAgedBanana/Brickson/pull/147/commits)
+includes the review follow-up that links this record to the pull request.
 
 ## Verified
 
-- Mac with the current released Xcode. Both Brickson and BricksonProbe
-  compiled in Release for a generic simulator and an unsigned iOS
-  device destination. Xcode's metadata tool reported no App Intents
+- On December 12, 2026, the Mac ran Xcode 27.2 (27B52) with iOS 27.2
+  simulators for iPad Pro 13-inch (M5) and iPhone 17. Brickson and
+  BricksonProbe compiled in Release for a generic simulator and a
+  generic iOS device with signing off. Xcode's metadata tool reported no App Intents
   dependency, as [before](2026-10-30-xcode-27-2.md). No compiler warnings.
 - The full unit run on the iPad simulator passed. Of 1,121 cases, 1,107
   passed, 13 had their recorded expected failures, and the SwiftData
   crash reproduction for [#19](https://github.com/MiddleAgedBanana/Brickson/issues/19)
-  remained disabled. No unexpected failures or unit runtime warnings.
-  The String Catalog was current. The pull request records the complete
-  UI run and the hosted checks separately.
+  remained disabled. The same suite passed again with the revised
+  runner. No unexpected failures or unit runtime warnings. The String
+  Catalog was current. The pull request records the complete UI run
+  and the hosted checks separately.
+- [iPad part 1 on `01738b2`](https://github.com/MiddleAgedBanana/Brickson/actions/runs/49057259097/job/150900246020)
+  passed 24 of 25. Xcode timed out in `app.launch()` before the first
+  accessibility order check. The recording still showed the simulator's
+  Home Screen a minute in. Brickson appeared later. The simulator
+  returned to normal priority in one pass. The Mac's load rose from
+  125 at the end of the wait to 344 during launch. The
+  [same group on main](https://github.com/MiddleAgedBanana/Brickson/actions/runs/48429760596/job/148752888404)
+  passed all 25.
+- Four other jobs timed out at the first launch. One was
+  [iPad part 2](https://github.com/MiddleAgedBanana/Brickson/actions/runs/48128533434/job/147698071565).
+  Three were iPhone part 3 on
+  [December 8](https://github.com/MiddleAgedBanana/Brickson/actions/runs/48113240934/job/147643670747),
+  [December 10](https://github.com/MiddleAgedBanana/Brickson/actions/runs/48435568662/job/148773342178)
+  and [December 13](https://github.com/MiddleAgedBanana/Brickson/actions/runs/49053703166/job/150888511432) UTC.
+  Replayed these five load records and 28 others in the runner,
+  both as recorded and interpolated at five seconds. The new check
+  delayed all five starts past the recorded surge in both comparisons.
+  The 28 others had median added waits of 310 and 298 seconds.
+  These are estimates. The records include the tests' own work.
+  The new tests fail on a brief dip, an early start during a second
+  surge, an extra sleep past the limit or a change to which machines
+  get the check.
+- The handoff still described only the first experiment. Reviewed
+  GitHub's latest job results for the 21 pushes to `main` from
+  `730f4d8` through `331f9d7`. Of 126 UI jobs, 93 passed, 27 were
+  cancelled and six failed. The passing jobs took a median of 31
+  minutes and at most 65, against a 90-minute limit. The six failures
+  included two in Settings, two querying the interface, one restoring
+  process priority and one during the first launch. Individual step
+  stalls need a separate measurement.
+- That [iPhone launch on main](https://github.com/MiddleAgedBanana/Brickson/actions/runs/47950598818/job/147087363358)
+  was outside the 33 records used to choose the wait. Xcode failed to
+  get launch progress. Load rose from 121 after an 11-second wait to
+  417 during launch. Replaying that record with the new check started
+  after 717 seconds, or 700 with interpolation, both past the surge.
+  An independent calculation agreed with the script on 5,000 simulated
+  waits, including readings at the thresholds and partial intervals at
+  the time limit.
 - Three focused Voice Settings UI tests passed on each of the iPad Pro
   13-inch and iPhone 17 simulators in portrait. Checked the screenshots
   at default and AX5 text in light and dark. Selecting 60% kept all
@@ -119,12 +170,16 @@ the owner's Mac, from `331f9d7`.*
   failure to finish a finite burst of simulator processes. The tests
   now reject a missed threshold, absent tool, skipped check, changed
   review schedule and a simulator still starting children at the limit.
-- All 981 Python tests across ten suites passed. SwiftLint, Ruff,
+- All 987 Python tests across ten suites passed. SwiftLint, Ruff,
   ShellCheck and Xcode's formatter configuration check passed. Read
   back CodeRabbit, cubic and Claude settings against their
   schemas. Checked the four workflows with actionlint using the runner
   label confirmed by GitHub's job records. Its built-in list lacked
   that label. No action reference, lock entry or job permission changed.
+- On #147 Greptile and Gitar appended summaries below the author's
+  description. The original text and both attribution lines stayed
+  intact. Testing the files alone cannot establish which settings a
+  hosted reviewer used.
 - Xcode's formatter parsed 233 maintained Swift files. A full rewrite
   would touch 168 Swift and 19 Python files, so formatting remains a
   preview. The local Codex reviews of `48abc70` and `2a2f447` found no
