@@ -3086,6 +3086,19 @@ class WorkflowTests(unittest.TestCase):
                          "Each family runs every part of the UI tests, each part once.")
         self.assertEqual(len(steps), 1,
                          "The UI test jobs differ in more than the family and the part.")
+        # The check runs on every pull request and its failure fails the
+        # job: a condition on its step that could skip it (a skipped step
+        # leaves the job passed), or `continue-on-error` on the step or the
+        # job, fails here (found in Codex's review, 2026-12-13).
+        self.assertNotRegex(result, r"(?m)^    continue-on-error:",
+                            "The UI tests job lets a failure through.")
+        gate = next(job for job, body in jobs.items() if body == result)
+        for step in job_steps(workflow_jobs(WORKFLOW.read_text())[gate]):
+            with self.subTest(gate_step=step["name"]):
+                self.assertTrue(unconditional(step["if"]),
+                                "A step of the UI tests job can be skipped on a pull request.")
+                self.assertIn(step["continue-on-error"], (None, "false"),
+                              "A step of the UI tests job lets a failure through.")
         # Run the check itself: it passes only when every job passed, so
         # `&&` for `||`, or one job left out, fails here. With two jobs,
         # every pair of results; with more, every job alone failing,
