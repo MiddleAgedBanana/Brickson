@@ -670,6 +670,25 @@ every phrase's category each time Settings opens
 open takes about 140 ms with either library, building Settings and
 fitting its words.
 
+### CI on `39e5f37`
+
+On the iPhone, Apple's contrast check failed the Move question again,
+now with every word on its row's fill. A run on the Mac's simulator
+found the cause: the place whose words are a long run of flag emoji
+fails whenever it shows, and the same layout with plain words passes.
+The full audit reports it on no element, because it rebuilds the rows
+as it changes the text size; a contrast-only audit names the place. A
+flag's red measures 1.58:1 on the rows' fill and 1.52:1 on Home's
+phrase tiles, and no one fill gives every emoji 3:1. What the check
+does with colour emoji in a person's own words is the owner's decision;
+until then this test fails.
+
+On the iPad the test failed before that check could run. Three live
+queries for each place's icon took 86 seconds, past Settings'
+90-second idle reset, which went back to Settings' first screen in the
+middle of the audit, so the next scroll found no question. The icon
+check now reads every place and its icon from one snapshot.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
