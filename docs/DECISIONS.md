@@ -6564,6 +6564,29 @@ request merges only when they pass.
   reading with no new children. Keep the same priority checks and fail
   on continued arrivals, now with the number still to return. No added
   sleep, change to a test's wait or rerun of a test.
+- **2026-12-12.** Wait for a quieter Mac before the first UI test on
+  a simulator this CI job booted. In [the first iPad group on #147](https://github.com/MiddleAgedBanana/Brickson/actions/runs/49057259097/job/150900246020)
+  the Mac passed the three-reading check at a load of 125. Its load
+  then reached 344 and Xcode timed out launching the app before the
+  first assertion. The same launch timeout appeared on both families
+  across five jobs. Each started testing with a load between 106 and
+  146 on three processors.
+
+  Keep the five-second sampling and the twenty-minute cap. For these
+  jobs only, start after three consecutive readings below 30 per
+  processor, or 25 below 50. The first lets a quiet machine start in
+  ten seconds. The second lets a moderately busy machine start after
+  two steady minutes. One recorded load rose again after about 90
+  seconds. Replaying 33 records suggests a cost of about five extra
+  minutes at the median on the 28 without launch timeouts. That
+  estimate includes work the tests themselves generated.
+
+  This replaces the short wait under 50 for those jobs. The original
+  rule still applies to units, local runs and already booted simulators.
+  A busy Mac at the cap still runs every test with a warning. No
+  assertion, test limit, job timeout or retry changed. Compare the
+  load record and first launch on later runs before adjusting again.
+  [Measurements](log/2026-12-12-repository-cleanup.md).
 
 ## Guards for Apple's look
 

@@ -129,7 +129,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 
 ## Tests and checks
-- "Tests": Swift Testing for units and XCTest for UI. Verify normal simulator priority within ten passes. launchedApp turns animations off.
+- "Tests": Swift Testing for units and XCTest for UI. Verify normal simulator priority within ten passes. CI waits for low load before the first UI launch. launchedApp turns animations off.
 - "A check for code the app must never contain": Chose a script for rules a script can decide over reviewers remembering them.
 - "A probe app for the experiments, kept out of Brickson": Chose a separate BricksonProbe target on public API that CI builds.
 - "A design review sheet in debug builds": Render the real Palette on the Mac and check the reporting math in CI.

@@ -181,16 +181,18 @@ the simulator's processes kept the Mac's processors busy during the run.
 On a simulator the script started itself, it also pauses the lock-screen
 wallpaper extensions, which iOS otherwise starts a few minutes after the
 simulator boots and which slowed GitHub's machines until tests failed.
-Before the first test the script waits until the Mac is no longer busy
-with the simulator's start, and says so as it waits: a few seconds on
-most Macs, and up to twenty minutes on GitHub's small ones, where tests
-that started sooner ran out of time. On a simulator it started itself,
-the simulator's own start-up work runs at macOS's background priority
-through the build and, for the UI tests, the warm-up launch. That is
-meant to keep GitHub's agent on the machine in touch with GitHub so it
-does not cancel the job; about twenty runs on `main` will show whether
-it does. Before that wait the script takes the background priority it
-set off every one of the simulator's processes. It makes up to ten
+Before the first test the script waits for the Mac's load to drop,
+usually a few seconds locally and up to twenty minutes on GitHub.
+For UI tests on a simulator CI just started, the script waits for a
+quiet stretch or two minutes of steady low load. The job log shows
+the thresholds and the actual wait. A machine still busy at the limit
+runs the tests with a warning.
+
+On a simulator the script boots, startup work runs at background
+priority during the build and the UI warm-up launch. The aim is to keep
+GitHub's agent connected. The [handoff](docs/HANDOFF.md) tracks that
+experiment over about twenty runs on `main`. Before checking the load,
+the script restores the simulator's normal priority. It makes up to ten
 passes if more processes start, then checks that the main processes
 are back at normal priority. If either check fails, the run stops.
 When GitHub cancels one of its Mac jobs, the job's results also keep

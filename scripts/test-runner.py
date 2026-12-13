@@ -141,7 +141,8 @@ def value(name):
     return arguments[arguments.index(name) + 1]
 with Path(os.environ["RUNNER_SIMCTL"]).open("a") as log:
     if arguments[0] == "settle":
-        log.write(f"load settle {Path(value('--out')).name}\\n")
+        policy = " --cold-ui" if "--cold-ui" in arguments else ""
+        log.write(f"load settle {Path(value('--out')).name}{policy}\\n")
         with Path(os.environ["RUNNER_EVENTS"]).open("a") as events:
             events.write("settle\\n")
         status = int(os.environ.get("FIXTURE_LOAD_SETTLE_STATUS", "0"))
@@ -690,7 +691,7 @@ class PreparationTests(unittest.TestCase):
             "sleep 15",
             "simctl terminate PAD fixture.brickson",
             "load restore PAD 4242 simulator-load-ipad.txt",
-            "load settle simulator-load-ipad.txt",
+            "load settle simulator-load-ipad.txt --cold-ui",
             "load stop 4242 simulator-load-ipad.txt",
             "simctl shutdown PAD",
         ])
@@ -831,6 +832,23 @@ class SimulatorLifecycleTests(unittest.TestCase):
                 self.assertIn("simctl bootstatus PHONE -b", result.simctl)
                 self.assertNotIn("simctl boot PHONE", result.simctl)
                 self.assertNotIn("simctl shutdown PHONE", result.simctl)
+
+    # Dropping the first-launch check on CI, or applying it to local
+    # runs, unit tests or a simulator this job did not boot, fails here.
+    def test_only_ui_tests_on_a_simulator_ci_booted_get_the_cold_start_check(self):
+        for mode, on_ci, state, cold in [
+            ("ui", True, "Shutdown", True),
+            ("ui", False, "Shutdown", False),
+            ("ui", True, "Booted", False),
+            ("ui", True, "Booting", False),
+            ("unit", True, "Shutdown", False),
+        ]:
+            with self.subTest(mode=mode, on_ci=on_ci, state=state):
+                result = self.phone_run(mode=mode, on_ci=on_ci, state=state)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = [call for call in result.simctl if call.startswith("load settle")]
+                self.assertEqual(calls, ["load settle simulator-load-destination.txt"
+                                         + (" --cold-ui" if cold else "")])
 
     # A boot that fails never gives this invocation ownership of the
     # device: its watcher, started before the boot, is never claimed, so it
@@ -1247,7 +1265,8 @@ class WatcherTests(unittest.TestCase):
                                      ".claimed" if owned else "bootstatus:")
                     self.assertEqual(
                         "load restore PHONE 4242 simulator-load-destination.txt" in result.simctl, owned)
-                    self.assertIn("load settle simulator-load-destination.txt", result.simctl)
+                    policy = " --cold-ui" if mode == "ui" and owned else ""
+                    self.assertIn(f"load settle simulator-load-destination.txt{policy}", result.simctl)
 
     # A watcher left running after its simulator stops, or started after
     # the simulator, which leaves its first minutes out of the record,
@@ -2383,11 +2402,10 @@ class SimulatorLoadTests(unittest.TestCase):
 
 
 class SettleTests(unittest.TestCase):
-    """Before the UI tests start, scripts/simulator-load.py waits until
-    the Mac's load has stayed under 50 for each of its processors, for at
-    most twenty minutes, and says what it did in the log and in the
-    simulator's record
-    (docs/log/2026-11-19-ui-tests-wait-for-a-settled-mac.md)."""
+    """Before tests, wait for sustained low load for at most twenty
+    minutes. The first UI launch on a simulator CI booted needs a
+    quieter or longer stretch. Check the log and simulator record too
+    (docs/DECISIONS.md, "Tests")."""
 
     def setUp(self):
         self.module = simulator_load()
@@ -2445,6 +2463,53 @@ class SettleTests(unittest.TestCase):
         self.assertIn("under 700 (50 for each of its 14 processors)", printed)
         status, printed, warnings = self.settle([150, 150, 150, 149])
         self.assertEqual((status, warnings, self.now), (0, "", 25.0))
+
+    # Three readings below 150 let the first launch in #147 run into
+    # another burst. A reading at 90 must break the quieter streak too.
+    def test_a_short_dip_before_a_cold_ui_launch_is_not_enough(self):
+        status, printed, warnings = self.settle(
+            [145.6, 135.1, 125.3, 109.5, 166.9, 344.3, 89, 89, 90, 89, 85, 81],
+            arguments=("--cold-ui",))
+        self.assertEqual((status, warnings, self.now), (0, "", 55.0))
+        target = "under 90 for 3 readings or under 150 for 25 readings"
+        self.assertIn(target, printed)
+        self.assertIn("The Mac settled after 55 s: load 81.", printed)
+        self.assertIn(target, self.record.read_text())
+
+    # A fixed delay would hold up a quiet machine. Requiring the lower
+    # load on every machine could hold up a steady one until the cap.
+    def test_a_cold_ui_launch_can_start_on_a_quiet_or_a_steady_mac(self):
+        for loads, processors, seconds in [
+            ([119.9], 4, 10),
+            ([149.9], 3, 120),
+            ([125] * 24 + [150, 110], 3, 245),
+        ]:
+            with self.subTest(processors=processors, seconds=seconds):
+                status, _, warnings = self.settle(loads, processors, ("--cold-ui",))
+                self.assertEqual((status, warnings, self.now), (0, "", seconds))
+
+    # The second burst on a hosted iPhone started after more than 90 s
+    # below 150. A shorter steady interval would let it meet the launch.
+    def test_a_late_surge_interrupts_the_steady_interval(self):
+        status, _, warnings = self.settle([130] * 20 + [183, 88], arguments=("--cold-ui",))
+        self.assertEqual((status, warnings, self.now), (0, "", 115.0))
+
+    # The launch check cannot extend the wait or suppress the tests
+    # when the machine stays busy.
+    def test_the_cold_ui_check_still_runs_the_tests_at_twenty_minutes(self):
+        status, _, warnings = self.settle([200], arguments=("--cold-ui",))
+        self.assertEqual((status, self.now), (0, 20 * 60.0))
+        self.assertIn("had not settled after 20 min", warnings)
+        self.assertIn("the tests run anyway", warnings)
+
+    # A whole five-second sleep near the cutoff would overrun the cap
+    # whenever the previous reading took part of the interval.
+    def test_settling_never_sleeps_past_the_remaining_time(self):
+        for load, limit in [(200, 12), (50, 7)]:
+            with self.subTest(load=load, limit=limit):
+                status, _, warnings = self.settle([load], arguments=("--cold-ui", "--limit", str(limit)))
+                self.assertEqual((status, self.now), (0, limit))
+                self.assertIn(f"had not settled after {limit} s", warnings)
 
     # Waiting without end, stopping the run, staying silent while it
     # waits (a log with no line for twenty minutes reads as a hung job),

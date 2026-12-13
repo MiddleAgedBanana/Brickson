@@ -980,14 +980,16 @@ release in docs/ROADMAP.md when no thread has it yet.
   remedy. How to read the agent's log is in
   [`log/2026-11-21-github-agent-log.md`](log/2026-11-21-github-agent-log.md).
   *(the next thread on CI, after about twenty runs on `main`)*
-- Whether the wait before the UI tests ends the waits that ran out on a
-  busy Mac is measured on one CI run so far: six UI jobs, all passed,
-  no step stalled, at a cost of about eight minutes a job. After about
-  twenty runs
-  with it on `main`, count again with the script in
-  [`log/2026-11-19-ui-tests-wait-for-a-settled-mac.md`](log/2026-11-19-ui-tests-wait-for-a-settled-mac.md):
-  a wait that ran out in a test started on a settled Mac has another
-  cause and needs its own look. *(the next thread on CI)*
+- The first wait for a quieter Mac cost about eight minutes per UI
+  job. All six passed with no stalled step in that first run. Across
+  [21 runs on `main`](log/2026-12-12-repository-cleanup.md) a brief
+  dip in load still let a first launch meet a second surge. CI now
+  waits for a quieter or longer stretch on simulators it boots for UI
+  tests. After about twenty runs with that change, compare first launch
+  times, stalls and job lengths with the earlier runs. Use the script in
+  [the original comparison](log/2026-11-19-ui-tests-wait-for-a-settled-mac.md)
+  for individual steps. Investigate a timeout on a quiet Mac separately.
+  *(the next thread on CI)*
 - `CornerShapesTests.aConcentricShapeTakesItsContainersCurveLessTheRoom()`
   failed twice in a row on 2026-11-19, on pull request #127, which
   changes documents only: it measured a 26-point corner where the rule
@@ -1770,6 +1772,11 @@ settings, date) and summarise it here.
   reached five passes with new processes still arriving, this check
   now allows ten and reports how many are left if it fails
   (docs/DECISIONS.md, "Tests", 2026-12-12).
+  On a simulator CI booted for UI tests, a short dip in load still
+  left the first launch competing with startup work. Those jobs now
+  wait for three readings below 30 per processor or 25 below 50.
+  The [launch comparison](log/2026-12-12-repository-cleanup.md)
+  records the cost estimate. The twenty-minute cap is unchanged.
   The watcher starts before the simulator, so its record covers the
   first minutes, and each line says how much of a processor GitHub's
   agent got (docs/DECISIONS.md, "Tests", 2026-11-22;
