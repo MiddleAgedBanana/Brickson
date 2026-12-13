@@ -30,7 +30,7 @@ final class DraftStore {
     private(set) var refusals = 0
     /// Why the latest refused edit did not go in, `.reachedLimit` or
     /// `.characterNotAdded`, which Home tells VoiceOver on each refusal
-    /// even while a failed save holds the status line.
+    /// even while a failed save or restore holds the status line.
     private(set) var latestRefusal = DraftIssue.reachedLimit
     @ObservationIgnored private let save: (String) throws -> Void
     @ObservationIgnored private let logger = Logger(subsystem: AppLog.subsystem, category: "typing")
@@ -74,8 +74,8 @@ final class DraftStore {
     /// `textToSpeak` to the speech engine; this type never speaks. An edit
     /// refused at the length limit sets `.reachedLimit`, and one refused
     /// for a character of too many parts `.characterNotAdded`, until the
-    /// next change is saved, unless a failed save, which matters more, is
-    /// being shown.
+    /// next change is saved, unless a failed save or restore, which
+    /// matters more, is being shown.
     @discardableResult
     func perform(_ edit: MessageComposer.Edit) -> MessageComposer.Outcome {
         let outcome = composer.apply(edit)
@@ -84,7 +84,10 @@ final class DraftStore {
         }
         if outcome.reachedLimit || outcome.refusedCharacter {
             let refusal = outcome.reachedLimit ? DraftIssue.reachedLimit : .characterNotAdded
-            if issue != .notSaved {
+            // A failed save or restore keeps the line: the refusal saved
+            // nothing, so that failure is still true, and the refusal is
+            // still told (`refusals`).
+            if issue != .notSaved, issue != .notRestored {
                 issue = refusal
             }
             latestRefusal = refusal

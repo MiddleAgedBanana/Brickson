@@ -368,6 +368,27 @@ struct DraftStoreTests {
         #expect(draft.refusals == 1)
     }
 
+    /// Fails if a refused edit, which saves nothing, takes the place of the
+    /// notice that the earlier message could not be restored, or goes
+    /// untold; or if the next saved change keeps that notice.
+    @Test func aFailedRestoreOutranksARefusal() {
+        let storage = FakeStorage()
+        let draft = DraftStore(load: { throw LoadFailed() }, save: storage.save)
+        let joined = Array(repeating: "\u{1F44D}", count: 100).joined(separator: "\u{200D}")
+
+        draft.perform(.propose(joined))
+        #expect(draft.issue == .notRestored)
+        #expect(draft.latestRefusal == .characterNotAdded)
+        draft.perform(.propose(String(repeating: "a", count: MessageComposer.maximumLength + 1)))
+        #expect(draft.issue == .notRestored)
+        #expect(draft.latestRefusal == .reachedLimit)
+        #expect(draft.refusals == 2)
+        #expect(storage.saved.isEmpty)
+
+        draft.perform(.propose("New"))
+        #expect(draft.issue == nil)
+    }
+
     /// Fails if a refusal straight after another is not counted, so Home
     /// would tell VoiceOver only of the first: `issue` does not change
     /// between them.
@@ -408,7 +429,8 @@ struct DraftStoreTests {
         draft.perform(.propose("Hi "))
         let joined = Array(repeating: "\u{1F44D}", count: 100).joined(separator: "\u{200D}")
 
-        let refused = draft.perform(.insert(joined))
+        // Typed or pasted into the field, which then shows the draft again.
+        let refused = draft.perform(.propose("Hi " + joined))
 
         #expect(refused.refusedCharacter && refused.fieldNeedsUpdate && !refused.reachedLimit)
         #expect(draft.text == "Hi ")

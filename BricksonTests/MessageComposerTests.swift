@@ -525,6 +525,27 @@ struct MessageComposerTests {
         #expect(message.text == "Hi there")
     }
 
+    /// Fails if an edit can grow one older oversized character while
+    /// shrinking another by as much, merge two into one larger, or add one,
+    /// even with the total of their parts unchanged or smaller; or if
+    /// shrinking one, or moving words around them, is refused.
+    @Test func eachOlderOversizedCharacterIsComparedOnItsOwn() {
+        func accented(_ marks: Int) -> String { "e" + String(repeating: "\u{301}", count: marks) }
+        let before = "A " + accented(40) + " B " + accented(40)
+        var message = composer(before)
+        #expect(message.apply(.propose("A " + accented(50) + " B " + accented(30))).refusedCharacter)
+        // Deleting " B e" joins the second character's marks onto the first.
+        #expect(message.apply(.propose("A " + accented(80))).refusedCharacter)
+        #expect(message.apply(.propose(before + accented(33))).refusedCharacter)
+        #expect(message.text == before)
+        #expect(!message.apply(.propose("A " + accented(39) + " B " + accented(40))).refusedCharacter)
+        #expect(!message.apply(.propose(accented(40) + " B " + accented(39) + " A")).refusedCharacter)
+        #expect(message.text == accented(40) + " B " + accented(39) + " A")
+        // The second largest may not grow either.
+        var smaller = composer("A " + accented(40) + " B " + accented(34))
+        #expect(smaller.apply(.propose("A " + accented(40) + " B " + accented(37))).refusedCharacter)
+    }
+
     /// Fails if a category name, which `LengthLimit.trimmedName` bounds at
     /// 256 scalars in all, is held to the one-character limit.
     @Test func namesAreBoundedByTheirOwnScalarLimit() {

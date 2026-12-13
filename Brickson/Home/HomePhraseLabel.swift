@@ -7,24 +7,40 @@
 nonisolated enum HomePhraseLabel {
     static func visibleText(_ text: String) -> String {
         let byteLimit = MessageComposer.maximumUTF8Bytes
+        // Whether the field is over the byte limit, found by stepping at
+        // most that far, never by counting a field of several megabytes.
+        let overBytes = isOverByteLimit(text)
         // Include one complete scalar beyond the byte limit so an unfinished
         // character crossing it can be discarded, even for a very long run
         // of combining marks. Never segment the entire oversized field.
-        let sample = text.utf8.count > byteLimit
+        let sample = overBytes
             ? String(decoding: text.utf8.prefix(byteLimit + 4), as: UTF8.self)
             : text
-        var prefix = sample.prefix(MessageComposer.maximumLength)
-        // A character with more parts than anyone can type now ends the
-        // preview: laying out one of 65,535 bytes had not finished after
-        // 75 seconds (docs/DECISIONS.md, "Large libraries stay
-        // responsive"). Speech keeps every word.
-        if let oversized = prefix.firstIndex(where: MessageComposer.isOversized) {
-            prefix = prefix[..<oversized]
+        // One pass, at most `maximumLength` characters: stop before the
+        // character that would pass the byte limit, and before a character
+        // with more parts than anyone can type now. Laying out one of
+        // 65,535 bytes had not finished after 75 seconds (docs/DECISIONS.md,
+        // "Large libraries stay responsive"). Speech keeps every word.
+        var end = sample.endIndex
+        var characters = 0
+        var bytes = 0
+        for index in sample.indices {
+            let character = sample[index]
+            bytes += character.utf8.count
+            if characters == MessageComposer.maximumLength || MessageComposer.isOversized(character) || bytes > byteLimit {
+                end = index
+                break
+            }
+            characters += 1
         }
-        while prefix.utf8.count > byteLimit {
-            prefix = prefix.dropLast()
-        }
-        return prefix.utf8.count == text.utf8.count ? text : String(prefix) + "…"
+        return overBytes || end != sample.endIndex ? String(sample[..<end]) + "…" : text
+    }
+
+    /// Whether `text` holds more than `MessageComposer.maximumUTF8Bytes`,
+    /// found without counting past it: a bridged string can count its
+    /// UTF-8 only by walking all of it.
+    static func isOverByteLimit(_ text: String) -> Bool {
+        !text.utf8.dropFirst(MessageComposer.maximumUTF8Bytes).isEmpty
     }
 
     /// Long, unbroken runs of flags or joined characters take much longer
@@ -68,11 +84,25 @@ nonisolated enum HomePhraseLabel {
     }
 
     /// Preserve distinguishable endings for assistive technologies within
-    /// the byte limit. A legacy field of several megabytes, or one holding
-    /// an oversized character, stays out of the accessibility tree as well
-    /// as the visual layout: Voice Control's names and Hover Text draw it.
+    /// the byte limit. A legacy field of several megabytes stays out of the
+    /// accessibility tree as well as the visual layout: Voice Control's
+    /// names and Hover Text draw it. Below that, every word stays, and only
+    /// a character with more parts than anyone can type now gives way to
+    /// "…" (one for each run of them), because drawing it froze Home.
     static func accessibleText(_ text: String, visible: String) -> String {
-        text.utf8.count <= MessageComposer.maximumUTF8Bytes && !MessageComposer.hasOversizedCharacter(text)
-            ? text : visible
+        guard !isOverByteLimit(text) else { return visible }
+        guard MessageComposer.hasOversizedCharacter(text) else { return text }
+        var result = ""
+        var afterOversized = false
+        for character in text {
+            if MessageComposer.isOversized(character) {
+                if !afterOversized { result.append("…") }
+                afterOversized = true
+            } else {
+                result.append(character)
+                afterOversized = false
+            }
+        }
+        return result
     }
 }

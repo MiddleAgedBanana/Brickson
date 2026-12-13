@@ -1,6 +1,11 @@
 # Decision index archive
 
-Lines moved out of docs/DECISIONS-INDEX.md to keep it short enough to read before every decision (docs/DECISIONS.md, "When the index reaches its limit"): superseded lines first, then those of the earliest decisions. Each still names its decision; the full entry in docs/DECISIONS.md wins.
+Lines moved out of docs/DECISIONS-INDEX.md to keep it short enough to read before every decision (docs/DECISIONS.md, "When the index reaches its limit"). Superseded lines are moved first and come first here, then those of the earliest decisions. Each still names its decision; the full entry in docs/DECISIONS.md wins.
+
+## Home layout
+- "Home version 0 is a stand-in": History; see "The layout engine".
+- "Home's stand-in layout": History; see "The layout engine".
+- "Where the grid still scrolls": History; see "The layout engine".
 
 ## Build and platform
 - "Generated Xcode project": Chose XcodeGen from project.yml over a committed project, for reviewable settings and no merge conflicts.
@@ -12,8 +17,3 @@ Lines moved out of docs/DECISIONS-INDEX.md to keep it short enough to read befor
 
 ## Devices and windows
 - "Orientations": iPhone portrait only for now; iPad all four, as multitasking needs.
-
-## Home layout
-- "Home version 0 is a stand-in": History; see "The layout engine".
-- "Home's stand-in layout": History; see "The layout engine".
-- "Where the grid still scrolls": History; see "The layout engine".

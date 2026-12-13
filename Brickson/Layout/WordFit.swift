@@ -137,4 +137,43 @@ nonisolated enum WordFit {
     static func words(in text: String) -> [Substring] {
         text.split(whereSeparator: \.isWhitespace)
     }
+
+    /// The most characters of one word a label measures and draws.
+    ///
+    /// Measuring an unbroken run of flags or joined emoji takes time that
+    /// grows faster than its length (a 512-flag run took about 130 ms at
+    /// AX5 on the Mac simulator, `HomePhraseLabel.passages`), and a tile
+    /// measures each line at every text size it tries, so a 2,000-flag
+    /// word would hold Home for seconds. A word this long is wider than a
+    /// tile at any size Home allows unless every letter is among the
+    /// narrowest, and a word too wide for its tile is cut short with an
+    /// ellipsis either way (docs/DECISIONS.md, "Large libraries stay
+    /// responsive").
+    static let longestDrawnWord = 64
+
+    /// `text` with each word longer than `longestDrawnWord` characters cut
+    /// to its first `longestDrawnWord` and an ellipsis, so a label measures
+    /// and draws at most that much of one word; every space, and every
+    /// shorter word, stays exactly as it was. Text with no such word comes
+    /// back unchanged. The label's accessibility label keeps the words in
+    /// full.
+    static func drawable(_ text: String) -> String {
+        guard words(in: text).contains(where: { $0.count > longestDrawnWord }) else { return text }
+        var result = ""
+        var run = 0
+        for character in text {
+            if character.isWhitespace {
+                run = 0
+                result.append(character)
+            } else {
+                run += 1
+                if run <= longestDrawnWord {
+                    result.append(character)
+                } else if run == longestDrawnWord + 1 {
+                    result.append("…")
+                }
+            }
+        }
+        return result
+    }
 }

@@ -1680,8 +1680,10 @@ One JSON file, read and written by `BackupCodec`:
   responsive"), so no single character is too large to lay out.
   For older text beyond these limits, the tile and spoken-message preview
   end at the last whole character that fits, followed by an ellipsis.
-  Accessibility labels retain the whole text through 64 KiB and use the
-  preview above that. Speaking and Again use the complete stored words.
+  Accessibility labels retain the whole text through 64 KiB, except that
+  each run of characters over 32 scalars becomes one "…" (drawing one
+  froze Home), and use the preview above 64 KiB. Speaking and Again use
+  the complete stored words.
 - A file over 8 MiB, a file that is not JSON, JSON that is not a backup, a
   backup from a newer version, and a damaged backup are each refused with
   their own sentence ending "Nothing was changed." A newer version is
@@ -2229,7 +2231,13 @@ now bounded and the library's saves run off the main thread:
   or Replace that would leave a category with more than 500 phrases, and
   more than it had, is refused with its reason. A category that already
   has more (possible only from a build before this rule) keeps every
-  word, and may be edited or shrink without growing (invariant 7). The
+  word, and may be edited or shrink without growing (invariant 7). A
+  restore that would leave any category over 500 is refused, and its
+  reason says whose words to fix: the file's, when it made a category
+  larger, or the library's, when the category was already that full.
+  Each category is compared with the one of the same identity, and an
+  Emergency of a new identity with the library's Emergency, whose
+  phrases Replace keeps when the file's Emergency has none. The
   writer refuses such a category, so Export says why and what to do, as
   it does for an overlong phrase, and a file holding one opens in
   recovery, which adds its parts of at most 64 phrases while each fits
@@ -2258,7 +2266,17 @@ now bounded and the library's saves run off the main thread:
   eager one would. A tile's label stops setting lines once they cannot
   fit and draws only the lines that can show, so a 2,000-character
   phrase costs about what a short one does, and it chooses exactly the
-  size the full measure chose (`FittedLabelBoundTests`).
+  size the full measure chose (`FittedLabelBoundTests`). A word longer
+  than 64 characters is measured and drawn as its first 64 and an
+  ellipsis (`WordFit.drawable`): an unbroken run of flags or joined emoji
+  takes time to set that grows faster than its length, and a tile sets
+  each line at every size it tries, so a 2,000-flag word would hold Home
+  for seconds. Such a word is wider than a tile at every size Home
+  allows unless all its letters are among the narrowest, so it was cut
+  with an ellipsis before too. The button still speaks the whole phrase,
+  and its accessibility label keeps every word. Chosen *over 128
+  characters*, which would double what a label sets in the worst case
+  for no word a tile could show whole.
 - **Settings shows a preview of each phrase.** A category's phrase rows
   and the Move question's rows show at most 120 characters, cut at a
   word, with an ellipsis; VoiceOver, Voice Control and the UI tests still
@@ -2274,7 +2292,11 @@ now bounded and the library's saves run off the main thread:
   a fresh context each time that is dropped on a failure (docs/LESSONS.md,
   "Never roll back a cascade delete"). Screens wait for its answer
   without holding the main thread: a Delete or Save cannot run twice
-  while it saves, words typed during a save stay in the field, and
+  while it saves, words typed in an editor during its save stay in the
+  field (a new category's name field takes no words until its save
+  answers, since that save ends by closing the editor), every editor,
+  Move and Change Picture holds Settings' idle reset until its save
+  answers, and
   Restore's and recovery's choices stay dim with "Saving…" until the
   save ends. The queue numbers its steps as they run and the Library
   keeps only a later step's answer, so a slow read never replaces a
@@ -2295,8 +2317,13 @@ now bounded and the library's saves run off the main thread:
   could not lay out in a minute, is one character. Typing refuses the
   change and says "Character not added" on Home's status line, announced
   like "Message full"; the editor, Export, Add, Replace and recovery
-  refuse it through `MessageComposer.fits`. An older phrase holding one
-  shows the words before it with an ellipsis and speaks whole.
+  refuse it through `MessageComposer.fits`. A draft or phrase saved
+  before the limit keeps such a character and may shrink it, but no edit
+  adds one or makes one larger, each compared with the one in its place,
+  largest first, not by their total. An older phrase holding one
+  shows the words before it with an ellipsis and speaks whole; its
+  accessibility label keeps every word, with "…" in place of each run of
+  such characters (`HomePhraseLabel.accessibleText`).
 - **Restore's result lines are fixed lists.** Each refusal Restore or
   recovery can show has one result sentence with none of the file's
   words in it (`RestoreChoices.Refusal.resultLine`), so the space
@@ -2306,9 +2333,11 @@ now bounded and the library's saves run off the main thread:
   too wide.
 - **Evidence.** `testTheLargestBackupLeavesHomeResponsive` adds the
   largest one-step backup (every category full, every added phrase
-  2,000 characters, `--restore-largest-backup`) and then needs Home to
-  show a full category, speak from it and switch to Emergency within an
-  ordinary library's waits. The log lists the Mac timings still to take.
+  2,000 characters, and the first three added to each category the
+  slowest a tile lays out: one word of flags, one run of joined family
+  emoji, and words of 65 such emoji, `--restore-largest-backup`) and
+  then needs Home to show a full category, speak from it and switch to
+  Emergency within an ordinary library's waits. The log lists the Mac timings still to take.
 - **Not changed.** Everyday edits can still grow a library past the
   8 MiB a backup may hold; Export says so, as before. Home's query still
   reads every phrase on the main thread after a save, a fetch of the
@@ -3937,7 +3966,9 @@ How the message being typed behaves (`MessageComposer`, `DraftStore`):
   first push let the words vanish without a reason). Every refusal is
   announced, a second in a row included (`DraftStore.refusals`;
   CodeRabbit's review), since each is a keystroke that did nothing. A
-  failed save's notice, which matters more, is never replaced by it.
+  failed save's or restore's notice ("Message not saved", "Message not
+  restored"), which matters more, is never replaced by it; it stays
+  until a change is saved.
 - **Kept across launches.** The message is saved after every change to a
   small file, Application Support/Typing/draft.txt, written in one step
   so a crash leaves the old or the new message and never part of either.

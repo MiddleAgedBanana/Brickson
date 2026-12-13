@@ -52,7 +52,8 @@ private struct LibraryPhraseEditorContent: View {
     @State private var result: String?
     @State private var hasLoaded = false
     /// Save is being saved: a repeat on it, or Return, does nothing until
-    /// it answers. Unsaved words already hold Settings' idle reset.
+    /// it answers, and Settings waits to reset, even if the words typed
+    /// meanwhile are the ones it first showed.
     @State private var isSaving = false
     @FocusState private var isFocused: Bool
 
@@ -75,7 +76,7 @@ private struct LibraryPhraseEditorContent: View {
         }
         .settingsRowStyle(fill: Palette.phraseFill)
         .disabled(!canSave)
-        .holdsSettingsIdleReset(canSave)
+        .holdsSettingsIdleReset(canSave || isSaving)
         .accessibilityIdentifier("librarySave")
 
         LibraryResultLine(text: result, alternatives: resultLines, identifier: "libraryEditorResult")
@@ -238,12 +239,14 @@ private struct LibraryNameEditorContent: View {
     @State private var text = ""
     @State private var result: String?
     @State private var hasLoaded = false
-    /// As on the phrase editor.
+    /// As on the phrase editor. A new category's field takes no words
+    /// while it saves, since the screen then opens the category saved.
     @State private var isSaving = false
     @FocusState private var isFocused: Bool
 
     var body: some View {
         LibraryTextField(label: "Category Name", lines: 2, text: $text, isFocused: $isFocused)
+            .disabled(isSaving && categoryID == nil)
             .accessibilityIdentifier("libraryNameField")
             .onAppear(perform: load)
             .task {
@@ -260,7 +263,7 @@ private struct LibraryNameEditorContent: View {
         }
         .settingsRowStyle(fill: Palette.phraseFill)
         .disabled(!canSave)
-        .holdsSettingsIdleReset(canSave)
+        .holdsSettingsIdleReset(canSave || isSaving)
         .accessibilityIdentifier("librarySave")
 
         LibraryResultLine(text: result, alternatives: resultLines, identifier: "libraryEditorResult")

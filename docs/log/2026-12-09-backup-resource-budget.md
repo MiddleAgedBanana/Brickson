@@ -61,11 +61,23 @@ longer name words from the file, so their reserved space is a fixed list.
   comments; `5ee45c3` tests a save the queue refuses.
 - `619ec6e` gives each of the Move question's places the whole phrase
   for VoiceOver and Voice Control.
-- The commit that adds this line reads the library only away from the
-  main thread (Phrases and Categories opens the Library once the read
-  has answered), numbers the queue's steps so the Library keeps only a
-  later step's answer, and fixes the Family Setup row, which still
-  called the read the old way and stopped `eafc9c9` from building.
+- `0fd2e35` reads the library only away from the main thread (Phrases
+  and Categories opens the Library once the read has answered), numbers
+  the queue's steps so the Library keeps only a later step's answer, and
+  fixes the Family Setup row, which still called the read the old way
+  and stopped `eafc9c9` from building.
+- The commit that adds this line answers the rest of that review: words
+  over 64 characters drawn cut, every word kept in an older phrase's
+  accessibility label, a preview's byte check that never walks the
+  whole text, idle holds for every library save, a new category's name
+  field closed while it saves, a failed restore's notice kept over a
+  refusal, each older oversized character compared on its own, an
+  Emergency of a new identity compared with the library's, the largest
+  sample's slowest tiles, and tests for the gaps the review named. It
+  also fixes a test `eafc9c9` added, which inserted an oversized
+  character and expected the field to be told to update, though a
+  refused insert changes nothing in the field; it now replaces the
+  draft, as pasting does.
 
 ## Verified
 
@@ -176,7 +188,17 @@ category again, `LibraryMovePlaceTests` failed when a place's
 accessibility label used the preview, and `LibraryModelTests` failed
 when the model kept every answer, cleared the lines for an earlier
 step's answer, read again while a read was under way, or read whenever
-asked.
+asked. For the last push: `HomePhraseLabelTests` failed when a run of
+oversized characters became one ellipsis per character, either byte
+check cut a text of exactly 64 KiB, or the accessibility label fell
+back to the preview; `WordFitTests` failed when a word was cut at 63
+characters, a word of 65 was left whole, a space was dropped, or every
+extra character added an ellipsis; `DraftStoreTests` failed when a
+refusal replaced "Message not restored"; `MessageComposerTests` failed
+when older oversized characters were compared by their total or by the
+largest alone, or a new one was let in beside them; and `CategoryLimitTests` and `LibraryEditTests`
+failed when Emergency was matched by identity alone or the limit was
+off by one.
 
 The measurements this answers, moved here word for word from
 docs/HANDOFF.md's Known gaps, where this change ends both entries:
@@ -230,19 +252,26 @@ the library size proposal.
 
 What makes each new test fail:
 
-- `CategoryLimitTests`: an edit, move, Add, Replace or recovery part
-  that fills a category past 500; a category already past 500 losing a
-  phrase it did not choose to delete; the writer accepting more than 500;
+- `CategoryLimitTests` and `LibraryEditTests`: an edit, move, Add,
+  Replace or recovery part that fills a category past 500, or one that
+  reaches exactly 500 refused; a category already past 500 losing a
+  phrase it did not choose to delete; a Replace that keeps the library's
+  overfull Emergency blamed on the file; Add or Replace taking a file
+  with an overfull category whole; the writer accepting more than 500;
   recovery adding part of a part.
 - `PhrasePreviewTests`: a preview of a phrase of 120 characters or fewer
   that differs from it, a cut inside a word or a character, or an
   oversized character in a preview.
 - `FittedLabelBoundTests` and the new `WordFitTests`: a tile choosing a
-  different size or line than the full measure of every line would, or
-  drawing lines that cannot show.
+  different size or line than the full measure of every line would,
+  drawing lines that cannot show, drawing a word of more than 64
+  characters whole, or changing a label with no such word.
 - `MessageComposerTests`, `DraftStoreTests` and `HomePhraseLabelTests`:
   a character of more than 32 scalars typed, saved or drawn, a refusal
-  that says nothing, or an older draft holding one that cannot shrink.
+  that says nothing or replaces "Message not restored", an older draft
+  holding one that cannot shrink, an edit that makes any older one
+  larger (the second largest included), an accessibility label that
+  drops the words around one, or a preview past 64 KiB.
 - `RestoreResultLineTests`: a refusal with no result line, or one whose
   result line names a word from the file.
 - `LibraryMovePlaceTests`: two phrases that start alike giving the Move
@@ -257,7 +286,8 @@ What makes each new test fail:
   rather than the stored one, or Export's check not following a change.
 - `LaunchOptionsTests.theLargestSampleFillsEveryCategoryInOneStep`: the
   largest sample no longer filling every category to 500 with phrases
-  of 2,000 characters in one step.
+  of 2,000 characters in one step, or not starting each category's added
+  phrases with its three slowest tiles.
 - `LibraryTests.testTheLargestBackupLeavesHomeResponsive` (UI): Home,
   after adding that sample, failing to show a full category, speak from
   it or switch to Emergency within an ordinary library's waits.
@@ -266,9 +296,11 @@ Mac timings still to take, with the largest sample and with one category
 of about 600 phrases from a build before the limit, each the median of
 five after a warm-up on an iPhone and an iPad simulator, at the default
 and the largest text sizes: Home's first layout of a full category and
-of Emergency, a full category's screen in Settings, the Move question,
-Add and Replace from the question to the result line, an edit's save,
-and the worst joined-emoji tile.
+of Emergency (each starts with the sample's three slowest tiles), a
+full category's screen in Settings, the Move question, Add and Replace
+from the question to the result line, an edit's save, the worst
+joined-emoji tile, and a tile holding one word of 2,000 flags. Anything
+over 250 ms is fixed before the merge.
 
 ### Earlier verification
 

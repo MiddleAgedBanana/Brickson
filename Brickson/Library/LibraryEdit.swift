@@ -323,13 +323,18 @@ nonisolated extension LibraryEdit {
 nonisolated extension LibraryEdit {
     /// Whether `after` has a category with more than
     /// `LibraryRules.mostPhrasesInACategory` phrases and more than the
-    /// category with its identity had in `library` (none, if it is new).
+    /// category with its identity had in `library`, or for an Emergency of
+    /// a new identity, more than `library`'s Emergency had: Replace keeps
+    /// the library's Emergency phrases under the file's Emergency when the
+    /// file's has no words. A new everyday category had none.
     static func growsACategoryPastTheLimit(from library: LibrarySnapshot, to after: LibrarySnapshot) -> Bool {
         let most = LibraryRules.mostPhrasesInACategory
         guard after.categories.contains(where: { $0.phrases.count > most }) else { return false }
         let before = Dictionary(library.categories.map { ($0.id, $0.phrases.count) }, uniquingKeysWith: max)
+        let emergency = library.categories.first(where: \.isEmergency)?.phrases.count ?? 0
         return after.categories.contains { category in
-            category.phrases.count > most && category.phrases.count > before[category.id, default: 0]
+            let had = before[category.id] ?? (category.isEmergency ? emergency : 0)
+            return category.phrases.count > most && category.phrases.count > had
         }
     }
 

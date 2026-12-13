@@ -78,7 +78,10 @@ struct CategoryLimitTests {
     }
 
     /// Fails if a restore into a library that already has an overfull
-    /// category is not refused with words that say which category to fix.
+    /// category is refused as the file's fault (`categoryFull`) rather than
+    /// with `existingCategoryFullForRestore`, whose fixed words say the
+    /// category is already in the library and to move or delete some of
+    /// its phrases first.
     @Test func aRestoreIntoAnOverfullLibrarySaysWhatToFix() throws {
         let over = Self.library(basicsHolding: Self.most + 1)
         let note = LibrarySnapshot(categories: [
@@ -88,6 +91,22 @@ struct CategoryLimitTests {
         ])
         #expect(throws: LibraryEditRejection.existingCategoryFullForRestore) {
             try LibraryEdit.merge(note).plan(in: over)
+        }
+    }
+
+    /// Fails if a Replace that keeps the library's overfull Emergency,
+    /// under the file's own Emergency of another identity because the
+    /// file's has no words, is refused as the file's fault: the file adds
+    /// nothing to it, so the family is told to fix the library.
+    @Test func anOverfullEmergencyKeptByReplaceIsTheLibrarysToFix() throws {
+        var over = F.libraryOfFour
+        let index = over.categories.firstIndex(where: \.isEmergency)!
+        over.categories[index].phrases = (0..<Self.most + 1).map { .init(id: F.id(20_000 + $0), text: "Help \($0).") }
+        var file = F.libraryOfFour
+        file.categories[index] = .init(id: F.id(900), name: "Emergency", symbolName: over.categories[index].symbolName,
+                                       isEmergency: true, phrases: [])
+        #expect(throws: LibraryEditRejection.existingCategoryFullForRestore) {
+            try LibraryEdit.replace(file).plan(in: over)
         }
     }
 
@@ -112,6 +131,15 @@ struct CategoryLimitTests {
         guard case .recovery(let backup) = opened else {
             Issue.record("Expected an overfull category to open in recovery")
             return
+        }
+        // Even offered whole, neither Add nor Replace would take it.
+        let whole = await RestoreChoices.prepare(backup: source, library: F.library, starter: nil, restBoard: nil)
+        for choice in [RestoreChoices.Choice.add, .replace] {
+            guard case .failure(let refusal) = await whole.plan(for: choice) else {
+                Issue.record("Expected \(choice) to be refused for an overfull category")
+                continue
+            }
+            #expect(refusal == .rejected(.categoryFull))
         }
         // `library` has room for one more everyday category on Home.
         let recovery = await RecoveryRestore.prepare(id: F.id(996), backup: backup, baseline: F.library)

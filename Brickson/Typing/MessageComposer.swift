@@ -116,21 +116,33 @@ nonisolated struct MessageComposer: Equatable, Sendable {
 
     /// Whether any character of `text` is oversized (`isOversized`).
     static func hasOversizedCharacter(_ text: String) -> Bool {
-        oversizedScalars(in: text) > 0
+        // No character can be oversized in text this short.
+        text.utf8.count > maximumScalarsPerCharacter && text.contains(where: isOversized)
     }
 
-    /// The Unicode scalars held by oversized characters of `text`, so an
-    /// edit is refused only when it adds to them: an older draft or phrase
-    /// that already has one keeps it, and can be typed around or shortened.
-    fileprivate static func oversizedScalars(in text: String) -> Int {
-        // No character can be oversized in text this short.
-        guard text.utf8.count > maximumScalarsPerCharacter else { return 0 }
-        var total = 0
+    /// The scalar counts of `text`'s oversized characters, largest first,
+    /// so an edit is refused only when it makes them worse: an older draft
+    /// or phrase that already has one keeps it, and can be typed around or
+    /// shortened.
+    fileprivate static func oversizedSizes(in text: String) -> [Int] {
+        guard text.utf8.count > maximumScalarsPerCharacter else { return [] }
+        var sizes: [Int] = []
         for character in text {
             let count = character.unicodeScalars.count
-            if count > maximumScalarsPerCharacter { total += count }
+            if count > maximumScalarsPerCharacter { sizes.append(count) }
         }
-        return total
+        return sizes.sorted(by: >)
+    }
+
+    /// Whether `after` adds an oversized character to `before` or makes
+    /// one larger: largest first, each must be no larger than the one in
+    /// the same place before. Comparing one by one, not their total,
+    /// refuses an edit that grows one while shrinking another.
+    fileprivate static func growsAnOversizedCharacter(from before: String, to after: String) -> Bool {
+        let grown = oversizedSizes(in: after)
+        guard !grown.isEmpty else { return false }
+        let kept = oversizedSizes(in: before)
+        return grown.count > kept.count || zip(grown, kept).contains { $0 > $1 }
     }
 
     enum LengthLimit: Equatable, Sendable {
@@ -325,12 +337,10 @@ nonisolated struct MessageComposer: Equatable, Sendable {
                 return outcome
             }
         }
-        if lengthLimit.limitsEachCharacter {
-            let oversized = Self.oversizedScalars(in: words)
-            if oversized > 0, oversized > Self.oversizedScalars(in: lengthLimit.words(in: text)) {
-                outcome.refusedCharacter = true
-                return outcome
-            }
+        if lengthLimit.limitsEachCharacter,
+           Self.growsAnOversizedCharacter(from: lengthLimit.words(in: text), to: words) {
+            outcome.refusedCharacter = true
+            return outcome
         }
         // Excess whitespace an editor would discard on Save should not
         // make the field lay out a paste larger than the draft byte limit.

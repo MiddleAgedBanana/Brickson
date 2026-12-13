@@ -154,7 +154,8 @@ library. Only files outside the writer's limits need part-by-part recovery.
 A category holds at most 500 phrases (one saved with more by an earlier
 build keeps every phrase and may only shrink), and a character at most
 32 Unicode scalars. Past 64 phrases, Home and a category's screen lay
-out only the rows they show; Settings shows a 120-character preview of
+out only the rows they show, and a label draws at most 64 characters of
+one word, with an ellipsis; Settings shows a 120-character preview of
 each phrase; the Library's reads and saves run on one queue away from
 the main thread, and the Library opens once its read has answered. Home
 still fetches every phrase on the main thread after a save
@@ -167,7 +168,8 @@ Home shows an ordinary scrollable message as one flowing paragraph up to
 2,000 whole characters and
 64 KiB of UTF-8, the same limits used for editing and restoring phrases.
 Only older values beyond either limit, or holding a character of more
-than 32 scalars, get an ellipsis on the tile and spoken-message preview. Speech and Again keep the full words. Restore availability and the activated
+than 32 scalars, get an ellipsis on the tile and spoken-message preview. Speech and Again keep the full words, and
+VoiceOver reads every word up to 64 KiB, with an ellipsis for each run of such characters. Restore availability and the activated
 choice or recovery part are planned on the concurrent pool; request identities
 discard stale results and the save still compares the stored before-snapshot.
 The question keeps only Add's and Replace's availability, not both full

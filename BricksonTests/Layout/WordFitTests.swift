@@ -195,6 +195,29 @@ struct WordFitTests {
         #expect(measured < 40 * Self.sizes.count)
     }
 
+    /// Fails if a label of ordinary words, or a word of exactly
+    /// `longestDrawnWord` characters, is drawn any differently.
+    @Test func ordinaryLabelsAreDrawnUnchanged() {
+        let longest = String(repeating: "👩‍👩‍👧‍👦", count: WordFit.longestDrawnWord)
+        for text in ["", "I don't know.", "  Thank\tyou.\n", "Pneumonoultramicroscopicsilicovolcanoconiosis", "Hi " + longest + " there"] {
+            #expect(WordFit.drawable(text) == text)
+        }
+    }
+
+    /// A phrase may hold one unbroken run of 2,000 flags, which would take
+    /// seconds to measure at every size a tile tries. Fails if such a word
+    /// is measured whole, if the cut splits a flag or loses the ellipsis,
+    /// or if a space or a shorter word around it changes.
+    @Test func aWordPastTheLimitIsCutToItsFirstCharacters() {
+        let most = WordFit.longestDrawnWord
+        let flags = String(repeating: "🇨🇦", count: MessageComposer.maximumLength - 20)
+        let text = "Hi\t" + flags + "  see " + String(repeating: "x", count: most + 1) + "\n"
+        let drawn = WordFit.drawable(text)
+        #expect(drawn == "Hi\t" + String(repeating: "🇨🇦", count: most) + "…  see " + String(repeating: "x", count: most) + "…\n")
+        #expect(WordFit.words(in: drawn).allSatisfy { $0.count <= most + 1 })
+        #expect(WordFit.drawable(String(repeating: "x", count: most + 1)) == String(repeating: "x", count: most) + "…")
+    }
+
     @Test func wordsSplitOnWhitespaceOnly() {
         #expect(WordFit.words(in: "I don't know.") == ["I", "don't", "know."])
         #expect(WordFit.words(in: "  Thank\tyou.\n") == ["Thank", "you."])

@@ -191,9 +191,13 @@ struct LaunchOptionsTests {
         for (category, before) in zip(backup.categories, starter.categories) {
             #expect(category.phrases.count == LibraryRules.mostPhrasesInACategory)
             #expect(Array(category.phrases.prefix(before.phrases.count)) == before.phrases)
-            #expect(category.phrases.dropFirst(before.phrases.count).allSatisfy {
-                $0.text.count == MessageComposer.maximumLength && MessageComposer.fits($0.text)
-            })
+            let added = category.phrases.dropFirst(before.phrases.count)
+            #expect(added.allSatisfy { $0.text.count == MessageComposer.maximumLength && MessageComposer.fits($0.text) })
+            // The slowest tiles come first, where Home shows them at once;
+            // fails if one is missing or has no word past the drawn limit.
+            let longestWords = added.map { WordFit.words(in: $0.text).map(\.count).max() ?? 0 }
+            #expect(longestWords.prefix(3).allSatisfy { $0 > WordFit.longestDrawnWord })
+            #expect(longestWords.dropFirst(3).allSatisfy { $0 <= WordFit.longestDrawnWord })
         }
         let choices = await RestoreChoices.prepare(backup: backup, library: starter, starter: starter, restBoard: nil)
         let plan = try await choices.plan(for: .add).get()

@@ -1055,14 +1055,14 @@ struct LibraryImportTests {
     /// counting a category's phrases after names are matched, or refuses
     /// a merge that ends at the limit.
     @Test func aMergeThatFillsACategoryPastTheLimitIsRefusedWhole() throws {
-        func incoming(_ each: Int) -> LibrarySnapshot {
-            LibrarySnapshot(categories: (0..<2).map { category in
+        func incoming(_ counts: [Int]) -> LibrarySnapshot {
+            LibrarySnapshot(categories: counts.enumerated().map { category, count in
                 .init(
                     id: F.id(30_000 + category),
                     name: "Basics",
                     symbolName: "star.fill",
                     isEmergency: false,
-                    phrases: (0..<each).map { phrase in
+                    phrases: (0..<count).map { phrase in
                         .init(
                             id: F.id(40_000 + category * 1_000 + phrase),
                             text: "Recovered \(category)-\(phrase)."
@@ -1072,15 +1072,20 @@ struct LibraryImportTests {
             })
         }
         let most = LibraryRules.mostPhrasesInACategory
-        let past = incoming(256)
+        let past = incoming([256, 256])
         #expect(try BackupCodec.decode(BackupCodec.encode(past)) == past)
         #expect(throws: LibraryEditRejection.categoryFull) {
             try LibraryEdit.merge(past).plan(in: library, makeID: SequentialIDs().make)
         }
-        let room = (most - F.basics.phrases.count) / 2
-        let plan = try LibraryEdit.merge(incoming(room)).plan(in: library, makeID: SequentialIDs().make)
-        #expect(plan.after.categories[0].phrases.count == F.basics.phrases.count + 2 * room)
+        // Exactly the room left, split between the two: Basics ends at the
+        // limit, and one phrase more is refused.
+        let room = most - F.basics.phrases.count
+        let plan = try LibraryEdit.merge(incoming([room / 2, room - room / 2])).plan(in: library, makeID: SequentialIDs().make)
+        #expect(plan.after.categories[0].phrases.count == most)
         #expect(try BackupCodec.decode(BackupCodec.encode(plan.after)) == plan.after)
+        #expect(throws: LibraryEditRejection.categoryFull) {
+            try LibraryEdit.merge(incoming([room / 2, room - room / 2 + 1])).plan(in: library, makeID: SequentialIDs().make)
+        }
     }
 
     /// Fails if Add can persist a result that no longer fits the original

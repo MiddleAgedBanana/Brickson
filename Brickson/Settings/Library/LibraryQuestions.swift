@@ -209,6 +209,9 @@ private struct LibraryMoveContent: View {
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
     @State private var result: String?
+    /// Moves being saved: Settings waits to reset until each has answered.
+    /// A second move is never refused, since each is planned in its turn.
+    @State private var saving = 0
 
     var body: some View {
         LibraryQuestion {
@@ -235,6 +238,7 @@ private struct LibraryMoveContent: View {
                 }
             }
         }
+        .holdsSettingsIdleReset(saving > 0)
     }
 
     private var results: [String] {
@@ -293,8 +297,11 @@ private struct LibraryMoveContent: View {
         }
         // Each move is planned against the library as stored when its turn
         // comes, so two in quick succession both land where chosen.
+        saving += 1
         Task {
-            switch await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
+            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            saving -= 1
+            switch outcome {
             case .saved(let plan):
                 result = plan.changes.isEmpty ? String(localized: "It's already there.") : String(localized: "Moved.")
             case .refused(let reason):
@@ -332,6 +339,8 @@ private struct LibraryPictureContent: View {
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
     @State private var result: String?
+    /// Pictures being saved, as on the Move question.
+    @State private var saving = 0
 
     var body: some View {
         let category = library.category(categoryID)
@@ -359,6 +368,7 @@ private struct LibraryPictureContent: View {
                 }
             }
         }
+        .holdsSettingsIdleReset(saving > 0)
     }
 
     private static func now(_ symbolName: String) -> String {
@@ -387,10 +397,13 @@ private struct LibraryPictureContent: View {
 
     private func choose(_ symbol: String) {
         activity?.recordActivity()
+        saving += 1
         Task {
-            switch await library.perform(
+            let outcome = await library.perform(
                 .changeCategorySymbol(categoryID, symbolName: symbol), in: modelContext.container, restBoard: setup.record.restBoardCategory
-            ) {
+            )
+            saving -= 1
+            switch outcome {
             case .saved:
                 result = String(localized: "Saved.")
             case .refused(let reason):

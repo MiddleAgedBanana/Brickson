@@ -39,14 +39,15 @@ struct HomePhraseLabelTests {
     /// A phrase stored before one character was limited to
     /// `MessageComposer.maximumScalarsPerCharacter` parts can still hold
     /// one of thousands. Fails if that character reaches the visible or
-    /// accessible label (laying it out froze Home), if words before it are
-    /// lost, or if the largest characters people type are cut.
+    /// accessible label (laying it out froze Home), if the accessible label
+    /// loses a word on either side of it, or if the largest characters
+    /// people type are cut.
     @Test func aCharacterOfThousandsOfPartsStaysOutOfTheLabel() {
         let joined = Array(repeating: "👍", count: 4_000).joined(separator: "\u{200D}")
-        for text in ["Call me " + joined + " later.", "Call me " + joined] {
+        for (text, accessible) in [("Call me " + joined + " later.", "Call me … later."), ("Call me " + joined, "Call me …")] {
             let visible = HomePhraseLabel.visibleText(text)
             #expect(visible == "Call me …")
-            #expect(HomePhraseLabel.accessibleText(text, visible: visible) == visible)
+            #expect(HomePhraseLabel.accessibleText(text, visible: visible) == accessible)
         }
         let longest = "e" + String(repeating: "\u{301}", count: MessageComposer.maximumScalarsPerCharacter - 1)
         let family = "\u{1F468}\u{1F3FB}\u{200D}\u{1F469}\u{1F3FB}\u{200D}\u{1F467}\u{1F3FB}\u{200D}\u{1F466}\u{1F3FB}"
@@ -54,6 +55,36 @@ struct HomePhraseLabelTests {
         let largest = "Hi " + family + " " + england + " " + longest + "."
         #expect(HomePhraseLabel.visibleText(largest) == largest)
         #expect(HomePhraseLabel.accessibleText(largest, visible: largest) == largest)
+    }
+
+    /// Fails if VoiceOver or Voice Control loses the words between two
+    /// oversized characters, if a run of them leaves more than one "…", or
+    /// if the label keeps any of their parts.
+    @Test func theAccessibleLabelKeepsEveryWordAroundOversizedCharacters() {
+        let oversized = "e" + String(repeating: "\u{301}", count: MessageComposer.maximumScalarsPerCharacter)
+        let text = "Pass " + oversized + " the salt " + oversized + oversized + " please."
+        let visible = HomePhraseLabel.visibleText(text)
+        #expect(visible == "Pass …")
+        #expect(HomePhraseLabel.accessibleText(text, visible: visible) == "Pass … the salt … please.")
+    }
+
+    /// A legacy phrase within 2,000 characters can still pass 64 KiB when
+    /// every character is large. Fails if the preview passes the byte
+    /// limit, splits a character, keeps fewer characters than fit, or
+    /// adds an ellipsis to text exactly at the limit.
+    @Test func legacyPreviewsStopAtTheByteLimitBetweenCharacters() {
+        // 63 bytes and 32 scalars: as large as a character may be.
+        let large = "e" + String(repeating: "\u{301}", count: MessageComposer.maximumScalarsPerCharacter - 1)
+        let fitting = MessageComposer.maximumUTF8Bytes / large.utf8.count
+        let text = String(repeating: large, count: MessageComposer.maximumLength)
+        #expect(HomePhraseLabel.isOverByteLimit(text))
+        #expect(HomePhraseLabel.visibleText(text) == String(repeating: large, count: fitting) + "…")
+        let exact = String(repeating: "a", count: MessageComposer.maximumUTF8Bytes - fitting * large.utf8.count)
+            + String(repeating: large, count: fitting)
+        #expect(exact.utf8.count == MessageComposer.maximumUTF8Bytes)
+        #expect(!HomePhraseLabel.isOverByteLimit(exact))
+        #expect(HomePhraseLabel.visibleText(exact) == exact)
+        #expect(HomePhraseLabel.isOverByteLimit(exact + "a"))
     }
 
     /// Ordinary sentences must flow through one text layout, even at the

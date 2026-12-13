@@ -54,6 +54,10 @@ import SwiftData
 ///   instead of the system's file picker, which UI tests cannot drive.
 /// - `--restore-recovery-backup`: with test storage only, read a three-part
 ///   JSON backup whose last phrase exceeds the editor limit.
+/// - `--restore-largest-backup`: with test storage only, read the largest
+///   backup that restores in one step (`largestBackup(from:)`): every
+///   category full of phrases as long as a phrase can be, the slowest
+///   to draw first.
 /// - `--check-in-due`: with test storage only, the setup record is made
 ///   due for a check-in at launch (`CheckInPolicy.makeDue`), so UI tests
 ///   reach Family Setup's check-in card without waiting three months.
@@ -323,28 +327,54 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     /// starter phrases first, in their places, and is filled to
     /// `LibraryRules.mostPhrasesInACategory` with phrases as long as a
     /// phrase can be, so Add brings every phrase but the starter ones and
-    /// Home's tiles keep their places (docs/DECISIONS.md, "Large libraries
-    /// stay responsive").
+    /// Home's tiles keep their places. The first phrases after the starter
+    /// ones are the slowest a tile can draw (`slowestPhrase`), so Home
+    /// shows them as soon as it opens a category (docs/DECISIONS.md,
+    /// "Large libraries stay responsive").
     static func largestBackup(from starter: LibrarySnapshot) -> LibrarySnapshot {
         var backup = starter
         for index in backup.categories.indices {
             let kept = backup.categories[index].phrases.count
             for number in kept..<LibraryRules.mostPhrasesInACategory {
-                backup.categories[index].phrases.append(
-                    LibrarySnapshot.Phrase(id: UUID(), text: longestPhrase(number + 1, inCategory: index + 1))
-                )
+                let label = "\(index + 1).\(number + 1)"
+                let text = slowestPhrase(number - kept, label: label) ?? longestPhrase(label)
+                backup.categories[index].phrases.append(LibrarySnapshot.Phrase(id: UUID(), text: text))
             }
         }
         return backup
     }
 
-    /// A different phrase for each place, exactly
-    /// `MessageComposer.maximumLength` characters of short words, so none
-    /// is a duplicate and none has a word too wide for Home.
-    static func longestPhrase(_ number: Int, inCategory category: Int) -> String {
+    /// A different phrase for each place, starting with its `label`,
+    /// exactly `MessageComposer.maximumLength` characters of short words,
+    /// so none is a duplicate and none has a word too wide for Home.
+    static func longestPhrase(_ label: String) -> String {
         let limit = MessageComposer.maximumLength
-        let words = "\(category).\(number) " + String(repeating: "Read ", count: limit / 5)
+        let words = label + " " + String(repeating: "Read ", count: limit / 5)
         return String(words.prefix(limit - 1)) + "."
+    }
+
+    /// The `kind`th of the phrases slowest for a tile to measure and draw,
+    /// starting with `label`, or `nil` past the last. Each is exactly
+    /// `MessageComposer.maximumLength` characters and keeps every limit a
+    /// phrase has (`MessageComposer.fits`): one unbroken word of flags; a
+    /// short word and then one unbroken word of family emoji; and family
+    /// emoji in words just longer than `WordFit.longestDrawnWord`, each
+    /// set on a line of its own.
+    static func slowestPhrase(_ kind: Int, label: String) -> String? {
+        let limit = MessageComposer.maximumLength
+        let family = "\u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"
+        switch kind {
+        case 0:
+            return label + String(repeating: "\u{1F1E8}\u{1F1E6}", count: limit - label.count)
+        case 1:
+            return label + " " + String(repeating: family, count: limit - label.count - 1)
+        case 2:
+            let word = String(repeating: family, count: WordFit.longestDrawnWord + 1) + " "
+            let words = label + " " + String(repeating: word, count: limit / word.count + 1)
+            return String(words.prefix(limit - 1)) + "."
+        default:
+            return nil
+        }
     }
 
     /// The backup file `library` would be, read back through the same
