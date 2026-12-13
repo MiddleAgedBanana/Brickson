@@ -3146,6 +3146,14 @@ class PrivacyGuardTests(unittest.TestCase):
                 # step of the class's opening or closing.
                 "gsed -n 's/[[[]/x/[]]/y/e' notes.txt '.*'",
                 "gsed -n 's/[[.[.]]/x/.]]/y/e' notes.txt '.*'",
+                "gsed -n 's/[[:[:]]x//e' notes.txt '.*'",
+                # A v command's label, a tab before a label, a [ in an s
+                # command's replacement, where it is an ordinary character,
+                # and a form feed, which a locale may count as a blank.
+                "gsed -n 'v 4.2 e' notes.txt '.*'",
+                "gsed -n 'b\tx e' notes.txt '.*'",
+                "gsed -n 's/x/[/e' notes.txt '.*'",
+                "gsed -n 'b x\fe' notes.txt '.*'",
                 # Code the guard cannot read, handed a glob alone as a word
                 # of its own, or given its code through a pipe (Codex and
                 # cubic, on this pull request).
