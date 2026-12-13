@@ -145,9 +145,10 @@ fall off its fill.
   that question one kind at a time where it stands (*CI on
   `35bebea`*), `275f067` makes every held drag in the Move question's
   test move its rows only with the finger and crosses a full category's
-  screen first, and the commit that adds this line makes each held drag
-  move the list at least a point and says what each moved (*Lists that
-  move only with the finger*).
+  screen first, `d90c917` makes each held drag move the list at least a
+  point and says what each moved, and the commit that adds this line
+  records the Mac's walk at the largest text size (*Lists that move
+  only with the finger*).
 
 ## Verified
 
@@ -1128,8 +1129,21 @@ same 378 to 379 points, no frame changed at rest in any of 433
 readings, and the 9 rows that showed at the top came back to the same
 frames. All 500 rows were seen, in order, with 5 to 13 built at a
 time, at heights of 78, 146, 171 and 296 points, and no row changed
-height once built. The same walk at the largest accessibility text
-size was still running when this was written.
+height once built.
+
+The Mac walked it again at the largest accessibility text size, on the
+same simulator and library, in phases, since rows there are 80 to
+1,965 points tall: slow drags at the top, flicks through the middle and
+slow drags again. Each of 123 slow drags of 307 points moved every
+built row together by 297 to 298 points, and no frame changed at rest
+in 142 readings taken again 0.7 seconds later. Rows 0 to 84 were
+visited, each reading's rows in order with gaps only where a flick
+skipped, 1 to 9 built at a time, at heights of 80, 145, 210, 1,120,
+1,510 and 1,965 points, and no row changed height once built. Whether
+the first rows come back to exactly their starting frames at that size
+was not answered when this was written. The Mac's walks ran on
+`eb83f74`, and they stand for `275f067` and the commits after it,
+which change no app code.
 
 ### Earlier verification
 
