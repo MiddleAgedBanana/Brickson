@@ -961,10 +961,10 @@ final class LibraryTests: XCTestCase {
                 let frame = control.frame
                 if frame.minY >= top && frame.maxY <= bottom { return }
                 // A little past the edge, since a drag's first points do
-                // not scroll.
-                distance = frame.minY < top
-                    ? -min(top - frame.minY + Self.gutter, reach)
-                    : min(frame.maxY - bottom + Self.gutter, reach)
+                // not scroll, and never shorter than `leastShowingDrag`.
+                let overshoot = frame.minY < top ? top - frame.minY : frame.maxY - bottom
+                let past = max(overshoot + Self.gutter, Self.leastShowingDrag)
+                distance = frame.minY < top ? -min(past, reach) : min(past, reach)
             }
             try heldDrag(
                 in: list, from: distance > 0 ? bottom - 8 : top + 8, by: distance, "showing \(name)", file: file, line: line
@@ -981,12 +981,17 @@ final class LibraryTests: XCTestCase {
     /// control (`Self.gutter`), from the height `y` by `distance` points
     /// (positive: the finger moves up, toward the list's foot), held at its
     /// end so the list cannot coast. Every control `read` finds both
-    /// before and after it must have moved by one distance, in the
-    /// finger's direction and no further than the finger went (its first
-    /// few points do not scroll), and kept its height: a list that jumps,
-    /// or a row that changes height as it is built or while it shows,
-    /// fails here, named. The drag starts clear of the scroll indicator,
-    /// along the trailing edge, so it drags the list itself.
+    /// before and after it must have moved by the same distance, at least
+    /// a point in the finger's direction and no further than the finger
+    /// went, and kept its height: a list that does not follow the finger,
+    /// one that jumps, or a row that changes height as it is built or
+    /// while it shows, fails here, named. How close to the finger's
+    /// distance the list comes is not checked, since a drag's first few
+    /// points go to the system deciding it is a drag, and how many on a
+    /// busy machine is not measured; each drag prints `HELD-DRAG` with
+    /// both distances for the log (docs/log/). The drag starts clear of
+    /// the scroll indicator, along the trailing edge, so it drags the
+    /// list itself.
     @MainActor
     private func heldDrag(
         in list: XCUIElement, from y: CGFloat, by distance: CGFloat, _ context: String,
@@ -1007,9 +1012,12 @@ final class LibraryTests: XCTestCase {
             return
         }
         let moved = reference.new.frame.minY - reference.old.frame.minY
+        print("HELD-DRAG \(context): the finger \(abs(distance)), the list \(abs(moved)) points")
+        // A finger moving up (a positive distance) moves the rows up, to a
+        // smaller y, so `moved` and `distance` have opposite signs.
         XCTAssertTrue(
-            moved * distance <= 0 && abs(moved) <= abs(distance) + 1,
-            "a held drag of \(distance) points moved \(reference.old.name) by \(moved) (\(context)): \(reference.old.frame), then \(reference.new.frame)",
+            moved * distance < 0 && abs(moved) >= 1 && abs(moved) <= abs(distance) + 1,
+            "a held drag of \(distance) points moved \(reference.old.name) by \(moved), not between 1 and \(abs(distance) + 1) points in the finger's direction (\(context)): \(reference.old.frame), then \(reference.new.frame)",
             file: file, line: line
         )
         for pair in pairs {
@@ -1466,6 +1474,12 @@ final class LibraryTests: XCTestCase {
     /// Settings' gutter round each screen's content
     /// (`SettingsMetrics.gutter`, in the app).
     private static let gutter: CGFloat = 16
+
+    /// The shortest drag `showWhole` makes. A drag's first points go to the
+    /// system deciding it is a drag, about 10 on the Mac's simulators (a
+    /// 26-point drag moved the list 16 points), and perhaps more on a busy
+    /// machine; a drag too short to move the list at all fails `heldDrag`.
+    private static let leastShowingDrag: CGFloat = 48
 
     /// The frame of the scrolling screen that holds the control `name`:
     /// the Settings screen showing, from its top under the safety bar to

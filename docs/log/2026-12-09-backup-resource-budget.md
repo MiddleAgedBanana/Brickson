@@ -143,10 +143,11 @@ fall off its fill.
   the corner and the room back (*Settings' rows: one corner again*),
   lets the long Move question's rows grow with their words, and audits
   that question one kind at a time where it stands (*CI on
-  `35bebea`*), and the commit that adds this line makes every held drag
-  in the Move question's test move its rows only with the finger and
-  crosses a full category's screen first (*Lists that move only with
-  the finger*).
+  `35bebea`*), `275f067` makes every held drag in the Move question's
+  test move its rows only with the finger and crosses a full category's
+  screen first, and the commit that adds this line makes each held drag
+  move the list at least a point and says what each moved (*Lists that
+  move only with the finger*).
 
 ## Verified
 
@@ -1084,11 +1085,23 @@ jump.
 
 The test's drags now start in the leading gutter, which holds no
 control and no indicator, and each held drag reads the controls before
-and after it: every one must have moved by one distance, in the
-finger's direction and no further than the finger went, and kept its
-height (`heldDrag`). That fails a jump whatever its cause and names
-the rows. It does not reproduce `35bebea`'s jump, whose cause is not
-known.
+and after it: every one must have moved by the same distance, at least
+a point in the finger's direction and no further than the finger went,
+and kept its height (`heldDrag`). That fails a jump whatever its cause
+and names the rows. It does not reproduce `35bebea`'s jump, whose
+cause is not known. How close to the finger's distance the list comes
+is not checked: a drag's first points go to the system deciding it is
+a drag, about 10 on the Mac's simulators, and how many on a busy CI
+machine is not measured. Each drag prints `HELD-DRAG` with both
+distances for this log instead, and `showWhole` never drags less than
+48 points, so every drag it makes is long enough to move the list.
+Each part of the check fails on a change it guards against, reasoned
+from the code and not run: a drag of 8 points, too short to start a
+drag, leaves the rows where they were, short of the point the check
+asks for (the check before this one let such a drag through, so a
+drag that moved nothing passed); rows that jump past the finger fail
+the most distance, rows that move apart fail the same distance, and a
+row whose height changes once built fails the height.
 
 A category's screen is the one lazy list whose rows are as tall as
 their own words, so the stack's guess for the rows not yet built is an
