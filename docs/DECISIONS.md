@@ -2388,9 +2388,10 @@ now bounded and the library's saves run off the main thread:
   its line appears with the answer. A change's line is as new as the
   change: each change takes a turn as it joins the queue
   (`LibraryModel.perform`, `apply`), a line a screen says itself takes
-  the next turn as it is said, and a change's line, saved or refused,
-  is said only where no newer line stands in its place
-  (`LibraryModel.say`). A change that saves something clears the older
+  the next turn as it is said, even in the words it already had, and a
+  change's line, saved or refused, is said only where no newer line
+  stands in its place (`LibraryModel.say`) and is then as new as the
+  change, in any words. A change that saves something clears the older
   backup and category lines, whichever answer the model kept first, and
   no change asked before it, or before Settings' reset, says a line
   after it; one that saves nothing, such as an item left where it is,

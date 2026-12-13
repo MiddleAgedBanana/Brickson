@@ -303,6 +303,64 @@ struct LibraryModelTests {
         #expect((model.categoryResults[LibraryFixtures.needsID] == nil) == saves)
     }
 
+    /// A line a screen says again in the same words is said anew: the same
+    /// backup failing twice, the second time while a Move waits in the
+    /// store's queue, keeps its line under Restore after the Move saves.
+    /// Fails if a line a screen sets takes a turn only when its words
+    /// change.
+    @Test func aLineSaidAgainWhileAChangeWaitsOutlivesIt() throws {
+        let model = LibraryModel()
+        let move = try LibraryEdit.moveCategory(LibraryFixtures.needsID, before: LibraryFixtures.basicsID)
+            .plan(in: LibraryFixtures.library)
+        #expect(!move.changes.isEmpty)
+        let chosen = "The file couldn't be opened. Nothing was changed."
+        model.backupResult = chosen
+        let moved = model.nextTurn()
+        model.backupResult = chosen
+
+        let answer = LibraryStoreQueue.Answer(stored: .init(move.after, step: 1), outcome: .saved(move))
+        #expect(model.finish(answer, turn: moved) == .saved(move))
+        #expect(model.backupResult == chosen)
+    }
+
+    /// A change's line said in the same words as the line already there
+    /// is as new as that change, in every place: a change asked before it,
+    /// whose answer and line come after it, neither clears it nor says
+    /// its own line over it, as `finish` and `say` promise whichever
+    /// answers first. Fails if `say` leaves the line with the older turn
+    /// of the same words said before.
+    @Test func aChangesLineSaidAgainTakesItsTurn() throws {
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let words = LibraryEditError.libraryChanged.message
+        func refused(step: Int) -> LibraryStoreQueue.Answer {
+            .init(stored: .init(plan.after, step: step), outcome: .refused(words))
+        }
+        for place in [LibraryModel.LinePlace.library, .backup, .category(LibraryFixtures.needsID)] {
+            let model = LibraryModel()
+            func line() -> String? {
+                switch place {
+                case .library: model.libraryResult
+                case .backup: model.backupResult
+                case .category(let id): model.categoryResults[id]
+                }
+            }
+
+            let first = model.nextTurn()
+            _ = model.finish(refused(step: 1), turn: first)
+            #expect(model.say(words, at: place, in: first))
+            let earlier = model.nextTurn()
+            let later = model.nextTurn()
+            _ = model.finish(refused(step: 3), turn: later)
+            #expect(model.say(words, at: place, in: later))
+            let saved = LibraryStoreQueue.Answer(stored: .init(plan.after, step: 2), outcome: .saved(plan))
+            #expect(model.finish(saved, turn: earlier) == .saved(plan))
+            #expect(line() == words, "at \(place)")
+            #expect(!model.say("Deleted “Fun”.", at: place, in: earlier), "at \(place)")
+            #expect(line() == words, "at \(place)")
+        }
+    }
+
     /// A change takes its turn as it is asked, not as it answers: a line
     /// said while it waits in the store's queue outlives it. The save is
     /// held inside its read, so the line is said while it waits. Fails if

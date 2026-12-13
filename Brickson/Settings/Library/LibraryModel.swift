@@ -42,17 +42,22 @@ final class LibraryModel {
     /// with each read and save, never while a screen draws.
     var exportRefusal: String? { kept.exportRefusal }
     /// The Library's line at its top: what the last delete of a category
-    /// did.
+    /// did. Each time it is set or cleared it takes a turn, even in the
+    /// words it had (`stamp`).
     var libraryResult: String? {
-        didSet { if libraryResult != oldValue { stamp(.library) } }
+        didSet { stamp(.library) }
     }
     /// The line under Restore from a Backup: why a chosen file could not
-    /// be restored.
+    /// be restored. Each time it is set or cleared it takes a turn, even
+    /// in the words it had, so the same file failing again while a change
+    /// waits says so after the change saves.
     var backupResult: String? {
-        didSet { if backupResult != oldValue { stamp(.backup) } }
+        didSet { stamp(.backup) }
     }
     /// Each category screen's line at its top: what the last delete of a
-    /// phrase did.
+    /// phrase did. Only a screen whose line a write changes takes a turn,
+    /// so a line a change keeps as it clears the others keeps its own;
+    /// `say` gives its place a turn even in the words it had.
     var categoryResults: [UUID: String] = [:] {
         didSet {
             for id in Set(oldValue.keys).union(categoryResults.keys) where categoryResults[id] != oldValue[id] {
@@ -263,6 +268,9 @@ final class LibraryModel {
             case .backup: backupResult = line
             case .category(let id): categoryResults[id] = line
             }
+            // Said again in the words it had, the line is still as new as
+            // this change.
+            stamp(place)
         }
         return true
     }

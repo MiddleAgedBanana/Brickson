@@ -134,9 +134,11 @@ Settings' rows look as they do on `main`.
   `39e5f37` (*The Mac's timings of `39e5f37`*), `bd7d1b1` answers two of
   CodeRabbit's findings on `fadcc91` and `004929b` the third (*The
   review of `fadcc91`*), `35bebea` writes the long lists' device check
-  (*The long lists with assistive input*), and the commit that adds
-  this line checks every tile Home builds in a long category against
-  the whole grid's place (*Home's long categories in place*).
+  (*The long lists with assistive input*), `a7ab0ed` checks every tile
+  Home builds in a long category against the whole grid's place
+  (*Home's long categories in place*), and the commit that adds this
+  line answers CodeRabbit's two findings on `35bebea` (*The review of
+  `35bebea`*).
 
 ## Verified
 
@@ -906,6 +908,37 @@ taller tile, narrower or moved lanes at the end, rows packed tighter,
 and a starter's row shifted). Every right grid passed and every wrong
 one failed. The test itself runs only on CI's simulators; the pull
 request says what it adds to the UI tests' time.
+
+### The review of `35bebea`
+
+CodeRabbit found:
+
+- A line a screen set again in the words it already had took no new
+  turn, since the Library's line and the line under Restore took one
+  only when their words changed. If the same backup failed twice, the
+  second time while a Move waited in the store's queue, the Move's save
+  cleared the line under Restore as older than itself, though it had
+  been said since, and the family saw no reason for the second failure.
+  Each time either line is set or cleared it now takes a turn, and
+  `LibraryModel.say` gives its place a turn even in the words it had. A
+  category screen's line still takes a turn only where a write changes
+  it, so the lines a saved change keeps as it clears the rest keep their
+  own. `aLineSaidAgainWhileAChangeWaitsOutlivesIt` sets the same words
+  before and after a Move takes its turn and checks that the line
+  outlives the Move's save; `aChangesLineSaidAgainTakesItsTurn` says a
+  change's line in the words already there, in each of the three
+  places, and checks that a change asked before it, answering after
+  it, neither clears it nor says its own line over it. Both failed
+  before the change and pass after it with Swift on Linux, with the rest
+  of the 293 tests the harness builds there, except the main-thread
+  controls, which cannot hold on Linux, where the main actor is not the
+  main thread.
+- B3 failed a row that "says other words than it shows", but a row that
+  shows only a long phrase's start says the phrase whole
+  (`PhrasePreview`, `HomePhraseLabel.accessibleText`), and every phrase
+  the largest backup adds is that long, so nearly every row would have
+  failed. A row now fails when it says nothing or other words than its
+  own, and a long phrase said whole passes.
 
 ### Earlier verification
 

@@ -1487,12 +1487,13 @@ skipped or comes twice (the numbers do not follow one another); the
 focus, the scan or the cursor leaves the list or goes back to its start
 before the end; it rests on a row that is not on the screen and does
 not scroll into view; it stops at the last row built and cannot go on;
-a row says other words than it shows, or nothing; or choosing a place
-moves the phrase anywhere else, or nowhere. A pause long enough to
-notice as rows are built is written down with its row, but is A3's to
-judge. *Passes* when none of these happens on the iPhone or the iPad. A
-fail goes to a thread with its row, input and list; docs/DECISIONS.md
-names what changes then.
+a row says nothing, or other words than its own (a row that shows only
+a long phrase's start, ending in an ellipsis, says the phrase whole:
+that passes); or choosing a place moves the phrase anywhere else, or
+nowhere. A pause long enough to notice as rows are built is written down
+with its row, but is A3's to judge. *Passes* when none of these happens
+on the iPhone or the iPad. A fail goes to a thread with its row, input
+and list; docs/DECISIONS.md names what changes then.
 
 ## Coverage
 
