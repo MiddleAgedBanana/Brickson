@@ -38,16 +38,55 @@ machine, is docs/DECISIONS.md, "Tests", 2026-12-13.
 
 ## Commits
 
-See the pull request.
+- `63ac3cc` Run the Python checks in a CI job of their own.
+- `c430e23`, `477396d`, `a03e02c`, `7c376f2` What Codex's four reviews
+  before opening found in the new tests (below).
+- The commit that adds this record's results.
 
 ## Verified
 
-To be filled in from the runs on the owner's Mac and this pull request's
-first CI run.
+On the owner's Mac (Xcode 27.2, macOS 27.2.1, `/usr/bin/python3` 3.9.6
+from the selected Xcode), while the Mac also ran simulator tests for
+another pull request:
+
+- `scripts/test.sh checks`: `test-docs.py` 81 tests, `test-hooks.py` 236,
+  `test-privacy.py` 153, `test-agent-bridge.py` 247 and
+  `test-forbidden-code.py` 114, all OK, then "All script checks passed.",
+  in 17.9 minutes (the bridge's 13.1 of them).
+- `scripts/test-runner.py`: 156 tests OK, and `scripts/test-docs.py` again
+  at the last commit: 81 OK. `scripts/forbidden-code.py` over the
+  checkout: nothing found.
+- Each new test fails under the change it names, made one at a time in a
+  copy of the scripts and the workflow: in the checks mode, a swallowed
+  failure, stopping at the first failure, blaming another file, a dropped
+  suite, the checks back in the unit mode, and arguments accepted; in the
+  workflow, "UI tests" not waiting for the job or not reading its result,
+  the job waiting for another, on another image, with `|| true`, or
+  without the Xcode choice; for the coverage test, a suite's step run
+  only on `workflow_dispatch`, the checks job run only on pushes, "UI
+  tests" not waiting for it or not reading its result, and
+  `continue-on-error` on a suite's step or on the checks job; for the
+  gate, its step run only on pushes and `continue-on-error` on its step
+  or job.
+- Codex's review (`codex review --base origin/main`), four rounds before
+  opening: each round found one gap in the new tests (a step a condition
+  skips, `continue-on-error`, the gate's own step skipped, a job waited
+  for but not checked), fixed in the commits above with cases in a test
+  on a made-up workflow; the second also asked for the decision index's
+  "Tests" line, now reworded within the index's limit.
 
 ## Not verified
 
-To be filled in.
+- The new job on GitHub's Macs: that "Script checks" starts beside "Unit
+  tests", how long each takes there, and that "UI tests" waits for it.
+  This pull request's own CI run is the first proof.
+- `gh actions-lock --verify` on the Mac: the guard there refuses `gh`
+  extensions. The new job uses only `actions/checkout@v7.0.1` and
+  `actions/upload-artifact@v7.0.2`, already recorded for `tests.yml`;
+  `scripts/test-runner.py`'s lockfile test passes, and the "Verify
+  lockfile" check runs `gh actions-lock --verify` on this pull request.
+- A failing check on CI: the tests run the checks mode and the gate's
+  script with stand-ins; no real suite was made to fail on GitHub.
 
 ## Follow-ups
 
