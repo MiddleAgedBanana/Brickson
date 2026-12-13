@@ -2191,22 +2191,6 @@ def api_field_values(text, key):
             yield payload[key]
 
 
-def has_api_endpoint(text, pattern):
-    """Match endpoint paths without URL queries or fragments."""
-    for word in text.split():
-        if '://' in word or github_api_host(word):
-            url, host = parsed_url(word)
-            if host != 'api.github.com':
-                continue
-        elif word.startswith(('repos/', '/repos/')):
-            url = urlsplit(word)
-        else:
-            continue
-        if re.fullmatch(pattern, url.path.lstrip('/')):
-            return True
-    return False
-
-
 HTTPIE_VALUES = {'--auth', '-a', '--auth-type', '-A', '--session', '--session-read-only',
                  '--verify', '--cert', '--cert-key', '--proxy', '--timeout', '--max-redirects',
                  '--pretty', '--style', '--print', '-p', '--format-options', '--output', '-o',

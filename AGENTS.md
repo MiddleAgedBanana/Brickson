@@ -1,37 +1,20 @@
 # Brickson — Agent Briefing
 
-The rules for every coding agent working here. Codex and Antigravity read
-this file directly; Claude Code reads it through `CLAUDE.md` (which holds
-only `@AGENTS.md`). Put agent instructions here, never in an
-agent-specific file. Keep it short: Codex reads only the first 32 KiB
-([`project_doc_max_bytes`](https://developers.openai.com/codex/agent-configuration/agents-md))
-and Antigravity the first 24,000 bytes, so the rules that protect people
-come first, and `scripts/test-docs.py` fails if the file grows past
-32 KiB. If your copy of this file ends before *Gotchas*, read the rest
-from the repository (`cat AGENTS.md`) before changing anything. Why each
-rule exists is in docs/DECISIONS.md and docs/LESSONS.md; current state is
-in docs/HANDOFF.md. Before deciding anything, read the groups of
-`docs/DECISIONS-INDEX.md` (one line per decision) your work touches.
+Keep agent rules here. `CLAUDE.md` holds only `@AGENTS.md`. Antigravity
+reads 24,000 bytes. Codex's `project_doc_max_bytes` defaults to 32 KiB.
+Fit both. If *Gotchas* is missing, run `cat AGENTS.md` before edits.
+Before deciding anything, read the relevant groups in
+`docs/DECISIONS-INDEX.md` and their full decisions.
 
 ## What this is and what's at stake
 
-Brickson is an iPhone and iPad app that speaks for people living with
-ALS, at every stage of the disease: a person chooses a phrase or types,
-and the app says it aloud, in their own Personal Voice if they banked
-one. It works with touch, Voice Control, Switch Control, Full Keyboard
-Access, AssistiveTouch with Dwell, head tracking and Eye Tracking. It has
-no accounts, no servers, no ads and no analytics.
-
-**The people using it may be unable to speak or move.** A bug can leave
-someone with no way to ask for water, answer a question or call for help.
-Correctness and accessibility outrank performance and elegance.
-
-**One app follows a person as the disease progresses, so they never
-relearn it.** Sizes, spacing and dwell protection change from touch to
-switches to eyes; where each control sits never does. Build the boring,
-reliable way (proven APIs, plain testable types), but judge every feature
-by one question: does it make communication faster, clearer or more
-reliable on the input method the person actually uses?
+People with ALS may rely on Brickson to call for help. It speaks typed
+words and phrases on iPhone and iPad, using banked Personal Voice when
+available. Correctness and accessibility first. Use proven APIs across
+touch, Voice Control, Switch Control, Full Keyboard Access, AssistiveTouch
+with Dwell, head and Eye Tracking. Change sizes and gaps, never positions.
+Does the change make communication faster, clearer or more reliable
+for the person's input method?
 
 ## Non-negotiable invariants
 
@@ -106,94 +89,59 @@ Tests and reviews enforce these; the numbers match the reference app's.
 
 ## The privacy policy is a promise
 
-The policy (`site/privacy/index.html`) says what the app does with
-people's data. A change that makes any sentence untrue updates the page,
-its Effective date and the in-app copy in the same pull request.
-
-- SwiftData opens with `cloudKitDatabase: .none`; the app has no iCloud
-  capability.
-- Never put a person's phrase, draft or category text, or an error that
-  may contain it, in `fatalError`, `precondition`, `assert` or any crash
-  message.
-- Store nothing in the Keychain.
-- Recorded phrases, caregiver alerts and Siri and Shortcuts are not in the
-  policy because 1.0 does not ship them. The pull request that ships one
-  adds its section back and matches it: recordings stay on the device,
-  caregiver alerts advertise a random service name and send the device
-  name only inside the encrypted alert,
-  App Shortcut phrases and parameters never contain phrase words.
-  Caregiver alerts need network code, so the owner decides first.
-- Settings' Privacy row shows the policy in the app and opens the web page
-  in an in-app sheet (`SFSafariViewController`), never Safari.
+- Keep `site/privacy/index.html` true. Update page, Effective date and
+  in-app copy together in any PR changing a promise. Settings shows it
+  in-app and opens the web page via `SFSafariViewController`, never Safari.
+- SwiftData `cloudKitDatabase: .none`. No iCloud capability or Keychain.
+  No phrase, draft, category or related error in `fatalError`,
+  `precondition`, `assert` or any crash message.
+- Beyond 1.0 restore each policy section in its shipping PR. Recordings
+  stay on-device. Caregiver networking needs owner approval first:
+  advertise random service names, send device name only in encrypted
+  alerts. No phrase words in App Shortcut phrases or parameters.
 
 ## Layout on every device and window
 
-- **Lay out from the space available**, never from the device: window
-  size, size classes, safe areas and Dynamic Type, through standard
-  SwiftUI containers and navigation. Never choose an interface by device
-  model, physical screen size, a device table, orientation or
-  `userInterfaceIdiom`.
-- One tested layout engine turns that space into frames; nothing in it
-  names a device.
-- iPhone Duo's fold and camera are reserved regions in the space
-  available, never a device check (docs/DECISIONS.md, "iPhone Duo").
+One tested engine lays out standard SwiftUI containers and navigation
+from window, size classes, safe areas and Dynamic Type. Reserve Duo fold
+and camera space. Never use models, device tables, physical screen size,
+orientation or `userInterfaceIdiom`.
 
 ## Apple's current frameworks first
 
-- Use the current framework for each job: SwiftUI not UIKit, SwiftData not
-  Core Data, Swift Testing not XCTest, App Intents not SiriKit,
-  Observation not Combine or `ObservableObject`, Swift concurrency not
-  Dispatch; within a framework, its current Swift API, never an older or
-  deprecated one. A legacy one only when no current one
-  does the job with no loss (an ordering guarantee, a measurement's
-  precision, a test's strength, a behaviour the person sees), with its row
-  in docs/DECISIONS.md, "Apple's current frameworks first"; the pull
-  request that moves to a new major Xcode rechecks every row of it.
-- A file that uses UIKit's own types imports UIKit by name. A test that
-  drives no app uses Swift Testing in the unit tests; XCTest is for UI
-  automation only.
-- Look Apple APIs up, never recall them: Context7, the Xcode MCP's
-  `DocumentationSearch`, or developer.apple.com with `.md` appended to the
-  page's path (the HTML page is an empty shell). Say when you could not.
-- **Look like Apple made it.** The app adds no glass or material of its
-  own and has no `PrimitiveButtonStyle`, toggle, system alert, context
-  menu, swipe action, repeating button, Light weight, fixed text size or
-  circular corner; every picture is an SF Symbol or custom symbol and
-  every `ButtonStyle` draws `isPressed`. `scripts/forbidden-code.py`
-  checks these, except where it names an exception (docs/DECISIONS.md,
-  "Guards for Apple's look").
+- Current Swift APIs only. Prefer SwiftUI, SwiftData, Swift Testing,
+  App Intents, Observation and Swift concurrency. Legacy requires
+  unavoidable loss in order, precision, test strength or behaviour and
+  a row in docs/DECISIONS.md, "Apple's current frameworks first".
+  Recheck rows on major Xcode moves. Import UIKit for UIKit types.
+  XCTest only for UI automation. Otherwise use Swift Testing.
+- Look up Apple APIs via Context7, Xcode MCP `DocumentationSearch` or
+  developer.apple.com with `.md` appended. Disclose failed lookups.
+- **Look like Apple made it.** No app-added glass or material,
+  `PrimitiveButtonStyle`, toggle, system alert, context menu, swipe action,
+  repeating button, Light weight, fixed text size or circular corner.
+  Only SF or custom symbols. Every `ButtonStyle` draws `isPressed`.
+  See `scripts/forbidden-code.py` and docs/DECISIONS.md, "Guards for Apple's look".
 
 ## Design rules for dwell, switch and pointer input
 
-For every profile where a resting pointer or a scan can activate
-something:
-
-- Wherever a pointer rests can activate: large targets, generous spacing,
-  and no harmful control (speaks, alarms, deletes, reorders, changes a
-  setting) nearest text the person reads or empty space they rest on.
-- Scrolling costs dwell, head and switch users several activations.
-- Target floors are physical sizes converted at the densest supported
-  screen, so no code names a device (docs/DECISIONS.md, "Sizes that
-  follow how the screen is reached").
-- Keep corners clear of controls (dwell hot corners, window controls, the
-  home indicator); never hide a standard Back button to do it.
-- **Family controls stay out of the person's path.** Settings opens on a
-  large way back and a start-only Get Attention; edit mode ends itself
-  when idle; timeouts reset screens, never close them.
-- **Words never break.** Labels shrink only as much as needed, drop a
-  decorative icon before shrinking words, and never render below their
-  default size.
-- **Typing never hides the call for help.** Emergency, Get Attention, Yes,
-  No, Speak and the way out sit above the worst-case software keyboard
-  from the moment typing opens; Return speaks as an extra path.
-- **Controls keep their frames across every state of a screen**,
-  including keyboard show and hide.
-- An alarm stops only from a separate, differently placed control. Fix
-  hazards with placement, never with timers, decoy buttons or custom
-  pointer code. Keep standard Back, Close and swipe navigation.
-- **Score chains with the one chain engine.** `ChainEngine` follows held
-  activations from every start; a new screen becomes a surface for it,
-  never another nearest-control script.
+- Resting and scanning can activate. Never leave speech, alarms, deletes,
+  reorders or settings changes nearest text or resting space.
+  Use generous gaps, large targets, physical
+  floors at maximum density and minimal scrolling. Clear hot corners,
+  window controls and home indicator. Keep standard Back, Close and swipes.
+  Stop alarms only from a separate place. Fix placement, never use
+  timers, decoys or custom pointers.
+- **Family controls stay out of the person's path.** Settings opens on
+  large return and start-only Get Attention. End idle edits. Timeouts
+  reset screens, never close them.
+- **Words never break.** Shrink minimally, drop a decorative icon before shrinking words
+  and never render below their default size.
+- **Controls keep their frames across every state of a screen**.
+  **Typing never hides the call for help.** From entry keep Emergency,
+  Get Attention, Yes, No, Speak and exit above the worst keyboard. Return speaks too.
+- **Score chains with the one chain engine.** Each screen is a
+  `ChainEngine` surface. Follow holds from every start. No other nearest-control scripts.
 
 ## Code Review Rules
 
@@ -306,264 +254,169 @@ path from a real input to the failure.
 
 ## Workflow rules
 
-- **Test first.** New behaviour gets a failing test, a bug fix a failing
-  reproduction; name the change that would make each new test fail.
-- Logic lives in plain, testable types; views only read them.
-- Swift 6, strict concurrency, default main-actor isolation; notification
-  observers use `queue: .main` plus `MainActor.assumeIsolated`.
-- Elapsed time uses `ContinuousClock.Instant`; pure types take `now:`;
-  `Date` only for times people read.
-- Words people see go through the String Catalog, in American English;
-  a person's own words use `Text(verbatim:)`.
-- **Run it, don't just read it.** Check layout and flow changes on an iPad
-  and an iPhone simulator, default and accessibility text sizes, light and
-  dark, and say what each result was measured on. An activation,
-  reachability or keyboard claim counts only from a UI test through
-  `launchedApp`, Device Hub's own input or a person on a real device,
-  never from an automation tool's report. Simulators prove nothing about
-  sound, gaze comfort or Snap to Item.
-- **Stage only your own changes** (`git add <paths>`, never `git add -A`);
-  never touch someone else's uncommitted work or stashes. One task per
-  commit, with a plain message.
-- **Branches and pull requests.** Branch `<agent>/<topic>` from the latest
-  fetched `main`; one pull request per piece of work, using
-  `.github/pull_request_template.md`. Never push to `main`, force-push or
-  rewrite pushed history; bring in a moved `main` with a merge commit. Keep
-  a pull request body's first two attribution lines.
-- Before every push, run the checks for the change (*Build and test*) and
-  `python3 scripts/privacy-check.py --outgoing` (`--no-list` where there is
-  no list, saying so in the pull request), and check any pull request text
-  or comment with `--text -` before posting. Never repeat what it finds.
-  Batch commits into one push: each push cancels running CI.
-- **Document every change** in the same pull request: one new
-  `docs/log/` file (template in `docs/log/README.md`); edit untrue lines
-  of `docs/HANDOFF.md` in place, never append; record decisions in
-  docs/DECISIONS.md, each with its line in `docs/DECISIONS-INDEX.md`,
-  and new rules here; edit `docs/ROADMAP.md` when an
-  item starts, lands or moves, and `README.md` when setup or behaviour
-  changes. Snapshot before removing information from HANDOFF or this file
-  (`docs/archive/README.md`). Record reversals and their reasons. Where
-  this file or a document is wrong,
-  record it and propose the fix in the log; never silently work around
-  it.
-- Keep evidence later work needs in an ignored folder of the worktree or
-  in `docs/log/`, never in `/tmp` or only in chat.
-- FamilyVoice (`MiddleAgedBanana/ALS-app`, private) is reference only:
-  never push to it or open a pull request on it. This file wins over its
-  AGENTS.md and over `docs/recon/`. Read the sections of docs/LESSONS.md
-  that touch your work. A feature that changes what a person sees or hears
-  starts with a work file in `docs/work/`. A change to an accessibility
-  feature edits its row in `docs/ACCESSIBILITY.md` and the website's
-  accessibility page, which never says "works with" before a real-device
-  check.
 - Start each session with `git status`, `git log --oneline -15` and
-  `git fetch origin`, then read this file, docs/HANDOFF.md, the index
-  groups your work touches with their docs/DECISIONS.md entries, and the
-  newest `docs/log/` records from `origin/main` before changing
-  anything. Check your own tools for build, simulator and Mac access.
-  After a summary, re-read your work file, this file and
-  `docs/DECISIONS-INDEX.md` first.
+  `git fetch origin`. Before edits read this file, docs/HANDOFF.md,
+  the index groups your work touches with their docs/DECISIONS.md
+  entries, relevant docs/LESSONS.md and latest `docs/log/` on
+  `origin/main`. Check build and simulator access. After summaries
+  reread work file, briefing and `docs/DECISIONS-INDEX.md` first.
+- **Test first.** Fail a test before each feature or fix. Name what
+  breaks each new test. Keep logic in plain testable types outside views.
+- Swift 6, strict concurrency, default main actor. Observe on
+  `queue: .main` with `MainActor.assumeIsolated`. Use `ContinuousClock.Instant`
+  and pass `now:` to pure types. `Date` only for human-readable times.
+  American English String Catalog, `Text(verbatim:)` for user words.
+- **Run it, don't just read it.** Check layout and flows on iPad and
+  iPhone simulators at default and accessibility sizes in light and dark.
+  Name each setup. Activation, reachability and keyboard evidence requires
+  `launchedApp` UI tests, Device Hub input or a person on hardware, never
+  automation reports. Simulators cannot prove sound, gaze comfort or Snap to Item.
+- **Stage only your own changes** with `git add <paths>`. Never `git add -A`.
+  Never touch others' uncommitted work or stashes. One task per plain commit.
+- **Branches and pull requests.** Start `<agent>/<topic>` at latest fetched
+  `main`. One PR per change using `.github/pull_request_template.md`.
+  Keep both opening attribution lines. Merge a moved `main` by merge
+  commit. Never push to `main`, force-push or rewrite pushed history.
+- Before each push run applicable checks and `python3 scripts/privacy-check.py
+  --outgoing`. Check PR text and comments with `--text -` before posting.
+  Never repeat matches. Batch into one push to avoid cancelling CI.
+- **Document every change** in its PR. Add one `docs/log/` file per
+  its README. Correct docs/HANDOFF.md in place. Snapshot before cutting
+  handoff or briefing (docs/archive/README.md). Record decisions and
+  reversals with reasons in docs/DECISIONS.md and `docs/DECISIONS-INDEX.md`,
+  rules here. Update docs/ROADMAP.md at start, landing or move, README.md
+  for setup or behaviour. Log wrong docs and proposed fixes, never
+  silently work around them. Preserve
+  evidence in ignored worktree folders or `docs/log/`, never just chat
+  or `/tmp`.
+- Start visible or audible features in `docs/work/`. Update
+  docs/ACCESSIBILITY.md and the site accessibility page for accessibility
+  changes. No "works with" before hardware checks. Update docs/DEVICE-CHECKS.md
+  for changed checks or owner gates.
+- Private FamilyVoice (`MiddleAgedBanana/ALS-app`) is reference only.
+  Never push or open PRs there. This file overrides its AGENTS.md.
 
 ## Working with the owner
 
-The owner is new to programming. Explain in plain words: what a thing is
-and why it matters, before how. Make routine decisions yourself and say
-so; ask only about real trade-offs, together, with a recommendation. When
-the owner must run a command, give it exactly with what success looks
-like.
+Explain what and why before how for a beginner. Make and name routine
+choices. Bundle real trade-offs with recommendations. Give exact commands
+and signs of success.
 
 ## Build and test
 
 ```sh
-# Any machine (CI runs them all):
-python3 scripts/test-docs.py && python3 scripts/test-hooks.py && python3 scripts/test-privacy.py && python3 scripts/test-forbidden-code.py
-python3 scripts/test-runner.py && python3 scripts/test-agent-bridge.py && python3 scripts/test-site.py && python3 scripts/test-select-xcode.py
-# On a Mac:
-scripts/test.sh  # generate the project, build, run the unit tests
-scripts/test.sh ui  # the UI tests on an iPad and an iPhone simulator
-scripts/test.sh device  # a build for a real device (needs DEVELOPMENT_TEAM)
-scripts/test.sh unit '-only-testing:BricksonTests/PaletteTests/theContrastFormulaMatchesWCAG()'  # one test; keep the ()
-SIMULATOR_FAMILY=iphone scripts/test.sh ui  # one family
-DESTINATION='platform=iOS Simulator,id=<udid>' scripts/test.sh ui  # one simulator
-UI_TEST_PART=2 SIMULATOR_FAMILY=ipad scripts/test.sh ui  # one part, as CI runs it (scripts/ui-test-parts.py)
-# Results: build/TestResults/<mode>-<family>[-part<n>].xcresult
+# Everywhere
+(for check in scripts/test-*.py scripts/design-review/test_review.py; do command python3 "$check" || exit 1; done)
+# Mac (filters, families and CI parts in README.md)
+scripts/lint.sh
+scripts/test.sh
+scripts/test.sh ui
+scripts/test.sh device  # needs DEVELOPMENT_TEAM
 ```
 
-- On a Mac the unit suite is 100% green before any commit; CI is green
-  before any merge. **Warnings are errors**: fix the code, never silence
-  it (docs/DECISIONS.md, "Warnings are errors").
-- Build with Apple's newest released Xcode, never a pinned version, and
-  write no Xcode, SDK or simulator version into any file unless the owner
-  asks. CI builds Debug only: before an archive, run `scripts/test.sh
-  device -configuration Release`. The oldest supported iOS follows
-  docs/DECISIONS.md, "Minimum iOS, iPhone and iPad".
-- `Brickson.xcodeproj` is generated from `project.yml`: never edit,
-  commit or open it from an agent, and never move the build to Xcode's
-  JSON project format outside the pull request docs/DECISIONS.md plans;
-  regenerate after adding or renaming a file. Commit the String Catalog a
-  unit run updates.
-- A cloud agent with no route to a Mac cannot build or run the app: say
-  so, and treat the change as untested and the pull request as not ready
-  until CI or a Mac run is green. One that reaches the owner's Mac (Remote
-  Control, MobileBuildMCP) builds and tests there; never conclude from a
-  handoff that you cannot. There, never check out, stash, reset, clean or
-  pull in `~/code/brickson`; build a pushed branch in its own worktree:
-  `cd ~/code/brickson && git fetch origin <branch>`, `git worktree add
-  --detach ~/code/brickson-<topic> origin/<branch>`, then `xcodegen
-  generate` there; after a later push, fetch and `git checkout --detach
-  origin/<branch>` again. A String Catalog change made there comes back as
-  a diff to commit from your own session. After the merge, `git -C
-  ~/code/brickson worktree remove ~/code/brickson-<topic>`.
-- MobileBuildMCP builds and tests only: give it the worktree's
-  `Brickson.xcodeproj` (full path), scheme `Brickson`, a simulator id from
-  `list_sims`, `derivedDataPath` under the worktree's `build/` and
-  `persist: false`; `build_sim` with `buildForTesting: true`, then
-  `test_sim` with its `testProductsPath`. A run with no tests is not a
-  pass; for a run past its 60-second wait, read the result bundle with
-  `xcrun xcresulttool get test-results summary`. Run the Python checks
-  yourself.
-- **Pushing to an open PR.** At most three review rounds from opening, one
-  push each, never while CI runs; then one final push for what is left.
-  Push only for failing CI, a real bug or rule violation, or a moved
-  `main`. Answer every review comment and resolve its thread; record
-  declined findings in docs/DECISIONS.md or docs/HANDOFF.md with a push
-  you make anyway, or after the final push in the pull request's
-  description. A real bug, rule violation or failing CI found after the
-  final push stays open: propose your fix to the owner, who decides
-  whether another push goes in. A run stopped at the time limit with no
-  failure is re-run once only if its unchanged steps were clearly slower
-  than on `main`; otherwise cut what the tests cost without weakening any.
+- Mac unit suite 100% green before each commit, CI green before merge.
+  Fix every warning. Never silence one. Build with Apple's newest release.
+  No Xcode, SDK or simulator versions in files unless requested.
+  CI builds Debug. Run `scripts/test.sh device -configuration Release`
+  before archives. Follow docs/DECISIONS.md, "Minimum iOS, iPhone and iPad".
+- Edit `project.yml`, never open, edit or commit `Brickson.xcodeproj`.
+  Regenerate after file additions and renames. Commit updated String
+  Catalogs. Only the planned PR may adopt Xcode's JSON project format.
+- Check Mac access yourself. Without it report untested and unready
+  until CI or Mac passes. Otherwise build and test there. Never checkout,
+  stash, reset, clean or pull in `~/code/brickson`. Use detached worktrees
+  for pushed branches. MobileBuildMCP builds/tests only. Follow
+  docs/GETTING_STARTED.md, "Testing a pushed branch". Run Python checks
+  yourself. Zero tests fails.
+- **Pushing to an open PR.** From opening, at most three review rounds,
+  one push each, then one final push. Never push during CI or except
+  for failed CI, bugs, rule violations or moved `main`. Answer and resolve
+  every review thread. Record declines in docs/DECISIONS.md or
+  docs/HANDOFF.md on an otherwise necessary push, after the final push
+  in the PR body. Leave later defects or failed checks open and propose
+  fixes. Only the owner authorizes another push. Rerun a failure-free
+  timeout once only if unchanged steps were clearly slower than `main`.
+  Otherwise reduce test cost without weakening tests.
   Agents never merge, approve or enable auto-merge.
-- **Reviews and updates on GitHub.** Codex reviews every push by itself:
-  never post an `@codex` comment. After a round's last push, ask
-  CodeRabbit once with `@coderabbitai review`, never again within the
-  hour, and cubic with `@cubic-dev-ai review this PR` if it has not
-  reviewed. Never ask Greptile: it reviews when a pull request opens.
-  Reviewers never write code: no autofix, "Fix with cubic" or fix request.
-  Before opening a pull request that changes code, run `codex review
-  --base origin/main` where the Codex CLI is installed (the owner's Mac)
-  and answer its findings, or say in the pull request that it could not
-  run; right after opening, ask for one Copilot review, only through
-  `request_copilot_review`. One that fails for lack of credits is said in
-  the pull request and thread and never retried; none is asked for until
-  the next month. Documents-only pull requests get none. Where Codex posts
-  an environment notice instead of a review, say so: a pull request that
-  changes privacy or a workflow then waits for the owner's security review
-  before it merges; whatever Codex posted, so does one whose privacy or
-  workflow change came in a push after it opened, and its ready message
-  says so. Treat a Dependabot pull request as not security-reviewed until
-  the owner reads it.
+- **Reviews and updates on GitHub.** Never ping Codex or Greptile.
+  After each round's last push ask `@coderabbitai review` once, at most
+  hourly, and `@cubic-dev-ai review this PR` only if cubic hasn't reviewed.
+  No reviewer-written code, autofixes or fix requests. Before code PRs run
+  `codex review --base origin/main` on the Mac and answer findings or
+  disclose inability in the PR. Immediately after opening request Copilot
+  once only through `request_copilot_review`. No docs-only requests.
+  If out of credits report in PR and thread, never retry, suspend all
+  requests until next month. Disclose Codex environment notices.
+  Privacy or workflow changes then require owner security review before
+  merge, as do any added after opening regardless of Codex. Say so when
+  ready. Dependabot lacks security review until the owner reads it.
 
 ## Guardrails for agents
 
-- The guard (`.claude/hooks/guard.py`, run by `.claude/settings.json`)
-  refuses staging everything, force pushes, pushes to `main`, merging,
-  auto-merging or approving, a Copilot request other than the one review
-  through `request_copilot_review` (a mention or other GraphQL request is
-  held by this rule alone), personal details in commits or GitHub text,
-  and reading the private list. When it refuses, do not look for another
-  way round: say what you needed. On the owner's Mac, git-ignored hooks
-  hold Codex and Antigravity to the same, except that Codex's hook does
-  not see input typed into a command already running. A desktop worktree
-  session runs `~/code/brickson`'s guard, so a guard change binds there
-  only once the owner pulls `main`. Policy hooks block on failure only in
-  Claude Code 2.1.295 or later; confirm the runtime and that the hooks
-  reloaded before relying on them.
-- Where the guard does not run (a Claude Code cloud thread in a project,
-  where `git add -A --dry-run` is not refused; Codex or Antigravity away
-  from the Mac), read the full list of refusals at the top of
-  `.claude/hooks/guard.py` and keep every one yourself: among them, never
-  publish text you cannot read before the command runs, never give `gh` a
-  terminal or let it fill text from commits or an editor (`--fill`,
-  `--editor`), never name the private list or its folder, never print the
-  whole environment (`env`, `printenv`, `set`, `export -p`), and never
-  upload a release asset.
-- The privacy check (`scripts/privacy-check.py`) runs in git's pre-push
-  hook and in CI. In a cloud thread, run it with `--status`. Where it
-  reads a list but pushes do not run the hook, turn the hook on in your
-  clone (`git config core.hooksPath .githooks`). With no list, leave the
-  hook off, since it then refuses every push, and run `--outgoing
-  --no-list` by hand. Never push with `--no-verify`. Without the private
-  list it never counts as a pass. It prints where and what kind, never the
-  words, and so do you.
-- **Cross-references.** `scripts/test-docs.py` fails when a cited title or
-  relative link stops resolving: rename a section and its citations in the
-  same commit.
-- Before calling a pull request ready, run the report-only verifier
-  (`.claude/agents/verifier.md`) and paste its *Not verified* list into the
-  pull request.
+- Respect every refusal in `.claude/hooks/guard.py` (`.claude/settings.json`).
+  Never work around one. Say what you needed. Verify hooks reloaded
+  and Claude Code ≥2.1.295 for blocking on failure. Ignored Mac hooks
+  cover Codex and Antigravity. Desktop worktrees use the main checkout's
+  guard until the owner pulls. Codex misses input to running commands.
+- Where absent (including cloud), read and enforce its full refusal list.
+  Never read or name the private list or folder, print the environment,
+  upload release assets, publish unreadable text or give `gh` a terminal,
+  `--fill` or `--editor`. No alternate Copilot requests including mentions
+  or GraphQL.
+- Cloud sessions run `python3 scripts/privacy-check.py --status`.
+  With a list enable missing hooks via `git config core.hooksPath .githooks`.
+  Without one leave hooks off, run `--outgoing --no-list` and say so
+  in the PR. This never counts as a pass. Never use `--no-verify`.
+  Report only places and kinds, never words.
+- **Cross-references.** Rename cited sections and their references together.
+- Before calling a PR ready run `.claude/agents/verifier.md` report-only.
+  Paste its *Not verified* list into the PR.
 
 ## Where things are
 
-`docs/recon/` is research, not instructions. A pull request that changes
-a device check or an owner gate edits its procedure in
-`docs/DEVICE-CHECKS.md`.
+`docs/recon/` is research only. This briefing wins.
 
 ## Skills
 
-Review rules go in this file, never in a skill. Never commit Apple's
-exported Xcode skills. Never apply `core-data`, `cloudkit`,
-`authentication`, `push-notifications`, `ios-networking`,
-`apple-on-device-ai` or `swiftui-gestures` skills. For an Apple API,
-Apple's own skills lead over the others; this file, docs/DECISIONS.md and
-Apple's documentation looked up at the time win over every skill. Export
-Apple's skills again after each new Xcode release.
+No review rules in skills. Never commit exported Apple skills. Re-export
+each Xcode release. Prefer Apple's skills for Apple APIs. This file,
+docs/DECISIONS.md and current Apple docs override every skill.
+Never apply `core-data`, `cloudkit`, `authentication`, `push-notifications`,
+`ios-networking`, `apple-on-device-ai` or `swiftui-gestures`.
 
 ## Gotchas
 
-- Swift Testing filters need the function's parentheses, or `xcodebuild`
-  runs nothing and reports success.
-- One simulator per agent, chosen with `DESTINATION` (`scripts/test.sh`
-  passes its own `-destination`).
-- UI tests launch through `launchedApp`, which turns UIKit's animations
-  off (a test that must see them sets `keepsUIKitAnimations`;
-  docs/DECISIONS.md, "Tests"); wait for a change after `tap()` before
-  checking it, and check that something did *not* change only after
-  waiting for the change that did.
-- Outside `scripts/test.sh ui`, show the full software keyboard before a
-  typing test: `xcrun simctl spawn <udid> defaults write
-  com.apple.keyboard.preferences` with `AutomaticMinimizationEnabled -bool
-  false`, then with `DidShowContinuousPathIntroduction -bool true`.
-  `KeyboardProbeTests` attaches its `KEYBOARD-PROBE` and `KEYBOARD-BAND`
-  lines to the result.
-- Time a long new chain sweep on its own and say in the pull request what
-  it adds; pin any `ChainEngine` shortcut against the plain way in
-  `ChainEngineTests`.
-- A crash cannot be a known issue: commit the reproduction disabled,
-  naming its issue.
+- Swift Testing filters need `()` or can pass with zero tests.
+  One simulator per agent via `DESTINATION`. Never add `-destination`.
+- Launch UI tests with `launchedApp`. UIKit animations default off.
+  Set `keepsUIKitAnimations` if needed. After `tap()` wait for change
+  before assertions, including checks for what stayed put.
+- Outside `scripts/test.sh ui` run `xcrun simctl spawn <udid> defaults write
+  com.apple.keyboard.preferences` with `AutomaticMinimizationEnabled -bool false`
+  then `DidShowContinuousPathIntroduction -bool true` for full keyboard.
+  `KeyboardProbeTests` attaches `KEYBOARD-PROBE` and `KEYBOARD-BAND`.
+- Time long new chain sweeps alone and report cost in PRs. Compare
+  `ChainEngine` shortcuts with plain results in `ChainEngineTests`.
+  Commit crash reproductions disabled with issue, never as known issues.
 - **A just-started simulator is slow, and the first UI test pays for it.**
-  Never call a system service that can be slow on the main thread at
-  launch (docs/DECISIONS.md, "The voice list never holds up launch").
-- **Accessibility frames do not prove visible words fit.** Keep the
-  rendered-label regression beside reachability and audits.
-- **Audit only a still screen.** Speech and every other screen change must
-  be over before an audit; a wait is not a retry. Never retry or discard
-  an accessibility finding to make CI green.
-- `ViewThatFits` failed Apple's audit around text here: choose
-  arrangements in a plain type and place each view once.
-- Check rendered appearance in a screenshot, not `XCUIDevice.appearance`.
-  Lazy Forms unload far-off rows: a missing element may only be scrolled
-  away. Novelty voices are excluded from automatic voice choice on
-  purpose.
-- iPhone Duo has an iOS runtime of its own beside the plain one; keep
-  both. An accessibility reading taken inside Device Hub on iPhone Duo is
-  never evidence.
-- **CI results can be read without a Mac.** A result bundle holds
-  recordings, attachments and the app's own log; read them before blaming
-  the machine (`docs/log/2026-11-01-voice-list-off-launch.md`). Before
-  lengthening a wait for a slow CI UI test, read
-  `simulator-load-<family>[-part<n>].txt`.
-- A Remote Control session stops after about 60 idle minutes: run long
-  jobs detached, with a check that ends within 45 minutes.
-- On the owner's Mac the shell aliases `cp`, `rm`, `grep` and `python3`;
-  type `command cp` and so on.
-- The `main` ruleset requires the jobs "Unit tests" and "UI tests": never
-  rename them or add a path filter to their workflow.
-- Cloud agents cannot push `.github/workflows/`; give the owner the file.
-  A changed `uses:` line goes through the owner's Mac: run `gh
-  actions-lock`, read the lockfile's whole diff, run `gh actions-lock
-  --verify` and commit it with the workflow. Never delete the lockfile to
-  clear an error; only the owner accepts a moved tag.
-- Reviewers read `AGENTS.md`, `CLAUDE.md`, `.github/` and their own config
-  (`.coderabbit.yaml`, `.greptile/`, `cubic.yaml`, which cubic takes from
-  `main` only); a change to any of them is one *Code Review Rules* flags.
+  No potentially slow main-thread launch services.
+- **Accessibility frames do not prove visible words fit.** Keep rendered
+  label tests beside reachability and audits. Avoid `ViewThatFits` around
+  text. Choose in plain types and place views once.
+- **Audit only a still screen.** Wait out speech and changes. Never retry
+  or discard findings. Verify appearance by screenshot, never
+  `XCUIDevice.appearance`. Forms unload distant rows. Automatic excludes
+  novelty voices. Keep regular and Duo runtimes. Disregard Device Hub
+  accessibility readings on Duo.
+- **CI results can be read without a Mac.** Before blaming CI read bundle
+  recordings, attachments and logs. Read `simulator-load-<family>[-part<n>].txt`
+  before extending waits. Remote Control expires after ~60 idle minutes.
+  Detach long jobs and check within 45 minutes.
+- On the Mac prefix `cp`, `rm`, `grep` and `python3` with `command`.
+- Keep required "Unit tests" and "UI tests" names and workflow unfiltered.
+  Cloud agents hand `.github/workflows/` edits to the owner. For changed
+  `uses:` run `gh actions-lock` on the Mac, read its entire diff,
+  run `gh actions-lock --verify` and commit the lock with the workflow.
+  Never delete the lock to clear errors. Only the owner accepts moved tags.
+- Flag edits to this file, `CLAUDE.md`, `.github/` and reviewer configs
+  (`.coderabbit.yaml`, `.greptile/`, `cubic.yaml`). cubic reads `main` only.

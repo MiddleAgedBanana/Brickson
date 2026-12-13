@@ -42,10 +42,6 @@ and `AGENTS.md` ever disagree, `AGENTS.md` wins.
 - Words people see go through the String Catalog. Phrase and category names
   are a person's own words: shown with `Text(verbatim:)`, never translated
   or reworded.
-- The repository is public. Flag names, email addresses, and health or
-  family details in any committed file, except the developer's name and
-  support email on the website pages in `site/`, which Apple requires, and
-  the short founder note the owner authorized in `README.md` and
-  `site/index.html` (with its record in `docs/DECISIONS.md` and the
-  handoff), exactly as `AGENTS.md`, *Data, privacy and platform*,
-  describes it.
+- The repository is public. Apply the complete personal-details rule
+  and its narrowly scoped exceptions in `AGENTS.md`, *Data, privacy and
+  platform*. Flag violations by file and kind. Never repeat the details.

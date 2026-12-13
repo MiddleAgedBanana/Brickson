@@ -23,6 +23,15 @@ reviews:
   # more nitpicks.
   profile: chill
 
+  # The author requests one review after batching a round of changes.
+  # Keep the summary in the review and the author's description intact.
+  auto_review:
+    enabled: false
+  high_level_summary_in_walkthrough: true
+  auto_approvals:
+    enabled: false
+    allow_author_approval: false
+
   # Skip files that are records, not code or rules: docs/archive/ holds
   # frozen copies of old documents, and docs/evidence/ holds measurement
   # captures. Its README files stay reviewable.
