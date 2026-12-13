@@ -2444,24 +2444,68 @@ now bounded and the library's saves run off the main thread:
   lazy stacks and scrolling with SwiftUI"). The stand-in's words keep
   the order of their items, which a move does not change, so a move
   measures nothing again. A place's whole-phrase label is made only for
-  a row that is built. On the Mac's simulator the question took about
-  three quarters of a second to open with all 500 rows built.
+  a row that is built. On the Mac's simulators the question took 740 to
+  1,021 ms to open with all 500 rows built, and takes 95 to 142 ms
+  with only the rows that show.
   `testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` checks on CI that
   only rows near the screen are built, every built row is one height
   across short and emoji-filled words, rows far down are reached by
   scrolling and pass Apple's audit, and a move keeps every row in place.
-  Apple documents that the system's rotors do not pick up rows far down
-  a lazy stack that are not built ("Accessible navigation"), and the
-  category's own list already works this way; how VoiceOver, Switch
-  Control, Voice Control and Eye Tracking with dwell move past the rows
-  built so far is a check on a device
-  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).
+  How assistive input crosses rows not yet built waits on a device
+  check (the next entry).
   Chosen *over rows as tall as their own words*, which lets a held look
   rest nearest another place after a move, *over cutting a row's words
   to a fixed number of lines*, which Apple's audit reports as clipped
   text, *over measuring the words with UIKit*, which does not match what
   SwiftUI draws exactly, and *over splitting the places into parts*, a
   new design the screen does not otherwise need.
+- **The long lists wait on a device check.** Above 64 rows, Home's
+  phrase grid, a category's list and the Move question are each a
+  `LazyVStack`, SwiftUI's standard lazy stack, inside a `ScrollView`; at
+  64 or fewer they stay eager. How VoiceOver, Switch Control and Full
+  Keyboard Access move into rows not yet built is unproven. Apple says
+  VoiceOver, Voice Control and Switch Control each "isn't available on
+  Simulator" ("Performing accessibility testing for your app"), and on
+  the Mac's iPad simulator XCTest's Tab presses moved no focus with Full
+  Keyboard Access on. The simulator showed what it can: on `39e5f37`
+  with the largest library, the accessibility tree, read after each of
+  156 slow drags through the Move question and again 0.7 seconds later,
+  held every place from the first to the 500th, in order with no gaps,
+  8 to 19 rows built at a time, each row 150 points tall at the default
+  size at one x and width, and no row moved while nothing touched the
+  screen
+  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).
+  Apple's pages say three things that bear on it. The system's rotors
+  may not pick up off-screen elements "far down in a `LazyVStack` or a
+  `List`", and a view can supply rotors of its own whose entries come
+  from the model, which knows every row before its view is built
+  ("Accessible navigation", and the example under
+  `accessibilityRotor(_:entries:)`). Lazy stacks "trade some degree of
+  layout correctness for performance", so a standard stack comes first
+  and a lazy one only where profiling shows a worthwhile improvement
+  ("Creating performant scrollable stacks"). And "a user can perform
+  all tasks within your app using only Switch Control" ("Performing
+  accessibility testing for your app"). The pages say nothing about how
+  Switch Control's scan or Full Keyboard Access's focus reaches rows not
+  yet built. The lazy lists were still chosen because profiling showed
+  the improvement Apple asks for, on every open, for everyone with a
+  long category: the eager Move question held the screen 740 to 1,021
+  ms, the lazy one 95 to 142. Device check B3 crosses each list with
+  each input, one item at a time from the first row through the 100th,
+  then to the last and back, and passes before any build goes to
+  TestFlight ([DEVICE-CHECKS.md](DEVICE-CHECKS.md)). If it fails: where
+  only VoiceOver's rotors miss rows, that list gets rotors of its own
+  built from the model, as Apple's example does; where the scan or the
+  focus skips a row, loses its place, leaves the list or cannot go past
+  the rows built, that list goes back to the eager stack whatever its
+  length, because a place a person cannot reach outranks a screen that
+  holds for a second (AGENTS.md, *What this is and what's at stake*),
+  and the hold comes back as a known gap and a question for the owner,
+  such as splitting the places into parts. Chosen *over keeping the
+  eager lists until a device has checked the lazy ones*, which holds the
+  screen for up to a second on every open of a long Move question for a
+  failure nobody has seen, while the lazy lists' accessibility tree was
+  complete and in order in every simulator reading.
 - **At most 32 Unicode scalars in one character** of a phrase or typed
   message (`MessageComposer.maximumScalarsPerCharacter`). Unicode's
   stream-safe text format allows 30 combining marks in a row, and the

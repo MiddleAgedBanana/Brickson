@@ -76,6 +76,7 @@ sound").
 | First session | F1 Snap to Item and Dwell measured, then F2 the three dwell hazards, then F4 Settings by a stray dwell | Owner | Two to three hours with rests |
 | Second session | F3 the floors | Owner (the testers repeat its list in the pilot) | About two hours |
 | Then, in any order | Sound (S1 to S6), Personal Voice (P1 to P5), every input method (I1 to I7), windows (W1 to W4), Apple's doors (G1 to G5), look (L1 to L4) | Owner, some with an agent | A session each |
+| Before any TestFlight build | B3, long lists with VoiceOver, Switch Control and Full Keyboard Access | Owner, with an agent for the build | Two to three hours a device |
 | On the release candidate | A2 to A4, M1 to M3 | Agent and owner | A day for M3 |
 | Through TestFlight | The long sessions (I7), H1 to H6 | Owner, then the testers | Weeks |
 
@@ -1443,6 +1444,56 @@ Library's question screens" and "Four phrases in every category".*
    assumes it stops on a dimmed control (docs/DECISIONS.md, "Four phrases
    in every category"), and the record goes to F2's owner question.
 
+### B3. Long lists with VoiceOver, Switch Control and Full Keyboard Access
+
+*The row on crossing a long list; docs/DECISIONS.md, "Large libraries
+stay responsive", the long lists' device check.*
+
+Past 64 rows, Home's phrases, a category's screen in Settings and the
+Move question build their rows only as they scroll into view. No
+simulator can show how VoiceOver, Switch Control or Full Keyboard Access
+move into rows not yet built, so **B3 passes on a development build
+before any build goes to TestFlight**, internal or external (*The
+order*), and runs again on the build that ships with I3 to I5.
+
+1. **Agent:** installs a debug build from the cable and launches it with
+   `--fresh-test-storage --restore-largest-backup`, as in A3, step 3.
+   **Owner:** Restore from a Backup now offers the largest backup; add
+   it with Add to My Phrases. Every category then holds 500 phrases, and
+   each phrase it adds starts with its category's number and its own
+   place, joined by a full stop, so a skipped row shows as a gap.
+2. **Owner:** with Full Keyboard Access, then VoiceOver, then Switch
+   Control's item scanning, cross three lists in turn: the first
+   everyday category on Home; its screen in Settings (Family Setup >
+   Phrases and Categories > the category); and the Move question of its
+   first phrase (Edit Phrase > Move Phrase). Move one item at a time
+   with the input's own next-item command (Tab, a swipe right, the
+   scan), using its own scroll command only where it does not scroll by
+   itself, from the first row through the 100th, then to the last row,
+   then back one at a time through the last 20 and on to the first.
+   Write down the number of each row where anything unexpected
+   happened. In the Move question, choose the 100th place and then the
+   last; the phrase moves to each.
+3. **Owner:** with Voice Control's Show Numbers, and with Dwell and Snap
+   to Item, scroll each list to its end and back, and choose the last
+   row. Note any row that shows without a number or an outline.
+4. **Agent:** where `XCUIVoiceOverService` walks VoiceOver's order on
+   the device (I4, step 3), a UI test walks the long Move question the
+   same way and attaches what VoiceOver says for each place; until it
+   does, step 2's VoiceOver run is the owner's.
+
+*Fails* when, with any input, on any list, in either direction: a row is
+skipped or comes twice (the numbers do not follow one another); the
+focus, the scan or the cursor leaves the list or goes back to its start
+before the end; it rests on a row that is not on the screen and does
+not scroll into view; it stops at the last row built and cannot go on;
+a row says other words than it shows, or nothing; or choosing a place
+moves the phrase anywhere else, or nowhere. A pause long enough to
+notice as rows are built is written down with its row, but is A3's to
+judge. *Passes* when none of these happens on the iPhone or the iPad. A
+fail goes to a thread with its row, input and list; docs/DECISIONS.md
+names what changes then.
+
 ## Coverage
 
 Every row of docs/HANDOFF.md, *Checks that need a real device*, by its
@@ -1505,6 +1556,7 @@ first words:
 | Export a Backup to Files, iCloud Drive, AirDrop and Mail | B1 |
 | With a phrase saved as "Again", or a restored "Help", "Yes" or category named "Yes": what Voice Control does | I2 |
 | Editing phrases and categories with Voice Control | B2 |
+| Crossing a list of more than 64 rows | B3 |
 
 Every gate of docs/ROADMAP.md, *The quality bar*, that the owner checks
 or answers:

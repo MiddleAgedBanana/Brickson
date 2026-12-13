@@ -132,8 +132,9 @@ Settings' rows look as they do on `main`.
   out again, so Settings' rows look as they do on `main` (*Settings'
   rows as on `main`*), `6ed1dc5` records the Mac's last block on
   `39e5f37` (*The Mac's timings of `39e5f37`*), `bd7d1b1` answers two of
-  CodeRabbit's findings on `fadcc91`, and the commit that adds this line
-  the third (*The review of `fadcc91`*).
+  CodeRabbit's findings on `fadcc91` and `004929b` the third (*The
+  review of `fadcc91`*), and the commit that adds this line writes the
+  long lists' device check (*The long lists with assistive input*).
 
 ## Verified
 
@@ -838,6 +839,36 @@ there too, except the main-thread control of
 `stepsRunAwayFromTheMainThread`, which cannot hold on Linux, where the
 main actor is not the main thread.
 
+### The long lists with assistive input
+
+The Mac checked the long Move question on `39e5f37` as far as a
+simulator can show what a person using assistive input meets (the
+11-inch iPad Pro simulator, the largest library). Across 156 slow
+drags, the accessibility tree read after each drag and again 0.7
+seconds later held every place from the first to the 500th, in order
+and with no gaps, 8 to 19 rows built at a time. Every row was 150
+points tall at the default size, at one x and width, and no row moved
+while nothing touched the screen, apart from rounding to a third of a
+point. It could not show the rest: with Full Keyboard Access turned on
+in the simulator's Settings, XCTest's Tab presses moved no focus (it
+was turned off again after), and Apple says VoiceOver, Voice Control
+and Switch Control each "isn't available on Simulator". So whether a
+real keyboard's focus, Switch Control's scan and VoiceOver's cursor
+reach every place, and whether any of them skips a place or loses its
+own as rows are built, is device check B3 (docs/DEVICE-CHECKS.md). It
+covers Home's long grid and a category's long list too, which are built
+the same way, and passes before any build goes to TestFlight.
+docs/DECISIONS.md, "Large libraries stay responsive", records why the
+lazy lists were still chosen, what Apple's pages say about lazy rows,
+and what changes if B3 fails; docs/HANDOFF.md, *Known gaps*,
+docs/ACCESSIBILITY.md and the website's accessibility page say the
+lists are not yet checked on a device.
+
+In the same session one screenshot drag resized the iPad window to 834
+by 486 points, so the voice-speed and dark screenshots taken on
+`39e5f37` after it were set aside. Every timing in *The Mac's timings
+of `39e5f37`* ran before it, at the full window.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -862,11 +893,12 @@ before the responsive large library, and nothing in it was heard with a
 real voice. What the commit that adds *The Mac's timings of `32c88d8`*
 does for the Save tap was not run on a Mac before the push; the Mac
 times that hang again, with typing and opening the editor and Home.
-The long Move question's rows are built as they show: how
-VoiceOver's swipes, Switch Control's scanning, Voice Control's numbers
-and Eye Tracking with dwell move past the rows built so far, and how a
-real hardware keyboard and Full Keyboard Access meet the editor, are
-checks on a device. Two quick-choice flows were not run in the app: a New Category
+Past 64 rows, Home's grid, a category's list and the Move question
+are built as they show: how VoiceOver, Switch Control, Full Keyboard
+Access, Voice Control and Dwell move past the rows built so far is
+device check B3, which passes before any build goes to TestFlight (*The
+long lists with assistive input*), and how a real hardware keyboard and
+Full Keyboard Access meet the editor is A3's. Two quick-choice flows were not run in the app: a New Category
 screen opened again while the first one's save is under way, and
 "Leave … Here" chosen while a move waits to save. A save answers too
 quickly to act during one by hand, so the rules they rest on are pinned
@@ -882,5 +914,6 @@ sizes, a design question for the owner; the cut ends of its tall
 places, for the design work; and the first software keyboard's load, a
 device check. That load, a hardware keyboard's
 disconnect and reconnect, and Full Keyboard Access through the Move
-question are steps of *A3. Hangs* in docs/DEVICE-CHECKS.md. See the
+question are steps of *A3. Hangs* in docs/DEVICE-CHECKS.md. B3 crosses
+the long lists with each input before any build goes to TestFlight. See the
 real-device checks in docs/HANDOFF.md for what still needs hardware.

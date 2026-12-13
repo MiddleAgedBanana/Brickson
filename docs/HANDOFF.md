@@ -162,7 +162,9 @@ library. Only files outside the writer's limits need part-by-part recovery.
 A category holds at most 500 phrases (one saved with more by an earlier
 build keeps every phrase and may only shrink), and a character at most
 32 Unicode scalars. Past 64 rows, Home, a category's screen and the
-Move question lay out only the rows they show, and a label draws at most 64 characters of
+Move question lay out only the rows they show (not yet crossed with
+VoiceOver, Switch Control or Full Keyboard Access on a device: *Known
+gaps*), and a label draws at most 64 characters of
 one word, with an ellipsis; Settings shows a 120-character preview of
 each phrase; the Library's reads and saves run on one queue away from
 the main thread, and the Library opens once its read has answered. Home
@@ -696,6 +698,18 @@ release in docs/ROADMAP.md when no thread has it yet.
   a shorter preview in this question, or another way to choose a place,
   changes what the family sees and is a design question for its own
   change. *(the owner, then a library thread)*
+- Past 64 rows, Home's phrases, a category's screen in Settings and the
+  Move question build their rows as they scroll into view, and how
+  VoiceOver, Switch Control and Full Keyboard Access cross them is not
+  yet checked on a device. None of the three runs in a simulator. On the
+  11-inch iPad Pro simulator with the largest library (`39e5f37`), the
+  accessibility tree held every place of the Move question, from the
+  first to the 500th, in order and with no gaps through 156 slow drags,
+  but XCTest's Tab presses moved no focus with Full Keyboard Access on.
+  Until device check B3 passes, nothing says these lists work with those
+  inputs, and no build goes to TestFlight
+  ([DEVICE-CHECKS.md](DEVICE-CHECKS.md), B3; docs/DECISIONS.md, "Large
+  libraries stay responsive"). *(the owner, with an agent for the build)*
 - The first time the software keyboard appears after launch, on the tap
   into the phrase editor's field, the screen is held 317 to 351 ms
   (worst 360) on the 11-inch iPad Pro simulator with the largest backup,
@@ -1465,7 +1479,9 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    on your iPhone and iPad and work through *Checks that need a real
    device* with [docs/DEVICE-CHECKS.md](DEVICE-CHECKS.md), starting with
    its first two sessions: Snap to Item and Dwell measured, the three
-   dwell hazards and Settings by a stray dwell, then the floors. Before
+   dwell hazards and Settings by a stray dwell, then the floors. B3,
+   long lists with VoiceOver, Switch Control and Full Keyboard Access,
+   passes before any build goes to TestFlight. Before
    them, an agent can run Brickson's UI tests on each device from your
    Mac (its A1): plug the device in, unlock it, write "go" in the
    thread, and stay near for the device's passcode.
@@ -1808,6 +1824,7 @@ settings, date) and summarise it here.
 | Export a Backup to Files, iCloud Drive, AirDrop and Mail, and restore it on the other device from iCloud Drive and the Files app; a `.json` file that is not a backup is refused; the share sheet left open past Settings' idle time changes nothing | The Library's backups (docs/DECISIONS.md, "Exporting and restoring a backup") |
 | With a phrase saved as "Again", or a restored "Help", "Yes" or category named "Yes": what Voice Control does on "Tap Again", "Tap Help" and "Tap Yes", with Flexible Item Names off and on, on "Tap Help" and "Tap Yes" while typing, that with only "Help me." and "Yes, please." showing each takes one command, and that "Tap Get Attention" still sounds the alarm at once | docs/DECISIONS.md, "Phrases named like Home's controls" |
 | Editing phrases and categories with Voice Control (pictures by name), Switch Control, Full Keyboard Access and Dwell with Snap to Item; a look held on Delete for Good, and resting under the lowest asking rows; and a look resting on a category dimmed on Home for having fewer than four phrases | The Library's question screens; docs/DECISIONS.md, "Four phrases in every category" |
+| Crossing a list of more than 64 rows (with the largest backup added: Home's phrases, a category's screen and the Move question) with Full Keyboard Access, VoiceOver and Switch Control, one item at a time from the first row through the 100th, then to the last and back; with Voice Control's numbers and Dwell with Snap to Item; and the 100th and last places chosen. Passes before any build goes to TestFlight | Whether the long lists stay lazy (docs/DECISIONS.md, "Large libraries stay responsive") |
 
 ## Repository, CI and website
 
