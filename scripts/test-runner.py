@@ -2804,13 +2804,15 @@ def unconditional(condition):
 def suites_no_required_job_runs(workflow, script, suites):
     """The suites (file names in scripts/) that no required job runs on
     every pull request. A job is required when the `main` ruleset names
-    it ("Unit tests", "UI tests") or one of those waits for it; a step
-    counts only when neither it nor its job has a condition that could
-    skip it (`unconditional`) or lets a failure through
-    (`continue-on-error`), and only when the workflow runs on pull
-    requests. `scripts/test.sh checks` counts for each suite its checks
-    mode runs with the failure recorded for that file (docs/DECISIONS.md,
-    "Tests", 2026-12-13)."""
+    it ("Unit tests", "UI tests"), or when one of those waits for it and
+    fails unless its result was success (a step reads
+    `${{ needs.<job>.result }}` and fails on anything else: waiting alone
+    lets a failure through). A step counts only when neither it nor its
+    job has a condition that could skip it (`unconditional`) or lets a
+    failure through (`continue-on-error`), and only when the workflow runs
+    on pull requests. `scripts/test.sh checks` counts for each suite its
+    checks mode runs with the failure recorded for that file
+    (docs/DECISIONS.md, "Tests", 2026-12-13)."""
     if not re.search(r"(?m)^  pull_request:", workflow):
         return sorted(suites)
     jobs = workflow_jobs(workflow)
@@ -2819,20 +2821,30 @@ def suites_no_required_job_runs(workflow, script, suites):
         return next((line.split(":", 1)[1].strip() for line in lines
                      if re.match(rf"    {key}:", line)), None)
 
-    required = {job for job, lines in jobs.items()
-                if field(lines, "name") in ("Unit tests", "UI tests")}
-    for job in list(required):
-        needs = field(jobs[job], "needs")
-        if needs:
-            required |= {name.strip() for name in needs.strip("[]").split(",") if name.strip()}
     def failing_fails(value):
         return value is None or value.strip() == "false"
 
-    commands = [step["run"] for job in sorted(required & set(jobs))
-                if unconditional(field(jobs[job], "if"))
-                and failing_fails(field(jobs[job], "continue-on-error"))
-                for step in job_steps(jobs[job])
+    def steps_that_count(job):
+        if not (unconditional(field(jobs[job], "if"))
+                and failing_fails(field(jobs[job], "continue-on-error"))):
+            return []
+        return [step for step in job_steps(jobs[job])
                 if unconditional(step["if"]) and failing_fails(step["continue-on-error"])]
+
+    named = {job for job, lines in jobs.items()
+             if field(lines, "name") in ("Unit tests", "UI tests")}
+    required = set(named)
+    for job in named:
+        waits_for = {name.strip()
+                     for name in (field(jobs[job], "needs") or "").strip("[]").split(",")}
+        for step in steps_that_count(job):
+            for variable, value in step["env"].items():
+                needed = re.fullmatch(r"\$\{\{ *needs\.([\w-]+)\.result *\}\}", value)
+                if (needed and needed.group(1) in jobs and needed.group(1) in waits_for
+                        and re.search(r'"\$' + re.escape(variable) + r'" *!= *"?success"?',
+                                      step["run"])):
+                    required.add(needed.group(1))
+    commands = [step["run"] for job in sorted(required) for step in steps_that_count(job)]
     block = re.search(r'(?ms)^if \[ "\$mode" = checks \]; then\n(.*?)^fi$', script)
     in_checks = set(re.findall(
         r"(?m)^    /usr/bin/python3 scripts/(test-[\w-]+\.py) \|\| failed\+=\(scripts/\1\)$",
@@ -3165,7 +3177,8 @@ class WorkflowTests(unittest.TestCase):
 
     # Counting a step a condition skips, a job with such a condition, a
     # step or job whose failure is let through (`continue-on-error`), a
-    # job nothing requires, the checks mode in a job nothing requires, a
+    # job nothing requires, a job a required job waits for without
+    # failing on its result, the checks mode in a job nothing requires, a
     # checks line that does not record its own failure, or a workflow
     # that does not run on pull requests fails this test.
     def test_a_suite_run_only_where_a_pull_request_may_skip_it_counts_as_not_run(self):
@@ -3197,8 +3210,12 @@ class WorkflowTests(unittest.TestCase):
                 runs-on: ubuntu-latest
                 steps:
                   - name: Check
+                    env:
+                      CHECKS: ${{ needs.checks.result }}
                     run: |
-                      true
+                      if [ "$CHECKS" != success ]; then
+                        exit 1
+                      fi
             """)
         script = ('if [ "$mode" = checks ]; then\n'
                   '    /usr/bin/python3 scripts/test-docs.py || failed+=(scripts/test-docs.py)\n'
@@ -3220,6 +3237,15 @@ class WorkflowTests(unittest.TestCase):
                                        script, ["test-site.py"]),
             "the checks mode in a job nothing requires": (workflow.replace(
                 "needs: [checks]", "needs: [unit]"), script, ["test-docs.py"]),
+            "a job waited for whose result is not read": (workflow.replace(
+                "        env:\n          CHECKS: ${{ needs.checks.result }}\n", ""),
+                script, ["test-docs.py"]),
+            "a job waited for whose failure is not refused": (workflow.replace(
+                '"$CHECKS" != success', '"$CHECKS" = never'), script, ["test-docs.py"]),
+            "a result read by a step a condition skips": (workflow.replace(
+                "      - name: Check\n",
+                "      - name: Check\n        if: github.event_name == 'push'\n"),
+                script, ["test-docs.py"]),
             "a checks step skipped on pull requests": (workflow.replace(
                 checks, "        if: ${{ github.event_name != 'pull_request' }}\n" + checks),
                 script, ["test-docs.py"]),
