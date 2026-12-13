@@ -36,13 +36,23 @@ final class LibraryModel {
     var exportRefusal: String? { kept.exportRefusal }
     /// The Library's line at its top: what the last delete of a category
     /// did.
-    var libraryResult: String?
+    var libraryResult: String? {
+        didSet { linesSaid += 1 }
+    }
     /// The line under Restore from a Backup: why a chosen file could not
     /// be restored.
-    var backupResult: String?
+    var backupResult: String? {
+        didSet { linesSaid += 1 }
+    }
     /// Each category screen's line at its top: what the last delete of a
     /// phrase did.
-    var categoryResults: [UUID: String] = [:]
+    var categoryResults: [UUID: String] = [:] {
+        didSet { linesSaid += 1 }
+    }
+    /// Counts each time one of the lines above is set or cleared, so a
+    /// line worked out after its save answered is said only where nothing
+    /// has been said since (`sayLate`).
+    @ObservationIgnored private(set) var linesSaid = 0
     /// The backup chosen for the Restore question, with what each choice
     /// would do.
     var restore: RestoreChoices?
@@ -158,6 +168,36 @@ final class LibraryModel {
     @discardableResult
     private func keep(_ stored: LibraryStoreQueue.Stored) -> Bool {
         kept.keep(stored)
+    }
+
+    // MARK: Lines said late
+
+    /// Where a line worked out after its save answered goes.
+    enum LateLine {
+        /// Under Restore from a Backup.
+        case backup
+        /// At the top of a category's screen.
+        case category(UUID)
+    }
+
+    /// Says `line` at `place`, unless a line was set or cleared since
+    /// `mark` (`linesSaid` as its save answered), and says whether it did.
+    /// Whether a save's words share a name is worked out after the save,
+    /// away from the main thread (`OffTheMainThread`), and the line waits
+    /// for it; meanwhile a later change can clear the lines (`finish`), or
+    /// a backup chosen since can say why it cannot be opened. The late
+    /// line then stays unsaid, as it would have been had it been ready as
+    /// its save answered, so it never replaces a later line or brings
+    /// back one a later change cleared (docs/DECISIONS.md, "Large
+    /// libraries stay responsive").
+    @discardableResult
+    func sayLate(_ line: String, at place: LateLine, since mark: Int) -> Bool {
+        guard linesSaid == mark else { return false }
+        switch place {
+        case .backup: backupResult = line
+        case .category(let id): categoryResults[id] = line
+        }
+        return true
     }
 
     // MARK: The New Category screen

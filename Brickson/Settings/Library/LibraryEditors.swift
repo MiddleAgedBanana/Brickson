@@ -51,10 +51,6 @@ private struct LibraryPhraseEditorContent: View {
     @State private var text = ""
     @State private var result: String?
     @State private var hasLoaded = false
-    /// Save is being saved: a repeat on it, or Return, does nothing until
-    /// it answers, and Settings waits to reset, even if the words typed
-    /// meanwhile are the ones it first showed.
-    @State private var isSaving = false
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -76,7 +72,9 @@ private struct LibraryPhraseEditorContent: View {
         }
         .settingsRowStyle(fill: Palette.phraseFill)
         .disabled(!canSave)
-        .holdsSettingsIdleReset(canSave || isSaving)
+        // While it saves, Settings waits to reset, even if the words typed
+        // meanwhile are the ones the field first showed.
+        .holdsSettingsIdleReset(canSave || words.isSaving)
         .accessibilityIdentifier("librarySave")
 
         LibraryResultLine(text: result, alternatives: resultLines, identifier: "libraryEditorResult")
@@ -147,7 +145,7 @@ private struct LibraryPhraseEditorContent: View {
 
     private func save() {
         activity?.recordActivity()
-        guard canSave, !isSaving else { return }
+        guard canSave else { return }
         let typed = words.composer.text
         let change: LibraryEdit
         if let phraseID {
@@ -157,7 +155,7 @@ private struct LibraryPhraseEditorContent: View {
         } else {
             return
         }
-        isSaving = true
+        words.isSaving = true
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
@@ -173,7 +171,7 @@ private struct LibraryPhraseEditorContent: View {
                 let sharesAName = await OffTheMainThread.answer {
                     shownIn.map { after.sharesAName(phrase: stored, inCategory: $0) } ?? false
                 }
-                isSaving = false
+                words.isSaving = false
                 // At the largest text sizes on a phone the keyboard covers
                 // the line, and a note is there to be read. Nothing moves
                 // with it.
@@ -200,7 +198,7 @@ private struct LibraryPhraseEditorContent: View {
                     text = words.composer.text
                 }
             case .refused(let reason):
-                isSaving = false
+                words.isSaving = false
                 // The reason is there to be read too.
                 isFocused = false
                 result = reason
@@ -249,9 +247,6 @@ private struct LibraryNameEditorContent: View {
     @State private var text = ""
     @State private var result: String?
     @State private var hasLoaded = false
-    /// As on the phrase editor. A new category's field takes no words
-    /// while it saves, since the screen then opens the category saved.
-    @State private var isSaving = false
     /// Names this screen, so a new category's save opens the category
     /// only while this same screen shows (`LibraryModel.opensAddedCategory`).
     @State private var screen = UUID()
@@ -259,7 +254,9 @@ private struct LibraryNameEditorContent: View {
 
     var body: some View {
         LibraryTextField(label: "Category Name", lines: 2, text: $text, isFocused: $isFocused)
-            .disabled(isSaving && categoryID == nil)
+            // A new category's field takes no words while it saves, since
+            // the screen then opens the category saved.
+            .disabled(words.isSaving && categoryID == nil)
             .accessibilityIdentifier("libraryNameField")
             .onAppear(perform: load)
             .onAppear {
@@ -284,7 +281,7 @@ private struct LibraryNameEditorContent: View {
         }
         .settingsRowStyle(fill: Palette.phraseFill)
         .disabled(!canSave)
-        .holdsSettingsIdleReset(canSave || isSaving)
+        .holdsSettingsIdleReset(canSave || words.isSaving)
         .accessibilityIdentifier("librarySave")
 
         LibraryResultLine(text: result, alternatives: resultLines, identifier: "libraryEditorResult")
@@ -329,7 +326,7 @@ private struct LibraryNameEditorContent: View {
 
     private func save() {
         activity?.recordActivity()
-        guard canSave, !isSaving else { return }
+        guard canSave else { return }
         let typed = words.composer.text
         let name = LibraryText.trimmed(typed)
         guard LibraryRules.categoryNameFits(name) else {
@@ -344,7 +341,7 @@ private struct LibraryNameEditorContent: View {
         }
         let change: LibraryEdit = categoryID.map { LibraryEdit.renameCategory($0, name: name) }
             ?? LibraryEdit.addCategory(name: name, symbolName: LibraryRules.newCategorySymbol)
-        isSaving = true
+        words.isSaving = true
         let screen = screen
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
@@ -352,6 +349,7 @@ private struct LibraryNameEditorContent: View {
             let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
             switch outcome {
             case .saved(let plan):
+                let said = library.linesSaid
                 let before = Set(plan.before.categories.map(\.id))
                 let savedID = categoryID ?? plan.after.categories.first { !before.contains($0.id) }?.id
                 // Compared with every phrase of every category, away from
@@ -360,12 +358,13 @@ private struct LibraryNameEditorContent: View {
                 let sharesAName = await OffTheMainThread.answer {
                     savedID.map { after.sharesAName(category: $0) } ?? false
                 }
-                isSaving = false
+                words.isSaving = false
                 if categoryID == nil {
                     guard let added = savedID else { return }
-                    library.categoryResults[added] = LibraryRules.savedLine(
-                        String(localized: "Added “\(name)”. Add its phrases here."),
-                        sharesAName: sharesAName
+                    library.sayLate(
+                        LibraryRules.savedLine(String(localized: "Added “\(name)”. Add its phrases here."), sharesAName: sharesAName),
+                        at: .category(added),
+                        since: said
                     )
                     // Only from the screen that asked: if the family went
                     // Back and opened Add a Category again meanwhile, that
@@ -390,7 +389,7 @@ private struct LibraryNameEditorContent: View {
                     text = words.composer.text
                 }
             case .refused(let reason):
-                isSaving = false
+                words.isSaving = false
                 isFocused = false
                 result = reason
             }

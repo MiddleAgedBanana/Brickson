@@ -765,6 +765,7 @@ private struct LibraryRestoreContent: View {
             let outcome = await library.apply(plan, in: modelContext.container)
             switch outcome {
             case .saved(let saved):
+                let said = library.linesSaid
                 let words = switch choice {
                 case .add: LibraryRestoreWords.added(saved.changes)
                 case .replace: LibraryRestoreWords.replaced
@@ -773,7 +774,7 @@ private struct LibraryRestoreContent: View {
                 let line = await LibraryRestoreWords.line(words, after: saved)
                 planRequestID = nil
                 result = line
-                library.backupResult = line
+                library.sayLate(line, at: .backup, since: said)
             case .refused(let reason):
                 planRequestID = nil
                 result = reason
@@ -832,12 +833,13 @@ private struct LibraryRestoreContent: View {
             let outcome = await library.apply(plan, in: modelContext.container)
             switch outcome {
             case .saved(let saved):
+                let said = library.linesSaid
                 // "Saving…" stays until the line is ready.
                 let line = await LibraryRestoreWords.line(LibraryRestoreWords.added(saved.changes), after: saved)
                 planRequestID = nil
                 hasRecovered = true
                 result = line
-                library.backupResult = line
+                library.sayLate(line, at: .backup, since: said)
             case .refused(let reason):
                 planRequestID = nil
                 result = reason

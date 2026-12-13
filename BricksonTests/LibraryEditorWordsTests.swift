@@ -30,6 +30,22 @@ struct LibraryEditorWordsTests {
         #expect(!words.canSave)
     }
 
+    /// Save is dimmed from the moment it is chosen until its save answers,
+    /// so a repeat of it shows that it does nothing. Fails if Save stays on
+    /// while it saves, even with more words typed meanwhile, or stays dim
+    /// once the save has answered with words typed meanwhile still to save.
+    @Test func saveDimsWhileItSaves() {
+        var words = LibraryEditorWords(restoring: "I'm thirsty")
+        _ = words.composer.apply(.propose("I'm thirsty now"))
+        #expect(words.canSave)
+        words.isSaving = true
+        #expect(!words.canSave)
+        _ = words.composer.apply(.propose("I'm thirsty now, please"))
+        #expect(!words.canSave)
+        words.isSaving = false
+        #expect(words.canSave)
+    }
+
     /// Fails if words emptied, or left as spaces, can be saved: the library
     /// refuses them, so Save stays dimmed.
     @Test func emptiedWordsDimSave() {

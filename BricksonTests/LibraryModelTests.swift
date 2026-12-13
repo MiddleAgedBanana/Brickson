@@ -125,6 +125,61 @@ struct LibraryModelTests {
         #expect(model.backupResult == "The later restore's line.")
     }
 
+    /// A save's line can wait for work done after the save answered
+    /// (whether its words share a name, `OffTheMainThread`). It is said
+    /// only where nothing was said since, as if it had been ready as its
+    /// save answered. Fails if a late line replaces the line of a later
+    /// change, a later backup's or Settings' reset, if a line set or
+    /// cleared anywhere goes unnoticed, or if a late line goes unsaid
+    /// where only its own save, a refused change or an earlier step's
+    /// answer came before it.
+    @Test func aLineSaidLateNeverReplacesALaterOne() throws {
+        let model = LibraryModel()
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let needs = LibraryModel.LateLine.category(LibraryFixtures.needsID)
+
+        // Its own save clears the lines before the mark is taken.
+        model.categoryResults[LibraryFixtures.needsID] = "An earlier change's line."
+        _ = model.finish(.init(stored: .init(plan.after, step: 2), outcome: .saved(plan)))
+        var mark = model.linesSaid
+        #expect(model.sayLate("Added “Wants”.", at: needs, since: mark))
+        #expect(model.categoryResults[LibraryFixtures.needsID] == "Added “Wants”.")
+
+        // A refused change, and an answer from an earlier step, say nothing.
+        mark = model.linesSaid
+        _ = model.finish(.init(stored: .init(plan.after, step: 3), outcome: .refused("Not saved.")))
+        _ = model.finish(.init(stored: .init(LibraryFixtures.library, step: 1), outcome: .saved(plan)))
+        #expect(model.sayLate("Added 3 phrases.", at: .backup, since: mark))
+        #expect(model.backupResult == "Added 3 phrases.")
+
+        // A later change clears the lines first.
+        mark = model.linesSaid
+        _ = model.finish(.init(stored: .init(plan.after, step: 4), outcome: .saved(plan)))
+        #expect(!model.sayLate("Added “Family”.", at: needs, since: mark))
+        #expect(model.categoryResults[LibraryFixtures.needsID] == nil)
+        #expect(!model.sayLate("Added 3 phrases.", at: .backup, since: mark))
+        #expect(model.backupResult == nil)
+
+        // A backup chosen since says why it cannot be opened.
+        mark = model.linesSaid
+        model.backupResult = "The file couldn't be opened. Nothing was changed."
+        #expect(!model.sayLate("Added 3 phrases.", at: .backup, since: mark))
+        #expect(model.backupResult == "The file couldn't be opened. Nothing was changed.")
+
+        // Every line counts, set or cleared.
+        mark = model.linesSaid
+        model.libraryResult = "Deleted “Fun”."
+        #expect(!model.sayLate("Added 3 phrases.", at: .backup, since: mark))
+        mark = model.linesSaid
+        model.categoryResults[LibraryFixtures.basicsID] = "Deleted “Tea”."
+        #expect(!model.sayLate("Added 3 phrases.", at: .backup, since: mark))
+        mark = model.linesSaid
+        model.reset()
+        #expect(!model.sayLate("Added 3 phrases.", at: .backup, since: mark))
+        #expect(model.backupResult == nil)
+    }
+
     /// The queue numbers its steps in the order they run, which is what
     /// the model compares. Fails if a step is not numbered, or a later
     /// one gets a lower number.
