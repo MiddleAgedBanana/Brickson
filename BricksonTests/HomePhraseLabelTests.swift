@@ -36,6 +36,26 @@ struct HomePhraseLabelTests {
         #expect(HomePhraseLabel.accessibleText(text, visible: visible) == visible)
     }
 
+    /// A phrase stored before one character was limited to
+    /// `MessageComposer.maximumScalarsPerCharacter` parts can still hold
+    /// one of thousands. Fails if that character reaches the visible or
+    /// accessible label (laying it out froze Home), if words before it are
+    /// lost, or if the largest characters people type are cut.
+    @Test func aCharacterOfThousandsOfPartsStaysOutOfTheLabel() {
+        let joined = Array(repeating: "👍", count: 4_000).joined(separator: "\u{200D}")
+        for text in ["Call me " + joined + " later.", "Call me " + joined] {
+            let visible = HomePhraseLabel.visibleText(text)
+            #expect(visible == "Call me …")
+            #expect(HomePhraseLabel.accessibleText(text, visible: visible) == visible)
+        }
+        let longest = "e" + String(repeating: "\u{301}", count: MessageComposer.maximumScalarsPerCharacter - 1)
+        let family = "\u{1F468}\u{1F3FB}\u{200D}\u{1F469}\u{1F3FB}\u{200D}\u{1F467}\u{1F3FB}\u{200D}\u{1F466}\u{1F3FB}"
+        let england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+        let largest = "Hi " + family + " " + england + " " + longest + "."
+        #expect(HomePhraseLabel.visibleText(largest) == largest)
+        #expect(HomePhraseLabel.accessibleText(largest, visible: largest) == largest)
+    }
+
     /// Ordinary sentences must flow through one text layout, even at the
     /// typing limit. Fails if an artificial passage boundary breaks a line.
     @Test func ordinaryWordsFlowAsOneParagraphAtTheTypingLimit() {

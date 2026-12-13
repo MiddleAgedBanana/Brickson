@@ -673,17 +673,18 @@ private struct StatusLines: View {
         }
         // A typed message that cannot be kept, or was not restored, is told
         // to VoiceOver when it happens, like a sound problem (invariant 5),
-        // and a change refused at the length limit on every refusal, a
-        // second in a row included (`DraftIssue.isAnnouncedWhenItShows`),
-        // and while a failed save holds the status line too, so a keystroke
-        // that did nothing is never silent.
+        // and a change refused at the length limit or for a character of
+        // too many parts on every refusal, a second in a row included
+        // (`DraftIssue.isAnnouncedWhenItShows`), and while a failed save
+        // holds the status line too, so a keystroke that did nothing is
+        // never silent.
         .onChange(of: drafts.issue, initial: true) { _, issue in
             if let issue, issue.isAnnouncedWhenItShows {
                 AccessibilityNotification.Announcement(issue.message).post()
             }
         }
         .onChange(of: drafts.refusals) {
-            AccessibilityNotification.Announcement(DraftIssue.reachedLimit.message).post()
+            AccessibilityNotification.Announcement(drafts.latestRefusal.message).post()
         }
         .onChange(of: speech.speechInterruptionSequence) {
             guard let issue = AudioAnnouncementPolicy.speechIssueToAnnounce(
@@ -1160,73 +1161,6 @@ private struct CategoryCell: View {
 
 // MARK: - Phrases
 
-/// The scrolling message includes every character a person can type.
-/// Older stores can still contain longer words. Keep their previews
-/// within today's limits without splitting a character or changing speech.
-nonisolated enum HomePhraseLabel {
-    static func visibleText(_ text: String) -> String {
-        let byteLimit = MessageComposer.maximumUTF8Bytes
-        // Include one complete scalar beyond the byte limit so an unfinished
-        // character crossing it can be discarded, even for a very long run
-        // of combining marks. Never segment the entire oversized field.
-        let sample = text.utf8.count > byteLimit
-            ? String(decoding: text.utf8.prefix(byteLimit + 4), as: UTF8.self)
-            : text
-        var prefix = sample.prefix(MessageComposer.maximumLength)
-        while prefix.utf8.count > byteLimit {
-            prefix = prefix.dropLast()
-        }
-        return prefix.utf8.count == text.utf8.count ? text : String(prefix) + "…"
-    }
-
-    /// Long, unbroken runs of flags or joined characters take much longer
-    /// for Text to shape than ordinary words. A 512-flag run took about
-    /// 130 ms at AX5 on the Mac simulator, and 768 flags took 300 ms.
-    /// A run of 1,024 family emoji took about 125 ms. Keep smaller runs
-    /// and ordinary paragraphs together, and defer layout of larger runs.
-    static func passages(in text: String) -> [String] {
-        guard WordFit.words(in: text).contains(where: needsDeferredLayout) else { return [text] }
-        var remaining = text[...]
-        var result: [String] = []
-        while !remaining.isEmpty {
-            let next = remaining.prefix(128)
-            if next.endIndex == remaining.endIndex {
-                result.append(String(remaining))
-                break
-            }
-            let end = next.lastIndex(where: \.isWhitespace).map { next.index(after: $0) } ?? next.endIndex
-            result.append(String(remaining[..<end]))
-            remaining = remaining[end...]
-        }
-        return result
-    }
-
-    private static func needsDeferredLayout(_ word: Substring) -> Bool {
-        var regionalIndicators = 0
-        var joiners = 0
-        for scalar in word.unicodeScalars {
-            switch scalar.value {
-            case 0x1F1E6...0x1F1FF:
-                regionalIndicators += 1
-                if regionalIndicators > 1_024 { return true }
-            case 0x200D:
-                joiners += 1
-                if joiners > 3_072 { return true }
-            default:
-                break
-            }
-        }
-        return false
-    }
-
-    /// Preserve distinguishable endings for assistive technologies within
-    /// the byte limit. A legacy field of several megabytes stays out of the
-    /// accessibility tree as well as the visual layout.
-    static func accessibleText(_ text: String, visible: String) -> String {
-        text.utf8.count <= MessageComposer.maximumUTF8Bytes ? text : visible
-    }
-}
-
 /// The selected category's phrases in a fixed grid, dimmed while typing.
 /// Position never depends on use (invariant 8): the order is the stored order, the columns come
 /// from the width, and the rows from the largest category, so a tile keeps
@@ -1313,7 +1247,11 @@ private struct PhraseGrid: View {
 ///
 /// It is built from plain stacks rather than a lazy grid: lazy rows disappear
 /// while Apple's accessibility audit increases the text size, so the audit
-/// cannot compare them (docs/log/2026-10-21-ui-test-diagnosis.md).
+/// cannot compare them (docs/log/2026-10-21-ui-test-diagnosis.md). Only a
+/// category of more than `LibraryRules.mostEagerRows` phrases, far past
+/// any starter set, stacks its rows lazily, with the same spacing and
+/// width, so its tiles are laid out as they scroll into view rather than
+/// hundreds at once (docs/DECISIONS.md, "Large libraries stay responsive").
 private struct FixedColumns<Item: Identifiable, Cell: View>: View {
     let items: [Item]
     let layout: HomeLayout.Grid
@@ -1326,30 +1264,45 @@ private struct FixedColumns<Item: Identifiable, Cell: View>: View {
     }
 
     var body: some View {
+        if items.count > LibraryRules.mostEagerRows {
+            LazyVStack(spacing: layout.spacing) { rows }
+                // The eager stack's width: its rows' own, from the lanes.
+                .frame(width: lanesWidth)
+        } else {
+            VStack(spacing: layout.spacing) { rows }
+        }
+    }
+
+    /// From the first lane's leading edge to the last lane's trailing edge,
+    /// as wide as each row's cells and the gaps between them.
+    private var lanesWidth: CGFloat {
+        guard let first = layout.columnFrames.first, let last = layout.columnFrames.last else { return 0 }
+        return last.maxX - first.minX
+    }
+
+    private var rows: some View {
         let columns = layout.columns
-        VStack(spacing: layout.spacing) {
-            ForEach(Array(stride(from: 0, to: items.count, by: columns)), id: \.self) { start in
-                HStack(spacing: 0) {
-                    ForEach(items[start..<min(start + columns, items.count)].enumerated(), id: \.element.id) { column, item in
-                        HStack(spacing: 0) {
-                            if column > 0 {
-                                Spacer(minLength: 0).frame(width: layout.columnFrames[column].minX - layout.columnFrames[column - 1].maxX)
-                            }
-                            cell(item)
-                                .frame(width: layout.columnFrames[column].width)
+        return ForEach(Array(stride(from: 0, to: items.count, by: columns)), id: \.self) { start in
+            HStack(spacing: 0) {
+                ForEach(items[start..<min(start + columns, items.count)].enumerated(), id: \.element.id) { column, item in
+                    HStack(spacing: 0) {
+                        if column > 0 {
+                            Spacer(minLength: 0).frame(width: layout.columnFrames[column].minX - layout.columnFrames[column - 1].maxX)
                         }
+                        cell(item)
+                            .frame(width: layout.columnFrames[column].width)
                     }
-                    // Empty cells keep a short row's tiles at the full rows'
-                    // width and place.
-                    ForEach(min(columns, items.count - start)..<columns, id: \.self) { column in
-                        HStack(spacing: 0) {
-                            if column > 0 {
-                                Spacer(minLength: 0).frame(width: layout.columnFrames[column].minX - layout.columnFrames[column - 1].maxX)
-                            }
-                            Color.clear
-                                .frame(width: layout.columnFrames[column].width, height: 0)
-                                .accessibilityHidden(true)
+                }
+                // Empty cells keep a short row's tiles at the full rows'
+                // width and place.
+                ForEach(min(columns, items.count - start)..<columns, id: \.self) { column in
+                    HStack(spacing: 0) {
+                        if column > 0 {
+                            Spacer(minLength: 0).frame(width: layout.columnFrames[column].minX - layout.columnFrames[column - 1].maxX)
                         }
+                        Color.clear
+                            .frame(width: layout.columnFrames[column].width, height: 0)
+                            .accessibilityHidden(true)
                     }
                 }
             }

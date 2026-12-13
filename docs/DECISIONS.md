@@ -1637,14 +1637,17 @@ One JSON file, read and written by `BackupCodec`:
   reader applies the version 1 category and phrase rules.
 - Category names may have up to 256 Unicode scalars. The editor counts
   the stored name after trimming its edges. The writer, restore reader
-  and planner count the saved bytes as decoded, keeping imported names
-  unchanged. This bounds the text the restore planner may send for
+  and planner count the decoded name's Unicode scalars, untrimmed, for the
+  name limit and its UTF-8 bytes for the file's size, keeping imported
+  names unchanged. This bounds the text the restore planner may send for
   main-thread font measurement. A family can rename a longer existing
   name before exporting it.
 - Each phrase follows the editor's 2,000-character limit. Joined emoji
   and accented letters each count as one character. A 64 KiB UTF-8
-  ceiling also bounds a single character made of many combining marks.
-  Typing, the editor, export, ordinary restore and recovery use both checks.
+  ceiling also bounds a single character made of many combining marks,
+  and no character may hold more than 32 Unicode scalars ("Large
+  libraries stay responsive"). Typing, the editor, export, ordinary
+  restore and recovery use all three checks (`MessageComposer.fits`).
   The editor measures the phrase after trimming its edges. Moves keep
   existing words byte for byte, including legacy phrases over the limit.
   If an existing phrase prevents Add or export, the reason directs the
@@ -1673,9 +1676,9 @@ One JSON file, read and written by `BackupCodec`:
   1,024 regional-indicator scalars or 3,072 zero-width joiners uses
   passages of up to 128 whole characters, all at the same fallback size.
   The Mac simulator measurements behind those cutoffs are in the PR log.
-  The pathological case of one very large grapheme is recorded under
-  Known gaps in docs/HANDOFF.md.
-  For older text beyond either limit, the tile and spoken-message preview
+  One character holds at most 32 Unicode scalars ("Large libraries stay
+  responsive"), so no single character is too large to lay out.
+  For older text beyond these limits, the tile and spoken-message preview
   end at the last whole character that fits, followed by an ellipsis.
   Accessibility labels retain the whole text through 64 KiB and use the
   preview above that. Speaking and Again use the complete stored words.
@@ -2168,7 +2171,9 @@ library" and "Backup file format".*
   Nothing is written to Brickson's own storage, so no copy stays behind.
   Export is dimmed with the reason where the library cannot be read, where
   it is the starter phrases standing in for a saved library that will not
-  open, when the file exceeds 8 MiB or when it contains an overlong phrase.
+  open, when the file exceeds 8 MiB, when it contains an overlong phrase,
+  or when a category has more than 500 phrases ("Large libraries stay
+  responsive").
 - **Restore from a Backup** opens the system file picker for `.json`
   files. The chosen file is read through its security-scoped address and
   `NSFileCoordinator`, off the main thread (`BackupReading`, which holds
@@ -2205,6 +2210,106 @@ library" and "Backup file format".*
   2,001-character phrase. Both fixtures are disabled in release builds.
 - **The privacy policy** already describes backups a person exports and
   keeps; nothing it says became untrue.
+
+## Large libraries stay responsive
+
+*Default, adopted 2026-12-13 by the thread that built it: reversible if
+the owner objects. It builds on "Backup file format" and "Exporting and
+restoring a backup", and replaces the two freezes docs/HANDOFF.md listed
+under Known gaps ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
+
+Restoring the largest backup the writer allowed froze Home for 28 to 31
+seconds on the Mac simulator, its category screen for over a minute, and
+a category of about 600 phrases took half a second to open. The person
+may be waiting on that screen to ask for help, so every screen's work is
+now bounded and the library's saves run off the main thread:
+
+- **At most 500 phrases in a category**
+  (`LibraryRules.mostPhrasesInACategory`). An edit, Add, recovery part
+  or Replace that would leave a category with more than 500 phrases, and
+  more than it had, is refused with its reason. A category that already
+  has more (possible only from a build before this rule) keeps every
+  word, and may be edited or shrink without growing (invariant 7). The
+  writer refuses such a category, so Export says why and what to do, as
+  it does for an overlong phrase, and a file holding one opens in
+  recovery, which adds its parts of at most 64 phrases while each fits
+  and refuses the rest with the reason, never adding part of a part. With four everyday categories and Emergency, a
+  library holds at most 2,500 phrases.
+  - *Why a count for each category.* What froze is the number of rows
+    one screen lays out, and Home's grid, a category's screen and the
+    Move question each show one category. A count is one rule a family
+    can see and understand. Chosen *over a byte budget for the whole
+    library*, which would refuse long phrases a family really uses, and
+    *over lazy screens alone*, which would leave the 81,427-phrase file
+    taking minutes to save and every later edit reading all of it.
+  - *Why 500.* Home keeps three or four everyday categories (owner's
+    call), so families put more in each. 500 is far more than a board a
+    person scans by touch, switch or eyes, and bounds the work. Chosen
+    *over 250*, which a family that saves many typed sentences could
+    reach.
+- **Home lays out only what it shows.** The phrase grid's rows are lazy
+  (`LazyVStack`, same spacing and frames) when the category shown has
+  more than 64 phrases. At 64 or fewer they stay eager, the path Apple's
+  accessibility audit compares at larger text sizes (lazy rows disappear
+  while it grows the text,
+  [`log/2026-10-21-ui-test-diagnosis.md`](log/2026-10-21-ui-test-diagnosis.md)).
+  Every row has the same height, so a lazy row sits exactly where an
+  eager one would. A tile's label stops setting lines once they cannot
+  fit and draws only the lines that can show, so a 2,000-character
+  phrase costs about what a short one does, and it chooses exactly the
+  size the full measure chose (`FittedLabelBoundTests`).
+- **Settings shows a preview of each phrase.** A category's phrase rows
+  and the Move question's rows show at most 120 characters, cut at a
+  word, with an ellipsis; VoiceOver, Voice Control and the UI tests still
+  get the whole phrase, and a phrase of 120 characters or fewer looks as
+  before. A category's rows are lazy above 64 phrases. After a delete the
+  screen says "Deleted the phrase." rather than repeating its words, so
+  the result line no longer reserves one hidden sentence for each phrase.
+  The Move question measures each row once.
+- **The library's store work runs off the main thread.** One serial
+  queue (`LibraryStoreQueue`, an actor) reads, plans and saves in the
+  order the family acts, with a fresh context each time that is dropped
+  on a failure (docs/LESSONS.md, "Never roll back a cascade delete").
+  Screens wait for its answer without holding the main thread: a Delete
+  or Save cannot run twice while it saves, words typed during a save
+  stay in the field, and Restore's and recovery's choices stay dim with
+  "Saving…" until the save ends. Only the newest answer is kept, so a
+  slow read never replaces a later save. Settings reads the library as
+  it opens, and the Library screen reads it on the main thread only when
+  nothing has been read yet, so it never opens empty. Home sees each save
+  through its query, as before. Export's check (a full encode) runs in
+  the queue once for each answer, not on every redraw. Chosen *over a
+  `ModelActor`*, which keeps one context for its life and so cannot drop
+  a failed save, and *over synchronous saves*, which take a third to
+  half a second on the Mac at 2,500 long phrases and longer on a phone.
+- **At most 32 Unicode scalars in one character** of a phrase or typed
+  message (`MessageComposer.maximumScalarsPerCharacter`). Unicode's
+  stream-safe text format allows 30 combining marks in a row, and the
+  longest emoji Unicode recommends has 10 scalars, so nothing a person
+  types comes near it; a run of thousands of joined emoji, which Home
+  could not lay out in a minute, is one character. Typing refuses the
+  change and says "Character not added" on Home's status line, announced
+  like "Message full"; the editor, Export, Add, Replace and recovery
+  refuse it through `MessageComposer.fits`. An older phrase holding one
+  shows the words before it with an ellipsis and speaks whole.
+- **Restore's result lines are fixed lists.** Each refusal Restore or
+  recovery can show has one result sentence with none of the file's
+  words in it (`RestoreChoices.Refusal.resultLine`), so the space
+  reserved for the result holds every one, and `RestoreResultLineTests`
+  fails when a refusal has none. Each choice's own reason line, which
+  reserves room for its one sentence only, keeps naming a word that is
+  too wide.
+- **Evidence.** `testTheLargestBackupLeavesHomeResponsive` adds the
+  largest one-step backup (every category full, every added phrase
+  2,000 characters, `--restore-largest-backup`) and then needs Home to
+  show a full category, speak from it and switch to Emergency within an
+  ordinary library's waits. The log lists the Mac timings still to take.
+- **Not changed.** Everyday edits can still grow a library past the
+  8 MiB a backup may hold; Export says so, as before. Home's query still
+  reads every phrase on the main thread after a save, a fetch of the
+  whole library rather than a layout of it. A draft or editor field
+  saved before the scalar limit can still hold an oversized character,
+  which the text field lays out as it always did.
 
 ## Home version 0 is a stand-in
 
@@ -3816,7 +3921,9 @@ How the message being typed behaves (`MessageComposer`, `DraftStore`):
   layout's decision.
 - **At most 2,000 characters** (about two to three minutes of speech), so
   an accidental paste cannot speak for many minutes. The same 64 KiB
-  UTF-8 ceiling as the phrase editor covers combining marks. An edit that would
+  UTF-8 ceiling as the phrase editor covers combining marks, and a
+  character of more than 32 Unicode scalars is refused the same way, as
+  "Character not added" ("Large libraries stay responsive"). An edit that would
   pass the limit is refused whole and nothing is cut short. A longer
   message restored from an older version is kept whole (invariant 7).
   *2026-10-24, typing on Home:* a refused edit says so, as "Message full"

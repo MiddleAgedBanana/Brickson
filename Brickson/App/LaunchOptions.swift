@@ -272,14 +272,18 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     nonisolated enum RestoreFixture: String, CaseIterable, Sendable {
         case sample = "restore-sample-backup"
         case recovery = "restore-recovery-backup"
+        case largest = "restore-largest-backup"
 
-        /// Only the file picker is replaced. The recovery sample goes
-        /// through the same classifier and planner as a selected file.
+        /// Only the file picker is replaced. The recovery and largest
+        /// samples go through the same classifier and planner as a
+        /// selected file.
         @concurrent
         func read(from starter: LibrarySnapshot) async -> Result<BackupContents, BackupDecodeError> {
             switch self {
             case .sample:
                 return .success(.ordinary(LaunchOptions.sampleBackup(from: starter)))
+            case .largest:
+                return LaunchOptions.contents(of: LaunchOptions.largestBackup(from: starter))
             case .recovery:
                 let limit = MessageComposer.maximumLength
                 let whole = String(String(repeating: "Read ", count: limit).prefix(limit - 1)) + "."
@@ -313,6 +317,60 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     /// not have: neutral and practical, like every starter phrase
     /// (AGENTS.md, invariant 7).
     static let samplePhrase = "Please open the window."
+
+    /// What `--restore-largest-backup` restores: the most a backup can
+    /// bring in one step. Every category, Emergency included, keeps its
+    /// starter phrases first, in their places, and is filled to
+    /// `LibraryRules.mostPhrasesInACategory` with phrases as long as a
+    /// phrase can be, so Add brings every phrase but the starter ones and
+    /// Home's tiles keep their places (docs/DECISIONS.md, "Large libraries
+    /// stay responsive").
+    static func largestBackup(from starter: LibrarySnapshot) -> LibrarySnapshot {
+        var backup = starter
+        for index in backup.categories.indices {
+            let kept = backup.categories[index].phrases.count
+            for number in kept..<LibraryRules.mostPhrasesInACategory {
+                backup.categories[index].phrases.append(
+                    LibrarySnapshot.Phrase(id: UUID(), text: longestPhrase(number + 1, inCategory: index + 1))
+                )
+            }
+        }
+        return backup
+    }
+
+    /// A different phrase for each place, exactly
+    /// `MessageComposer.maximumLength` characters of short words, so none
+    /// is a duplicate and none has a word too wide for Home.
+    static func longestPhrase(_ number: Int, inCategory category: Int) -> String {
+        let limit = MessageComposer.maximumLength
+        let words = "\(category).\(number) " + String(repeating: "Read ", count: limit / 5)
+        return String(words.prefix(limit - 1)) + "."
+    }
+
+    /// The backup file `library` would be, read back through the same
+    /// classifier as a file the family chose. Compact JSON, so the
+    /// classifier's own size check decides whether it is one step.
+    static func contents(of library: LibrarySnapshot) -> Result<BackupContents, BackupDecodeError> {
+        let categories: [[String: Any]] = library.categories.map { category in
+            [
+                "uuid": category.id.uuidString, "name": category.name,
+                "symbolName": category.symbolName, "isEmergency": category.isEmergency,
+                "phrases": category.phrases.map { ["uuid": $0.id.uuidString, "text": $0.text] },
+            ]
+        }
+        let document: [String: Any] = [
+            "format": BackupCodec.format, "formatVersion": BackupCodec.formatVersion,
+            "categories": categories,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: document) else {
+            return .failure(.damaged)
+        }
+        do {
+            return .success(try BackupCodec.contents(data))
+        } catch {
+            return .failure(error)
+        }
+    }
 
     /// What `--restore-sample-backup` restores: the starter library with
     /// `samplePhrase` added at the end of its first everyday category, so

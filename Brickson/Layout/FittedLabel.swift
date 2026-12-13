@@ -21,6 +21,13 @@ import SwiftUI
 /// never be broken: a line that wrapped would need a line more than the
 /// label allows, so SwiftUI shrinks the words instead.
 ///
+/// Words too many for the space are drawn at the smallest size and cut
+/// short where the space ends, with an ellipsis. Only the lines that could
+/// show are set and drawn (`LabelFont.mostDrawnLines`), and the size is
+/// chosen height first (`LabelFont.choice`), so a tile holding 2,000
+/// characters costs no more than one it fills (docs/DECISIONS.md, "Large
+/// libraries stay responsive").
+///
 /// The words are drawn with `Text(verbatim:)`: callers pass text that is
 /// already localized (`String(localized:)`) or a person's own words, which
 /// are never translated. The icon is decorative and hidden from VoiceOver,
@@ -49,7 +56,8 @@ struct FittedLabel: View {
             let choice = font.choice(for: title, systemImage: systemImage, steps: steps, size: proxy.size)
             let chosen = steps[choice.step]
             let iconRoom = choice.showsIcon ? systemImage.map { font.iconAdvance($0, at: chosen) } ?? 0 : 0
-            let lines = isOneWord ? [title] : font.lines(title, width: proxy.size.width - iconRoom, at: chosen)
+            let drawn = font.mostDrawnLines(within: proxy.size.height, smallest: steps.last ?? chosen)
+            let lines = isOneWord ? [title] : font.lines(title, width: proxy.size.width - iconRoom, at: chosen, limit: drawn)
             label(showingIcon: choice.showsIcon, lines: lines, smallestScale: smallestScale(steps))
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: frameAlignment)
         }

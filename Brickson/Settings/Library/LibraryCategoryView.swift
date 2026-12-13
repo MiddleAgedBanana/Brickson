@@ -7,6 +7,12 @@ import SwiftUI
 /// place, because it is always one step away on Home. Every control here
 /// only opens something, and what a delete did shows in a line kept for it
 /// at the top.
+///
+/// A phrase's row shows its start (`PhrasePreview`) and answers to all of
+/// it, and a long category's rows are laid out only as they scroll into
+/// view (`LibraryRules.mostEagerRows`), so the screen opens at once even
+/// with hundreds of long phrases (docs/DECISIONS.md, "Large libraries
+/// stay responsive").
 struct LibraryCategoryView: View {
     let categoryID: UUID
     @Binding var path: [SettingsRoute]
@@ -38,12 +44,12 @@ private struct LibraryCategoryContent: View {
             .settingsRowStyle()
             .accessibilityIdentifier("libraryAddPhrase")
 
-            ForEach(Array(category.phrases.enumerated()), id: \.element.id) { index, phrase in
-                NavigationLink(value: SettingsRoute.phrase(phrase.id)) {
-                    SettingsRowLabel(text: Text(verbatim: phrase.text), systemImage: "text.bubble.fill")
+            if category.phrases.count > LibraryRules.mostEagerRows {
+                LazyVStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
+                    phraseRows(category)
                 }
-                .settingsRowStyle()
-                .accessibilityIdentifier("libraryPhrase\(index)")
+            } else {
+                phraseRows(category)
             }
 
             // Why Home dims a category with too few phrases, or shows
@@ -81,6 +87,18 @@ private struct LibraryCategoryContent: View {
         }
     }
 
+    private func phraseRows(_ category: LibrarySnapshot.Category) -> some View {
+        ForEach(Array(category.phrases.enumerated()), id: \.element.id) { index, phrase in
+            let preview = PhrasePreview.text(phrase.text)
+            NavigationLink(value: SettingsRoute.phrase(phrase.id)) {
+                SettingsRowLabel(text: Text(verbatim: preview), systemImage: "text.bubble.fill")
+            }
+            .settingsRowStyle()
+            .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(phrase.text, visible: preview)))
+            .accessibilityIdentifier("libraryPhrase\(index)")
+        }
+    }
+
     /// Why Delete Category is dimmed (Home needs three everyday
     /// categories), or nil where it can ask.
     private var deleteRefusal: String? {
@@ -88,9 +106,10 @@ private struct LibraryCategoryContent: View {
     }
 
     /// What the line at the top can say: a phrase deleted, or the category
-    /// just added.
+    /// just added. One sentence for every deleted phrase, so the line keeps
+    /// its height without laying out a sentence for each phrase.
     private func resultLines(_ category: LibrarySnapshot.Category?) -> [String] {
-        let deleted = (category?.phrases ?? []).map { LibraryDeleteWords.deleted(phrase: $0.text) }
+        let deleted = category?.phrases.isEmpty == false ? [LibraryDeleteWords.deletedPhrase] : []
         let current = library.categoryResults[categoryID].map { [$0] } ?? []
         return deleted + current + LibraryMessages.anyChange
     }

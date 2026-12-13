@@ -109,9 +109,42 @@ struct LabelFont: Equatable {
     }
 
     /// `text` set in lines that fit `width` at a text size, whole words
-    /// only (`WordFit.lines`).
-    func lines(_ text: String, width: CGFloat, at size: DynamicTypeSize) -> [String] {
-        WordFit.lines(of: text, width: width, measure: { lineWidth($0, at: size) })
+    /// only (`WordFit.lines`); with a `limit`, only the first that many.
+    func lines(_ text: String, width: CGFloat, at size: DynamicTypeSize, limit: Int = .max) -> [String] {
+        WordFit.lines(of: text, width: width, limit: limit, measure: { lineWidth($0, at: size) })
+    }
+
+    /// The most lines whose `textHeight` is no more than `height` at a text
+    /// size: worked out from the same sum, so `text` fits exactly when it
+    /// sets in no more lines than this.
+    func mostLines(within height: CGFloat, at size: DynamicTypeSize) -> Int {
+        let first = lineHeight(at: size)
+        let next = (uiFont(at: size).lineHeight * 1.15).rounded(.up)
+        guard height >= first, next > 0 else { return 0 }
+        var most = Int(((height - first) / next).rounded(.down)) + 2
+        while most > 0, first + CGFloat(most - 1) * next > height {
+            most -= 1
+        }
+        return most
+    }
+
+    /// Whether `text`, set in lines that fit `width`, fits `height` at a
+    /// text size: the same answer as `textHeight` compared with `height`,
+    /// setting at most one line more than fits, so a long text costs no
+    /// more than one that fills the space.
+    func fits(_ text: String, width: CGFloat, height: CGFloat, at size: DynamicTypeSize) -> Bool {
+        let most = mostLines(within: height, at: size)
+        guard most > 0 else { return false }
+        return max(1, lines(text, width: width, at: size, limit: most + 1).count) <= most
+    }
+
+    /// The most lines `FittedLabel` draws in `height`: as many as could
+    /// show at the smallest size it draws at, and two more. A label set in
+    /// more lines shows the same words either way, shrunk to that size and
+    /// cut short where the space ends, so the lines past these are never
+    /// laid out (docs/DECISIONS.md, "Large libraries stay responsive").
+    func mostDrawnLines(within height: CGFloat, smallest: DynamicTypeSize) -> Int {
+        Int((max(0, height) / lineHeight(at: smallest)).rounded(.down)) + 2
     }
 
     /// At least the height SwiftUI draws `text` in at a text size, set in
@@ -163,16 +196,24 @@ struct LabelFont: Equatable {
     }
 
     /// How `FittedLabel` draws `text` in `size`: the first of `choices` whose
-    /// wrapped words fit the height (`WordFit.first(of:whereHeightFits:)`).
+    /// wrapped words fit the height (`WordFit.first(of:whereHeightFits:)`),
+    /// found height first (`WordFit.choice`), so a phrase far too long for
+    /// its tile costs no more than one that fills it.
     func choice(
         for text: String, systemImage: String?, steps: [DynamicTypeSize], size: CGSize
     ) -> WordFit.Choice {
-        let candidates = choices(for: text, systemImage: systemImage, steps: steps, width: size.width)
-        return WordFit.first(of: candidates, whereHeightFits: { choice in
-            let step = steps[choice.step]
-            let icon = choice.showsIcon ? systemImage.map { iconAdvance($0, at: step) } ?? 0 : 0
-            return textHeight(text, width: size.width - icon, at: step) <= size.height
-        })
+        WordFit.choice(
+            stepCount: steps.count,
+            hasIcon: systemImage != nil,
+            width: size.width,
+            widestWord: { widestWord(text, at: steps[$0]) },
+            iconAdvance: { step in systemImage.map { iconAdvance($0, at: steps[step]) } ?? 0 },
+            heightFits: { choice in
+                let step = steps[choice.step]
+                let icon = choice.showsIcon ? systemImage.map { iconAdvance($0, at: step) } ?? 0 : 0
+                return fits(text, width: size.width - icon, height: size.height, at: step)
+            }
+        )
     }
 
     /// How `FittedLine` draws `text` on one line of `width`: the person's

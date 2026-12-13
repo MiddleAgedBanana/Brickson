@@ -151,6 +151,11 @@ and restores one from the file picker, adding to the library or
 replacing it where that removes nothing the person wrote. Every v1 export
 up to 8 MiB opens in one step, including Replace on an untouched starter
 library. Only files outside the writer's limits need part-by-part recovery.
+A category holds at most 500 phrases, and a character at most 32 Unicode
+scalars. Past 64 phrases, Home and a category's screen lay out only the
+rows they show; Settings shows a 120-character preview of each phrase;
+the library's reads and saves run on one queue away from the main thread
+(docs/DECISIONS.md, "Large libraries stay responsive").
 Category names have a shared 256-scalar limit. An overlong phrase stays
 in the original file in its own refused part. A move keeps the words of
 an existing overlong phrase unchanged. If that phrase blocks Add or
@@ -158,8 +163,8 @@ export, the app asks the family to shorten it in the Library.
 Home shows an ordinary scrollable message as one flowing paragraph up to
 2,000 whole characters and
 64 KiB of UTF-8, the same limits used for editing and restoring phrases.
-Only older values beyond either limit get an ellipsis on the tile and
-spoken-message preview. Speech and Again keep the full words. Restore availability and the activated
+Only older values beyond either limit, or holding a character of more
+than 32 scalars, get an ellipsis on the tile and spoken-message preview. Speech and Again keep the full words. Restore availability and the activated
 choice or recovery part are planned on the concurrent pool; request identities
 discard stale results and the save still compares the stored before-snapshot.
 The question keeps only Add's and Replace's availability, not both full
@@ -477,53 +482,6 @@ Xcode 27.1 (27A9275); PR #20 landed in `d79d836`.
 
 Each names who closes it: *(owner)*, the thread working on it, or the
 release in docs/ROADMAP.md when no thread has it yet.
-
-- **Main-thread cost of maximum-size one-step restores** *(follow-up PR)*.
-  On an M4 Pro Mac, an optimized build on an iPhone 17e simulator ran
-  the exact 8,388,608-byte fixtures against the bundled starter. The
-  harness drove the real Replace plan and disk-backed SwiftData writer,
-  and mounted the actual Home and Settings category views with the largest
-  category selected. All intervals below start on the main thread.
-
-  | Phrases in export | Apply including save | Home first layout | Settings category first layout |
-  | ---: | --- | --- | --- |
-  | 4,024, added phrases of 1,999–2,000 characters | 2,338 ms, including 203 ms in `ModelContext.save` | 28,196–31,523 ms across two runs. Display callback at 35,239 ms on the repeat. | Over 94,220 ms without completing, then stopped |
-  | 81,427, added phrases of 1–2 characters | Over 177,280 ms in apply, then stopped before `ModelContext.save` | Aborted before first frame, detected at 11.05 s | Aborted before first frame, detected at 10.67 s |
-
-  The 81,427-phrase drawing runs used a disposable copy of the SQLite
-  store populated from the exact export because the normal save did not
-  finish. A readback compared all fields, order, IDs and words to the JSON,
-  and SwiftData fetched the full snapshot. Both aborts
-  were on the main thread in SwiftUI AttributeGraph. The 4,024-phrase
-  Settings run was still in SwiftUI layout when stopped. The category
-  times exclude Library refresh, which separately took 436 ms and
-  2,273 ms respectively. These observations exceed the
-  [250 ms main run loop hang threshold](https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app).
-  These are optimized simulator measurements under concurrent Mac load,
-  at default text size in light appearance and a 390 × 844 point window.
-  A 634-phrase sample with short phrases took 414 ms for Home layout and
-  825 ms for category layout. With long phrases it took 5.30 s and 26.52 s.
-  Even 24 long phrases plus the starter took 955 ms for category layout.
-
-  **Proposed shared limit.** In a follow-up, make both views lay out
-  visible rows only, avoid measuring all the hidden deletion sentences,
-  and move database preparation off the main actor. Benchmark a single
-  whole-library budget starting at 131,072. Count each phrase as 64 plus
-  four times its decoded UTF-8 byte count. This accounts for both the
-  fixed cost of rows and text size and fits 600 short phrases plus the
-  starter. Enforce the same budget for the editor, exporter and final
-  restore snapshot so every new export remains restorable. The proposed
-  number is a calibration point. Confirm it on supported hardware and
-  provide a path for existing larger libraries before enforcement. This
-  push adds no whole-library limit.
-
-- **A single exceptionally large grapheme on Home** *(follow-up PR)*.
-  A synthetic 65,535-byte character made of a letter and combining marks
-  did not finish a SwiftUI sizing probe in 75 seconds. Splitting that
-  character would change what the person wrote. The final push keeps
-  whole characters and uses deferred layout only for splittable runs.
-  Measure a shared shaping budget for a single character separately from
-  the library size proposal.
 
 - Home's larger sizes (2026-10-30) have not been tried by a person on
   a device: the switch and head floors are proposals, and no phone holds
@@ -1739,7 +1697,7 @@ settings, date) and summarise it here.
 | Show Borders on, in light and dark, with and without Increase Contrast, and Show Borders off in dark: every Home control shows its border, a press thickens it, a selected category and Emergency show their inner ring, measured on the rendered pixels; Settings' system buttons show theirs | "Show Borders and the Large Content Viewer on Home"; Show Borders on Settings and setup |
 | In the build that ships: the time from an activation completing to a phrase's first sound, read frame by frame from a screen recording with sound, as the median of ten activations each for the default voice and a Personal Voice | docs/ROADMAP.md, *The quality bar*, Q6 (the default voice's median within half a second) |
 | A cold launch's time to first frame with Instruments' App Launch template on the oldest device at hand (within 400 ms); Brickson reopening on Home with the typed message after the system ended it in the background; no flash at launch before Home, in light or dark mode | Q7 |
-| 100 activations with the Hangs instrument at 100 ms on the oldest device at hand, and the device's Hang Detection (Settings > Developer > Hang Detection, at its shortest threshold) on through the TestFlight period; a thread reads the crash reports in Xcode's Crashes organizer and the crash feedback testers send through that period, and every crash and hang found is fixed | Q5 |
+| 100 activations with the Hangs instrument at 100 ms on the oldest device at hand, again with the largest one-step backup added, and the device's Hang Detection (Settings > Developer > Hang Detection, at its shortest threshold) on through the TestFlight period; a thread reads the crash reports in Xcode's Crashes organizer and the crash feedback testers send through that period, and every crash and hang found is fixed | Q5 |
 | Eight hours on the iPad with Brickson in front under Guided Access, and four on the iPhone, unplugged, with a Performance Trace in Power Profiler mode: the screen never dims or locks, everything works at the end, battery used per hour at touch's and Eye Tracking's setup, and no `EXC_RESOURCE` or `JetsamEvent` report for Brickson in Analytics Data; then, attached to Xcode on the Mac, memory out of the gauge's warning region with no growth across 100 phrases, and the thermal state never serious | Q8 |
 | Two hours each on the mounted iPad with Eye Tracking and Dwell with Snap to Item, Head Tracking with Dwell, Switch Control's auto scanning and its Gliding Cursor (point scanning), and half an hour each on the iPhone with Switch Control and Eye Tracking, following Q11's script: every activation not meant and where the pointer rested before it, activations per common task, recalibrations and rests | Q11, and invariant 10 over hours rather than one activation |
 | Export a Backup to Files, iCloud Drive, AirDrop and Mail, and restore it on the other device from iCloud Drive and the Files app; a `.json` file that is not a backup is refused; the share sheet left open past Settings' idle time changes nothing | The Library's backups (docs/DECISIONS.md, "Exporting and restoring a backup") |

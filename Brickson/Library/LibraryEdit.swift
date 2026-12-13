@@ -258,6 +258,8 @@ nonisolated extension LibraryEdit {
                 throw importSource.hasOverlongPhrase ? .phraseTooLong : .existingPhraseTooLongForRestore
             } catch BackupEncodeError.categoryNameTooLong {
                 throw importSource.hasOverlongCategoryName ? .categoryNameTooLong : .existingCategoryNameTooLongForRestore
+            } catch BackupEncodeError.categoryTooFull {
+                throw Self.growsACategoryPastTheLimit(from: library, to: after) ? .categoryFull : .existingCategoryFullForRestore
             } catch {
                 throw .restoreExceedsResourceBudget
             }
@@ -299,6 +301,12 @@ nonisolated extension LibraryEdit {
         // they hold, are also taken no farther under it, and the board is
         // never brought back under it.
         try Self.keepsFour(from: library, to: after, restBoard: restBoard)
+        // At most 500 phrases in a category (docs/DECISIONS.md, "Large
+        // libraries stay responsive"). A category already over it keeps
+        // its words and may shrink, so only growth past it is refused.
+        if Self.growsACategoryPastTheLimit(from: library, to: after) {
+            throw .categoryFull
+        }
         guard after.hasUniqueIDs else { throw .libraryNeedsRepair }
 
         return LibraryPlan(
@@ -313,6 +321,18 @@ nonisolated extension LibraryEdit {
 }
 
 nonisolated extension LibraryEdit {
+    /// Whether `after` has a category with more than
+    /// `LibraryRules.mostPhrasesInACategory` phrases and more than the
+    /// category with its identity had in `library` (none, if it is new).
+    static func growsACategoryPastTheLimit(from library: LibrarySnapshot, to after: LibrarySnapshot) -> Bool {
+        let most = LibraryRules.mostPhrasesInACategory
+        guard after.categories.contains(where: { $0.phrases.count > most }) else { return false }
+        let before = Dictionary(library.categories.map { ($0.id, $0.phrases.count) }, uniquingKeysWith: max)
+        return after.categories.contains { category in
+            category.phrases.count > most && category.phrases.count > before[category.id, default: 0]
+        }
+    }
+
     /// Refuses a change that takes a category, matched by identity (or
     /// Emergency, by its flag), from `LibraryRules.fewestPhrases` phrases
     /// or more to fewer; that takes Emergency, or the everyday category

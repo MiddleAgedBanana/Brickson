@@ -20,6 +20,9 @@ import Foundation
 /// - **A length limit** (`maximumLength`) keeps an accidental paste from
 ///   speaking for many minutes. An edit that would pass it is refused whole,
 ///   and the outcome says so: a person's words are never cut short.
+/// - **A limit on one character** (`maximumScalarsPerCharacter`) keeps a
+///   character joined from thousands of parts, which no screen can lay out
+///   in time, out of messages and phrases, refused the same way.
 /// - **Clearing can be undone once.** The words Clear removed stay in memory
 ///   (never on disk) until `Edit.restoreCleared` brings them back into an
 ///   empty draft or the next Clear replaces them.
@@ -69,6 +72,11 @@ nonisolated struct MessageComposer: Equatable, Sendable {
         /// count characters (`maximumLength`), and category names count
         /// Unicode scalars.
         var reachedLimit = false
+        /// An edit was refused because it would add a character of more
+        /// than `maximumScalarsPerCharacter` Unicode scalars, or make one
+        /// larger. Names are not limited this way: they have at most 256
+        /// scalars in all.
+        var refusedCharacter = false
         /// The words to hand to the speech engine, when Speak or Return
         /// asked for them and there was something to say.
         var textToSpeak: String?
@@ -86,9 +94,43 @@ nonisolated struct MessageComposer: Equatable, Sendable {
     static let maximumLength = 2_000
     /// A single character may include arbitrarily many combining marks.
     static let maximumUTF8Bytes = 64 * 1024
+    /// The most Unicode scalars one character of a message or phrase may
+    /// hold. Unicode's stream-safe text format allows 30 combining marks in
+    /// a row, and the longest emoji Unicode recommends has 10 scalars, so
+    /// nothing a person types comes near it; a run of thousands of emoji
+    /// joined into one character, which Home could not lay out in a minute,
+    /// is refused (docs/DECISIONS.md, "Large libraries stay responsive").
+    static let maximumScalarsPerCharacter = 32
 
+    /// Whether `text` keeps every limit a message or phrase has: its
+    /// length, its UTF-8 size and the size of each character.
     static func fits(_ text: String) -> Bool {
-        text.utf8.count <= maximumUTF8Bytes && text.count <= maximumLength
+        text.utf8.count <= maximumUTF8Bytes && text.count <= maximumLength && !hasOversizedCharacter(text)
+    }
+
+    /// Whether one character holds more than `maximumScalarsPerCharacter`
+    /// Unicode scalars.
+    static func isOversized(_ character: Character) -> Bool {
+        character.unicodeScalars.count > maximumScalarsPerCharacter
+    }
+
+    /// Whether any character of `text` is oversized (`isOversized`).
+    static func hasOversizedCharacter(_ text: String) -> Bool {
+        oversizedScalars(in: text) > 0
+    }
+
+    /// The Unicode scalars held by oversized characters of `text`, so an
+    /// edit is refused only when it adds to them: an older draft or phrase
+    /// that already has one keeps it, and can be typed around or shortened.
+    fileprivate static func oversizedScalars(in text: String) -> Int {
+        // No character can be oversized in text this short.
+        guard text.utf8.count > maximumScalarsPerCharacter else { return 0 }
+        var total = 0
+        for character in text {
+            let count = character.unicodeScalars.count
+            if count > maximumScalarsPerCharacter { total += count }
+        }
+        return total
     }
 
     enum LengthLimit: Equatable, Sendable {
@@ -110,6 +152,13 @@ nonisolated struct MessageComposer: Equatable, Sendable {
         fileprivate func count(_ text: String) -> Int {
             if case .trimmedName = self { return text.unicodeScalars.count }
             return text.count
+        }
+
+        /// Messages and phrases limit each character's size; a name's
+        /// 256-scalar limit already bounds its characters.
+        fileprivate var limitsEachCharacter: Bool {
+            if case .trimmedName = self { return false }
+            return true
         }
     }
 
@@ -261,7 +310,8 @@ nonisolated struct MessageComposer: Equatable, Sendable {
     }
 
     /// Takes the new draft unless it would grow past its count or UTF-8
-    /// byte limit. An older draft can still get shorter.
+    /// byte limit, or add to an oversized character. An older draft can
+    /// still get shorter.
     private mutating func replaceDraft(with candidate: String) -> Outcome {
         var outcome = Outcome()
         let words = lengthLimit.words(in: candidate)
@@ -272,6 +322,13 @@ nonisolated struct MessageComposer: Equatable, Sendable {
             if (length > lengthLimit.maximumCount && length > lengthLimit.count(previous))
                 || (bytes > Self.maximumUTF8Bytes && bytes > previous.utf8.count) {
                 outcome.reachedLimit = true
+                return outcome
+            }
+        }
+        if lengthLimit.limitsEachCharacter {
+            let oversized = Self.oversizedScalars(in: words)
+            if oversized > 0, oversized > Self.oversizedScalars(in: lengthLimit.words(in: text)) {
+                outcome.refusedCharacter = true
                 return outcome
             }
         }

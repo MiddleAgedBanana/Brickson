@@ -149,7 +149,7 @@ struct LaunchOptionsTests {
                 #expect(options.unrecognized.isEmpty)
             }
         }
-        let typos = ["--restore-sample-backup=yes", "--restore-sample", "--restore-recovery-backup=yes"]
+        let typos = ["--restore-sample-backup=yes", "--restore-sample", "--restore-recovery-backup=yes", "--restore-largest-backup=yes"]
         let options = LaunchOptions.parse(["--test-storage"] + typos)
         #expect(options.restoreFixture == nil)
         #expect(options.unrecognized == typos)
@@ -172,6 +172,35 @@ struct LaunchOptionsTests {
         #expect(plan.changes.categoriesAdded == 0)
         let needs = try #require(plan.after.categories.first { $0.name == "Needs" })
         #expect(needs.phrases.last?.text.count == MessageComposer.maximumLength)
+    }
+
+    /// Fails if the largest sample stops being a one-step restore, stops
+    /// filling every category to the limit with phrases at the editor's
+    /// limit, moves a starter phrase, or can no longer be added: the UI
+    /// test that restores it would then check a smaller library than the
+    /// largest one a family can restore (docs/DECISIONS.md, "Large
+    /// libraries stay responsive").
+    @Test func theLargestSampleFillsEveryCategoryInOneStep() async throws {
+        let starter = try StarterLibrary.bundled()
+        let contents = try await LaunchOptions.RestoreFixture.largest.read(from: starter).get()
+        guard case .ordinary(let backup) = contents else {
+            Issue.record("Expected a one-step restore")
+            return
+        }
+        #expect(backup.categories.map(\.id) == starter.categories.map(\.id))
+        for (category, before) in zip(backup.categories, starter.categories) {
+            #expect(category.phrases.count == LibraryRules.mostPhrasesInACategory)
+            #expect(Array(category.phrases.prefix(before.phrases.count)) == before.phrases)
+            #expect(category.phrases.dropFirst(before.phrases.count).allSatisfy {
+                $0.text.count == MessageComposer.maximumLength && MessageComposer.fits($0.text)
+            })
+        }
+        let choices = await RestoreChoices.prepare(backup: backup, library: starter, starter: starter, restBoard: nil)
+        let plan = try await choices.plan(for: .add).get()
+        let added = starter.categories.reduce(0) { $0 + LibraryRules.mostPhrasesInACategory - $1.phrases.count }
+        #expect(plan.changes.phrasesAdded == added)
+        #expect(plan.changes.categoriesAdded == 0)
+        #expect(plan.after.categories.allSatisfy { $0.phrases.count == LibraryRules.mostPhrasesInACategory })
     }
 
     // A check-in is made due only in a UI test: reaching a person's launch,

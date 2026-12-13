@@ -43,6 +43,7 @@ nonisolated enum BackupCodec {
     static func encode(_ library: LibrarySnapshot) throws -> Data {
         guard !library.hasOverlongCategoryName else { throw BackupEncodeError.categoryNameTooLong }
         guard !library.hasOverlongPhrase else { throw BackupEncodeError.phraseTooLong }
+        guard !library.hasOverfullCategory else { throw BackupEncodeError.categoryTooFull }
         let document = Document(
             format: format,
             formatVersion: formatVersion,
@@ -142,6 +143,12 @@ nonisolated extension LibrarySnapshot {
             category.phrases.contains { !MessageComposer.fits($0.text) }
         }
     }
+
+    /// Whether a category has more than `LibraryRules.mostPhrasesInACategory`
+    /// phrases (docs/DECISIONS.md, "Large libraries stay responsive").
+    var hasOverfullCategory: Bool {
+        categories.contains { $0.phrases.count > LibraryRules.mostPhrasesInACategory }
+    }
 }
 
 /// Why a file could not be read as a backup. Nothing was changed.
@@ -190,11 +197,16 @@ nonisolated enum BackupEncodeError: Error, Equatable, Sendable {
     case tooLarge
     case categoryNameTooLong
     case phraseTooLong
+    /// A category has more than `LibraryRules.mostPhrasesInACategory`
+    /// phrases, which only a library saved before that limit can.
+    case categoryTooFull
 
     var message: String {
         switch self {
         case .categoryNameTooLong:
             String(localized: "A category name is too long for a backup. Shorten it in the Library before exporting.")
+        case .categoryTooFull:
+            String(localized: "A category has more than \(LibraryRules.mostPhrasesInACategory) phrases, too many for a backup. Move or delete some of them in the Library before exporting.")
         case .phraseTooLong:
             String(localized: "A phrase is too long for a backup. Shorten it in the Library before exporting.")
         case .tooLarge:

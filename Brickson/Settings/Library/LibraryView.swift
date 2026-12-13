@@ -48,7 +48,14 @@ private struct LibraryContent: View {
     var body: some View {
         LibraryResultLine(text: library.libraryResult, alternatives: deletedLines)
             .onAppear {
-                library.refresh(modelContext.container)
+                // The first time, read here, so the screen opens with its
+                // rows in place; Settings has usually read it already.
+                if library.snapshot == nil, library.readFailure == nil {
+                    library.readNow(modelContext.container)
+                }
+            }
+            .task {
+                await library.refresh(modelContext.container)
             }
         warnings
 
@@ -165,7 +172,7 @@ private struct LibraryContent: View {
 
     /// Why Export is dimmed, or nil where it can run.
     private var exportRefusal: String? {
-        guard let snapshot = library.snapshot else {
+        guard library.snapshot != nil else {
             return library.readFailure ?? LibraryEditError.libraryUnreadable.message
         }
         if phraseLibraryIssue == .libraryUnreadable {
@@ -173,14 +180,8 @@ private struct LibraryContent: View {
             // of them would not be the person's.
             return String(localized: "Your saved phrases couldn't be opened, so they can't be backed up now.")
         }
-        do {
-            _ = try BackupCodec.encode(snapshot)
-            return nil
-        } catch let error as BackupEncodeError {
-            return error.message
-        } catch {
-            return String(localized: "A backup couldn't be made. Nothing was saved.")
-        }
+        // Checked with each read and save, never while the screen draws.
+        return library.exportRefusal
     }
 
     // MARK: Restore
@@ -191,7 +192,7 @@ private struct LibraryContent: View {
             String(localized: "Reading the backup…"),
             String(localized: "Checking the backup…"),
             String(localized: "The file couldn't be opened. Nothing was changed."),
-        ] + LibraryRestoreWords.results + LibraryMessages.anyChange
+        ] + LibraryRestoreWords.results + RestoreChoices.Refusal.everyResultLine + LibraryMessages.anyChange
     }
 
     private func choose(_ picked: Result<URL, any Error>) {
@@ -243,7 +244,8 @@ private struct LibraryContent: View {
         }
         switch read {
         case .success(let contents):
-            library.refresh(modelContext.container)
+            await library.refresh(modelContext.container)
+            guard restoreRequestID == requestID else { return }
             guard let current = library.snapshot else {
                 isReading = false
                 library.backupResult = library.readFailure

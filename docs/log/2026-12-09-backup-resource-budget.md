@@ -36,6 +36,16 @@ Files. ChainEngine follows Restore, paging through the first, middle and
 last parts, Add This Part and the return to Library. The negative control
 places Add under Restore and must detect a data-changing chain.
 
+Restoring the largest backup the writer allowed then froze Home for half
+a minute, so this pull request also keeps a large library responsive
+(docs/DECISIONS.md, "Large libraries stay responsive"). A category holds
+at most 500 phrases, and a character at most 32 Unicode scalars. Home and
+Settings lay out only the rows they show once a category passes 64
+phrases, a tile sets only the lines that can show, Settings shows a
+120-character preview of each phrase, and the library's reads and saves
+run on one queue away from the main thread. Restore's result lines no
+longer name words from the file, so their reserved space is a fixed list.
+
 ## Commits
 
 - `8c04c52` applied saved revision 4 after #142.
@@ -45,8 +55,10 @@ places Add under Restore and must detect a data-changing chain.
 - `1a3bc62` indexes baseline identities once per recovery session off the main thread.
 - `a383a59` restores one-step Replace at the export boundary and adds the
   shared phrase rules, Home layout and recovery tests.
-- The commit that adds this line keeps ordinary messages flowing, unifies
-  the category-name limit and makes legacy long phrases movable.
+- `88f9914` keeps ordinary messages flowing, unifies the category-name
+  limit and makes legacy long phrases movable.
+- The commit that adds this line keeps large libraries responsive and
+  answers the open review comments.
 
 ## Verified
 
@@ -111,8 +123,8 @@ the asking row. The original exact-frame assertion passed on that window.
 The existing and recovery chain checks also passed at both text sizes on
 the full-size 11-inch iPad Pro and iPhone 17e simulators.
 
-The final pre-push iPhone 18 Pro simulator run passed 1,144 tests in
-95 suites with 178 known issues. All 952 Python tests passed. The String
+Before `a383a59` was pushed, the iPhone 18 Pro simulator run passed
+1,144 tests in 95 suites with 178 known issues. All 952 Python tests passed. The String
 Catalog matched the strings extracted from the final unit build.
 
 ### Final push message layout measurements
@@ -129,20 +141,115 @@ Spaced flags took 9 ms and 12 ms. Spaced family emoji took 5 ms and 16 ms.
 
 At the largest size, a single Text with 512 unbroken flags took 129 ms
 median and 768 took 316 ms. A run of 1,024 family emoji took 130 ms and a
-run of 2,000 took 425 ms. The cutoffs keep these slower runs in passages
-of up to 128 whole characters, with one fallback size throughout. First
+run of 2,000 took 425 ms. Runs above these, more than 512 flags or more
+than 1,024 family emoji, use passages of up to 128 whole characters, with
+one fallback size throughout; a run at either count stays whole. First
 viewport draws for the 2,000-character unbroken flag and family cases
 took at most 89 ms on four trials each. One cold draw of a shorter
 flag fixture was 299 ms while the host was busy with other builds.
-These were layout probes on a simulator. See Known gaps in
-docs/HANDOFF.md for the exceptional single-grapheme case and the
-large-restore measurements.
+These were layout probes on a simulator. The single-character and
+large-restore cases are below, under "A responsive large library".
 
-The final pre-push unit run passed 1,154 tests with 178 known issues
-on the iPhone 18 Pro simulator. The three affected UI tests passed on
+Before `88f9914` was pushed, the unit run passed 1,154 tests with 178
+known issues on the iPhone 18 Pro simulator. The three affected UI tests passed on
 each of iPhone 17e and 11-inch iPad Pro, covering phrase editing, recovery
 and typed-message persistence. Recovery used the largest text size in
 dark appearance on iPad.
+
+### A responsive large library
+
+This work was done in a cloud session that cannot build the app; GitHub
+CI is its build and test run, and its results are in PR #144. Before the
+push, a Linux Swift 6.4 toolchain built the pure-Swift parts with the
+app's concurrency settings (the main actor by default, strict checking)
+and ran their tests, with SwiftData replaced by an in-memory stand-in for
+the queue's tests. One rule was taken out to check its test:
+`RestoreResultLineTests` failed when one refusal's result line named the
+category again.
+
+The measurements this answers, moved here word for word from
+docs/HANDOFF.md's Known gaps, where this change ends both entries:
+
+**Main-thread cost of maximum-size one-step restores** *(follow-up PR)*.
+On an M4 Pro Mac, an optimized build on an iPhone 17e simulator ran
+the exact 8,388,608-byte fixtures against the bundled starter. The
+harness drove the real Replace plan and disk-backed SwiftData writer,
+and mounted the actual Home and Settings category views with the largest
+category selected. All intervals below start on the main thread.
+
+| Phrases in export | Apply including save | Home first layout | Settings category first layout |
+| ---: | --- | --- | --- |
+| 4,024, added phrases of 1,999–2,000 characters | 2,338 ms, including 203 ms in `ModelContext.save` | 28,196–31,523 ms across two runs. Display callback at 35,239 ms on the repeat. | Over 94,220 ms without completing, then stopped |
+| 81,427, added phrases of 1–2 characters | Over 177,280 ms in apply, then stopped before `ModelContext.save` | Aborted before first frame, detected at 11.05 s | Aborted before first frame, detected at 10.67 s |
+
+The 81,427-phrase drawing runs used a disposable copy of the SQLite
+store populated from the exact export because the normal save did not
+finish. A readback compared all fields, order, IDs and words to the JSON,
+and SwiftData fetched the full snapshot. Both aborts
+were on the main thread in SwiftUI AttributeGraph. The 4,024-phrase
+Settings run was still in SwiftUI layout when stopped. The category
+times exclude Library refresh, which separately took 436 ms and
+2,273 ms respectively. These observations exceed the
+[250 ms main run loop hang threshold](https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app).
+These are optimized simulator measurements under concurrent Mac load,
+at default text size in light appearance and a 390 × 844 point window.
+A 634-phrase sample with short phrases took 414 ms for Home layout and
+825 ms for category layout. With long phrases it took 5.30 s and 26.52 s.
+Even 24 long phrases plus the starter took 955 ms for category layout.
+
+**Proposed shared limit.** In a follow-up, make both views lay out
+visible rows only, avoid measuring all the hidden deletion sentences,
+and move database preparation off the main actor. Benchmark a single
+whole-library budget starting at 131,072. Count each phrase as 64 plus
+four times its decoded UTF-8 byte count. This accounts for both the
+fixed cost of rows and text size and fits 600 short phrases plus the
+starter. Enforce the same budget for the editor, exporter and final
+restore snapshot so every new export remains restorable. The proposed
+number is a calibration point. Confirm it on supported hardware and
+provide a path for existing larger libraries before enforcement. This
+push adds no whole-library limit.
+
+**A single exceptionally large grapheme on Home** *(follow-up PR)*.
+A synthetic 65,535-byte character made of a letter and combining marks
+did not finish a SwiftUI sizing probe in 75 seconds. Splitting that
+character would change what the person wrote. The final push keeps
+whole characters and uses deferred layout only for splittable runs.
+Measure a shared shaping budget for a single character separately from
+the library size proposal.
+
+What makes each new test fail:
+
+- `CategoryLimitTests`: an edit, move, Add, Replace or recovery part
+  that fills a category past 500; a category already past 500 losing a
+  phrase it did not choose to delete; the writer accepting more than 500;
+  recovery adding part of a part.
+- `PhrasePreviewTests`: a preview of a phrase of 120 characters or fewer
+  that differs from it, a cut inside a word or a character, or an
+  oversized character in a preview.
+- `FittedLabelBoundTests` and the new `WordFitTests`: a tile choosing a
+  different size or line than the full measure of every line would, or
+  drawing lines that cannot show.
+- `MessageComposerTests`, `DraftStoreTests` and `HomePhraseLabelTests`:
+  a character of more than 32 scalars typed, saved or drawn, a refusal
+  that says nothing, or an older draft holding one that cannot shrink.
+- `RestoreResultLineTests`: a refusal with no result line, or one whose
+  result line names a word from the file.
+- `LibraryModelTests`: a slow read replacing a later save, a save that
+  leaves earlier result lines, or Export's check not following a change.
+- `LaunchOptionsTests.theLargestSampleFillsEveryCategoryInOneStep`: the
+  largest sample no longer filling every category to 500 with phrases
+  of 2,000 characters in one step.
+- `LibraryTests.testTheLargestBackupLeavesHomeResponsive` (UI): Home,
+  after adding that sample, failing to show a full category, speak from
+  it or switch to Emergency within an ordinary library's waits.
+
+Mac timings still to take, with the largest sample and with one category
+of about 600 phrases from a build before the limit, each the median of
+five after a warm-up on an iPhone and an iPad simulator, at the default
+and the largest text sizes: Home's first layout of a full category and
+of Emergency, a full category's screen in Settings, the Move question,
+Add and Replace from the question to the result line, an edit's save,
+and the worst joined-emoji tile.
 
 ### Earlier verification
 
@@ -162,10 +269,14 @@ the changes. No assertions were relaxed.
 ## Not verified
 
 Physical-device performance and hands-on assistive technology checks remain
-outstanding. See PR #144 for results on the final commit.
+outstanding. See PR #144 for results on the final commit. The responsive
+large library was not run on a Mac or a device before the push: the Mac
+timings above are still to take, and nothing in it was heard with a
+real voice.
 
 ## Follow-ups
 
-See Known gaps in docs/HANDOFF.md for the large-library measurements and
-shared budget proposal. See the real-device checks in the same document
-for what still needs hardware.
+Take the Mac timings listed above and add them here (the project's Mac
+thread). The two large-library entries are gone from Known gaps in
+docs/HANDOFF.md. See the real-device checks there for what still needs
+hardware.

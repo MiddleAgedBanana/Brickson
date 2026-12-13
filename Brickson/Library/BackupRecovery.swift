@@ -285,9 +285,13 @@ nonisolated extension BackupRecovery {
         var phraseCount = 0
         var hasOverlongPhrase = false
         var hasOverlongCategoryName = false
+        /// A category with more than `LibraryRules.mostPhrasesInACategory`
+        /// phrases, which recovery adds part by part until it is full.
+        var hasOverfullCategory = false
 
         var isWithinInteractiveBudget: Bool {
-            !hasOverlongPhrase && !hasOverlongCategoryName && minimumBytes <= BackupCodec.maximumByteCount
+            !hasOverlongPhrase && !hasOverlongCategoryName && !hasOverfullCategory
+                && minimumBytes <= BackupCodec.maximumByteCount
         }
     }
 
@@ -465,6 +469,7 @@ nonisolated extension BackupRecovery {
             guard let uuid, let name, let symbolName, let isEmergency, let phrases else {
                 throw ParseFailure.damaged
             }
+            if phrases.count > LibraryRules.mostPhrasesInACategory { budget.hasOverfullCategory = true }
             return CategoryReference(
                 uuid: uuid,
                 name: name,

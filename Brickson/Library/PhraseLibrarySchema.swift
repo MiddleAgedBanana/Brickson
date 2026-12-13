@@ -99,7 +99,7 @@ nonisolated enum PhraseLibraryMigrationPlan: SchemaMigrationPlan {
     static var stages: [MigrationStage] { [] }
 }
 
-extension PhraseCategory {
+nonisolated extension PhraseCategory {
     /// Total ordering for category buttons. A restored or hand-edited backup
     /// can contain tied sort orders, and a fetch returns rows in no promised
     /// order, so ties fall back to the name and then the stable `uuid`. A control that moves
@@ -120,7 +120,7 @@ extension PhraseCategory {
     }
 }
 
-extension Phrase {
+nonisolated extension Phrase {
     /// Phrases in their fixed on-screen order: by stored place, then by
     /// words, then by the stable `uuid`, as `PhraseCategory.orderedForDisplay`
     /// orders categories (invariant 8).

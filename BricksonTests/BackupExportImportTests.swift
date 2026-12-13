@@ -54,13 +54,15 @@ struct BackupFileTests {
     }
 
     /// A family changes the starter categories and fills one with its own
-    /// words. Add cannot fit a fifth everyday category. Replace must still
-    /// be available on a new phone, even at the exact v1 byte boundary.
-    @Test(arguments: [600, 4_096])
-    func exportedLibraryReplacesTheStarterInOneStep(count: Int) async throws {
+    /// words, up to the most phrases a category holds. Add cannot fit a
+    /// fifth everyday category. Replace must still be available on a new
+    /// phone, even at the exact v1 byte boundary.
+    @Test(arguments: [false, true])
+    func exportedLibraryReplacesTheStarterInOneStep(atByteLimit: Bool) async throws {
         let starter = try StarterLibrary.bundled()
         var source = starter
         let index = try #require(source.categories.firstIndex { !$0.isEmergency })
+        let count = LibraryRules.mostPhrasesInACategory
         source.categories[index].id = F.id(9_999)
         source.categories[index].name = "Family"
         source.categories[index].phrases = (0..<count).map {
@@ -77,18 +79,28 @@ struct BackupFileTests {
         #expect(atLimit.count == MessageComposer.maximumLength)
         #expect(atLimit.utf8.count == MessageComposer.maximumUTF8Bytes)
         source.categories[index].phrases[1].text = atLimit
-        if count == 4_096 {
+        if atByteLimit {
+            // Fill the file to the exact byte with whole characters: 25-byte
+            // families while they fit, then one-byte letters, keeping every
+            // phrase within both of its own limits.
+            let family = "👩‍👩‍👧‍👦"
+            let familyBytes = family.utf8.count
             var room = BackupCodec.maximumByteCount - (try BackupCodec.encode(source)).count
-            for i in 1..<count where room > 0 {
-                let extra = min(room, MessageComposer.maximumLength - source.categories[index].phrases[i].text.count)
-                source.categories[index].phrases[i].text += String(repeating: "a", count: extra)
-                room -= extra
+            for i in 2..<count where room > 0 {
+                let text = source.categories[index].phrases[i].text
+                let freeCharacters = MessageComposer.maximumLength - text.count
+                let freeBytes = MessageComposer.maximumUTF8Bytes - text.utf8.count
+                let wide = min(freeCharacters, freeBytes / familyBytes, room / familyBytes)
+                let narrow = min(freeCharacters - wide, freeBytes - wide * familyBytes, room - wide * familyBytes)
+                source.categories[index].phrases[i].text += String(repeating: family, count: wide)
+                    + String(repeating: "a", count: narrow)
+                room -= wide * familyBytes + narrow
             }
             #expect(room == 0)
         }
         let file = BackupFile(library: source, madeOn: Date(timeIntervalSince1970: 0))
         let data = try BackupFile.bytes(of: file)
-        if count == 4_096 { #expect(data.count == BackupCodec.maximumByteCount) }
+        if atByteLimit { #expect(data.count == BackupCodec.maximumByteCount) }
         let decoded = try BackupCodec.decode(data)
         let choices = await RestoreChoices.prepare(backup: decoded, library: starter, starter: starter, restBoard: nil)
         #expect(choices.replace == .available)

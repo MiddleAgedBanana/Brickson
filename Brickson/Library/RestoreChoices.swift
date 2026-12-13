@@ -60,6 +60,39 @@ struct RestoreChoices {
                 BackupDecodeError.damaged.message
             }
         }
+
+        /// What a restore's result line says: `message`, except that a
+        /// sentence naming a word from the backup says it without the word.
+        /// Every sentence the line can show is then in `everyResultLine`,
+        /// laid out hidden before any shows, so a refusal never makes the
+        /// line taller and moves the controls under it (AGENTS.md,
+        /// "Controls keep their frames across every state of a screen").
+        /// The reason beside a dimmed choice keeps the named `message`.
+        var resultLine: String {
+            switch self {
+            case .nameTooWide:
+                String(localized: "A category in this backup has a word in its name that is too wide for Home's category buttons.")
+            case .rejected(.restBoardComesBackShort):
+                String(localized: "This would bring back the category Home's rest board is set to show with fewer than four phrases, so Home would show it with empty spaces. First, in Set Up Step by Step, answer “Which phrases does Home show?” with Every Category or another category.")
+            case .rejected, .wouldRemoveOwnWords, .categoryNameTooLong, .symbolNameTooLong,
+                 .nothingToAdd, .alreadyTheSame, .damagedBackup, .phraseTooLong:
+                message
+            }
+        }
+
+        /// One of every refusal, naming `word` where one names a word, as
+        /// `LibraryEditRejection.examples` does.
+        static func examples(naming word: String = "") -> [Refusal] {
+            LibraryEditRejection.examples(naming: word).map(Refusal.rejected) + [
+                .wouldRemoveOwnWords, .nameTooWide(word), .categoryNameTooLong, .symbolNameTooLong,
+                .nothingToAdd, .alreadyTheSame, .damagedBackup, .phraseTooLong,
+            ]
+        }
+
+        /// Every sentence `resultLine` can say.
+        static var everyResultLine: [String] {
+            examples().map(\.resultLine)
+        }
     }
 
     /// What the question needs to draw for each choice. A successful full

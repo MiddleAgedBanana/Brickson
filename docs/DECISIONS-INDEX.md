@@ -1,6 +1,6 @@
 # Decision index
 
-What each decision in docs/DECISIONS.md chose, over what, and why. Before deciding anything, read the groups your work touches, then search docs/DECISIONS.md for each quoted title that applies; the full entry wins. "Owner's call" marks the owner's own choice. Change a decision, change its line here; `scripts/test-docs.py` checks.
+What each decision in docs/DECISIONS.md chose, over what, and why. Before deciding anything, read the groups your work touches, then search docs/DECISIONS.md for each quoted title that applies; the full entry wins. "Owner's call" marks the owner's own choice. Older lines, superseded first and then the earliest, are in docs/DECISIONS-INDEX-ARCHIVE.md under the same groups: read your groups in both. Change a decision, change its line here; `scripts/test-docs.py` checks.
 
 ## Owner and identity
 - "Waiting on the owner": Only the owner settles name, bundle id, price, pronunciation and EU trader status.
@@ -17,19 +17,15 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "One spacing scale": Chose one Spacing scale over numbers in each view, so equal gaps stay equal and a test measures them.
 
 ## Build and platform
-- "Generated Xcode project": Chose XcodeGen from project.yml over a committed project, for reviewable settings and no merge conflicts.
 - "Xcode's JSON project format": XcodeGen stays until a trial and its gates pass; then one planned pull request moves.
 - "Build with Apple's current Xcode": Chose the newest released Xcode over a pinned version or a beta.
 - "Warnings are errors": Chose failing builds over warnings nobody reads; a silenced warning needs its line there.
 - "Minimum iOS, iPhone and iPad": iOS 26.0 on iPhone and iPad, because every eye-tracking-capable device runs it.
-- "No outside packages": Apple's frameworks only, never third-party packages or SDKs.
 - "Apple's current frameworks first": Chose SwiftUI, SwiftData, Swift Testing, App Intents and Observation over legacy APIs; exceptions have rows.
 - "No servers, accounts, ads or analytics": None of them, so no one's words leave the device (invariant 9).
 
 ## Data and saving
-- "Versioned storage": Chose a versioned SwiftData schema and migration plan from 1.0 over an unversioned model.
 - "Every save is explicit": Autosave off; plan, then apply in a separate context, so a failed save changes nothing.
-- "No iCloud sync in 1.0": Chose on-device only over sync, so a sync conflict never reaches someone mid-sentence.
 - "The screen stays awake": The screen stays on while Brickson is open (invariant 12).
 
 ## Speech and audio
@@ -40,7 +36,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Audio session notices": One adapter, also reading iOS 27's deactivation notice; Brickson never resumes by itself.
 
 ## Devices and windows
-- "Orientations": iPhone portrait only for now; iPad all four, as multitasking needs.
 - "iPhone Duo": Ship optimized for iPhone Duo with the current SDK, its screenshots in every submission.
 - "The fold": Owner's call. A wider gap at the fold keeps controls off it; each control keeps its region and order.
 
@@ -57,6 +52,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
 - "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery.
+- "Large libraries stay responsive": At most 500 phrases a category and 32 scalars a character; lazy long lists; saves on one off-main queue, over a byte budget or main-thread saves.
 
 ## Words people read
 - "Text people read is in American English": American English (MND in UK and Australian store text); a person's words are never respelled.
@@ -64,9 +60,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Phrases named like Home's controls": Owner's call. No phrase is named like a control one activation away; other clashes get a note.
 
 ## Home layout
-- "Home version 0 is a stand-in": History; see "The layout engine".
-- "Home's stand-in layout": History; see "The layout engine".
-- "Where the grid still scrolls": History; see "The layout engine".
 - "Phrase-grid drag cancellation": A vertical scroll never speaks: scrollBounceBehavior(.always) and standard Buttons.
 - "Why a drag spoke": A Button speaks on lift unless the scroll view takes over the touch.
 - "Sideways slides": Owner's call. A sideways slide speaks its phrase; silencing it swallows presses from weak hands.

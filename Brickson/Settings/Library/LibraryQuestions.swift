@@ -10,10 +10,13 @@ import SwiftUI
 // changes the library in one save, or not at all.
 
 /// Words for what a delete did, shown on its question and on the screen
-/// above what was deleted.
+/// above what was deleted. A phrase's are the same for every phrase: the
+/// question above them names it, and the category's screen reserves one
+/// sentence for them, not one for each of its phrases (docs/DECISIONS.md,
+/// "Large libraries stay responsive").
 enum LibraryDeleteWords {
-    static func deleted(phrase text: String) -> String {
-        String(localized: "Deleted “\(text)”.")
+    static var deletedPhrase: String {
+        String(localized: "Deleted the phrase.")
     }
 
     static func deleted(category name: String) -> String {
@@ -61,6 +64,9 @@ private struct LibraryDeleteContent: View {
     @State private var asked: String?
     /// Deleted: Delete for Good dims, and Keep reads Done.
     @State private var isDone = false
+    /// The delete is being saved: a repeat on Delete for Good does nothing,
+    /// and Settings waits to reset.
+    @State private var isSaving = false
 
     var body: some View {
         LibraryQuestion {
@@ -83,6 +89,7 @@ private struct LibraryDeleteContent: View {
             }
             .settingsRowStyle()
             .disabled(isDone || refusal != nil)
+            .holdsSettingsIdleReset(isSaving)
             .accessibilityIdentifier("libraryDeleteForGood")
         }
     }
@@ -101,7 +108,7 @@ private struct LibraryDeleteContent: View {
     /// to name.
     private var deletedLine: String? {
         switch item {
-        case .phrase(let id): library.phrase(id).map { LibraryDeleteWords.deleted(phrase: $0.phrase.text) }
+        case .phrase(let id): library.phrase(id).map { _ in LibraryDeleteWords.deletedPhrase }
         case .category(let id): library.category(id).map { LibraryDeleteWords.deleted(category: $0.name) }
         }
     }
@@ -138,7 +145,7 @@ private struct LibraryDeleteContent: View {
 
     private func deleteForGood() {
         activity?.recordActivity()
-        guard !isDone else { return }
+        guard !isDone, !isSaving else { return }
         // The words, read before they are gone.
         let line = deletedLine
         let categoryID: UUID?
@@ -146,18 +153,23 @@ private struct LibraryDeleteContent: View {
         case .phrase(let id): categoryID = library.phrase(id)?.category.id
         case .category: categoryID = nil
         }
-        switch library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
-        case .saved:
-            isDone = true
-            result = line
-            // The screen above says it too, once Done returns there.
-            if let categoryID {
-                library.categoryResults[categoryID] = line
-            } else {
-                library.libraryResult = line
+        isSaving = true
+        Task {
+            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            isSaving = false
+            switch outcome {
+            case .saved:
+                isDone = true
+                result = line
+                // The screen above says it too, once Done returns there.
+                if let categoryID {
+                    library.categoryResults[categoryID] = line
+                } else {
+                    library.libraryResult = line
+                }
+            case .refused(let reason):
+                result = reason
             }
-        case .refused(let reason):
-            result = reason
         }
     }
 }
@@ -242,7 +254,8 @@ private struct LibraryMoveContent: View {
     private var siblings: [(id: UUID, name: String)] {
         switch item {
         case .phrase(let id):
-            return (library.phrase(id)?.category.phrases ?? []).map { ($0.id, $0.text) }
+            // A preview of each, so hundreds of long phrases make short rows.
+            return (library.phrase(id)?.category.phrases ?? []).map { ($0.id, PhrasePreview.text($0.text)) }
         case .category:
             return (library.snapshot?.categories ?? []).filter { !$0.isEmergency }.map { ($0.id, $0.name) }
         }
@@ -266,7 +279,7 @@ private struct LibraryMoveContent: View {
         switch item {
         case .phrase(let id):
             guard let found = library.phrase(id) else { return String(localized: "This isn't in your phrases any more.") }
-            return String(localized: "Choose where “\(found.phrase.text)” goes in \(found.category.name). Home shows the phrases in this order.")
+            return String(localized: "Choose where “\(PhrasePreview.text(found.phrase.text))” goes in \(found.category.name). Home shows the phrases in this order.")
         case .category(let id):
             guard let category = library.category(id) else { return String(localized: "This isn't in your phrases any more.") }
             return String(localized: "Choose where “\(category.name)” goes. Home shows the categories in this order.")
@@ -287,11 +300,15 @@ private struct LibraryMoveContent: View {
         case .category(let id):
             change = .moveCategory(id, before: place.before)
         }
-        switch library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
-        case .saved(let plan):
-            result = plan.changes.isEmpty ? String(localized: "It's already there.") : String(localized: "Moved.")
-        case .refused(let reason):
-            result = reason
+        // Each move is planned against the library as stored when its turn
+        // comes, so two in quick succession both land where chosen.
+        Task {
+            switch await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
+            case .saved(let plan):
+                result = plan.changes.isEmpty ? String(localized: "It's already there.") : String(localized: "Moved.")
+            case .refused(let reason):
+                result = reason
+            }
         }
     }
 }
@@ -379,13 +396,15 @@ private struct LibraryPictureContent: View {
 
     private func choose(_ symbol: String) {
         activity?.recordActivity()
-        switch library.perform(
-            .changeCategorySymbol(categoryID, symbolName: symbol), in: modelContext.container, restBoard: setup.record.restBoardCategory
-        ) {
-        case .saved:
-            result = String(localized: "Saved.")
-        case .refused(let reason):
-            result = reason
+        Task {
+            switch await library.perform(
+                .changeCategorySymbol(categoryID, symbolName: symbol), in: modelContext.container, restBoard: setup.record.restBoardCategory
+            ) {
+            case .saved:
+                result = String(localized: "Saved.")
+            case .refused(let reason):
+                result = reason
+            }
         }
     }
 }
@@ -450,9 +469,10 @@ private struct LibraryRestoreContent: View {
     @State private var result: String?
     /// A choice was made: both choices dim, and Cancel reads Done.
     @State private var isDone = false
-    /// The one choice currently being planned away from the main actor.
-    /// Its identity prevents a late result from an earlier screen or backup
-    /// from being applied.
+    /// The one choice currently being planned, then saved, away from the
+    /// main actor. Its identity prevents a late result from an earlier
+    /// screen or backup from being applied; while it is set, the choices
+    /// are dimmed and Settings waits to reset.
     @State private var planRequestID: UUID?
     /// The bounded part of a larger v1 backup currently offered.
     @State private var recoveryPart = 0
@@ -477,7 +497,8 @@ private struct LibraryRestoreContent: View {
                 )
                 LibraryResultLine(
                     text: result,
-                    alternatives: LibraryRestoreWords.results + [Self.checking] + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
+                    alternatives: LibraryRestoreWords.results + [Self.checking, Self.saving] + RestoreChoices.Refusal.everyResultLine
+                        + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
                     identifier: "libraryQuestionResult"
                 )
             } else if let recovery = library.recovery {
@@ -491,8 +512,7 @@ private struct LibraryRestoreContent: View {
                 .monospacedDigit()
                 LibraryResultLine(
                     text: result,
-                    alternatives: LibraryRestoreWords.results + [Self.checking, BackupDecodeError.phraseTooLong.message, BackupDecodeError.categoryNameTooLong.message]
-                        + [LibraryEditRejection.existingPhraseTooLongForRestore, .existingCategoryNameTooLongForRestore].map(\.message)
+                    alternatives: LibraryRestoreWords.results + [Self.checking, Self.saving] + RestoreChoices.Refusal.everyResultLine
                         + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
                     identifier: "libraryQuestionResult"
                 )
@@ -566,6 +586,8 @@ private struct LibraryRestoreContent: View {
 
     private static let checking = String(localized: "Checking the backup…")
 
+    private static let saving = String(localized: "Saving…")
+
     private static func recoverySummary(_ backup: BackupRecovery) -> String {
         String(localized: "Categories in this backup: \(backup.categoryCount). Phrases in it: \(backup.phraseCount).")
     }
@@ -623,21 +645,26 @@ private struct LibraryRestoreContent: View {
                   path.last == .restoreBackup,
                   library.restore?.id == choices.id
             else { return }
-            planRequestID = nil
             let plan: LibraryPlan
             switch planned {
             case .success(let checked):
                 plan = checked
             case .failure(let refusal):
-                result = refusal.message
-                library.backupResult = refusal.message
+                planRequestID = nil
+                result = refusal.resultLine
+                library.backupResult = refusal.resultLine
                 return
             }
             // Either way, the other choice was planned against the library
             // as it was, so both dim now. `LibraryEditor.apply` makes the
-            // final before-snapshot check before its one save.
+            // final before-snapshot check before its one save. The save
+            // runs away from the main actor; the family may leave while it
+            // does, and the Library's line under Restore says what it did.
             isDone = true
-            switch library.apply(plan, in: modelContext.container) {
+            result = Self.saving
+            let outcome = await library.apply(plan, in: modelContext.container)
+            planRequestID = nil
+            switch outcome {
             case .saved(let saved):
                 let words = switch choice {
                 case .add: LibraryRestoreWords.added(saved.changes)
@@ -677,17 +704,20 @@ private struct LibraryRestoreContent: View {
                   recoveryPart == part,
                   library.recovery?.id == recovery.id
             else { return }
-            planRequestID = nil
             let plan: LibraryPlan
             switch planned {
             case .success(let checked):
                 plan = checked
             case .failure(let refusal):
-                result = refusal.message
-                library.backupResult = refusal.message
+                planRequestID = nil
+                result = refusal.resultLine
+                library.backupResult = refusal.resultLine
                 return
             }
-            switch library.apply(plan, in: modelContext.container) {
+            result = Self.saving
+            let outcome = await library.apply(plan, in: modelContext.container)
+            planRequestID = nil
+            switch outcome {
             case .saved(let saved):
                 hasRecovered = true
                 let line = LibraryRestoreWords.line(LibraryRestoreWords.added(saved.changes), after: saved)

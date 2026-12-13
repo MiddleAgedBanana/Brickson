@@ -114,6 +114,87 @@ struct WordFitTests {
         #expect(WordFit.lines(of: "", width: 100, measure: measure).isEmpty)
     }
 
+    /// Fails if a limit changes any of the lines it keeps, keeps more than
+    /// the limit, or drops a line it has room for.
+    @Test func linesWithALimitAreTheFirstOfTheFullLines() {
+        let measure = { (line: String) in CGFloat(line.count * 10) }
+        let texts = ["", "Yes", "I need a drink", "a enormous b",
+                     String(repeating: "Please bring my glasses. ", count: 20)]
+        for text in texts {
+            for width: CGFloat in [0, 52, 72, 300] {
+                let full = WordFit.lines(of: text, width: width, measure: measure)
+                for limit in 0...(full.count + 2) {
+                    let limited = WordFit.lines(of: text, width: width, limit: limit, measure: measure)
+                    #expect(limited == Array(full.prefix(limit)))
+                }
+            }
+        }
+    }
+
+    /// Fails if checking height before the widest word ever chooses a
+    /// different way than the full list of choices did, for every way
+    /// the widths and heights can fall with up to four sizes.
+    @Test func theHeightFirstChoiceIsTheChoiceOfTheFullList() {
+        let widths: [CGFloat] = [0, 10, 40, 70]
+        for stepCount in 0...4 {
+            for hasIcon in [false, true] {
+                let ways = (hasIcon ? 1 : 0) + stepCount
+                for wide in 0..<(1 << stepCount) {
+                    for fitting in 0..<(1 << ways) {
+                        for width in widths {
+                            // A step's widest word is 30 or 60 wide; the icon 10.
+                            let widestWord = { (step: Int) -> CGFloat in wide & (1 << step) == 0 ? 30 : 60 }
+                            let iconAdvance = { (_: Int) -> CGFloat in 10 }
+                            let heightFits = { (choice: WordFit.Choice) -> Bool in
+                                let index = choice.showsIcon ? 0 : choice.step + (hasIcon ? 1 : 0)
+                                return fitting & (1 << index) != 0
+                            }
+                            let full = WordFit.first(
+                                of: WordFit.choices(
+                                    stepCount: stepCount, hasIcon: hasIcon, width: width,
+                                    widestWord: widestWord, iconAdvance: iconAdvance
+                                ),
+                                whereHeightFits: heightFits
+                            )
+                            let heightFirst = WordFit.choice(
+                                stepCount: stepCount, hasIcon: hasIcon, width: width,
+                                widestWord: widestWord, iconAdvance: iconAdvance, heightFits: heightFits
+                            )
+                            #expect(heightFirst == full)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A phrase of 2,000 characters on a tile with room for three lines.
+    /// Fails if choosing its size measures every word at every size again,
+    /// which froze Home for half a minute with hundreds of such phrases.
+    @Test func aLabelFarTooLongToFitMeasuresOnlyTheLinesThereIsRoomFor() {
+        let text = String(repeating: "Please bring my glasses. ", count: 80)
+        var measured = 0
+        var widest = 0
+        let chosen = WordFit.choice(
+            stepCount: Self.sizes.count,
+            hasIcon: false,
+            width: 200,
+            widestWord: { _ in widest += 1; return 50 },
+            iconAdvance: { _ in 0 },
+            heightFits: { choice in
+                let size = Self.sizes[choice.step]
+                let lines = WordFit.lines(of: text, width: 200, limit: 4) { line in
+                    measured += 1
+                    return CGFloat(line.count) * 0.6 * size
+                }
+                return lines.count <= 3
+            }
+        )
+        #expect(chosen == Self.choice(Self.sizes.count - 1))
+        #expect(widest == 0)
+        #expect(measured < 40 * Self.sizes.count)
+    }
+
     @Test func wordsSplitOnWhitespaceOnly() {
         #expect(WordFit.words(in: "I don't know.") == ["I", "don't", "know."])
         #expect(WordFit.words(in: "  Thank\tyou.\n") == ["Thank", "you."])

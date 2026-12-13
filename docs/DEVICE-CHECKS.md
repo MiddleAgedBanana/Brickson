@@ -572,13 +572,24 @@ everything else on hardware.*
    thread gives (phrases from every category, Yes, No, Again, Emergency
    and back, Type, a typed word, Speak, Phrases). A UI test could make
    them instead; none exists yet.
-3. *Passes* when no activation keeps the main thread busy for longer
+3. **Agent:** records again with the largest library a family can
+   restore in one step: a debug build launched with
+   `--fresh-test-storage --restore-largest-backup` (how `xctrace record`
+   passes launch arguments is in `xcrun xctrace help record`), whose
+   Restore from a Backup offers it, as
+   `testTheLargestBackupLeavesHomeResponsive` does. **Owner:** adds it
+   with Add, then opens a full category on Home and Emergency's full
+   set, a full category's screen in Settings and its Move question, and
+   saves one edit (docs/DECISIONS.md, "Large libraries stay
+   responsive"). Add's own save runs away from the main thread, so it
+   counts like any activation.
+4. *Passes* when no activation keeps the main thread busy for longer
    than 100 ms. Apple: "100 ms is the maximum delay for discrete user
    interaction before a delay becomes noticeable"
    ([Improving app responsiveness](https://developer.apple.com/documentation/xcode/improving-app-responsiveness)).
    If 100 ms cannot be chosen in the Xcode in use, the record names the
    threshold used and this step is UNVERIFIED, not passed.
-4. **Owner:** through the whole TestFlight period, keeps the device's
+5. **Owner:** through the whole TestFlight period, keeps the device's
    own Hang Detection on (Settings > Developer > Hang Detection, Hang
    Threshold at its shortest, 250 ms), which works for development and
    TestFlight builds. **Thread:** reads the hang reports, the crash

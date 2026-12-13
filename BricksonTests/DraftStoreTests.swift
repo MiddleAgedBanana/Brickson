@@ -387,12 +387,42 @@ struct DraftStoreTests {
     }
 
     /// Fails if a failed save or restore stops being told when it shows, or
-    /// the limit is told when it shows as well as on every refusal, which
+    /// a refusal is told when it shows as well as on every refusal, which
     /// would tell the first refusal twice.
-    @Test func onlyTheLimitIsToldOnEveryRefusalInstead() {
+    @Test func onlyRefusalsAreToldOnEveryRefusalInstead() {
         #expect(DraftIssue.notSaved.isAnnouncedWhenItShows)
         #expect(DraftIssue.notRestored.isAnnouncedWhenItShows)
         #expect(!DraftIssue.reachedLimit.isAnnouncedWhenItShows)
+        #expect(!DraftIssue.characterNotAdded.isAnnouncedWhenItShows)
+    }
+
+    // MARK: One character's parts
+
+    /// Fails if an edit refused for a character of too many parts passes
+    /// silently or is told as a full message, if a refusal at the length
+    /// limit after it is told with its words, or if the next saved change
+    /// keeps the notice (docs/DECISIONS.md, "Large libraries stay
+    /// responsive").
+    @Test func aCharacterOfTooManyPartsSaysItWasNotAdded() {
+        let draft = store(storage: FakeStorage())
+        draft.perform(.propose("Hi "))
+        let joined = Array(repeating: "\u{1F44D}", count: 100).joined(separator: "\u{200D}")
+
+        let refused = draft.perform(.insert(joined))
+
+        #expect(refused.refusedCharacter && refused.fieldNeedsUpdate && !refused.reachedLimit)
+        #expect(draft.text == "Hi ")
+        #expect(draft.issue == .characterNotAdded)
+        #expect(draft.latestRefusal == .characterNotAdded)
+        #expect(draft.refusals == 1)
+
+        let full = String(repeating: "a", count: MessageComposer.maximumLength)
+        draft.perform(.propose(full))
+        #expect(draft.issue == nil)
+        draft.perform(.propose(full + "b"))
+        #expect(draft.issue == .reachedLimit)
+        #expect(draft.latestRefusal == .reachedLimit)
+        #expect(draft.refusals == 2)
     }
 
     // MARK: Messages

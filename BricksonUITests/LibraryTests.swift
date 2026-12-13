@@ -111,13 +111,13 @@ final class LibraryTests: XCTestCase {
         waitToAppear(deleteForGood, "Delete Phrase did not ask")
         let place = deleteForGood.frame
         deleteForGood.tap()
-        waitForLine("libraryQuestionResult", saying: "Deleted “Please close the door.”.", in: app)
+        waitForLine("libraryQuestionResult", saying: "Deleted the phrase.", in: app)
         waitUntil(deleteForGood, "isEnabled == false", "Delete for Good did not dim once it had deleted")
         expectSameFrame(deleteForGood.frame, place, "Delete for Good moved after deleting")
         waitUntil(wayBack, "label == 'Done'", "Keep Phrase did not read Done after the delete")
         wayBack.tap()
         waitToAppear(app.navigationBars["Basics"], "Done did not return to Basics")
-        waitForLine("libraryResult", saying: "Deleted “Please close the door.”.", in: app)
+        waitForLine("libraryResult", saying: "Deleted the phrase.", in: app)
         XCTAssertFalse(phraseRow("Please close the door.", in: app).exists, "Basics still has the deleted phrase")
 
         closeSettings(in: app)
@@ -333,6 +333,53 @@ final class LibraryTests: XCTestCase {
             app.buttons.matching(NSPredicate(format: "label == %@", "Please open the window.")).firstMatch,
             "Home does not show the restored phrase"
         )
+    }
+
+    /// Fails if adding the largest backup a family can restore in one step
+    /// (every category full, every added phrase as long as a phrase can be)
+    /// leaves Home slow to answer: after it, Home must show a full
+    /// category, speak a phrase from it on the first tap and switch to
+    /// Emergency's full set within the waits of an ordinary library. Before
+    /// "Large libraries stay responsive" (docs/DECISIONS.md), Home took
+    /// about half a minute to lay out one such category.
+    @MainActor
+    func testTheLargestBackupLeavesHomeResponsive() throws {
+        let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
+        openLibrary(in: app)
+        let restore = app.buttons["libraryRestore"]
+        waitToAppear(restore, "the Library has no Restore from a Backup")
+        for _ in 0..<4 where !restore.isHittable {
+            app.swipeUp()
+        }
+        restore.tap()
+        let add = app.buttons["libraryRestoreAdd"]
+        waitToAppear(add, "Restore from a Backup did not ask")
+        waitUntil(add, "isEnabled == true", "Add to My Phrases is off for the largest backup")
+        add.tap()
+        waitForLine("libraryQuestionResult", saying: "Added. New categories: 0.", in: app)
+        let wayBack = app.buttons["libraryWayBack"]
+        waitUntil(wayBack, "label == 'Done'", "Cancel did not read Done after the restore")
+        wayBack.tap()
+        waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library")
+        closeSettings(in: app)
+
+        // A full category's first tile, in its starter place, speaks on
+        // the first tap.
+        app.buttons["Basics"].tap()
+        let first = app.buttons.matching(NSPredicate(format: "label == %@", "Maybe.")).firstMatch
+        waitToAppear(first, within: .quickResponse, "Home did not show Basics' first phrase")
+        let again = app.buttons["Again"]
+        XCTAssertFalse(again.isEnabled, "something was spoken before the tap")
+        first.tap()
+        waitUntil(within: .quickResponse, "Again stayed off after “Maybe.” was tapped") { again.isEnabled }
+
+        // Emergency switches straight to its full set.
+        app.buttons["Emergency"].tap()
+        waitToAppear(
+            app.buttons.matching(NSPredicate(format: "label == %@", "I need help now.")).firstMatch,
+            within: .quickResponse, "Emergency did not show its phrases"
+        )
+        XCTAssertEqual(firstTile(in: app), "I need help now.", "Emergency's first phrase left its place")
     }
 
     /// Fails if a held look can add a part, paging moves Add, or the

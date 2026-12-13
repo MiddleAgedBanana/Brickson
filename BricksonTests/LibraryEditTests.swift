@@ -1050,38 +1050,69 @@ struct LibraryImportTests {
     }
 
     /// Each incoming category fits one-step restore, while byte-equal names
-    /// make their result exceed the former 512-phrase boundary. Fails if
-    /// that boundary is incorrectly applied to an existing result that still
-    /// fits version 1's original encoded-size contract.
-    @Test func aMergePast512PhrasesStillReexports() throws {
-        let incoming = LibrarySnapshot(categories: (0..<2).map { category in
-            .init(
-                id: F.id(30_000 + category),
-                name: "Basics",
-                symbolName: "star.fill",
-                isEmergency: false,
-                phrases: (0..<256).map { phrase in
-                    .init(
-                        id: F.id(40_000 + category * 1_000 + phrase),
-                        text: "Recovered \(category)-\(phrase)."
-                    )
-                }
-            )
-        })
-        #expect(try BackupCodec.decode(BackupCodec.encode(incoming)) == incoming)
-        let plan = try LibraryEdit.merge(incoming).plan(in: library, makeID: SequentialIDs().make)
-        #expect(plan.after.categories[0].phrases.count > 512)
-        #expect(try BackupCodec.encode(plan.after).count <= BackupCodec.maximumByteCount)
+    /// merge both into Basics, which would then hold more than
+    /// `LibraryRules.mostPhrasesInACategory` phrases. Fails if Add stops
+    /// counting a category's phrases after names are matched, or refuses
+    /// a merge that ends at the limit.
+    @Test func aMergeThatFillsACategoryPastTheLimitIsRefusedWhole() throws {
+        func incoming(_ each: Int) -> LibrarySnapshot {
+            LibrarySnapshot(categories: (0..<2).map { category in
+                .init(
+                    id: F.id(30_000 + category),
+                    name: "Basics",
+                    symbolName: "star.fill",
+                    isEmergency: false,
+                    phrases: (0..<each).map { phrase in
+                        .init(
+                            id: F.id(40_000 + category * 1_000 + phrase),
+                            text: "Recovered \(category)-\(phrase)."
+                        )
+                    }
+                )
+            })
+        }
+        let most = LibraryRules.mostPhrasesInACategory
+        let past = incoming(256)
+        #expect(try BackupCodec.decode(BackupCodec.encode(past)) == past)
+        #expect(throws: LibraryEditRejection.categoryFull) {
+            try LibraryEdit.merge(past).plan(in: library, makeID: SequentialIDs().make)
+        }
+        let room = (most - F.basics.phrases.count) / 2
+        let plan = try LibraryEdit.merge(incoming(room)).plan(in: library, makeID: SequentialIDs().make)
+        #expect(plan.after.categories[0].phrases.count == F.basics.phrases.count + 2 * room)
+        #expect(try BackupCodec.decode(BackupCodec.encode(plan.after)) == plan.after)
     }
 
     /// Fails if Add can persist a result that no longer fits the original
     /// 8 MiB v1 export contract. The refusal is computed before any save.
     @Test func aMergeWhoseResultCannotBeReexportedIsRefusedWhole() throws {
-        var nearLimit = library
-        nearLimit.categories[0].phrases += (0..<3_988).map {
-            .init(id: F.id(80_000 + $0), text: String(repeating: "x", count: MessageComposer.maximumLength))
+        // Fill Needs to within one long ASCII phrase of 8 MiB with phrases
+        // of 2,000 four-person families (50,000 bytes each), then 2,000-x
+        // phrases, keeping every category at or under its phrase limit.
+        // Each phrase of one kind encodes to the same number of bytes, so
+        // the counts are worked out once instead of encoding again and again.
+        let needs = try #require(library.categories.firstIndex { $0.id == F.needsID })
+        let family = String(repeating: "👨‍👩‍👧‍👦", count: MessageComposer.maximumLength)
+        let longest = String(repeating: "x", count: MessageComposer.maximumLength)
+        func adding(_ texts: [String], from first: Int, to base: LibrarySnapshot) -> LibrarySnapshot {
+            var grown = base
+            grown.categories[needs].phrases += texts.enumerated().map { .init(id: F.id(first + $0), text: $1) }
+            return grown
         }
-        #expect(try BackupCodec.encode(nearLimit).count <= BackupCodec.maximumByteCount)
+        let base = try BackupCodec.encode(library).count
+        let perFamily = try BackupCodec.encode(adding([family], from: 80_000, to: library)).count - base
+        let perLongest = try BackupCodec.encode(adding([longest], from: 80_000, to: library)).count - base
+        let families = (BackupCodec.maximumByteCount - base) / perFamily - 1
+        let longOnes = (BackupCodec.maximumByteCount - base - families * perFamily) / perLongest
+        let nearLimit = adding(
+            Array(repeating: family, count: families) + Array(repeating: longest, count: longOnes),
+            from: 80_000,
+            to: library
+        )
+        let size = try BackupCodec.encode(nearLimit).count
+        #expect(size <= BackupCodec.maximumByteCount)
+        #expect(BackupCodec.maximumByteCount - size < perLongest)
+        #expect(nearLimit.categories[needs].phrases.count <= LibraryRules.mostPhrasesInACategory)
         var category = F.basics
         category.phrases = (0..<8).map { index in
             .init(id: F.id(90_000 + index), text: String(repeating: "y", count: 1_990) + String(index))

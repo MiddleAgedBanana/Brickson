@@ -189,16 +189,18 @@ struct BackupCodecTests {
     /// indented v1 file would be too large. It must use recovery.
     @Test func compactFileMustFitAfterFormatting() throws {
         let words = String(repeating: "x", count: 1_980)
-        let library = LibrarySnapshot(categories: [
-            category(0, phraseTexts: Array(repeating: words, count: 4_050)),
-        ])
+        // 4,050 phrases, at most `LibraryRules.mostPhrasesInACategory` in
+        // each category: eight of 500 and one of 50.
+        let library = LibrarySnapshot(categories: (0..<9).map { number in
+            category(number, phraseTexts: Array(repeating: words, count: number < 8 ? 500 : 50))
+        })
         let data = try Self.uncheckedData(library)
         #expect(data.count < BackupCodec.maximumByteCount)
         #expect(throws: BackupEncodeError.tooLarge) { try BackupCodec.encode(library) }
         let indexed = try #require(try recovery(data))
         #expect(indexed.phraseCount == 4_050)
         #expect(try indexed.part(at: 0).snapshot.phraseCount == BackupRecovery.maximumPhrasesPerPart)
-        #expect(try indexed.part(at: indexed.partCount - 1).snapshot.phraseCount == 18)
+        #expect(try indexed.part(at: indexed.partCount - 1).snapshot.phraseCount == 50)
         #expect(indexed.originalData == data)
     }
 
@@ -244,8 +246,11 @@ struct BackupCodecTests {
         let longerField = LibrarySnapshot(categories: [
             category(0, phraseTexts: [String(repeating: "👨‍👩‍👧‍👦", count: MessageComposer.maximumLength)]),
         ])
+        let longest = String(repeating: "x", count: 2_000)
         let moreText = LibrarySnapshot(categories: [
-            category(0, phraseTexts: Array(repeating: String(repeating: "x", count: 2_000), count: 1_100)),
+            category(0, phraseTexts: Array(repeating: longest, count: 500)),
+            category(1, phraseTexts: Array(repeating: longest, count: 500)),
+            category(2, phraseTexts: Array(repeating: longest, count: 100)),
         ])
 
         for legacy in [moreCategories, moreInOneCategory, morePhrases, longerField, moreText] {

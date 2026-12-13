@@ -465,6 +465,75 @@ struct MessageComposerTests {
         #expect(old.text == "After")
     }
 
+    // MARK: One character's size
+
+    /// 4,000 thumbs joined by zero-width joiners: one character of 7,999
+    /// scalars, under every other limit, which Home could not lay out.
+    private static let joinedThumbs = Array(repeating: "\u{1F44D}", count: 4_000).joined(separator: "\u{200D}")
+
+    /// Fails if `maximumScalarsPerCharacter` stops refusing a character of
+    /// thousands of joined parts, or the refusal is not reported or changes
+    /// the draft.
+    @Test func aCharacterOfThousandsOfJoinedPartsIsRefusedAndSaysSo() {
+        #expect(Self.joinedThumbs.count == 1)
+        #expect(Self.joinedThumbs.utf8.count < MessageComposer.maximumUTF8Bytes)
+        #expect(!MessageComposer.fits(Self.joinedThumbs))
+        var message = composer("Before ")
+        let pasted = message.apply(.propose("Before " + Self.joinedThumbs))
+        #expect(pasted.refusedCharacter && !pasted.reachedLimit && pasted.fieldNeedsUpdate)
+        #expect(!pasted.draftChanged)
+        #expect(message.text == "Before ")
+        var phrase = MessageComposer(lengthLimit: .trimmedPhrase)
+        #expect(phrase.apply(.insert(Self.joinedThumbs)).refusedCharacter)
+        #expect(phrase.text.isEmpty)
+    }
+
+    /// Fails if the limit refuses the largest characters people type: an
+    /// emoji family with skin tones (11 scalars), a subdivision flag (7)
+    /// and a letter with 31 accents, 32 scalars in all.
+    @Test func theLargestCharactersPeopleTypeStillFit() {
+        let family = "\u{1F468}\u{1F3FB}\u{200D}\u{1F469}\u{1F3FB}\u{200D}\u{1F467}\u{1F3FB}\u{200D}\u{1F466}\u{1F3FB}"
+        let england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+        let accented = "e" + String(repeating: "\u{301}", count: MessageComposer.maximumScalarsPerCharacter - 1)
+        for character in [family, england, accented] {
+            #expect(character.count == 1)
+            #expect(MessageComposer.fits("Hello " + character))
+            var message = composer()
+            #expect(!message.apply(.propose("Hello " + character)).refusedCharacter)
+            #expect(message.text == "Hello " + character)
+        }
+        let oneMore = accented + "\u{301}"
+        #expect(oneMore.count == 1)
+        #expect(!MessageComposer.fits(oneMore))
+        var message = composer()
+        #expect(message.apply(.insert(oneMore)).refusedCharacter)
+    }
+
+    /// Fails if an older draft holding an oversized character loses it,
+    /// cannot be typed around or shortened, or lets it grow or gain another
+    /// (invariant 7: nothing deletes a person's own words).
+    @Test func anOlderDraftWithAnOversizedCharacterIsKeptAndCanShrink() {
+        let large = "e" + String(repeating: "\u{301}", count: 40)
+        var message = composer("Hi " + large)
+        #expect(message.text == "Hi " + large)
+        #expect(!message.apply(.insert(" there")).refusedCharacter)
+        #expect(message.text == "Hi " + large + " there")
+        #expect(message.apply(.propose("Hi " + large + "\u{301} there")).refusedCharacter)
+        #expect(message.apply(.insert(large)).refusedCharacter)
+        #expect(message.text == "Hi " + large + " there")
+        _ = message.apply(.propose("Hi there"))
+        #expect(message.text == "Hi there")
+    }
+
+    /// Fails if a category name, which `LengthLimit.trimmedName` bounds at
+    /// 256 scalars in all, is held to the one-character limit.
+    @Test func namesAreBoundedByTheirOwnScalarLimit() {
+        let large = "e" + String(repeating: "\u{301}", count: 40)
+        var name = MessageComposer(lengthLimit: .trimmedName(maximumScalars: 256))
+        #expect(!name.apply(.propose(large)).refusedCharacter)
+        #expect(name.text == large)
+    }
+
     private static let atLimit = String(repeating: "a", count: MessageComposer.maximumLength)
 
     /// Fails if a draft exactly at the limit is refused.
@@ -566,13 +635,14 @@ struct MessageComposerTests {
 
     // MARK: The draft never holds a line break
 
-    /// Fails if any sequence of edits can store a line break or pass the
-    /// limit. Runs every edit after every other, from a few starting drafts.
+    /// Fails if any sequence of edits can store a line break, pass the
+    /// limit or store an oversized character. Runs every edit after every other, from a few starting drafts.
     @Test func noSequenceOfEditsStoresALineBreakOrPassesTheLimit() {
         let edits: [MessageComposer.Edit] = [
             .propose("a\nb"), .propose("\n"), .propose("x\r\n"), .insert("\u{2028}"),
             .insert("word"), .complete("next\n"), .deleteBackward, .speak, .clear,
             .restoreCleared, .propose(Self.atLimit + "\nz"), .insert(Self.atLimit),
+            .insert(Self.joinedThumbs),
         ]
         for start in ["", "Hello", "Line\nbreak"] {
             for first in edits {
@@ -584,6 +654,7 @@ struct MessageComposerTests {
                         let holdsALineBreak = message.text.contains { $0.isNewline }
                         #expect(!holdsALineBreak, "\(first) then \(second)")
                         #expect(message.text.count <= MessageComposer.maximumLength, "\(first) then \(second)")
+                        #expect(!MessageComposer.hasOversizedCharacter(message.text), "\(first) then \(second)")
                     }
                 }
             }

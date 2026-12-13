@@ -37,10 +37,22 @@
     "A button on Home that must always be one step away already answers to this. Add another word, such as “Help me.” or “Yes, please.”" : {
 
     },
+    "A category already in your library has more than %lld phrases, too many for a backup. Move or delete some of them in the Library, then try again." : {
+
+    },
+    "A category can hold up to %lld phrases, and this would put more in one." : {
+
+    },
+    "A category has more than %lld phrases, too many for a backup. Move or delete some of them in the Library before exporting." : {
+
+    },
     "A category in this backup has a name too long for Home's category buttons. The backup file was not changed." : {
 
     },
     "A category in this backup has a picture name too long to use safely. The backup file was not changed." : {
+
+    },
+    "A category in this backup has a word in its name that is too wide for Home's category buttons." : {
 
     },
     "A category in this backup has “%@” in its name, which is too wide for Home's category buttons." : {
@@ -53,6 +65,9 @@
 
     },
     "A category with fewer than four phrases can't be chosen until it has four." : {
+
+    },
+    "A character in this phrase has too many parts. Remove it, then save." : {
 
     },
     "A partner can point to phrases on the screen for the person to choose with a look, a blink or a nod, then tap the one chosen." : {
@@ -221,6 +236,9 @@
     "Change Picture" : {
 
     },
+    "Character not added" : {
+
+    },
     "Check-ins are off. Set Up Step by Step is always here." : {
 
     },
@@ -302,10 +320,10 @@
     "Delete “%@”? It will be gone from %@. A backup you exported still has it." : {
 
     },
-    "Deleted “%@” and every phrase in it." : {
+    "Deleted the phrase." : {
 
     },
-    "Deleted “%@”." : {
+    "Deleted “%@” and every phrase in it." : {
 
     },
     "Device volume is very low. Raise it before relying on speech or Get Attention." : {
@@ -851,6 +869,9 @@
     "Saved." : {
 
     },
+    "Saving…" : {
+
+    },
     "Say the name of a button to choose it, such as “Tap Yes”." : {
 
     },
@@ -977,6 +998,12 @@
     "That answer could not be saved. Try again." : {
 
     },
+    "That character has too many parts to add." : {
+
+    },
+    "That character has too many parts, so the last change was not added." : {
+
+    },
     "That's as long as a name can be." : {
 
     },
@@ -1077,6 +1104,9 @@
 
     },
     "This was changed or deleted somewhere else. Go back and try again." : {
+
+    },
+    "This would bring back the category Home's rest board is set to show with fewer than four phrases, so Home would show it with empty spaces. First, in Set Up Step by Step, answer “Which phrases does Home show?” with Every Category or another category." : {
 
     },
     "Thumbs Up" : {

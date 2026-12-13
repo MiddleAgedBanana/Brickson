@@ -179,19 +179,35 @@ nonisolated struct LibraryQuestionLayout: Layout {
 /// place, which a repeated activation would then choose (AGENTS.md,
 /// invariant 10). The rows' words are the same set before and after a
 /// move, so the tallest, and with it every frame, stays put.
+///
+/// Each row is measured once for a width, not again to place it: a
+/// category's Move Phrase can list hundreds of places (docs/DECISIONS.md,
+/// "Large libraries stay responsive"). SwiftUI makes a new cache whenever
+/// the rows change.
 nonisolated struct LibraryEqualRowsLayout: Layout {
     /// The gap between rows.
     let spacing: CGFloat
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    /// The tallest row's height at each width measured since the rows
+    /// last changed.
+    struct Cache {
+        var rowHeights: [CGFloat: CGFloat] = [:]
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache()
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
             ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let count = CGFloat(subviews.count)
-        return CGSize(width: width, height: count * rowHeight(width: width, subviews: subviews) + max(count - 1, 0) * spacing)
+        let height = rowHeight(width: width, subviews: subviews, cache: &cache)
+        return CGSize(width: width, height: count * height + max(count - 1, 0) * spacing)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let height = rowHeight(width: bounds.width, subviews: subviews)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let height = rowHeight(width: bounds.width, subviews: subviews, cache: &cache)
         for (index, subview) in subviews.enumerated() {
             subview.place(
                 at: CGPoint(x: bounds.minX, y: bounds.minY + CGFloat(index) * (height + spacing)),
@@ -201,8 +217,13 @@ nonisolated struct LibraryEqualRowsLayout: Layout {
     }
 
     /// The tallest row's height at `width`.
-    private func rowHeight(width: CGFloat, subviews: Subviews) -> CGFloat {
-        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+    private func rowHeight(width: CGFloat, subviews: Subviews, cache: inout Cache) -> CGFloat {
+        if let known = cache.rowHeights[width] {
+            return known
+        }
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+        cache.rowHeights[width] = height
+        return height
     }
 }
 

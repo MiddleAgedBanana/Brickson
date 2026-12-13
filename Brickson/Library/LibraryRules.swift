@@ -52,6 +52,22 @@ nonisolated enum LibraryRules {
     static let mostEverydayCategories = HomeLayout.categoryCapacity
     static let fewestEverydayCategories = 3
 
+    /// The most phrases a category holds. Home's grid, a category's screen
+    /// and the Move question each lay out one category, so this bounds
+    /// what any screen lays out, and with four everyday categories and
+    /// Emergency it bounds a library at 2,500 phrases (docs/DECISIONS.md,
+    /// "Large libraries stay responsive"). A category that already has more
+    /// keeps every phrase and may shrink, but never grow.
+    static let mostPhrasesInACategory = 500
+
+    /// The most tiles or rows a list lays out all at once. A longer list,
+    /// such as a category grown far past a communication board, lays out
+    /// only what scrolls into view (docs/DECISIONS.md, "Large libraries
+    /// stay responsive"). At this many or fewer the eager stacks stay,
+    /// whose accessibility audits pass at the largest text sizes where a
+    /// lazy stack's did not (docs/log/2026-10-21-ui-test-diagnosis.md).
+    static let mostEagerRows = 64
+
     /// The fewest phrases a category holds for Home to show it: as many as
     /// the widest phrase grid has columns, so the grid's top row is always
     /// full and no empty cell borders the controls above it, where a
@@ -190,7 +206,12 @@ nonisolated enum LibraryRules {
         excluding id: UUID?
     ) throws(LibraryEditRejection) -> String {
         let text = LibraryText.trimmed(proposed)
-        guard MessageComposer.fits(text) else { throw .phraseTooLong }
+        guard MessageComposer.fits(text) else {
+            // Typing refuses both, so only an older phrase being saved
+            // again can hold an oversized character.
+            throw MessageComposer.fits(text.filter { !MessageComposer.isOversized($0) })
+                ? .characterTooLarge : .phraseTooLong
+        }
         try checkPhraseIsAvailable(text, in: category, excluding: id)
         return text
     }
@@ -223,8 +244,18 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
     case categoryNameTooLong
     case emptyText
     case phraseTooLong
+    /// A phrase holds a character of more than
+    /// `MessageComposer.maximumScalarsPerCharacter` Unicode scalars, which
+    /// only a phrase saved before that limit can.
+    case characterTooLarge
     case existingPhraseTooLongForRestore
     case existingCategoryNameTooLongForRestore
+    /// The edit would leave a category with more than
+    /// `LibraryRules.mostPhrasesInACategory` phrases, and more than it had.
+    case categoryFull
+    /// A category already in the library has more phrases than a backup
+    /// holds, so a restore's result could not be exported.
+    case existingCategoryFullForRestore
     case duplicateCategoryName
     case duplicatePhrase
     case reservedCategoryName
@@ -270,6 +301,25 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
     /// encoded-size contract. The whole restore is refused before persistence.
     case restoreExceedsResourceBudget
 
+    /// One of every case, naming `word` where a case names one, so a line
+    /// can reserve every sentence it may show before it shows one
+    /// (`RestoreChoices.Refusal.everyResultLine`). `RestoreResultLineTests`
+    /// fails when a case is missing.
+    static func examples(naming word: String = "") -> [LibraryEditRejection] {
+        [
+            .emptyName, .categoryNameTooLong, .emptyText, .phraseTooLong, .characterTooLarge,
+            .existingPhraseTooLongForRestore, .existingCategoryNameTooLongForRestore,
+            .categoryFull, .existingCategoryFullForRestore,
+            .duplicateCategoryName, .duplicatePhrase, .reservedCategoryName,
+            .phraseNamedLikeASafetyControl, .unknownSymbol,
+            .emergencyCategoryCannotBeDeleted, .emergencyCategoryNeedsAPhrase, .libraryNeedsACategory,
+            .homeHasRoomForFour, .homeNeedsThree, .categoryKeepsFour, .emergencyKeepsFour,
+            .homeNeedsAFullCategory, .emergencyShortOfFour, .restBoardShortOfFour,
+            .restBoardComesBackShort(word),
+            .notFound, .libraryNeedsRepair, .restoreExceedsResourceBudget,
+        ]
+    }
+
     var message: String {
         switch self {
         case .emptyName:
@@ -278,6 +328,12 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
             String(localized: "That's as long as a name can be.")
         case .phraseTooLong:
             String(localized: "That's as long as a phrase can be.")
+        case .characterTooLarge:
+            String(localized: "A character in this phrase has too many parts. Remove it, then save.")
+        case .categoryFull:
+            String(localized: "A category can hold up to \(LibraryRules.mostPhrasesInACategory) phrases, and this would put more in one.")
+        case .existingCategoryFullForRestore:
+            String(localized: "A category already in your library has more than \(LibraryRules.mostPhrasesInACategory) phrases, too many for a backup. Move or delete some of them in the Library, then try again.")
         case .existingPhraseTooLongForRestore:
             String(localized: "A phrase already in your library is too long for a backup. Shorten it in the Library, then try again.")
         case .existingCategoryNameTooLongForRestore:

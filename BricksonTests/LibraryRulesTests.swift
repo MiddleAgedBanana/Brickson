@@ -35,33 +35,7 @@ struct LibraryRulesTests {
     }
 
     @Test func everyLibraryEditRejectionCaseHasANonEmptyUserFacingMessage() {
-        let cases: [LibraryEditRejection] = [
-            .emptyName,
-            .categoryNameTooLong,
-            .emptyText,
-            .phraseTooLong,
-            .existingPhraseTooLongForRestore,
-            .existingCategoryNameTooLongForRestore,
-            .duplicateCategoryName,
-            .duplicatePhrase,
-            .reservedCategoryName,
-            .phraseNamedLikeASafetyControl,
-            .unknownSymbol,
-            .emergencyCategoryCannotBeDeleted,
-            .emergencyCategoryNeedsAPhrase,
-            .libraryNeedsACategory,
-            .homeHasRoomForFour,
-            .homeNeedsThree,
-            .categoryKeepsFour,
-            .emergencyKeepsFour,
-            .homeNeedsAFullCategory,
-            .emergencyShortOfFour,
-            .restBoardShortOfFour,
-            .restBoardComesBackShort("Family"),
-            .notFound,
-            .libraryNeedsRepair,
-            .restoreExceedsResourceBudget,
-        ]
+        let cases = LibraryEditRejection.examples(naming: "Family")
         for rejection in cases {
             #expect(!rejection.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }

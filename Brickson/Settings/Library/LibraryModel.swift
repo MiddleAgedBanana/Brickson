@@ -9,11 +9,14 @@ import SwiftData
 /// The screens hold identities and this snapshot, never stored objects:
 /// every change is planned (`LibraryEdit.plan`) and written in one save of
 /// its own (`LibraryEditor.apply`), or not at all, and Home's own query
-/// sees it (docs/DECISIONS.md, "Editing the library").
+/// sees it (docs/DECISIONS.md, "Editing the library"). Reads and saves run
+/// on `LibraryStoreQueue`, away from the main thread, so a large library
+/// never holds up a screen while it is read or saved (docs/DECISIONS.md,
+/// "Large libraries stay responsive").
 @Observable
 final class LibraryModel {
     /// What happened to a change.
-    enum Outcome: Equatable {
+    nonisolated enum Outcome: Equatable, Sendable {
         case saved(LibraryPlan)
         /// Nothing was changed, for this reason.
         case refused(String)
@@ -27,6 +30,9 @@ final class LibraryModel {
     private(set) var snapshot: LibrarySnapshot?
     /// Why the library could not be read, where it could not.
     private(set) var readFailure: String?
+    /// Why Export cannot share `snapshot`, or nil where it can: checked
+    /// with each read and save, never while a screen draws.
+    private(set) var exportRefusal: String?
     /// The Library's line at its top: what the last delete of a category
     /// did.
     var libraryResult: String?
@@ -58,21 +64,30 @@ final class LibraryModel {
     /// theirs, which only makes Replace more careful.
     let starter: LibrarySnapshot? = try? StarterLibrary.bundled()
 
+    /// Every read and save, one at a time, in the order asked.
+    private let store = LibraryStoreQueue()
+    /// Each read and change is numbered as it is asked, and an answer only
+    /// replaces the library if none asked after it has answered first, so a
+    /// read that finishes late never brings back a library a later read
+    /// or change replaced.
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var answered = 0
+
+    /// Reads the library on the main thread, for a screen that opens with
+    /// no library to show yet, so it opens with its rows in place. Settings
+    /// starts a `refresh` as it opens, so this is rarely needed. `read`
+    /// exists so tests can make the read fail; the app never passes it.
+    func readNow(_ container: ModelContainer, read: LibraryStoreQueue.Read = LibraryEditor.read) {
+        asked += 1
+        keep(LibraryStoreQueue.Stored(reading: container, using: read), asked: asked)
+    }
+
     /// Reads the library afresh, or keeps no library and says why it could
-    /// not be read. `read` exists so tests can make the read fail; the app
-    /// never passes it. It runs on the main actor, as `LibraryEditor.read`
-    /// does.
-    func refresh(
-        _ container: ModelContainer,
-        read: @MainActor (ModelContainer) throws(LibraryEditError) -> LibrarySnapshot = LibraryEditor.read
-    ) {
-        do {
-            snapshot = try read(container)
-            readFailure = nil
-        } catch {
-            snapshot = nil
-            readFailure = error.message
-        }
+    /// not be read. `read` is as for `readNow`.
+    func refresh(_ container: ModelContainer, read: LibraryStoreQueue.Read = LibraryEditor.read) async {
+        asked += 1
+        let number = asked
+        keep(await store.read(container, using: read), asked: number)
     }
 
     /// Plans `edit` against the library as stored now and writes it in one
@@ -87,34 +102,45 @@ final class LibraryModel {
         _ edit: LibraryEdit,
         in container: ModelContainer,
         restBoard: UUID?,
-        read: @MainActor (ModelContainer) throws(LibraryEditError) -> LibrarySnapshot = LibraryEditor.read
-    ) -> Outcome {
-        refresh(container, read: read)
-        guard let library = snapshot else {
-            return .refused(readFailure ?? LibraryEditError.libraryUnreadable.message)
-        }
-        let plan: LibraryPlan
-        do {
-            plan = try edit.plan(in: library, starter: starter, restBoard: restBoard)
-        } catch {
-            return .refused(error.message)
-        }
-        return apply(plan, in: container)
+        read: LibraryStoreQueue.Read = LibraryEditor.read
+    ) async -> Outcome {
+        asked += 1
+        let number = asked
+        let answer = await store.perform(edit, in: container, starter: starter, restBoard: restBoard, using: read)
+        return finish(answer, asked: number)
     }
 
     /// Writes a plan made earlier, such as a restore's, or nothing at all.
-    func apply(_ plan: LibraryPlan, in container: ModelContainer) -> Outcome {
-        do {
-            snapshot = try LibraryEditor.apply(plan, to: container)
+    @discardableResult
+    func apply(_ plan: LibraryPlan, in container: ModelContainer) async -> Outcome {
+        asked += 1
+        let number = asked
+        return finish(await store.apply(plan, to: container), asked: number)
+    }
+
+    private func finish(_ answer: LibraryStoreQueue.Answer, asked number: Int) -> Outcome {
+        if case .saved = answer.outcome {
             // A line says what the last change did, so a later one must
             // not leave it saying something no longer true.
             categoryResults = [:]
             backupResult = nil
-            return .saved(plan)
-        } catch {
-            refresh(container)
-            return .refused(error.message)
         }
+        keep(answer.stored, asked: number)
+        return answer.outcome
+    }
+
+    private func keep(_ stored: LibraryStoreQueue.Stored, asked number: Int) {
+        guard number > answered else { return }
+        answered = number
+        switch stored.library {
+        case .success(let library):
+            snapshot = library
+            readFailure = nil
+        case .failure(let error):
+            snapshot = nil
+            readFailure = error.message
+        }
+        exportRefusal = stored.exportRefusal
     }
 
     /// Settings went back to its first screen: nothing a Library screen

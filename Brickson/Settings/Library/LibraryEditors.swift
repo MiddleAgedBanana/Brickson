@@ -51,6 +51,9 @@ private struct LibraryPhraseEditorContent: View {
     @State private var text = ""
     @State private var result: String?
     @State private var hasLoaded = false
+    /// Save is being saved: a repeat on it, or Return, does nothing until
+    /// it answers. Unsaved words already hold Settings' idle reset.
+    @State private var isSaving = false
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -97,9 +100,17 @@ private struct LibraryPhraseEditorContent: View {
     }
 
     private var resultLines: [String] {
-        LibraryRules.savedPhraseLines + [String(localized: "That's as long as a phrase can be.")]
-            + [LibraryEditRejection.emptyText, .duplicatePhrase, .phraseNamedLikeASafetyControl].map(\.message)
+        LibraryRules.savedPhraseLines + [String(localized: "That's as long as a phrase can be."), Self.characterNotAdded]
+            + [LibraryEditRejection.emptyText, .duplicatePhrase, .phraseNamedLikeASafetyControl, .characterTooLarge, .categoryFull]
+                .map(\.message)
             + (result.map { [$0] } ?? []) + LibraryMessages.anyChange
+    }
+
+    /// Typing or pasting a character of more parts than a phrase allows
+    /// (`MessageComposer.maximumScalarsPerCharacter`) leaves the field as
+    /// it was and says why.
+    private static var characterNotAdded: String {
+        String(localized: "That character has too many parts to add.")
     }
 
     private func load() {
@@ -119,6 +130,9 @@ private struct LibraryPhraseEditorContent: View {
         if outcome.reachedLimit {
             result = String(localized: "That's as long as a phrase can be.")
         }
+        if outcome.refusedCharacter {
+            result = Self.characterNotAdded
+        }
         if outcome.fieldNeedsUpdate {
             text = words.composer.text
         }
@@ -130,7 +144,7 @@ private struct LibraryPhraseEditorContent: View {
 
     private func save() {
         activity?.recordActivity()
-        guard canSave else { return }
+        guard canSave, !isSaving else { return }
         let typed = words.composer.text
         let change: LibraryEdit
         if let phraseID {
@@ -140,31 +154,46 @@ private struct LibraryPhraseEditorContent: View {
         } else {
             return
         }
-        switch library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
-        case .saved(let plan):
-            let stored = LibraryText.trimmed(typed)
-            let isWide = !HomeWordRoom.wordsTooWide(inPhrase: stored).isEmpty
-            let shownIn = categoryID ?? phraseID.flatMap { library.phrase($0)?.category.id }
-            let sharesAName = shownIn.map { plan.after.sharesAName(phrase: stored, inCategory: $0) } ?? false
-            // At the largest text sizes on a phone the keyboard covers the
-            // line, and a note is there to be read. Nothing moves with it.
-            if isWide || sharesAName {
+        isSaving = true
+        Task {
+            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            isSaving = false
+            switch outcome {
+            case .saved(let plan):
+                let stored = LibraryText.trimmed(typed)
+                let isWide = !HomeWordRoom.wordsTooWide(inPhrase: stored).isEmpty
+                let shownIn = categoryID ?? phraseID.flatMap { library.phrase($0)?.category.id }
+                let sharesAName = shownIn.map { plan.after.sharesAName(phrase: stored, inCategory: $0) } ?? false
+                // At the largest text sizes on a phone the keyboard covers
+                // the line, and a note is there to be read. Nothing moves
+                // with it.
+                if isWide || sharesAName {
+                    isFocused = false
+                }
+                // Words typed while it saved stay in the field, unsaved.
+                let typedSince = words.composer.text != typed
+                if phraseID == nil {
+                    let name = categoryID.flatMap { library.category($0)?.name } ?? ""
+                    result = LibraryRules.savedLine(String(localized: "Added “\(stored)” to \(name)."), isWide: isWide, sharesAName: sharesAName)
+                    if !typedSince {
+                        words = LibraryEditorWords()
+                        text = ""
+                    }
+                } else {
+                    result = LibraryRules.savedLine(String(localized: "Saved."), isWide: isWide, sharesAName: sharesAName)
+                    // Save compares the field with the words now saved.
+                    var saved = LibraryEditorWords(restoring: stored)
+                    if typedSince {
+                        saved.composer = words.composer
+                    }
+                    words = saved
+                    text = words.composer.text
+                }
+            case .refused(let reason):
+                // The reason is there to be read too.
                 isFocused = false
+                result = reason
             }
-            if phraseID == nil {
-                let name = categoryID.flatMap { library.category($0)?.name } ?? ""
-                result = LibraryRules.savedLine(String(localized: "Added “\(stored)” to \(name)."), isWide: isWide, sharesAName: sharesAName)
-                words = LibraryEditorWords()
-                text = ""
-            } else {
-                result = LibraryRules.savedLine(String(localized: "Saved."), isWide: isWide, sharesAName: sharesAName)
-                words = LibraryEditorWords(restoring: stored)
-                text = words.composer.text
-            }
-        case .refused(let reason):
-            // The reason is there to be read too.
-            isFocused = false
-            result = reason
         }
     }
 }
@@ -209,6 +238,8 @@ private struct LibraryNameEditorContent: View {
     @State private var text = ""
     @State private var result: String?
     @State private var hasLoaded = false
+    /// As on the phrase editor.
+    @State private var isSaving = false
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -274,8 +305,9 @@ private struct LibraryNameEditorContent: View {
 
     private func save() {
         activity?.recordActivity()
-        guard canSave else { return }
-        let name = LibraryText.trimmed(words.composer.text)
+        guard canSave, !isSaving else { return }
+        let typed = words.composer.text
+        let name = LibraryText.trimmed(typed)
         guard LibraryRules.categoryNameFits(name) else {
             isFocused = false
             result = LibraryEditRejection.categoryNameTooLong.message
@@ -288,30 +320,41 @@ private struct LibraryNameEditorContent: View {
         }
         let change: LibraryEdit = categoryID.map { LibraryEdit.renameCategory($0, name: name) }
             ?? LibraryEdit.addCategory(name: name, symbolName: LibraryRules.newCategorySymbol)
-        switch library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
-        case .saved(let plan):
-            if categoryID == nil {
-                let before = Set(plan.before.categories.map(\.id))
-                guard let added = plan.after.categories.first(where: { !before.contains($0.id) }) else { return }
-                library.categoryResults[added.id] = LibraryRules.savedLine(
-                    String(localized: "Added “\(name)”. Add its phrases here."),
-                    sharesAName: plan.after.sharesAName(category: added.id)
-                )
-                if let last = path.indices.last, path[last] == .newCategory {
-                    path[last] = .libraryCategory(added.id)
+        isSaving = true
+        Task {
+            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            isSaving = false
+            switch outcome {
+            case .saved(let plan):
+                if categoryID == nil {
+                    let before = Set(plan.before.categories.map(\.id))
+                    guard let added = plan.after.categories.first(where: { !before.contains($0.id) }) else { return }
+                    library.categoryResults[added.id] = LibraryRules.savedLine(
+                        String(localized: "Added “\(name)”. Add its phrases here."),
+                        sharesAName: plan.after.sharesAName(category: added.id)
+                    )
+                    if let last = path.indices.last, path[last] == .newCategory {
+                        path[last] = .libraryCategory(added.id)
+                    }
+                } else if let categoryID {
+                    let sharesAName = plan.after.sharesAName(category: categoryID)
+                    if sharesAName {
+                        isFocused = false
+                    }
+                    result = LibraryRules.savedLine(String(localized: "Saved."), sharesAName: sharesAName)
+                    // Words typed while it saved stay in the field, unsaved,
+                    // and Save compares them with the name now saved.
+                    var saved = LibraryEditorWords.categoryName(restoring: name)
+                    if words.composer.text != typed {
+                        saved.composer = words.composer
+                    }
+                    words = saved
+                    text = words.composer.text
                 }
-            } else if let categoryID {
-                let sharesAName = plan.after.sharesAName(category: categoryID)
-                if sharesAName {
-                    isFocused = false
-                }
-                result = LibraryRules.savedLine(String(localized: "Saved."), sharesAName: sharesAName)
-                words = .categoryName(restoring: name)
-                text = words.composer.text
+            case .refused(let reason):
+                isFocused = false
+                result = reason
             }
-        case .refused(let reason):
-            isFocused = false
-            result = reason
         }
     }
 }

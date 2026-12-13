@@ -77,13 +77,43 @@ nonisolated enum WordFit {
         choices.first(where: fits) ?? choices.last ?? Choice(step: 0, showsIcon: false)
     }
 
+    /// The same choice as `first(of: choices(...), whereHeightFits:)`, found
+    /// by checking each way's height before its widest word. A long label
+    /// that fits no height, such as a phrase of 2,000 characters on a tile,
+    /// then never measures every word at every size: with `heightFits`
+    /// setting only the lines there is room for (`lines(of:width:limit:measure:)`),
+    /// its cost stays that of a label that fills the tile (docs/DECISIONS.md,
+    /// "Large libraries stay responsive"). A way is chosen only when both
+    /// fit, as before, so the order of the two checks cannot change it.
+    static func choice(
+        stepCount: Int,
+        hasIcon: Bool,
+        width: CGFloat,
+        widestWord: (_ step: Int) -> CGFloat,
+        iconAdvance: (_ step: Int) -> CGFloat,
+        heightFits: (Choice) -> Bool
+    ) -> Choice {
+        guard stepCount > 0 else { return Choice(step: 0, showsIcon: false) }
+        func widthFits(_ choice: Choice) -> Bool {
+            let needed = widestWord(choice.step) + (choice.showsIcon ? iconAdvance(choice.step) : 0)
+            return width > 0 && needed <= width - widthSlack
+        }
+        let ways = (hasIcon ? [Choice(step: 0, showsIcon: true)] : [])
+            + (0..<stepCount).map { Choice(step: $0, showsIcon: false) }
+        return ways.first { heightFits($0) && widthFits($0) } ?? Choice(step: stepCount - 1, showsIcon: false)
+    }
+
     /// `text` set in lines no wider than `width` less `widthSlack`, each
     /// holding as many whole words as fit. A word wider than that keeps a
     /// line of its own, whole. `FittedLabel` draws these lines as they are,
     /// so the system never has to decide where a line breaks, and never
     /// breaks a word.
-    static func lines(of text: String, width: CGFloat, measure: (String) -> CGFloat) -> [String] {
+    ///
+    /// With a `limit`, only the first `limit` of those lines, the same as
+    /// the full set's first lines, measuring no word after them.
+    static func lines(of text: String, width: CGFloat, limit: Int = .max, measure: (String) -> CGFloat) -> [String] {
         var lines: [String] = []
+        guard limit > 0 else { return lines }
         var current = ""
         for word in words(in: text) {
             let candidate = current.isEmpty ? String(word) : current + " " + word
@@ -91,6 +121,9 @@ nonisolated enum WordFit {
                 current = candidate
             } else {
                 lines.append(current)
+                if lines.count == limit {
+                    return lines
+                }
                 current = String(word)
             }
         }
