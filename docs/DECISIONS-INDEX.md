@@ -117,7 +117,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Accessibility API coverage": One row per API in docs/ACCESSIBILITY.md; Assistive Access runs full-screen, never in its own scene.
 - "Solid fills on Home, system glass elsewhere": Chose measured solid fills on Home over Liquid Glass, whose contrast cannot be promised.
 - "Colour tokens in four appearances": Chose asset-catalog colour sets over code colours, whose provider runs off the main thread.
-- "Concentric corners": Chose one CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks; tall Settings rows keep a one-line row's corner.
+- "Concentric corners": One CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks; Settings rows: one-line row's corner, words clear of it.
 - "Show Borders and the Large Content Viewer on Home": A 2pt inner border under Show Borders and in dark mode; no Large Content Viewer on Home but Settings' gear, since a slow press then said nothing.
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 

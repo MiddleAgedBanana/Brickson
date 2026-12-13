@@ -697,11 +697,12 @@ release in docs/ROADMAP.md when no thread has it yet.
   changes what the family sees and is a design question for its own
   change. *(the owner, then a library thread)*
 - The first time the software keyboard appears after launch, on the tap
-  into the phrase editor's field, the screen is held 330 to 351 ms
+  into the phrase editor's field, the screen is held 317 to 351 ms
   (worst 360) on the 11-inch iPad Pro simulator with the largest backup,
   at the default and the largest text size (2026-12-13). Brickson's own
-  code was 4 of about 180 profile samples; the rest was UIKit setting up
-  the simulator's keyboard. Whether a device's first keyboard takes as
+  code was 4 of about 180 profile samples, and 7 of 198 when the typing
+  that followed used the keyboard's own keys; the rest was UIKit setting
+  up the simulator's keyboard. Whether a device's first keyboard takes as
   long is the Hangs check in *Checks that need a real device*. *(the
   device check)*
 - No typing on Home where the keyboard's room reaches the safety row:
@@ -743,7 +744,8 @@ release in docs/ROADMAP.md when no thread has it yet.
   icon the button's rounded end cuts on a row four lines tall, so the
   check also reads past that icon (`RenderedWords.pastItsIcon`), and
   CI's next run read every word whole. Since 2026-12-13 that icon is on
-  the fill: a row keeps a one-line row's corner however tall it grows
+  the fill: a row keeps a one-line row's corner however tall it grows,
+  and its words keep room from that corner at the standard text sizes
   (docs/DECISIONS.md, "Concentric corners").
   *(the next Settings thread)*
 - On windows under 345pt with Bold Text, the message beside Phrases and
@@ -1787,7 +1789,7 @@ settings, date) and summarise it here.
 | Show Borders on, in light and dark, with and without Increase Contrast, and Show Borders off in dark: every Home control shows its border, a press thickens it, a selected category and Emergency show their inner ring, measured on the rendered pixels; Settings' system buttons show theirs | "Show Borders and the Large Content Viewer on Home"; Show Borders on Settings and setup |
 | In the build that ships: the time from an activation completing to a phrase's first sound, read frame by frame from a screen recording with sound, as the median of ten activations each for the default voice and a Personal Voice | docs/ROADMAP.md, *The quality bar*, Q6 (the default voice's median within half a second) |
 | A cold launch's time to first frame with Instruments' App Launch template on the oldest device at hand (within 400 ms); Brickson reopening on Home with the typed message after the system ended it in the background; no flash at launch before Home, in light or dark mode | Q7 |
-| 100 activations with the Hangs instrument at 100 ms on the oldest device at hand, again with the largest one-step backup added, and the device's Hang Detection (Settings > Developer > Hang Detection, at its shortest threshold) on through the TestFlight period; a thread reads the crash reports in Xcode's Crashes organizer and the crash feedback testers send through that period, and every crash and hang found is fixed | Q5 |
+| 100 activations with the Hangs instrument at 100 ms on the oldest device at hand, again with the largest one-step backup added (with the first keyboard, a hardware keyboard's disconnect and reconnect, and Full Keyboard Access on the Move question), and the device's Hang Detection (Settings > Developer > Hang Detection, at its shortest threshold) on through the TestFlight period; a thread reads the crash reports in Xcode's Crashes organizer and the crash feedback testers send through that period, and every crash and hang found is fixed | Q5 |
 | Eight hours on the iPad with Brickson in front under Guided Access, and four on the iPhone, unplugged, with a Performance Trace in Power Profiler mode: the screen never dims or locks, everything works at the end, battery used per hour at touch's and Eye Tracking's setup, and no `EXC_RESOURCE` or `JetsamEvent` report for Brickson in Analytics Data; then, attached to Xcode on the Mac, memory out of the gauge's warning region with no growth across 100 phrases, and the thermal state never serious | Q8 |
 | Two hours each on the mounted iPad with Eye Tracking and Dwell with Snap to Item, Head Tracking with Dwell, Switch Control's auto scanning and its Gliding Cursor (point scanning), and half an hour each on the iPhone with Switch Control and Eye Tracking, following Q11's script: every activation not meant and where the pointer rested before it, activations per common task, recalibrations and rests | Q11, and invariant 10 over hours rather than one activation |
 | Export a Backup to Files, iCloud Drive, AirDrop and Mail, and restore it on the other device from iCloud Drive and the Files app; a `.json` file that is not a backup is refused; the share sheet left open past Settings' idle time changes nothing | The Library's backups (docs/DECISIONS.md, "Exporting and restoring a backup") |

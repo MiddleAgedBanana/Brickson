@@ -15,6 +15,23 @@ enum SettingsMetrics {
     /// may reach it by a stray dwell, so its controls keep Home's size
     /// rather than a list row's.
     static let rowHeight: CGFloat = 64
+
+    /// The room a row's words keep above and below them inside the row, on
+    /// top of the system's own (`SettingsRowButtonStyle.systemVerticalInset`),
+    /// at the text size `size`. A row of one line, or of two at the default
+    /// size, is centred in its least height and never uses it; a row whose
+    /// words fill it puts its icon, beside the first line, this much further
+    /// from the rows' corner. Without it, at the default size, that icon's
+    /// top corner sat 9 points down and 14 in, on the curve of the rows' one
+    /// corner (`SettingsRowButtonStyle.shape`), where the system's capsule
+    /// had cut it. At the accessibility sizes the system leaves more room by
+    /// itself (17 points down and 27 in at the largest, on CI's iPad), and a
+    /// row of one line already fills its least height, so none is added
+    /// there and no row grows (AGENTS.md, invariant 6; docs/DECISIONS.md,
+    /// "Concentric corners").
+    static func wordsRoom(at size: DynamicTypeSize) -> CGFloat {
+        size.isAccessibilitySize ? 0 : Spacing.xSmall
+    }
     /// The name of each screen's content as a coordinate space, from the
     /// top leading corner of its first view (`SettingsScreen`). Every
     /// screen's content starts at the same height, under the same safety
@@ -62,6 +79,7 @@ struct SettingsRowLabelLook<Title: View>: View {
     /// Off, the row is drawn unfilled, with primary ink
     /// (`SettingsRowButtonStyle`).
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Label {
@@ -73,6 +91,7 @@ struct SettingsRowLabelLook<Title: View>: View {
         .font(.title3.weight(.semibold))
         .foregroundStyle(isEnabled ? Palette.fillLabel : Color.primary)
         .multilineTextAlignment(.leading)
+        .padding(.vertical, SettingsMetrics.wordsRoom(at: dynamicTypeSize))
         .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowHeight, alignment: .leading)
     }
 }
@@ -111,8 +130,9 @@ struct SettingsRowButtonStyle: PrimitiveButtonStyle {
     /// rounds a taller row by half its own height, which left the start of
     /// its first and last lines, and its icon, off the fill, white on the
     /// screen: Apple's contrast audit failed the Move question's tallest
-    /// places on CI (AGENTS.md, invariant 6; docs/DECISIONS.md, "Concentric
-    /// corners").
+    /// places on CI. A row's words keep room from this corner's curve
+    /// (`SettingsMetrics.wordsRoom(at:)`; AGENTS.md, invariant 6;
+    /// docs/DECISIONS.md, "Concentric corners").
     static let shape = ButtonBorderShape.roundedRectangle(radius: SettingsMetrics.rowHeight / 2 + systemVerticalInset)
 
     func makeBody(configuration: Configuration) -> some View {

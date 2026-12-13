@@ -46,8 +46,9 @@ phrases, a tile sets only the lines that can show, Settings shows a
 run on one queue away from the main thread, in the order asked. Restore's result lines no
 longer name words from the file, so their reserved space is a fixed list.
 A Settings row keeps a one-line row's corner however tall its words
-make it, so the words of the Move question's tallest places stay on
-their fill (docs/DECISIONS.md, "Concentric corners").
+make it, and at the standard text sizes its words keep room from that
+corner, so the words and icons of the Move question's tallest places
+stay on their fill (docs/DECISIONS.md, "Concentric corners").
 
 ## Commits
 
@@ -117,9 +118,13 @@ their fill (docs/DECISIONS.md, "Concentric corners").
   last choice stands.
 - `849142e` brings in main at `1998fa4`, and `32c88d8` answers the
   Mac's timings of `bf4e9ca` (*Timing the responsive library on a
-  Mac*). The commit that adds this line answers its timings of
-  `32c88d8` (*The Mac's timings of `32c88d8`*), and what CI's audit
-  and CodeRabbit found on `32c88d8` (*CI and the review of `32c88d8`*).
+  Mac*). `b3c82a1`, `e4de3e0`, `823a997` and `f55b337` answer its
+  timings of `32c88d8` (*The Mac's timings of `32c88d8`*), and what
+  CI's iPhone audit and CodeRabbit found on `32c88d8` (*CI and the
+  review of `32c88d8`*). The commit that adds this line answers CI's
+  iPad audit, which the corner alone did not, with the words' room,
+  and moves the device-only items of the Mac's third block to the
+  device checks (*The Mac's third block on `32c88d8`*).
 
 ## Verified
 
@@ -555,6 +560,23 @@ string on Apple's platforms, which only CI runs.
   the corner of a row of one line (`SettingsRowButtonStyle.shape`, 39
   points; CI's tree measures a one-line row at 78), so a row of one line
   looks as it did. The failing audit is the test that fails without it.
+- **CI's iPad failed the same audit** on the same places, 113 points
+  tall there. Its tree, and the iPhone's, showed that the corner alone
+  would not do: the icon of the place whose words fill its row sits
+  beside the first line, 14 points in and 9 down, and its top corner
+  lay on the 39-point curve, a tenth of a point past it, with only the
+  rounded end of the icon's bar inside. So at the standard text sizes a
+  row's words keep 6 more points above and below inside the label's
+  least height (`SettingsMetrics.wordsRoom(at:)`): rows of one line, and
+  of two at the default size, do not change; a row whose words fill it
+  grows 12 points and its icon sits about 4 points inside the curve. At
+  the accessibility sizes the system's own room is larger (17 points
+  down and 27 in at the largest, on CI's iPad) and none is added, so no
+  row grows there. `LibraryTests` now measures every built place's icon
+  against Leave It Here's half height and fails within 2 points of the
+  curve, which the corner alone fails; `SettingsRowLabelTests` pins the
+  room by size and a one-line row's least height at every standard
+  size.
 - **CodeRabbit** found three things about the line a save works out
   after it answers. Save stayed on while it saved, doing nothing when
   chosen again: it is now dimmed from the moment it is chosen
@@ -567,6 +589,43 @@ string on Apple's platforms, which only CI runs.
   and `LibraryModelTests.aLineSaidLateNeverReplacesALaterOne` fails
   when the check is left out or a line's change goes uncounted, both
   checked by changing the code on Linux.
+
+### The Mac's third block on `32c88d8`
+
+The 11-inch iPad Pro simulator, the largest backup, median (worst) of
+five, at the default and the largest text size: Replace's stall was 105
+(122) and 160 (163) ms, from 373 and 335; every run said "Replaced.
+Your phrases now match this backup." and a phrase spoke on its first
+tap. Opening Settings took 191 (206) ms with the largest library and
+139 with the starter one; each later open 83 to 85 against 34 to 38.
+Typing with XCTest's key events attaches a virtual hardware keyboard,
+and UIKit takes it away about a second later, holding the screen 340 to
+378 ms: the hang Save had landed in. About a third of that time was the
+app's, as in the second block: Home, alive under Settings, sorting the
+showing category's 500 phrases through each phrase's stored place, and
+comparing the grid's phrases. The same sort was half of every later
+Settings open. `b3c82a1` reads each phrase's place once per draw, not
+in every comparison, compares words as memory, and keeps Home's list
+when only the window changes; the Mac times all three again. A real
+keyboard connects and disconnects only on a device, so that, the first
+software keyboard and Full Keyboard Access over a real keyboard are now
+steps of *A3. Hangs* in docs/DEVICE-CHECKS.md.
+
+### The Mac's fourth block on `32c88d8`
+
+The same simulator and backup, typing on the software keyboard's own
+keys, median (worst) of five at the default and the largest text size;
+all ten runs ended "Saved.". A Delete key 6 (8) and 5 (7) ms, a letter
+key 5 (9) and 6 (7), Save 61 (61) and 60 (61), opening the editor 79
+(82) and 77 (84), and Basics' Settings screen 74 (75) and 76 (77): all
+under 100. The tap into the field that brings the keyboard up for the
+first time held the screen 325 (342) and 317 (334) ms, 7 of 198 samples
+Brickson's and the rest UIKit loading its text input; that is the
+recorded gap, a device check. The simulator never took a hardware
+keyboard, and no hang followed: the 340 to 378 ms hang of the third
+block comes from XCTest's hardware key events. On a device a hardware
+keyboard's disconnect does the same, so it is a step of *A3. Hangs*,
+and its app part is the sort `b3c82a1` takes out.
 
 ### Earlier verification
 
@@ -592,8 +651,10 @@ before the responsive large library, and nothing in it was heard with a
 real voice. What the commit that adds *The Mac's timings of `32c88d8`*
 does for the Save tap was not run on a Mac before the push; the Mac
 times that hang again, with typing and opening the editor and Home.
-The rows' one corner is checked only by CI's audit and captures; the
-Mac's screenshots look at it too.
+The rows' one corner and their words' room are checked only by CI's
+audit, captures and icon frames, at the default text size; at the
+smaller standard sizes the room was worked out from the default's
+geometry, not measured. The Mac's screenshots look at them too.
 The long Move question's rows are built as they show: how
 VoiceOver's swipes, Switch Control's scanning, Voice Control's numbers
 and Eye Tracking with dwell move past the rows built so far, and how a
@@ -607,9 +668,11 @@ call them.
 
 ## Follow-ups
 
-Add here what the Mac measures on the commit after `32c88d8`. The
+Add here what the Mac measures on the head after `f55b337`. The
 two large-library entries are gone from Known gaps in docs/HANDOFF.md,
 and two take their place: the long Move question at the largest text
 sizes, a design question for the owner, and the first software
-keyboard's load, a device check. See the real-device checks there for
-what still needs hardware.
+keyboard's load, a device check. That load, a hardware keyboard's
+disconnect and reconnect, and Full Keyboard Access through the Move
+question are steps of *A3. Hangs* in docs/DEVICE-CHECKS.md. See the
+real-device checks in docs/HANDOFF.md for what still needs hardware.

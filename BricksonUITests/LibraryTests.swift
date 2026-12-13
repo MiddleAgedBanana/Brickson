@@ -402,6 +402,7 @@ final class LibraryTests: XCTestCase {
         // come, at the same height, and passing Apple's audit.
         showWhole("\(LibraryChains.movePlacePrefix)8", in: app)
         _ = try expectBuiltPlacesOfOneHeight(height, in: app, window: window, "with its tallest places showing")
+        try expectIconsClearTheirCorner(in: app, window: window, corner: wayBack.frame.height / 2)
         try audit(app, "the Move question of a full category")
 
         // A move redraws the places in their new order in the same rows.
@@ -898,6 +899,38 @@ final class LibraryTests: XCTestCase {
             )
         }
         return expected
+    }
+
+    /// Fails unless every built place's icon clears its row's corner by
+    /// 2 points. Every Settings row takes the corner of a row of one line
+    /// (`SettingsRowButtonStyle.shape`), here Leave It Here's half height,
+    /// `corner`; a place whose words fill its row puts its icon, beside the
+    /// first line, nearest that corner's curve, which the system's capsule
+    /// cut on CI and the corner alone left the icon touching
+    /// (`SettingsMetrics.wordsRoom(at:)`; docs/DECISIONS.md, "Concentric
+    /// corners").
+    @MainActor
+    private func expectIconsClearTheirCorner(
+        in app: XCUIApplication, window: CGRect, corner: CGFloat, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let places = try builtPlaces(in: app, window: window)
+        XCTAssertFalse(places.isEmpty, "the Move question has built no places", file: file, line: line)
+        for place in places {
+            let icon = app.buttons[place.name].images.firstMatch
+            guard icon.exists else {
+                XCTFail("\(place.name) shows no icon", file: file, line: line)
+                continue
+            }
+            let inset = CGPoint(x: icon.frame.minX - place.frame.minX, y: icon.frame.minY - place.frame.minY)
+            // How far the icon's top leading point is from the centre of the
+            // corner's curve, measured only where it is inside that corner.
+            let reach = hypot(max(corner - inset.x, 0), max(corner - inset.y, 0))
+            XCTAssertLessThanOrEqual(
+                reach, corner - 2,
+                "\(place.name)'s icon starts \(inset) into its row, within 2 points of the row's \(corner)-point corner",
+                file: file, line: line
+            )
+        }
     }
 
     /// Opens a screen with the control named `name`, and waits until

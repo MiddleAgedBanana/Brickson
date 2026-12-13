@@ -582,7 +582,15 @@ everything else on hardware.*
    set, a full category's screen in Settings and its Move question, and
    saves one edit (docs/DECISIONS.md, "Large libraries stay
    responsive"). Add's own save runs away from the main thread, so it
-   counts like any activation.
+   counts like any activation. In the same recording the owner's first
+   tap into the phrase editor's field after launch brings up the
+   software keyboard for the first time (317 to 351 ms in the
+   simulator, almost all UIKit's; docs/HANDOFF.md, *Known gaps*); then,
+   with a hardware keyboard, the owner types in the editor, disconnects
+   and reconnects the keyboard there (each rebuilds the screens, Home's
+   under Settings too: 340 to 378 ms in the simulator, which can only
+   fake a keyboard), and moves through the Move question with Full
+   Keyboard Access, every place reached and none skipped.
 4. *Passes* when no activation keeps the main thread busy for longer
    than 100 ms. Apple: "100 ms is the maximum delay for discrete user
    interaction before a delay becomes noticeable"
