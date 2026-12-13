@@ -6541,6 +6541,48 @@ request merges only when they pass.
   agent's lines in the simulator's record), if a return fails on CI, or
   when GitHub's Macs get more processors. Record:
   [`log/2026-11-22-simulator-start-in-the-background.md`](log/2026-11-22-simulator-start-in-the-background.md).
+- **2026-12-13, default, reversible:** the Python checks that need no
+  build and no simulator (`test-docs.py`, `test-hooks.py`,
+  `test-privacy.py`, `test-agent-bridge.py`, `test-forbidden-code.py`)
+  run in a job of their own, "Script checks", at the same time as the
+  unit tests, instead of inside "Unit tests" before the build. On a Mac,
+  run them with `scripts/test.sh checks`; `scripts/test.sh unit` no
+  longer runs them. They had come to fill the unit job's 60 minutes
+  (2026-10-30, above): on main's last run before this change they took
+  19.4 of the job's 44.9 minutes, and on pull requests #143 and #144
+  they took 30.3 and 30.2, with the same 247 bridge tests taking 12.3
+  minutes on one machine and 20.0 on another. Three runs of #144
+  (39e5f37, 35bebea, eb83f74) and two of #143 (06c4704, 66d1f75) were
+  stopped at 60 minutes with no test failed, and two more passed with
+  58.3 and 59.6 minutes used. Chosen over raising the unit job's limit
+  to 90 minutes, which leaves the suites growing inside one job; the
+  machine time stays about the same, since the suites move rather than
+  multiply. **Required without a change to the ruleset:** the `main`
+  ruleset requires "Unit tests" and "UI tests" by name, so "UI tests",
+  which already runs however its parts ended, now also waits for
+  "Script checks" and fails unless it passed; neither required name
+  changes. **On a Mac image, not Linux:** the guard, the privacy hook and
+  the bridge run on the owner's Mac, so their tests run on macOS too; the
+  bridge's test of names that differ only in capitals runs only on a
+  disk that does not tell capitals apart, as macOS's does, and is
+  skipped elsewhere (three such tests on #143's branch); and the scripts
+  promise Python 3.9, the Mac's own `/usr/bin/python3`, which the job
+  keeps using (it follows the Xcode the job chooses, as in the unit job
+  before), where a Linux machine's newer Python would let a later
+  feature through. **Sixty minutes of its own:** the
+  slowest machine seen ran the hooks' tests 1.45 times and the bridge's
+  1.62 times as long as main's last run; #143's larger bridge suite on
+  such a machine comes to about 44 minutes with the checkout and the
+  Xcode choice, so 60 leaves a sixth of the job spare and still stops a
+  hung run within the hour. **Every check runs even after one fails,**
+  and the run then names each that failed, so one push shows every
+  failure; before, the first failure stopped the rest. Pull request
+  #147, open at the time, adds two quick suites and source-check
+  installs to the unit job; its suites belong in the checks mode, and
+  `scripts/test-runner.py` now fails while any `scripts/test-*.py` runs
+  in no job. Revisit if "Script checks" passes 45 minutes on a run.
+  Record:
+  [`log/2026-12-13-script-checks-job.md`](log/2026-12-13-script-checks-job.md).
 
 ## Guards for Apple's look
 

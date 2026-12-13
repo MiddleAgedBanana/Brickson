@@ -42,7 +42,7 @@ Exit status: 0 nothing found, 1 something found, 2 the check could not
 run (no private list, an unreadable list, a shallow clone, a bad
 revision). Standard library only, and Python 3.9, the Mac's
 /usr/bin/python3. Its tests are scripts/test-privacy.py; scripts/test.sh
-runs them before the unit tests. .githooks/pre-push runs it before every
+checks runs them. .githooks/pre-push runs it before every
 push (--pre-push), .claude/hooks/guard.py before every commit and GitHub
 write it sees, and CI on every pull request (--ci).
 """

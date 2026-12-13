@@ -2,12 +2,13 @@
 """Check scripts/forbidden-code.py, and run it over the repository.
 
 Run with python3 scripts/test-forbidden-code.py; standard library only.
-scripts/test.sh runs it before the unit tests, so CI runs it on every pull
-request. Each test plants one thing a rule forbids and expects the check
-to find it, or plants something allowed (a comment that names a forbidden
-API, a file the docs/DECISIONS.md table names) and expects silence. So
-dropping a rule or any one of its parts, reading comments or strings as
-code, or letting today's app trip a false alarm fails a test here.
+scripts/test.sh checks runs it, and CI runs that on every pull request
+(.github/workflows/tests.yml, "Script checks"). Each test plants one
+thing a rule forbids and expects the check to find it, or plants
+something allowed (a comment that names a forbidden API, a file the
+docs/DECISIONS.md table names) and expects silence. So dropping a rule or
+any one of its parts, reading comments or strings as code, or letting
+today's app trip a false alarm fails a test here.
 """
 from collections import Counter
 import contextlib
@@ -2479,8 +2480,12 @@ class RepositoryTests(unittest.TestCase):
 
     def test_the_test_script_runs_this_check(self):
         text = (ROOT / 'scripts' / 'test.sh').read_text(encoding='utf-8')
-        self.assertTrue('\n    /usr/bin/python3 scripts/test-forbidden-code.py\n' in text,
-                        'scripts/test.sh runs this file before the unit tests')
+        self.assertTrue('\n    /usr/bin/python3 scripts/test-forbidden-code.py'
+                        ' || failed+=(scripts/test-forbidden-code.py)\n' in text,
+                        'scripts/test.sh checks runs this file')
+        workflow = (ROOT / '.github' / 'workflows' / 'tests.yml').read_text(encoding='utf-8')
+        self.assertTrue('\n        run: scripts/test.sh checks\n' in workflow,
+                        'CI runs scripts/test.sh checks on every pull request')
 
 
 if __name__ == '__main__':
