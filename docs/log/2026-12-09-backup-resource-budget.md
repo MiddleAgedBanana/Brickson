@@ -244,6 +244,27 @@ The main-thread test could not fail on Linux, where the main actor does
 not run on the main thread; it first checks that it runs there, so on
 the simulator it means what it says.
 
+CI on `c36a994` was the first complete run with Settings reading the
+library as it opens; the runs of the commits between `88f9914` and it
+were cancelled. Its unit tests passed: 1,208 ran on an iPad simulator,
+1,194 passed, one was skipped and 13 failed as expected, the same skip
+and expected failures as on `88f9914` (1,154 ran). Five of its six UI
+test parts passed. On iPhone, part 1,
+`HomeSizesTests.testHomeIsLargestUntilAnsweredAndTouchsOnceTouchIsChosen`
+failed Apple's accessibility audit on Family Setup: "Dynamic Type font
+sizes are partially unsupported" on all five of the screen's texts at
+once. The audit of Settings' first screen just before it passed, and so
+did the audits of Family Setup six minutes later in the same job
+(`testFamilySetupGuidesPassTheAccessibilityAudit`,
+`testSettingsScreensPassTheAccessibilityAudit`) and this test on iPad,
+all with the new read. The failing capture's elements and frames match
+the passing ones, and the simulator's load record shows a load average
+of 166 to 204 on three processors at the time, while iOS restarted its
+lock-screen wallpaper extensions. This change touches none of the
+screen's texts or the views that draw them. The audit was not run again
+to make CI green (AGENTS.md, *Gotchas*); the run on the next push checks
+it again, and its result is in PR #144.
+
 The measurements this answers, moved here word for word from
 docs/HANDOFF.md's Known gaps, where this change ends both entries:
 
@@ -368,6 +389,11 @@ full category's screen in Settings, the Move question, Add and Replace
 from the question to the result line, an edit's save, the worst
 joined-emoji tile, and a tile holding one word of 2,000 flags. Anything
 over 250 ms is fixed before the merge.
+With the same build, screenshots on the same two simulators at the
+default and the largest accessibility text sizes, in light and dark
+(AGENTS.md, *Workflow rules*): Home with the largest sample's first
+category, a full category's screen in Settings, the Move question, and
+Restore's result lines.
 
 ### Earlier verification
 
