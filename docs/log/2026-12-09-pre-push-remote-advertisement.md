@@ -26,23 +26,26 @@ docs/DECISIONS.md, "Personal details stay out of the repository".
 - `8badba4` Read Git's byte separators and bound the destination lookup.
 - `7e8f288` Record the decision, the review evidence and the remaining
   gaps.
-- A documents-only push restores the decision index line, which says
-  what the decision chose, over what and why; the decision itself
+- `8378755`, documents only, restores the decision index line, which
+  says what the decision chose, over what and why; the decision itself
   records the destination lookup and the `--outgoing` gap. It also
   records the hook's limits in docs/HANDOFF.md, *Known gaps*.
-- A second documents-only push corrects that record: the assumption
-  that reads and writes at the push address reach one repository does
-  not fail closed, so it is the owner's to accept in the security
-  review, not ours to call harmless.
-- A tests-only push pins three behaviours that no test failed without:
-  a bare connection setting such as `http.sslVerify` reaches the
-  lookup as true (passed on empty, Git would read it as false and stop
-  checking certificates), the lookup's ten-second limit, and a push URL
-  that differs from the fetch URL.
-- A merge commit brings in `main` at `1998fa4` (#146). Only the opening
-  of docs/HANDOFF.md needed a hand; git merged docs/DECISIONS.md and
-  `scripts/test-hooks.py`, which #146 also changes, on its own, in
-  separate places.
+- `0f87aaf`, documents only, corrects that record: the assumption that
+  reads and writes at the push address reach one repository does not
+  fail closed, so it is the owner's to accept in the security review,
+  not ours to call harmless.
+- `da0690e`, tests only, pins three behaviours that no test failed
+  without: a bare connection setting such as `http.sslVerify` reaches
+  the lookup as true (passed on empty, Git would read it as false and
+  stop checking certificates), the lookup's ten-second limit, and a
+  push URL that differs from the fetch URL.
+- `bb1423c`, a merge commit, brings in `main` at `1998fa4` (#146). Only
+  the opening of docs/HANDOFF.md needed a hand; git merged
+  docs/DECISIONS.md and `scripts/test-hooks.py`, which #146 also
+  changes, on its own, in separate places.
+- The commit that adds this line names each push above by its hash,
+  and says that neither iPad simulator run below recorded its Xcode or
+  iOS version.
 
 ## Verified
 
@@ -52,7 +55,9 @@ the protected push through and failed the regression. With the fix, Git
 refused that push and accepted a clean branch.
 
 At `c4aa351`, all 954 repository tooling tests passed, including
-the full 190-test bridge suite. The iPad simulator unit suite passed.
+the full 190-test bridge suite. The iPad simulator unit suite passed;
+its record names neither the Xcode version nor the simulator's iOS
+version.
 
 On 2026-12-11, the two real Git pushes with Unicode in ref names
 succeeded on `c4aa351` when they should have stopped. The bare Git
@@ -70,11 +75,12 @@ available commit counted. A real push with a separate push URL stopped
 when only the fetch repository held the protected commit. All test
 repositories used made-up list words.
 
-All 959 tooling tests and the iPad simulator unit suite passed. The
-first bridge run under heavy load reported a job-start timeout, failed
-process-list reads and later failures in the same temporary checkout.
-All 190 bridge tests passed in a full rerun with no changes to code,
-test limits or environment settings.
+At `7e8f288`, all 959 tooling tests and the iPad simulator unit suite
+passed; that record, too, names neither the Xcode version nor the iOS
+version. The first bridge run under heavy load reported a job-start
+timeout, failed process-list reads and later failures in the same
+temporary checkout. All 190 bridge tests passed in a full rerun with no
+changes to code, test limits or environment settings.
 
 For the tests-only push, in a cloud session on Linux: each new test
 failed against a control copy that broke its behaviour (a bare setting
