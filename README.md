@@ -73,7 +73,8 @@ The initial implementation includes:
 - Local phrase storage with SwiftData, without CloudKit sync.
 - Audio recovery logic, visible failure warnings and protection against
   restarting a phrase that is already being spoken.
-- Unit tests for core logic and simulator UI tests for the initial Home flow.
+- Unit tests for core logic and simulator UI tests for Home, typing,
+  Voice Settings, Family Setup and the Library.
 
 Home's layout comes from one tested layout
 engine. Its sizes follow Family Setup's answer about how the screen is
@@ -138,12 +139,17 @@ in GitHub's unit job. They add no dependencies to Brickson.
 scripts/lint.sh          # Check Swift, Python and shell without rewriting files
 scripts/test.sh          # Build and run unit tests
 scripts/test.sh ui       # Run simulator UI tests
+scripts/test.sh device   # Compile for iOS hardware, unsigned without a team
 python3 scripts/test-site.py  # Check the static website
 python3 scripts/test-forbidden-code.py  # Check the code for what AGENTS.md forbids
 python3 scripts/privacy-check.py --outgoing  # Look for personal details before a push
 ```
 
-The app test script generates the project and picks the newest
+The device build checks that the code compiles for iOS hardware. Installing
+it requires [signing with a team](docs/GETTING_STARTED.md#run-it-on-your-own-iphone-or-ipad).
+It runs no tests.
+
+For simulator tests, the script generates the project and picks the newest
 iPad Pro 13-inch simulator that both the app (its deployment target) and
 the Xcode in use support, falling back to another iPad. UI tests then run
 again on the newest standard iPhone. It picks by device type, so a

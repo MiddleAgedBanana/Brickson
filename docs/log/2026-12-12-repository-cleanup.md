@@ -37,6 +37,17 @@ the owner's Mac, from `331f9d7`.*
   The site explains the speeds and locates Get Attention by window
   width. Shared styles replace duplicated rules. The website tests now
   parse each document once and check missing links and duplicate IDs.
+- The briefing said the device build required a team. The runner and
+  its tests show that it compiles unsigned without one. Clarified when
+  signing is needed and documented how to repeat the unused-code scan.
+  The full UI run also takes longer than the few minutes the guide
+  suggested. Corrected the estimate, named the screens now covered by
+  UI tests in the README and added troubleshooting for simulator sound.
+- A bridge test checked the process result and summary but ignored
+  the completion file. It now checks the file as well. In a temporary
+  test job, replacing “finished” with “stopped” passed the old check
+  and failed the new one. This keeps the test compatible with the
+  adjacent fixture change in #146.
 - Two of 35 hosted simulator jobs inspected across `main` and #143–146
   stopped before any app test. The logs on
   [main](https://github.com/MiddleAgedBanana/Brickson/actions/runs/48429760596/job/148753049826)
@@ -55,7 +66,9 @@ the owner's Mac, from `331f9d7`.*
 - `1b4d300` updates the site and its tests.
 - `f742ae0` aligns the briefing and reviewer files.
 - `b7af15c` adds source checks and handles simulator startup bursts.
-- This record and the updated setup, decisions and handoff follow them.
+- `48abc70` updates the setup, decisions and handoff and adds this record.
+- `2a2f447` checks the bridge job's completion record.
+- A final documentation pass clarifies device builds and the advisory scan.
 
 ## Verified
 
@@ -75,6 +88,27 @@ the owner's Mac, from `331f9d7`.*
   seven frames relative to the Speed heading within half a point.
   Selecting 70% twice kept it selected on return. The light appearance
   passed Apple's accessibility audit. No keyboard in these tests.
+- On the first full UI run the iPad had 78 passes, three opt-in skips
+  and one failure. The iPhone had 74 passes, the same skips, four
+  portrait-only skips and the same failure. At the largest text size,
+  “Speaking” stayed on Home after Yes in both appearances. The result
+  bundles show the status on screen. The simulator and host both
+  reported audio start failures at the taps. The host also failed to
+  start a silent audio file outside the app.
+- The same iPad test failed on an unchanged copy of `331f9d7`. With
+  Device Hub using a local virtual audio output it passed on that copy
+  in 23.9 seconds. The audio queue errors were absent. The original
+  failures stand. No accessibility finding was discarded, no wait
+  changed and no speech timeout was introduced.
+- With that output and the cleanup applied, both full UI suites
+  passed. The iPad had 79 passes and three skips. The iPhone had
+  75 passes and seven skips. The same probes and landscape cases
+  were skipped. The largest-text check took 22.6 and 21.7 seconds
+  respectively. Screenshots and accessibility trees showed “Speaking”
+  had cleared. Both runs used already started simulators, the full
+  software keyboard and the same CI wait settings. The iPad tests
+  included portrait and landscape. The iPhone tests used portrait.
+  Restored the original simulator outputs afterwards.
 - Compared the old and new code on 10,001 candidate stored rates,
   1,080 synthetic voice lists and 5,002 complete frame pairs. Matching
   rates, voice rows and clearance decisions agreed. A missing required
@@ -91,6 +125,10 @@ the owner's Mac, from `331f9d7`.*
   schemas. Checked the four workflows with actionlint using the runner
   label confirmed by GitHub's job records. Its built-in list lacked
   that label. No action reference, lock entry or job permission changed.
+- Xcode's formatter parsed 233 maintained Swift files. A full rewrite
+  would touch 168 Swift and 19 Python files, so formatting remains a
+  preview. The local Codex reviews of `48abc70` and `2a2f447` found no
+  actionable defect.
 - Compared the home and privacy pages against the base in Chromium at
   320, 390, 768 and 1440 CSS pixels, light and dark. All 16 captures
   matched byte for byte. The updated accessibility page passed keyboard
@@ -113,3 +151,7 @@ the owner's Mac, from `331f9d7`.*
   agents should read the simulator activity record if the priority
   check fails again. Leave the independent backup work in #144 and
   bridge work in #143, #145 and #146 on their own branches.
+- The open issue in docs/DECISIONS.md, "A phrase that does not start",
+  still applies when speech begins and the synthesizer never reports
+  completion. A functioning simulator output lets the test run to
+  completion. It does not address an output failure on a real device.

@@ -70,10 +70,13 @@ or into iTerm2 or Warp if you use one of those.
    script shuts down only the simulators it started. It leaves a simulator
    that was already running alone, so other work can continue.
 
-7. **The UI tests** (optional) launch the real app on a simulator and press
-   its buttons, so they take a few minutes. Choose the **Brickson-UI**
-   scheme and press ⌘U, or run `scripts/test.sh ui`, which ends with
-   **All UI tests passed.** GitHub runs them on every pull request too.
+7. **The UI tests** launch the real app and press its buttons. Choose
+   the **Brickson-UI** scheme and press ⌘U for the selected simulator.
+   From Terminal, `scripts/test.sh ui` runs the full suite on iPad and
+   then iPhone. Allow an hour or more. A successful run ends with
+   **All UI tests passed.** GitHub runs both families in parallel on
+   every pull request. If “Speaking” stays on screen, see
+   [If speech stalls in the simulator](#if-speech-stalls-in-the-simulator).
 
 8. **Before you push to this repository**, turn on the privacy check
    once, in the project folder:
@@ -160,6 +163,26 @@ Formatting is optional. Keep edits focused on the code you're changing.
 Use `python3 -I scripts/test-tooling.py` to check the review settings and
 the lint runner without installing any of the tools.
 
+### Checking for unused Swift code
+
+For an occasional cleanup, [Periphery](https://github.com/peripheryapp/periphery)
+can read Xcode's record of which Swift declarations the app and tests
+use. Run both `scripts/test.sh` and `scripts/test.sh ui` in the same
+worktree first. With both builds finished and Xcode closed, use the
+default build folder like this.
+
+```sh
+brew install periphery
+periphery scan --project Brickson.xcodeproj --schemes Brickson Brickson-UI \
+  --skip-build --index-store-path build/DerivedData/Index.noindex/DataStore \
+  --disable-update-check
+```
+
+Check each result against the source and tests. An old index can include
+files that have moved. A stored property may keep an observer alive, and
+Swift can use fields in generated equality or encoding code. The report
+also misses callers outside the built targets, such as standalone tools.
+
 ## Codex, Claude Code and Antigravity
 
 Start each tool at the repository root. Codex and Antigravity read
@@ -201,6 +224,19 @@ with `buildForTesting: true`, then `test_sim` with its `testProductsPath`.
 If the 60-second wait expires, inspect the result bundle with
 `xcrun xcresulttool get test-results summary --path <bundle>`.
 Check that tests actually ran. Run the Python checks separately.
+
+## If speech stalls in the simulator
+
+Keep the failed result bundle. Read the app and simulator logs at the
+time of the tap. If the audio queue failed to start, check the
+[simulator's sound output](https://developer.apple.com/documentation/xcode/configuring-the-environment-of-a-simulated-device)
+in Device Hub under **Device → Sound → Sound Output**. The **System**
+choice uses the Mac's current output. Check whether that output works
+outside the simulator too.
+
+Record any change of output alongside the result. Keep the original
+time limit and every accessibility finding. Even a passing simulator
+run cannot show whether someone heard the phrase on a real device.
 
 ## Why there is no .xcodeproj file in the repository
 

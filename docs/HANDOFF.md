@@ -1305,8 +1305,10 @@ release in docs/ROADMAP.md when no thread has it yet.
   screen*). The limit also cannot catch a start report sent for speech
   that is never heard, and a phrase that began and then stays "speaking"
   with no finish still shows "Speaking" (*Verification*, the 2026-10-25
-  diagnostic). *(owner, for the words; the limit is checked against real
-  starts in device check P3)*
+  diagnostic). On a simulator, [check the selected audio output](GETTING_STARTED.md#if-speech-stalls-in-the-simulator)
+  if the audio queue fails to start. The [December check](log/2026-12-12-repository-cleanup.md)
+  found the same failure outside the app. *(owner, for the words; the
+  limit is checked against real starts in device check P3)*
 - Two places in Settings break a guard of Apple's look on purpose, each a
   named known exception in `scripts/forbidden-code.py`
   (docs/DECISIONS.md, "Guards for Apple's look"), kept as inputs to the

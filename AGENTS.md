@@ -311,7 +311,7 @@ and signs of success.
 scripts/lint.sh
 scripts/test.sh
 scripts/test.sh ui
-scripts/test.sh device  # needs DEVELOPMENT_TEAM
+scripts/test.sh device  # compile only unless DEVELOPMENT_TEAM is set
 ```
 
 - Mac unit suite 100% green before each commit, CI green before merge.
