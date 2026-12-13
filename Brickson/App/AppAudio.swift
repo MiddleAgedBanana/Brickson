@@ -7,9 +7,7 @@ import Foundation
 /// "Background audio").
 @MainActor
 struct AppAudio {
-    let events: AudioSessionEvents
     let safety: AudioSafetyMonitor
-    let session: AudioSessionCoordinator
     let speech: SpeechService
     let attention: AttentionAlertPlayer
 
@@ -61,13 +59,7 @@ struct AppAudio {
             makePlayback: { try Self.attentionTone(for: attentionTone) },
             sleep: sleep
         )
-        return AppAudio(
-            events: events,
-            safety: safety,
-            session: session,
-            speech: speech,
-            attention: attention
-        )
+        return AppAudio(safety: safety, speech: speech, attention: attention)
     }
 
     /// The Get Attention tone: the real one, or the silent stand-in a

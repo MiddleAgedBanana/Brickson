@@ -502,6 +502,11 @@ final class SettingsTests: XCTestCase {
         slower.tap()
         waitUntil("choosing 70% did not choose it") { slower.isSelected }
         slower.tap()
+        // A repeat should leave no visible change. Wait for a trip back
+        // to Family Setup and a fresh Voice Settings screen before checking.
+        open("voiceSettingsWayBack", in: app, waitingFor: "Family Setup")
+        open("voiceSettings", in: app, waitingFor: "Voice Settings")
+        waitToAppear(slower, "the 70% speed is missing on return")
         XCTAssertTrue(slower.isSelected, "choosing 70% again changed the speed")
         XCTAssertFalse(app.buttons["Normal speed"].isSelected, "two speeds show as chosen")
         XCTAssertFalse(app.buttons["60% of normal speed"].isSelected, "choosing 70% again walked the speed")
@@ -514,24 +519,51 @@ final class SettingsTests: XCTestCase {
     /// different heights on a phone. Distances are measured from the Speed
     /// heading, so scrolling the choice into view does not count as a move.
     @MainActor
-    func testChoosingASpeedMovesNoSpeedChoice() {
-        let app = openSettings(textSize: .ax5)
+    func testChoosingASpeedMovesNoSpeedChoice() throws {
+        for size in [UITestTextSize.large, .ax5] {
+            for appearance in [UITestAppearance.light, .dark] {
+                try checkSpeedPlacement(textSize: size, appearance: appearance)
+            }
+        }
+    }
+
+    @MainActor
+    private func checkSpeedPlacement(textSize: UITestTextSize, appearance: UITestAppearance) throws {
+        let app = openSettings(textSize: textSize, appearance: appearance)
+        let context = "Voice Settings, \(textSize.name), \(appearance.rawValue)"
         open("familySetup", in: app, waitingFor: "Family Setup")
         open("voiceSettings", in: app, waitingFor: "Voice Settings")
 
         let heading = app.staticTexts["Speed"]
-        let normal = app.buttons["Normal speed"]
         let slowest = app.buttons["60% of normal speed"]
         waitToAppear(slowest, "the 60% speed is missing")
-        XCTAssertTrue(normal.isSelected, "a fresh launch does not speak at normal speed")
-        let before = normal.frame.minY - heading.frame.minY
+        let labels = [
+            "60% of normal speed", "70% of normal speed", "80% of normal speed",
+            "90% of normal speed", "Normal speed", "110% of normal speed", "120% of normal speed",
+        ]
+        func choices(selected: String) throws -> [ScreenControl] {
+            let speeds = try screenControls(in: app)
+                .filter { labels.contains($0.name) }
+                .sorted { $0.frame.minY < $1.frame.minY }
+            XCTAssertEqual(speeds.map(\.name), labels, context)
+            XCTAssertEqual(speeds.filter(\.isSelected).map(\.name), [selected], context)
+            return speeds
+        }
+        let before = try choices(selected: "Normal speed")
+        let oldTop = heading.frame.minY
 
         slowest.tap()
         waitUntil("choosing 60% did not choose it") { slowest.isSelected }
-        XCTAssertEqual(
-            normal.frame.minY - heading.frame.minY, before, accuracy: 0.5,
-            "choosing a speed moved the speed choices"
-        )
+        attachCapture(app, name: context)
+        let after = try choices(selected: "60% of normal speed")
+        let newTop = heading.frame.minY
+        for (old, current) in zip(before, after) {
+            let message = "\(old.name) moved or resized in \(context)"
+            XCTAssertEqual(current.frame.minX, old.frame.minX, accuracy: 0.5, message)
+            XCTAssertEqual(current.frame.minY - newTop, old.frame.minY - oldTop, accuracy: 0.5, message)
+            XCTAssertEqual(current.frame.width, old.frame.width, accuracy: 0.5, message)
+            XCTAssertEqual(current.frame.height, old.frame.height, accuracy: 0.5, message)
+        }
     }
 
     /// Voice Settings' Ask button for Personal Voice, reached with a

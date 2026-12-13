@@ -68,6 +68,21 @@ struct VoiceListTests {
         #expect(!VoiceList.chosenVoiceIsMissing(selectedID: nil, from: voices))
     }
 
+    /// Dropping quality, language, numbering or the identifier tie-break
+    /// would change which control a spoken name reaches.
+    @Test func identicalVoiceNamesHaveStableNumberedButtons() {
+        let voices = (1...5).map {
+            VoiceDescriptor(id: "voice-\($0)", name: "Voice", languageCode: "en",
+                            quality: .standard, isPersonalVoice: false)
+        }
+        let rows = VoiceList.rows(for: Array(voices.reversed()), selectedID: nil, languageCode: "en")
+        let names = ["Voice", "Voice, Standard", "Voice, Standard, en",
+                     "Voice, Standard, en 2", "Voice, Standard, en 3"]
+        #expect(rows.dropFirst().compactMap(\.voiceID) == voices.map(\.id))
+        #expect(rows.dropFirst().map(\.hearLabel) == names.map { "Hear \($0)" })
+        #expect(rows.dropFirst().map(\.useLabel) == names.map { "Use \($0)" })
+    }
+
     @Test func everyButtonNameIsUnique() {
         let crowded = voices + [
             VoiceDescriptor(id: "samantha-2", name: "Samantha", languageCode: "en-US", quality: .standard, isPersonalVoice: false),
@@ -107,14 +122,14 @@ struct VoiceListTests {
 
     /// A voice that leaves keeps its place, as words, so nothing below it
     /// moves up under a resting pointer. Fails if a gone voice is dropped.
-    @Test func aVoiceThatLeavesKeepsItsPlace() {
+    @Test func aVoiceThatLeavesKeepsItsPlace() throws {
         let shown = VoiceList.rows(for: voices, selectedID: nil, languageCode: "en")
         let current = VoiceList.rows(for: voices.filter { $0.id != "daniel" }, selectedID: nil, languageCode: "en")
 
         let places = VoiceList.keepingPlaces(of: shown, in: current)
 
         #expect(places.map(\.id) == shown.map(\.id))
-        let daniel = shown.first { $0.voiceID == "daniel" }!
+        let daniel = try #require(shown.first { $0.voiceID == "daniel" })
         #expect(places.filter { if case .gone = $0 { true } else { false } } == [.gone(daniel)])
     }
 
@@ -136,7 +151,7 @@ struct VoiceListTests {
     /// sorted among themselves (My Voice, arriving second, would then go
     /// ahead of Daniel and move his buttons down), or if an arrival that
     /// leaves loses its place.
-    @Test func arrivalsKeepTheOrderTheyFirstAppearedIn() {
+    @Test func arrivalsKeepTheOrderTheyFirstAppearedIn() throws {
         let atOpening = voices.filter { $0.id != "daniel" && $0.id != "mine" }
         var shown = VoiceList.rows(for: atOpening, selectedID: nil, languageCode: "en")
         let openedIDs = shown.map(\.id)
@@ -151,20 +166,21 @@ struct VoiceListTests {
 
         let mineLeft = VoiceList.keepingPlaces(of: shown, in: withDaniel)
         #expect(mineLeft.map(\.id) == openedIDs + arrivedIDs)
-        #expect(mineLeft.last == .gone(withBoth.first { $0.voiceID == "mine" }!))
+        let mine = try #require(withBoth.first { $0.voiceID == "mine" })
+        #expect(mineLeft.last == .gone(mine))
     }
 
     /// Without Personal Voice permission a chosen Personal Voice is only
     /// left out of the list, not gone from the device, so neither note may
     /// say it is gone then. Fails if one wording is used for both.
-    @Test func aVoiceWhoseAccessIsOffIsNeverCalledGone() {
+    @Test func aVoiceWhoseAccessIsOffIsNeverCalledGone() throws {
         let gone = "longer on this device"
         #expect(VoiceList.missingVoiceNote(personalVoiceAllowed: true).contains(gone))
         #expect(!VoiceList.missingVoiceNote(personalVoiceAllowed: false).contains(gone))
 
         let rows = VoiceList.rows(for: voices, selectedID: nil, languageCode: "en")
-        let mine = rows.first { $0.voiceID == "mine" }!
-        let daniel = rows.first { $0.voiceID == "daniel" }!
+        let mine = try #require(rows.first { $0.voiceID == "mine" })
+        let daniel = try #require(rows.first { $0.voiceID == "daniel" })
         #expect(!VoiceList.goneVoiceNote(for: mine, personalVoiceAllowed: false).contains(gone))
         #expect(VoiceList.goneVoiceNote(for: mine, personalVoiceAllowed: true).contains(gone))
         #expect(VoiceList.goneVoiceNote(for: daniel, personalVoiceAllowed: false).contains(gone))

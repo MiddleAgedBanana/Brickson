@@ -220,7 +220,7 @@ struct SpokenUtteranceTrackerTests {
         tracker.ended(1, at: start)
         #expect(!tracker.isRepeatableSpeechActive)
 
-        tracker.began(2, source: .preview(.previewVoice), at: start)
+        tracker.began(2, source: .preview(.voice(id: nil)), at: start)
         #expect(!tracker.isRepeatableSpeechActive)
 
         tracker.began(3, text: "I'm cold.", at: start)
@@ -243,7 +243,7 @@ struct SpokenUtteranceTrackerTests {
 
     @Test func cancellingAPreviewNeverOffersToRepeatTheSample() {
         var tracker = SpokenUtteranceTracker<Int>()
-        tracker.began(1, source: .preview(.previewVoice), at: start)
+        tracker.began(1, source: .preview(.voice(id: nil)), at: start)
 
         let needsRecovery = tracker.cancelled(1)
 
@@ -275,17 +275,16 @@ struct SpokenUtteranceTrackerTests {
 
     // MARK: Settings voice samples
     //
-    // Slower, Faster, Preview Voice, and every voice row speak the same sample
-    // sentence. A held look on one of them must not restart the sample or step
-    // the rate again — but moving to a different control is a new choice, and
-    // whoever is choosing has to hear what it changed.
+    // Each speed button and voice row speaks the same sample sentence.
+    // Absorb a repeat while the sample plays. Moving to another control
+    // must always let the person hear the new choice.
 
     @Test func theSameSettingsControlWhileItsSampleIsPlayingIsAbsorbed() {
         var tracker = SpokenUtteranceTracker<Int>()
-        tracker.began(1, source: .preview(.slower), at: start)
+        tracker.began(1, source: .preview(.speed(.percent90)), at: start)
 
         #expect(tracker.absorbsRepeat(
-            of: .preview(.slower),
+            of: .preview(.speed(.percent90)),
             synthesizerIsSpeaking: true,
             now: start + .seconds(1.2)
         ))
@@ -293,9 +292,9 @@ struct SpokenUtteranceTrackerTests {
 
     @Test func aDifferentSettingsControlAlwaysSpeaks() {
         var tracker = SpokenUtteranceTracker<Int>()
-        tracker.began(1, source: .preview(.slower), at: start)
+        tracker.began(1, source: .preview(.speed(.percent90)), at: start)
         #expect(!tracker.absorbsRepeat(
-            of: .preview(.faster),
+            of: .preview(.speed(.percent110)),
             synthesizerIsSpeaking: true,
             now: start + .seconds(0.5)
         ))
@@ -319,7 +318,7 @@ struct SpokenUtteranceTrackerTests {
         let sample = "This is how I will sound."
         var tracker = SpokenUtteranceTracker<Int>()
 
-        tracker.began(1, source: .preview(.previewVoice), at: start)
+        tracker.began(1, source: .preview(.voice(id: nil)), at: start)
         #expect(!tracker.absorbsRepeat(
             of: sample,
             synthesizerIsSpeaking: true,
@@ -328,7 +327,7 @@ struct SpokenUtteranceTrackerTests {
 
         tracker.began(2, text: sample, at: start)
         #expect(!tracker.absorbsRepeat(
-            of: .preview(.previewVoice),
+            of: .preview(.voice(id: nil)),
             synthesizerIsSpeaking: true,
             now: start + .seconds(0.5)
         ))
@@ -336,17 +335,17 @@ struct SpokenUtteranceTrackerTests {
 
     @Test func theSameSettingsControlSpeaksAgainOnceItsSampleHasStopped() {
         var tracker = SpokenUtteranceTracker<Int>()
-        tracker.began(1, source: .preview(.faster), at: start)
+        tracker.began(1, source: .preview(.speed(.percent110)), at: start)
 
         #expect(!tracker.absorbsRepeat(
-            of: .preview(.faster),
+            of: .preview(.speed(.percent110)),
             synthesizerIsSpeaking: false,
             now: start + .seconds(0.5)
         ))
 
         tracker.ended(1, at: start)
         #expect(!tracker.absorbsRepeat(
-            of: .preview(.faster),
+            of: .preview(.speed(.percent110)),
             synthesizerIsSpeaking: true,
             now: start + .seconds(3)
         ))
@@ -695,7 +694,7 @@ struct SpokenUtteranceTrackerTests {
     /// A Settings sample is never repeated with Again, so it never counts.
     @Test func aSampleThatEndsEarlyIsNeverACutOff() {
         var tracker = SpokenUtteranceTracker<Int>()
-        tracker.began(1, source: .preview(.faster), at: start)
+        tracker.began(1, source: .preview(.speed(.percent110)), at: start)
         tracker.recordProgress(1, reaching: 4, at: start + .seconds(0.2))
 
         let ending = tracker.ended(1, at: start + .seconds(0.3))

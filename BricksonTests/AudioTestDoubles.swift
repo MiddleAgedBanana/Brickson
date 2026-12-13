@@ -357,7 +357,6 @@ struct SessionNotifications {
 struct AudioHarness {
     let notifications: SessionNotifications
     let audioSession: FakeAudioSession
-    let events: AudioSessionEvents
     let safety: AudioSafetyMonitor
     let coordinator: AudioSessionCoordinator
     let catalog: FakeVoiceCatalog
@@ -407,7 +406,6 @@ struct AudioHarness {
 
         notifications = SessionNotifications(center: center, session: sessionIdentity)
         self.audioSession = audioSession
-        self.events = events
         self.safety = safety
         self.coordinator = coordinator
         self.catalog = catalog
