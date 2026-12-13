@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-@testable import Brickson
 
 /// Set Up Step by Step's later steps for the chain engine
 /// (`SettingsChains`): the voice, turning on what was chosen, keeping

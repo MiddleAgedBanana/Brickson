@@ -167,7 +167,7 @@ final class SettingsOnHomeTests: XCTestCase {
             let familySetup = try Self.onCover(screenControls(in: app)).filter(shows)
             attachCapture(app, name: "family-setup-\(place)-\(context)".replacingOccurrences(of: ", ", with: "-"))
             let shown = try XCTUnwrap(familySetup.first { $0.name == SettingsChains.voiceSettingsRow }?.frame, "\(context)")
-            let voiceSettings = try readVoiceSettings(from: shown, foot: foot, in: app, window: window, context: "\(context), \(place)")
+            let voiceSettings = try readVoiceSettings(from: shown, foot: foot, in: app, context: "\(context), \(place)")
             checkChains(
                 home: home,
                 screens: SettingsChains.Screens(
@@ -357,7 +357,7 @@ final class SettingsOnHomeTests: XCTestCase {
         var voiceSettings: [ScreenControl]?
         let foot = app.scrollViews.containing(.button, identifier: SettingsChains.voiceSettingsRow).firstMatch.frame.maxY - Self.gutter
         if let row = familySetup.first(where: { $0.name == SettingsChains.voiceSettingsRow }), row.frame.maxY <= foot {
-            voiceSettings = try readVoiceSettings(from: row.frame, foot: foot, in: app, window: window, context: context)
+            voiceSettings = try readVoiceSettings(from: row.frame, foot: foot, in: app, context: context)
         }
         var firstStep: [ScreenControl]?
         var eachWay: [ScreenControl]?
@@ -369,7 +369,7 @@ final class SettingsOnHomeTests: XCTestCase {
             firstStep = step
             attachCapture(app, name: "first-step-opened-\(context)".replacingOccurrences(of: ", ", with: "-"))
             if Self.onScreen(step, in: window).contains(where: { $0.name == SettingsChains.learnAboutEachWay }) {
-                eachWay = try readTheGuide(over: step, in: app, backToTalking: way, window: window, context: context)
+                eachWay = try readTheGuide(over: step, in: app, backToTalking: way, context: context)
             }
             // The second step, through Next, in the bar at the foot of
             // every step, read once the first step has gone.
@@ -392,7 +392,7 @@ final class SettingsOnHomeTests: XCTestCase {
             if let goThrough = Self.onScreen(familySetup, in: window).first(where: { $0.name == SettingsChains.checkInGoThrough }),
                secondStep != nil {
                 (fromCheckIn, afterCheckIn, secondAfterCheckIn) = try readTheCheckIn(
-                    goThrough: goThrough.frame, familySetup: familySetup, in: app, window: window, context: context
+                    goThrough: goThrough.frame, familySetup: familySetup, in: app, context: context
                 )
             }
             // The card shows without scrolling on every window CI runs this
@@ -504,7 +504,7 @@ final class SettingsOnHomeTests: XCTestCase {
     /// left out.
     @MainActor
     private func readTheGuide(
-        over step: [ScreenControl], in app: XCUIApplication, backToTalking: CGRect, window: CGRect, context: String
+        over step: [ScreenControl], in app: XCUIApplication, backToTalking: CGRect, context: String
     ) throws -> [ScreenControl] {
         app.buttons[SettingsChains.learnAboutEachWay].tap()
         let done = app.buttons[SettingsChains.eachWayDone]
@@ -541,7 +541,7 @@ final class SettingsOnHomeTests: XCTestCase {
     /// with a held look"). Returns Voice Settings' controls.
     @MainActor
     private func readVoiceSettings(
-        from row: CGRect, foot: CGFloat, in app: XCUIApplication, window: CGRect, context: String
+        from row: CGRect, foot: CGFloat, in app: XCUIApplication, context: String
     ) throws -> [ScreenControl] {
         open(
             SettingsChains.voiceSettingsRow, leaving: SettingsChains.voiceSettingsRow, whereItShows: row.maxY > foot,
@@ -591,7 +591,7 @@ final class SettingsOnHomeTests: XCTestCase {
     /// place too. Returns the two first steps and that second step.
     @MainActor
     private func readTheCheckIn(
-        goThrough: CGRect, familySetup: [ScreenControl], in app: XCUIApplication, window: CGRect, context: String
+        goThrough: CGRect, familySetup: [ScreenControl], in app: XCUIApplication, context: String
     ) throws -> ([ScreenControl], [ScreenControl], [ScreenControl]) {
         open(SettingsChains.back, leaving: "restBoardEveryCategory", in: app, context: context)
         open(SettingsChains.back, leaving: SettingsChains.learnAboutEachWay, in: app, context: context)

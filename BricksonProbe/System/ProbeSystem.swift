@@ -14,10 +14,6 @@ enum ProbeSystem {
         UIApplication.shared.isIdleTimerDisabled = awake
     }
 
-    static var keepsScreenAwake: Bool {
-        UIApplication.shared.isIdleTimerDisabled
-    }
-
     /// Asks VoiceOver or Switch Control to pause while the probe speaks
     /// (A-18, B1-U7), and to resume.
     static func pause(_ pause: ProbePause) {
