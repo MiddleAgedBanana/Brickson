@@ -45,7 +45,9 @@ phrases, a tile sets only the lines that can show, Settings shows a
 120-character preview of each phrase, and the library's reads and saves
 run on one queue away from the main thread, in the order asked. Restore's result lines no
 longer name words from the file, so their reserved space is a fixed list.
-Settings' rows look as they do on `main`.
+Every Settings row keeps a one-line row's corner however tall it grows,
+and its words keep room inside that corner, so no row's words or icon
+fall off its fill.
 
 ## Commits
 
@@ -136,9 +138,12 @@ Settings' rows look as they do on `main`.
   review of `fadcc91`*), `35bebea` writes the long lists' device check
   (*The long lists with assistive input*), `a7ab0ed` checks every tile
   Home builds in a long category against the whole grid's place
-  (*Home's long categories in place*), and the commit that adds this
-  line answers CodeRabbit's two findings on `35bebea` (*The review of
-  `35bebea`*).
+  (*Home's long categories in place*), `855d252` answers CodeRabbit's
+  two findings on `35bebea` (*The review of `35bebea`*), and the commit
+  that adds this line puts the corner and the room back (*Settings'
+  rows: one corner again*), lets the long Move question's rows grow
+  with their words, and audits that question one kind at a time where
+  it stands (*CI on `35bebea`*).
 
 ## Verified
 
@@ -798,7 +803,8 @@ of `32c88d8`, before the corner. Kept from the change: `SettingsRowLabelLook`,
 which draws nothing differently and lets the Move question's stand-in
 measure a place's words through the row's own look. The Move question's
 places go back to the height of their tallest preview in the system's
-look, 138 points at the default size on the Mac's iPad.
+look, 138 points at the default size on the Mac's iPad. (Reversed the
+same day: *Settings' rows: one corner again*.)
 
 ### The review of `fadcc91`
 
@@ -940,6 +946,77 @@ CodeRabbit found:
   failed. A row now fails when it says nothing or other words than its
   own, and a long phrase said whole passes.
 
+### CI on `35bebea`
+
+- **On the iPhone, Apple's contrast check failed the Move question
+  again**, on no element. The Mac ran the same audit on CI's simulator:
+  the contrast check alone names place 8, the long run of flag emoji,
+  and its icon and first letters sat outside the system's capsule,
+  white on white. The full audit passed on a run where the list
+  scrolled during it, since its Dynamic Type check regrows the rows,
+  so that pass was no evidence of anything. The Move question's test
+  now audits one kind at a time, as Change Picture's does, and every
+  kind but Dynamic Type runs on the list as the test left it: the
+  places then showing whole are named in each kind's failure, and the
+  test fails if any of them moved or went during the kind, so no kind
+  can pass on rows it did not name. Dynamic Type's check runs last,
+  and after it every row built must be one height again, the one it
+  had. Each kind runs even after another fails, so one run reports
+  them all. On CI the whole audit took 11 seconds on the iPad and 9 on
+  the iPhone, inside Settings' 90-second idle reset; a reset during
+  the kinds would fail the test by name, as a place gone.
+- **On the iPad, Apple's Dynamic Type check failed a Move place**:
+  "Dynamic Type font sizes are partially unsupported", on a place 113
+  points tall. Past 64 places every row took the stand-in's height
+  exactly (`LibraryTallestPlaceRow`), and when the check changed the
+  text size the stand-in's new height reached the rows an update after
+  their words grew, so for that moment each row held its words to the
+  old height. Each row now takes that height as its least: at rest
+  every row is exactly as tall as the stand-in, since no place's words
+  need more, and while the text size changes a row grows with its
+  words instead of squeezing them. The failing check is that test's
+  audit; neither change had run in the app before the push.
+
+### Settings' rows: one corner again
+
+The corner and the room are back as `d2d91fd` left them
+(`SettingsRowButtonStyle.shape`, 39 points; `SettingsMetrics.wordsRoom(at:)`,
+4 points at the standard text sizes), with `SettingsRowLabelTests` and the
+Move question's icon check. *Settings' rows as on `main`* took them out
+on the view that a row's shape is the look's to choose, and that the cut
+was older than this pull request. The first part was wrong. On the
+Mac's contrast-only audit of `35bebea`, place 8's icon and first letters
+lay outside the system's capsule, white on white, on the screen a family
+uses to move a phrase, and words and an icon no one can see are a
+defect whoever chooses the look (AGENTS.md, invariant 6, and *Words
+never break*). This pull request is what puts up to 500 places of long
+previews on that screen, so the fix belongs here, shaped the way
+Apple's guidelines shape a taller button: the same corner as a regular
+one (docs/DECISIONS.md, "Concentric corners"). A row of one line is the
+capsule it was; a taller row is a rounded rectangle.
+
+The corner needs the room. In CI's trees, with the corner alone, the
+icon of a row whose words fill it sat 14.3 to 14.5 points in and 8.5 to
+8.7 down, from on the 39-point curve to 0.25 points past it, and a full
+last line's end, 14 points in from the trailing edge and 7 up from the
+foot, works out 1.6 points past the bottom corner's curve. With 4
+points of room the icon sits about 2.9 points inside and that line's
+end about 1.5. A row whose words fill it is 8 points taller than on
+`main`, so the Mac's iPad should measure the Move question's places at
+146 points at the default size, not 138; rows of one line, and every
+row at the accessibility sizes, do not change.
+
+Most of these lines built and ran on `39e5f37`. The room's step from 6
+points to 4 and the icon check read from one snapshot (`abc5448`,
+`d2d91fd`) build for the first time with this push, since CI stopped at
+the build on `fadcc91` and `9358db6` took them out. The flags' contrast
+is a separate cause: `39e5f37` had the corner and the room and still
+failed it (*CI on `39e5f37`*), and the Mac measures it again on this
+head with the contrast-only audit on a list that stays still. Before
+and after pictures of the Move question, a Settings row of several
+lines, Voice Settings' speeds and setup's choices go to the owner with
+the merge.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -971,7 +1048,10 @@ device check B3, which passes before any build goes to TestFlight (*The
 long lists with assistive input*), and how a real hardware keyboard and
 Full Keyboard Access meet the editor is A3's. The checks of Home's long
 grid in *Home's long categories in place* had not run in the app
-before the push. Two quick-choice flows were not run in the app: a New Category
+before the push, nor had the Move question's rows taking the
+stand-in's height as their least, its audit one kind at a time, or the
+room's 4 points and the icon check from one snapshot (*CI on
+`35bebea`*, *Settings' rows: one corner again*). Two quick-choice flows were not run in the app: a New Category
 screen opened again while the first one's save is under way, and
 "Leave … Here" chosen while a move waits to save. A save answers too
 quickly to act during one by hand, so the rules they rest on are pinned
@@ -982,10 +1062,9 @@ call them.
 
 Add here what the Mac measures on the head after `f55b337`. The
 two large-library entries are gone from Known gaps in docs/HANDOFF.md,
-and three take their place: the long Move question at the largest text
-sizes, a design question for the owner; the cut ends of its tall
-places, for the design work; and the first software keyboard's load, a
-device check. That load, a hardware keyboard's
+and two take their place: the long Move question at the largest text
+sizes, a design question for the owner, and the first software
+keyboard's load, a device check. That load, a hardware keyboard's
 disconnect and reconnect, and Full Keyboard Access through the Move
 question are steps of *A3. Hangs* in docs/DEVICE-CHECKS.md. B3 crosses
 the long lists with each input before any build goes to TestFlight. See the

@@ -211,16 +211,22 @@ private struct LibraryMoveContent: View {
             // tallest, so words that trade rows move none of them.
             if places.count > LibraryRules.mostEagerRows {
                 // A long list builds only the rows that show, as a
-                // category's phrase rows do. Every row takes the height of
-                // a stand-in measured once with every place's words, so
+                // category's phrase rows do. Every row is as tall as a
+                // stand-in measured once with every place's words, so
                 // the rows not yet built are exactly where the stack
                 // expects them, and none moves as it is built
                 // (docs/DECISIONS.md, "Large libraries stay responsive").
+                // At least as tall, not exactly: when the text size
+                // changes, the stand-in's new height arrives an update
+                // after the words grow, and in between a row grows with
+                // its words rather than cutting them. At rest no row's
+                // words need more than the stand-in's, so all are one
+                // height.
                 LazyVStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
                     if let rowHeight {
                         ForEach(Array(places.enumerated()), id: \.offset) { index, place in
                             row(index, place)
-                                .frame(height: rowHeight)
+                                .frame(minHeight: rowHeight)
                         }
                     }
                 }
@@ -345,9 +351,9 @@ struct LibraryMovePlaceRow: View {
 /// (`LibraryMovePlaceRow`) around every place's words at once, laid one
 /// over another, so it is exactly as tall as the tallest row would be, at
 /// the width, text size and weight the rows have
-/// (`LibraryTallestPlaceRowTests`). Each row then takes its height, so a
-/// long list can build only the rows that show and still keep every row
-/// as tall as the tallest (`LibraryMoveContent`; docs/DECISIONS.md,
+/// (`LibraryTallestPlaceRowTests`). Each row then takes its height as its
+/// least, so a long list can build only the rows that show and still
+/// keep every row as tall as the tallest (`LibraryMoveContent`; docs/DECISIONS.md,
 /// "Large libraries stay responsive"). The words are set apart by
 /// picture, since each picture leaves its words a width of its own, and
 /// kept in the order of their items, which a move does not change, so a

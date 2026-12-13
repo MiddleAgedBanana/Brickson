@@ -447,7 +447,8 @@ final class LibraryTests: XCTestCase {
         // come, at the same height, and passing Apple's audit.
         showWhole("\(LibraryChains.movePlacePrefix)8", in: app)
         _ = try expectBuiltPlacesOfOneHeight(height, in: app, window: window, "with its tallest places showing")
-        try audit(app, "the Move question of a full category")
+        try expectIconsClearTheirCorner(in: app, corner: wayBack.frame.height / 2)
+        try auditWhereItStands(app, window: window, height: height, "the Move question of a full category")
 
         // A move redraws the places in their new order in the same rows.
         let far = "\(LibraryChains.movePlacePrefix)12"
@@ -610,6 +611,59 @@ final class LibraryTests: XCTestCase {
         for kind in Self.auditKinds {
             try assertPassesAccessibilityAudit(app, context: "\(context), audit kind \(kind.rawValue)", types: kind)
         }
+    }
+
+    /// Apple's audit of the Move question as it stands, one kind at a
+    /// time, so that no kind judges a list another kind has moved. Every
+    /// kind but Dynamic Type is named with the places showing whole as it
+    /// starts, and fails if any of them has moved or gone by its end.
+    /// Dynamic Type's check changes the text size, which regrows the rows
+    /// and has left the list scrolled elsewhere, so it runs last; after
+    /// it every row built is one height again, `height`. Each kind runs
+    /// even after another fails, so one run reports them all; every
+    /// finding stays a failure.
+    @MainActor
+    private func auditWhereItStands(
+        _ app: XCUIApplication, window: CGRect, height: CGFloat, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let held = try placesShowingWhole(in: app, window: window)
+        XCTAssertFalse(held.isEmpty, "no place shows whole for the audit (\(context))", file: file, line: line)
+        let named = "\(context), with \(held.map(\.name).joined(separator: ", ")) showing"
+        attachCapture(app, name: "library-\(context)".replacingOccurrences(of: ", ", with: "-"))
+        let kinds = Self.auditKinds.filter { $0 != .dynamicType } + [XCUIAccessibilityAuditType.dynamicType]
+        for kind in kinds {
+            let kindContext = "\(named), audit kind \(kind.rawValue)"
+            do {
+                try assertPassesAccessibilityAudit(app, context: kindContext, types: kind, file: file, line: line)
+            } catch {
+                XCTFail("Apple's audit stopped (\(kindContext)): \(error)", file: file, line: line)
+            }
+            guard kind != .dynamicType else { continue }
+            let now = try builtPlaces(in: app, window: window)
+            for place in held {
+                guard let still = now.first(where: { $0.name == place.name }) else {
+                    XCTFail("\(place.name) was gone after audit kind \(kind.rawValue) (\(context))", file: file, line: line)
+                    continue
+                }
+                expectSameFrame(
+                    still.frame, place.frame, "\(place.name) moved during audit kind \(kind.rawValue) (\(context))",
+                    file: file, line: line
+                )
+            }
+        }
+        _ = try expectBuiltPlacesOfOneHeight(
+            height, in: app, window: window, "after Apple's Dynamic Type check (\(context))", file: file, line: line
+        )
+    }
+
+    /// The Move question's places that show whole between the navigation
+    /// bar and the foot of the list, from one snapshot.
+    @MainActor
+    private func placesShowingWhole(in app: XCUIApplication, window: CGRect) throws -> [ScreenControl] {
+        let top = app.navigationBars.firstMatch.frame.maxY
+        let bottom = app.scrollViews.containing(.button, identifier: "libraryWayBack").firstMatch.frame.maxY
+        return try builtPlaces(in: app, window: window).filter { $0.frame.minY >= top && $0.frame.maxY <= bottom }
     }
 
     /// Every kind of issue Apple's audit checks on iOS
@@ -943,6 +997,62 @@ final class LibraryTests: XCTestCase {
             )
         }
         return expected
+    }
+
+    /// Fails unless every built place's icon clears its row's corner by
+    /// 2 points. Every Settings row takes the corner of a row of one line
+    /// (`SettingsRowButtonStyle.shape`), here Leave It Here's half height,
+    /// `corner`; a place whose words fill its row puts its icon, beside the
+    /// first line, nearest that corner's curve, which the system's capsule
+    /// cut on CI and the corner alone left the icon touching
+    /// (`SettingsMetrics.wordsRoom(at:)`; docs/DECISIONS.md, "Concentric
+    /// corners").
+    ///
+    /// Every place and its icon come from one snapshot: three live queries
+    /// a row took 86 seconds on CI's iPad, past Settings' 90-second idle
+    /// reset, which then took the question away mid-test.
+    @MainActor
+    private func expectIconsClearTheirCorner(
+        in app: XCUIApplication, corner: CGFloat, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        var places: [(name: String, frame: CGRect, icon: CGRect?)] = []
+        var pending: [any XCUIElementSnapshot] = [try app.snapshot()]
+        while let element = pending.popLast() {
+            if element.elementType == .button, element.identifier.hasPrefix(LibraryChains.movePlacePrefix) {
+                places.append((name: element.identifier, frame: element.frame, icon: firstImage(in: element)?.frame))
+                continue
+            }
+            pending.append(contentsOf: element.children)
+        }
+        XCTAssertFalse(places.isEmpty, "the Move question has built no places", file: file, line: line)
+        for place in places {
+            guard let icon = place.icon else {
+                XCTFail("\(place.name) shows no icon", file: file, line: line)
+                continue
+            }
+            // Both frames come from one snapshot, so a window's offset
+            // cancels out.
+            let inset = CGPoint(x: icon.minX - place.frame.minX, y: icon.minY - place.frame.minY)
+            // How far the icon's top leading point is from the centre of the
+            // corner's curve, measured only where it is inside that corner.
+            let reach = hypot(max(corner - inset.x, 0), max(corner - inset.y, 0))
+            XCTAssertLessThanOrEqual(
+                reach, corner - 2,
+                "\(place.name)'s icon starts \(inset) into its row, within 2 points of the row's \(corner)-point corner",
+                file: file, line: line
+            )
+        }
+    }
+
+    /// The first image inside `element`, in the order a query's
+    /// `firstMatch` takes.
+    @MainActor
+    private func firstImage(in element: any XCUIElementSnapshot) -> (any XCUIElementSnapshot)? {
+        for child in element.children {
+            if child.elementType == .image { return child }
+            if let image = firstImage(in: child) { return image }
+        }
+        return nil
     }
 
     /// Opens a screen with the control named `name`, and waits until

@@ -2434,8 +2434,9 @@ now bounded and the library's saves run off the main thread:
   Settings closes, for no gain once the work is cheap and always fresh.
 - **A long Move question builds only the rows that show.** Above 64
   places (`LibraryRules.mostEagerRows`) its rows are lazy, as a
-  category's are, and each takes the height of a stand-in that is never
-  seen or reached (`LibraryTallestPlaceRow`): the rows' own button and
+  category's are, and each takes as its least height the height of a
+  stand-in that is never seen or reached (`LibraryTallestPlaceRow`): the
+  rows' own button and
   label around every place's words laid one over another, one label for
   each picture, so it is exactly as tall as the tallest row at the
   width and text size the rows have (`LibraryTallestPlaceRowTests`).
@@ -2445,14 +2446,21 @@ now bounded and the library's saves run off the main thread:
   built, is exact, so no row moves as it is built (WWDC26, "Dive into
   lazy stacks and scrolling with SwiftUI"). The stand-in's words keep
   the order of their items, which a move does not change, so a move
-  measures nothing again. A place's whole-phrase label is made only for
+  measures nothing again. At rest no place's words need more than the
+  stand-in's height, so every row is exactly that tall; while the text
+  size changes, the stand-in's new height arrives an update after the
+  words grow, and a row grows with them in between rather than squeezing
+  them, which Apple's Dynamic Type check reported on CI's iPad when the
+  height was exact. A place's whole-phrase label is made only for
   a row that is built. On the Mac's simulators the question took 740 to
   1,021 ms to open with all 500 rows built, and takes 95 to 142 ms
   with only the rows that show.
   `testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` checks on CI that
   only rows near the screen are built, every built row is one height
   across short and emoji-filled words, rows far down are reached by
-  scrolling and pass Apple's audit, and a move keeps every row in place.
+  scrolling and pass Apple's audit, one kind at a time on a list that
+  does not move during it, every row is one height again after the
+  text size changes, and a move keeps every row in place.
   How assistive input crosses rows not yet built waits on a device
   check (the next entry).
   Chosen *over rows as tall as their own words*, which lets a held look
@@ -6456,11 +6464,68 @@ takes is that look's to decide, the owner's.
   hit shape (`contentShape`) still meets each profile's target floor at
   its corners. The adopting change measures each of these on CI's
   simulators before it ships.
+- **Settings' rows keep one corner, and their words keep room inside
+  it.** *2026-12-13, pull request #144: an objective fix of a defect,
+  reversible; the look may take another corner whose curve every label
+  clears.* Every row drawn with the system's bordered prominent button
+  (`settingsRowStyle`, and the choices of Voice Settings and setup)
+  takes a fixed corner of half the height of a row of one line
+  (`SettingsRowButtonStyle.shape`, 39 points: the label's 64-point least
+  height and the 7 points the system keeps above and below it, measured
+  on CI). A row of one line is the capsule it was; a taller row is a
+  rounded rectangle with that corner. The system's own shape, on iOS 26
+  and later, rounds a row of any height by half its height, which on the
+  Move question's tallest places, about 288 points tall on CI's iPhone
+  and 113 on its iPad, put the start of the first and last lines and the
+  icon off the fill, white on white, 1:1 (AGENTS.md, invariant 6, and
+  *Words never break*); docs/HANDOFF.md had recorded the cut icon on
+  rows several lines tall. That is a defect, not a style: a family
+  member cannot read words that are not there. Apple's guidelines say
+  how a taller button is shaped only for the Mac, where a
+  flexible-height push button, "for two lines of text or a tall icon",
+  uses "the same corner radius and content padding" as a regular one
+  "so they look consistent with other buttons in your interface" (*Human
+  Interface Guidelines*, Buttons, read 2026-12-13); their iOS section
+  says nothing of it. This follows that rule. The corner alone is not
+  enough: in CI's trees the icon of a row whose words fill it sits
+  beside the first line, 14.3 to 14.5 points in and 8.5 to 8.7 down,
+  from on the 39-point curve to 0.25 points past it, and a full last
+  line's end, 14 points in from the trailing edge and 7 up from the
+  foot, works out 1.6 points past the bottom corner's curve. So at the
+  standard text sizes a row's words keep 4 more points above and below
+  them inside the label's least height (`SettingsMetrics.wordsRoom(at:)`):
+  a row of one line, or of two at the default size, is centred in that
+  height and does not change; a row whose words fill it is 8 points
+  taller, its icon about 3 points inside the curve and its last line's
+  end about 1.5. Four is the least step of the spacing scale that keeps
+  the icon 2 points inside (2 leaves it 1.4 inside); the same room below
+  keeps the words centred. At the accessibility sizes the system leaves
+  more room by itself (17 points down and 27 in at the largest, on CI's
+  iPad), and the room would make every row of one line taller there, so
+  none is added. `LibraryTests` measures every built place's icon
+  against the corner on CI, with 2 points to spare;
+  `SettingsRowLabelTests` pins the room and that a row of one line keeps
+  its least height at every standard size; the dimmed look strokes the
+  same shape round the same label. The same pull request first took
+  this out, on the view that a row's shape is the look's to choose,
+  and put it back the same day once the Mac's audit showed the cut
+  words and icon on the screen people use (docs/log/2026-12-09-backup-resource-budget.md,
+  *Settings' rows: one corner again*). Chosen *over the system's shape
+  with the cut ends recorded as a gap*, which leaves words a family must
+  read unreadable, *over the corner alone*, which leaves an icon on its
+  curve, *over a smaller corner on every row* (about 31 points clears
+  that icon, as would the system's `.roundedRectangle`), which changes
+  every row of one line, the look's to choose, *over a corner worked
+  out from each row's height*, which measures every row and keeps no
+  one shape, *over room above the words only*, which puts them off the
+  row's centre, and *over the room at every size*, which makes every
+  row taller at the largest text sizes.
 
 Before: one fixed 12-point radius written into Home's button style and
 reused by its message field, the same number written again in Settings'
 card and the Library editor's field, and a capsule drawn round a dimmed
-Settings row. They stay as they are until the look adopts the shapes.
+Settings row, now the rows' one corner (above). They stay as they are
+until the look adopts the shapes.
 
 ## Show Borders and the Large Content Viewer on Home
 

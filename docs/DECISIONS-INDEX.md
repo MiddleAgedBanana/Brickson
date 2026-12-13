@@ -45,14 +45,14 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Editing the library": Rules in LibraryRules and LibraryEdit.plan; names trimmed, distinct, never a Home control's.
 - "Importing a backup": Only through the system file picker in the family area; words kept byte for byte; Add only adds.
 - "Replacing the library": Runs only when it removes none of the person's own words; no safety-copy exception.
-- "Backup file format": Every v1 export up to 8 MiB opens in one step. Share a 256-scalar name and picture-name limit. Accept a UTF-8 mark and skip extra fields. Recovery knows its own phrases by a mark in their identities.
+- "Backup file format": Every v1 export up to 8 MiB opens in one step; names and picture names share a 256-scalar limit; a UTF-8 mark accepted, extra fields skipped; recovery marks its own phrases' identities.
 - "An unreadable library is reported, never replaced": Chose leaving the file untouched and speaking starter phrases over replacing it.
 - "The Library in Settings": Editing and backups live in Settings, Family Setup, never on Home.
 - "The Library's question screens": Each delete, move or replace asks on its own screen, Keep where the asking row was.
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
 - "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery.
-- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget) and 32 scalars a character; lazy long lists (a device check before TestFlight), Move rows sized by a stand-in; no whole-library check per draw; Home reads each phrase once per draw (over a cache); a late line never replaces a newer one; one off-main store queue in the order asked (over an actor or main-thread saves), one library record for every Settings visit.
+- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget) and 32 scalars a character; lazy long lists (device check before TestFlight), Move rows sized by a stand-in; no whole-library check per draw; Home reads phrases once a draw (over a cache); no late line replaces a newer one; one off-main store queue in asked order (over an actor or main-thread saves), one library record per Settings visit.
 
 ## Words people read
 - "Text people read is in American English": American English (MND in UK and Australian store text); a person's words are never respelled.
@@ -117,7 +117,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Accessibility API coverage": One row per API in docs/ACCESSIBILITY.md; Assistive Access runs full-screen, never in its own scene.
 - "Solid fills on Home, system glass elsewhere": Chose measured solid fills on Home over Liquid Glass, whose contrast cannot be promised.
 - "Colour tokens in four appearances": Chose asset-catalog colour sets over code colours, whose provider runs off the main thread.
-- "Concentric corners": Chose one CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks.
+- "Concentric corners": One CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks; Settings rows: one-line row's corner, words clear of it.
 - "Show Borders and the Large Content Viewer on Home": A 2pt inner border under Show Borders and in dark mode; no Large Content Viewer on Home but Settings' gear, since a slow press then said nothing.
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 
