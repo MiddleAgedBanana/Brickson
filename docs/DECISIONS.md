@@ -2288,7 +2288,8 @@ now bounded and the library's saves run off the main thread:
   while it grows the text,
   [`log/2026-10-21-ui-test-diagnosis.md`](log/2026-10-21-ui-test-diagnosis.md)).
   Every row has the same height, so a lazy row sits exactly where an
-  eager one would. A tile's label stops setting lines once they cannot
+  eager one would, which the UI test under *Evidence* checks tile by
+  tile. A tile's label stops setting lines once they cannot
   fit and draws only the lines that can show, so a 2,000-character
   phrase costs about what a short one does, and it chooses exactly the
   size the full measure chose (`FittedLabelBoundTests`). A word longer
@@ -2535,7 +2536,9 @@ now bounded and the library's saves run off the main thread:
   2,000 characters, and the first three added to each category the
   slowest a tile lays out: one word of flags, one run of joined family
   emoji, and words of 65 such emoji, `--restore-largest-backup`) and
-  then needs Home to show a full category, speak from it and switch to
+  then needs Home to show a full category, speak from it, put every
+  tile it builds in its lane and row from the category's top to its end
+  and back and, on the iPad, after a turn and back, and switch to
   Emergency within an ordinary library's waits;
   `testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` opens the Move
   question of a full category after it. The log has the Mac's timings

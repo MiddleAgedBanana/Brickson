@@ -22,6 +22,10 @@ final class LibraryTests: XCTestCase {
         "Basics", "Needs", "Conversation", "Feelings",
     ]
     private static let everydayCategories = ["Basics", "Needs", "Conversation", "Feelings"]
+    /// How many phrases each category of the largest backup holds: the most
+    /// a category can (`LibraryRules.mostPhrasesInACategory`, copied, since
+    /// a test target cannot read the app's code).
+    private static let fullCategory = 500
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -337,11 +341,13 @@ final class LibraryTests: XCTestCase {
 
     /// Fails if adding the largest backup a family can restore in one step
     /// (every category full, every added phrase as long as a phrase can be)
-    /// leaves Home slow to answer: after it, Home must show a full
-    /// category, speak a phrase from it on the first tap and switch to
-    /// Emergency's full set within the waits of an ordinary library. Before
-    /// "Large libraries stay responsive" (docs/DECISIONS.md), Home took
-    /// about half a minute to lay out one such category.
+    /// leaves Home slow to answer or a tile out of its place: after it,
+    /// Home must show a full category, speak a phrase from it on the first
+    /// tap, put every tile it builds as the category scrolls where the
+    /// whole grid would, and switch to Emergency's full set within the
+    /// waits of an ordinary library. Before "Large libraries stay
+    /// responsive" (docs/DECISIONS.md), Home took about half a minute to
+    /// lay out one such category.
     @MainActor
     func testTheLargestBackupLeavesHomeResponsive() throws {
         let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
@@ -357,6 +363,45 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(again.isEnabled, "something was spoken before the tap")
         first.tap()
         waitUntil(within: .quickResponse, "Again stayed off after “Maybe.” was tapped") { again.isEnabled }
+
+        // Past 64 phrases Home builds a category's rows as they scroll into
+        // view, so each must still sit where the whole grid puts it
+        // (invariants 8 and 11): every tile one size and in its lane, rows
+        // one pitch apart, each phrase in its own place counted from the
+        // first, the short last row in the first lanes, and the first rows
+        // back in their frames after the grid scrolls to its end and back
+        // and after the iPad turns and turns back.
+        let top = try settledHomeTiles(in: app, "with Basics' first rows showing")
+        XCTAssertLessThan(top.count, Self.fullCategory, "Home built every tile of a full category at once")
+        let grid = expectOneGrid(top, "with Basics' first rows showing")
+        let gridFrame = app.scrollViews.containing(.button, identifier: "phraseTile").firstMatch.frame
+        let shown = top.filter { gridFrame.contains($0.frame) }
+        let firstShown = try XCTUnwrap(shown.first, "no tile shows whole in Home's grid \(gridFrame): \(top)")
+        let end = try swipeHomeGrid(onward: true, in: app, "at the end of Basics") { tiles in
+            tiles.contains { $0.number?.place == Self.fullCategory }
+        }
+        XCTAssertEqual(end.last?.number?.place, Self.fullCategory, "Basics' last phrase is not its last tile: \(end)")
+        expectOneGrid(end, like: grid, "at the end of Basics")
+        let back = try swipeHomeGrid(onward: false, in: app, "back at the top of Basics") { tiles in
+            tiles.contains { $0.words == firstShown.words && $0.frame.minY >= firstShown.frame.minY - 0.5 }
+        }
+        expectSameTiles(shown, in: back, "after Basics scrolled to its end and back")
+        // The iPhone is portrait-only for now (AppBundleTests,
+        // theIPhoneIsPortraitOnly), so it has no landscape to check.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            waitUntil("the iPad did not turn to landscape") {
+                let window = app.windows.firstMatch.frame
+                return window.width > window.height
+            }
+            expectOneGrid(try settledHomeTiles(in: app, "in landscape"), "with Basics' first rows showing in landscape")
+            XCUIDevice.shared.orientation = .portrait
+            waitUntil("the iPad did not turn back to portrait") {
+                let window = app.windows.firstMatch.frame
+                return window.height > window.width
+            }
+            expectSameTiles(shown, in: try settledHomeTiles(in: app, "back in portrait"), "after the iPad turned and turned back")
+        }
 
         // Emergency switches straight to its full set.
         app.buttons["Emergency"].tap()
@@ -951,6 +996,171 @@ final class LibraryTests: XCTestCase {
         app.buttons.matching(identifier: "phraseTile").allElementsBoundByIndex
             .map { ($0.label, $0.frame) }
             .min { ($0.1.minY, $0.1.minX) < ($1.1.minY, $1.1.minX) }?.0
+    }
+
+    /// One of Home's phrase tiles, from an accessibility snapshot.
+    private struct HomeTile: Equatable, CustomStringConvertible {
+        /// The start of its label, enough to tell the largest backup's
+        /// phrases apart.
+        let words: String
+        let frame: CGRect
+
+        /// An added phrase's category and place in it, counted from 1: the
+        /// largest backup starts each phrase it adds with both, joined by a
+        /// full stop (`LaunchOptions.largestBackup`). Nil for a starter
+        /// phrase.
+        var number: (category: Int, place: Int)? {
+            let head = words.prefix { $0.isASCII && ($0.isNumber || $0 == ".") }
+            let parts = head.split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count == 2, let category = Int(parts[0]), let place = Int(parts[1]) else { return nil }
+            return (category, place)
+        }
+
+        var description: String { "\(words) \(frame)" }
+    }
+
+    /// Where one grid puts its tiles: their height, each lane's leading
+    /// edge and width, and the distance from a row's top to the next row's,
+    /// when more than one row is built.
+    private struct HomeGrid: CustomStringConvertible {
+        let height: CGFloat
+        let lanes: [(x: CGFloat, width: CGFloat)]
+        let pitch: CGFloat?
+
+        var description: String {
+            "tiles \(height) points tall in lanes \(lanes), rows \(pitch.map { "\($0)" } ?? "unknown") points apart"
+        }
+    }
+
+    /// Home's phrase tiles the accessibility tree holds, from one snapshot,
+    /// in reading order: the rows built so far.
+    @MainActor
+    private func homeTiles(in app: XCUIApplication) throws -> [HomeTile] {
+        var pending: [any XCUIElementSnapshot] = [try app.snapshot()]
+        var tiles: [HomeTile] = []
+        while let element = pending.popLast() {
+            if element.elementType == .button && element.identifier == "phraseTile" {
+                tiles.append(HomeTile(words: String(element.label.prefix(16)), frame: element.frame))
+                continue
+            }
+            pending.append(contentsOf: element.children)
+        }
+        return tiles.sorted { ($0.frame.minY.rounded(), $0.frame.minX) < ($1.frame.minY.rounded(), $1.frame.minX) }
+    }
+
+    /// Home's phrase tiles once two looks in a row find the same tiles in
+    /// the same frames: a scroll or a turn has come to rest.
+    @MainActor
+    private func settledHomeTiles(
+        in app: XCUIApplication, _ context: String, file: StaticString = #filePath, line: UInt = #line
+    ) throws -> [HomeTile] {
+        var previous = try homeTiles(in: app)
+        var latest = previous
+        let report = look(.response) {
+            guard let tiles = try? homeTiles(in: app) else { return false }
+            (previous, latest) = (latest, tiles)
+            return !latest.isEmpty && latest == previous
+        }
+        if !report.held {
+            XCTFail("Home's phrase tiles did not come to rest (\(context)): \(latest); \(report.description)", file: file, line: line)
+        }
+        return latest
+    }
+
+    /// Swipes Home's phrase grid onward, toward its end, or back, until
+    /// `reached` holds for the tiles built, and returns them once they have
+    /// come to rest.
+    @MainActor
+    private func swipeHomeGrid(
+        onward: Bool, in app: XCUIApplication, _ context: String, file: StaticString = #filePath, line: UInt = #line,
+        until reached: ([HomeTile]) -> Bool
+    ) throws -> [HomeTile] {
+        let grid = app.scrollViews.containing(.button, identifier: "phraseTile").firstMatch
+        for _ in 0..<60 {
+            if (try? homeTiles(in: app)).map(reached) == true {
+                return try settledHomeTiles(in: app, context, file: file, line: line)
+            }
+            if onward { grid.swipeUp(velocity: .fast) } else { grid.swipeDown(velocity: .fast) }
+        }
+        let tiles = try homeTiles(in: app)
+        XCTFail("60 swipes did not reach the grid's place (\(context)): \(tiles)", file: file, line: line)
+        return tiles
+    }
+
+    /// Fails unless `tiles` sit as one grid lays them out (invariants 8
+    /// and 11): every tile one height; in every row, the first tile in the
+    /// first lane, the second in the second and so on, each at its lane's
+    /// leading edge and width; every row full but the one with the
+    /// category's last phrase; rows a whole number of pitches apart; and
+    /// each added phrase in its own lane and row, counted from the
+    /// category's first place, so none is missing or out of order. The
+    /// grid is `grid` when given, or else the topmost row's lanes and
+    /// height, with the least distance between two rows' tops. Returns the
+    /// grid.
+    @MainActor
+    @discardableResult
+    private func expectOneGrid(
+        _ tiles: [HomeTile], like grid: HomeGrid? = nil, _ context: String, file: StaticString = #filePath, line: UInt = #line
+    ) -> HomeGrid? {
+        let rows = Dictionary(grouping: tiles) { $0.frame.minY.rounded() }
+            .sorted { $0.key < $1.key }
+            .map { $0.value.sorted { $0.frame.minX < $1.frame.minX } }
+        guard let firstRow = rows.first, let firstTile = firstRow.first else {
+            XCTFail("Home shows no phrase tiles (\(context))", file: file, line: line)
+            return nil
+        }
+        let tops = rows.map { $0[0].frame.minY }
+        let shape = HomeGrid(
+            height: grid?.height ?? firstTile.frame.height,
+            lanes: grid?.lanes ?? firstRow.map { (x: $0.frame.minX, width: $0.frame.width) },
+            pitch: grid?.pitch ?? zip(tops.dropFirst(), tops).map { $0 - $1 }.min()
+        )
+        let columns = shape.lanes.count
+        for row in rows {
+            let ends = row.contains { $0.number?.place == Self.fullCategory }
+            XCTAssertTrue(
+                ends ? row.count <= columns : row.count == columns,
+                "a row of \(row.count) tiles in a grid of \(columns) lanes (\(context)): \(row)", file: file, line: line
+            )
+            for (tile, lane) in zip(row, shape.lanes) {
+                let inLane = abs(tile.frame.minX - lane.x) <= 0.5 && abs(tile.frame.width - lane.width) <= 0.5
+                    && abs(tile.frame.height - shape.height) <= 0.5
+                XCTAssertTrue(inLane, "\(tile) is not in its lane of a grid of \(shape) (\(context))", file: file, line: line)
+            }
+        }
+        guard let pitch = shape.pitch else { return shape }
+        for top in tops {
+            let rowsDown = ((top - tops[0]) / pitch).rounded()
+            XCTAssertEqual(
+                top, tops[0] + rowsDown * pitch, accuracy: 0.5,
+                "a row starts between two of a grid of \(shape) (\(context)): \(tops)", file: file, line: line
+            )
+        }
+        let numbered = rows.joined().compactMap { tile in tile.number.map { (tile: tile, number: $0) } }
+        guard let reference = numbered.first else { return shape }
+        for (tile, number) in numbered {
+            XCTAssertEqual(number.category, reference.number.category, "\(tile) is from another category (\(context))", file: file, line: line)
+            let lane = shape.lanes.firstIndex { abs($0.x - tile.frame.minX) <= 0.5 }
+            XCTAssertEqual(lane, (number.place - 1) % columns, "\(tile) is not in its place's lane (\(context))", file: file, line: line)
+            let rowsDown = CGFloat((number.place - 1) / columns - (reference.number.place - 1) / columns)
+            XCTAssertEqual(
+                tile.frame.minY, reference.tile.frame.minY + rowsDown * pitch, accuracy: 0.5,
+                "\(tile) is not in its place's row, counted from \(reference.tile) (\(context))", file: file, line: line
+            )
+        }
+        return shape
+    }
+
+    /// Fails unless each of `tiles` is among `now`, in its frame.
+    @MainActor
+    private func expectSameTiles(_ tiles: [HomeTile], in now: [HomeTile], _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+        for tile in tiles {
+            guard let same = now.first(where: { $0.words == tile.words }) else {
+                XCTFail("\(tile) is missing (\(context)): \(now)", file: file, line: line)
+                continue
+            }
+            expectSameFrame(same.frame, tile.frame, "\(tile.words) left its place (\(context))", file: file, line: line)
+        }
     }
 
     /// Waits up to `UIWait.response` for the line `identifier` to hold

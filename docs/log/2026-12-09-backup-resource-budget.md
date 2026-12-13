@@ -133,8 +133,10 @@ Settings' rows look as they do on `main`.
   rows as on `main`*), `6ed1dc5` records the Mac's last block on
   `39e5f37` (*The Mac's timings of `39e5f37`*), `bd7d1b1` answers two of
   CodeRabbit's findings on `fadcc91` and `004929b` the third (*The
-  review of `fadcc91`*), and the commit that adds this line writes the
-  long lists' device check (*The long lists with assistive input*).
+  review of `fadcc91`*), `35bebea` writes the long lists' device check
+  (*The long lists with assistive input*), and the commit that adds
+  this line checks every tile Home builds in a long category against
+  the whole grid's place (*Home's long categories in place*).
 
 ## Verified
 
@@ -405,7 +407,11 @@ What makes each new test fail:
   phrases with its three slowest tiles.
 - `LibraryTests.testTheLargestBackupLeavesHomeResponsive` (UI): Home,
   after adding that sample, failing to show a full category, speak from
-  it or switch to Emergency within an ordinary library's waits.
+  it or switch to Emergency within an ordinary library's waits, or
+  putting a tile it builds as the category scrolls anywhere but where
+  the whole grid puts it: a lazy stack that centred a short last row,
+  a row at another height or distance, or a phrase out of its place
+  would fail it (*Home's long categories in place*).
 
 Mac timings to take, with the largest sample and with one category of
 about 600 phrases from a build before the limit, each the median of five
@@ -869,6 +875,38 @@ by 486 points, so the voice-speed and dark screenshots taken on
 `39e5f37` after it were set aside. Every timing in *The Mac's timings
 of `39e5f37`* ran before it, at the full window.
 
+### Home's long categories in place
+
+Home's phrase grid is built as it scrolls only in a category of more
+than 64 phrases. At 64 or fewer, the path every starter library and
+nearly every family's library takes, it is the same stack of rows
+`main` uses, which `HomeLayoutEngineTests` and `HomeLayoutTests` pin.
+Until this commit the running app checked only the first tile of a
+long category. `testTheLargestBackupLeavesHomeResponsive` now reads
+every tile the accessibility tree holds with a category of 500 phrases
+on Home: at its top, at its end, back at its top, and on the iPad in
+landscape and back in portrait. It fails unless every tile is one
+height; in each row the first tile sits in the first lane, at the
+lane's leading edge and width, the second in the second, and so on;
+every row is full but the one with the category's last phrase; rows
+start a whole number of rows apart; each added phrase sits in the lane
+and row its place in the category gives it (the largest backup starts
+each with its category's number and its place); and the tiles that
+showed whole at the top come back to the same frames after the trip to
+the end and after the turn. Since the place check counts from each
+phrase's own number, it holds whether or not SwiftUI keeps rows built
+after they scroll far away.
+
+Before the push, the check's arithmetic ran on Linux against five
+right grids (a top with every row built, the end with and without rows
+kept from the top, three lanes with a short last row of two, and a
+single row) and ten wrong ones (a short last row centred, a tile
+missing, a row missing, a row half a row off, two tiles swapped, a
+taller tile, narrower or moved lanes at the end, rows packed tighter,
+and a starter's row shifted). Every right grid passed and every wrong
+one failed. The test itself runs only on CI's simulators; the pull
+request says what it adds to the UI tests' time.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -898,7 +936,9 @@ are built as they show: how VoiceOver, Switch Control, Full Keyboard
 Access, Voice Control and Dwell move past the rows built so far is
 device check B3, which passes before any build goes to TestFlight (*The
 long lists with assistive input*), and how a real hardware keyboard and
-Full Keyboard Access meet the editor is A3's. Two quick-choice flows were not run in the app: a New Category
+Full Keyboard Access meet the editor is A3's. The checks of Home's long
+grid in *Home's long categories in place* had not run in the app
+before the push. Two quick-choice flows were not run in the app: a New Category
 screen opened again while the first one's save is under way, and
 "Leave … Here" chosen while a move waits to save. A save answers too
 quickly to act during one by hand, so the rules they rest on are pinned
