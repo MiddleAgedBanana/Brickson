@@ -156,8 +156,13 @@ fall off its fill.
   speed XCTest refuses, `295f82a` records the rest of CI's run on
   `275f067` (*CI on `275f067`*), `b135a64` says plainly where a
   person's words are shown shortened (*Where a person's words are shown
-  shortened*), and the commit that adds this line puts the crossing
-  back at XCUITest's fast swipe (*The crossing's speed*).
+  shortened*), `b43c45d` puts the crossing back at XCUITest's fast
+  swipe (*The crossing's speed*), and the commit that adds this line
+  records the Mac's round trip at the largest text size (*Lists that
+  move only with the finger*), its pictures against `main` (*Settings'
+  rows: one corner again*), its walk through Home's long grid (*Home's
+  long categories in place*) and its run of the crossing at that speed
+  (*The crossing's speed*).
 
 ## Verified
 
@@ -934,6 +939,18 @@ and a starter's row shifted). Every right grid passed and every wrong
 one failed. The test itself runs only on CI's simulators; the pull
 request says what it adds to the UI tests' time.
 
+The Mac then walked Home's long grid by hand on `eb83f74`, with the
+largest library on an iPhone 17e simulator at the default text size:
+152 slow drags through Basics' 500 tiles and back. Each drag moved
+every built tile together by 191 points (76 at the grid's foot, where
+it ran out), and nothing moved at rest. All 500 phrases were seen, in
+three columns of 78-point tiles, 23 to 39 built at a time, and no tile
+changed height; the tiles that showed first came back in identical
+frames. No drag spoke: the message area kept "Choose a phrase to speak
+it." and Again stayed disabled throughout. With the starter library,
+Home did not scroll. The walk stands for the commits after `eb83f74`,
+which change no app code.
+
 ### The review of `35bebea`
 
 CodeRabbit found:
@@ -1036,6 +1053,30 @@ and after pictures of the Move question, a Settings row of several
 lines, Voice Settings' speeds and setup's choices go to the owner with
 the merge.
 
+The Mac then took the same screens' pictures on this branch and on
+`main` at the default text size on an iPhone 17e simulator. Of the
+controls in the same frames on both, 120 crops were identical and 6
+differed, all six the Back button's glass over different content. Rows
+of one line (Settings, Family Setup, Voice speeds, setup's buttons and
+the Move question as it opens) are the same capsule on both, 78 points
+tall, with the icon in the same place. At the smallest text size, in
+light and dark on the same simulator, 122 controls were identical and
+6 differed, the Back button's glass again, and rows of one line are
+the same. There `main` shows Basics blank under the navigation bar;
+its row for the longest phrase is a capsule 1,486 points tall whose
+first line and speech icon sit above its rounded top, on the bare
+background, where this branch's row is 108 points, four lines ending
+in an ellipsis inside the fill; its row of flags is 3,400 points
+against 218; and its Move places are 14,642 points each against 240.
+At the largest accessibility text size, on the same simulator, every
+control stood in the same frame on both, with the same line breaks and
+icons and no words cut; `main` draws its taller rows as half-circle
+capsules, where this branch draws them as rounded rectangles. There
+Basics' screen opens on both with no phrase row in view: the line kept
+for a save's result above Add a Phrase is 366 points tall, Add a Phrase
+starts 631 points down and "Maybe." 792. That is not new, and
+docs/HANDOFF.md, *Known gaps*, now records it.
+
 ### CI on `eb83f74`
 
 Every job passed but the second part of the UI tests on each device,
@@ -1058,7 +1099,8 @@ cleared their corners, and a move kept every row in place.
   position keeps every built place's words out from under the bar,
   since the bar's band is about 200 points and the places are 137
   apart; on the iPhone the place under the bar sat behind its opaque
-  top and was not reported. Excusing a row the system's bar covers
+  top and was not reported on that run, though the Mac's iPhone later
+  reported one (*The crossing's speed*). Excusing a row the system's bar covers
   would change how invariant 6 is checked, so that too is the owner's
   decision; until then this test fails on both devices.
 - **Home's long grid** (*Home's long categories in place*) passed on
@@ -1181,9 +1223,15 @@ built row together by 297 to 298 points, and no frame changed at rest
 in 142 readings taken again 0.7 seconds later. Rows 0 to 84 were
 visited, each reading's rows in order with gaps only where a flick
 skipped, 1 to 9 built at a time, at heights of 80, 145, 210, 1,120,
-1,510 and 1,965 points, and no row changed height once built. Whether
-the first rows come back to exactly their starting frames at that size
-was not answered when this was written. The Mac's walks ran on
+1,510 and 1,965 points, and no row changed height once built. A third
+walk, at the same size on the same simulator and library, answered
+whether the first rows come back to exactly their starting frames: 60
+slow drags of 307 points from the top reached row 18 and 63 brought the
+list back. All 123 moved every built row together by 297 to 298
+points, no frame changed at rest in 124 readings taken again 0.7
+seconds later, rows 0 to 18 were seen in order with 1 to 9 built at a
+time and no height changed, and the 3 rows in both the first and the
+last reading were in identical frames. The Mac's walks ran on
 `eb83f74`, and they stand for `275f067` and the commits after it,
 which change no app code.
 
@@ -1317,6 +1365,35 @@ It costs about twelve minutes of the iPhone's second part, which took
 60 of its 90 minutes on the busiest machine seen; if a run comes near
 the limit, the crossing is the first cost to cut.
 
+The Mac then ran the test at `.fast` on `295f82a`, on its own, on the
+iPhone 17 and iPad Pro 13 simulators. The crossing took 87 swipes down
+and 87 back on the iPhone and 58 and 57 on the iPad, as on CI. Every
+held drag moved every row it read by one distance, in the finger's
+direction, a fixed amount short of the finger and never further: on
+the iPhone two drags back up from Basics' foot of 239.3 points moved
+the rows 229.3; to bring place 0 whole, drags of 339.8 and 223.3
+moved them 329.7 and 213.3, and to bring place 8, six of 339.8 moved
+them 329.7 each and one of 201.3 moved them 191.3. On the iPad drags
+of 448.0 moved them 432.0 at the foot, and 652.8 and 530.75 moved them
+637.5 and 515.5 to place 8. The
+10 points on the iPhone and 15.25 to 16 on the iPad are a drag's start,
+which goes to the system deciding it is a drag. So `53ae5e0`'s drags
+have now run in the app. The test reached the Move question's audit
+after 538 seconds on the iPhone and 380 on the iPad and failed there
+only, on Apple's contrast check, the owner's decision (*CI on
+`eb83f74`*), with the two findings the other way round from CI's. On
+the iPhone it named place 7, "Before “Goodbye.”", from 54.67 to 351
+points down, under a bar whose foot is about 206, so the iPhone too can
+report a place under the bar; on CI's iPhone place 7 started 173.67
+points down, with its centred words below the bar's foot. On the iPad
+it named the flags place, 714.5 points down, with places 5 to 11
+showing. On the iPhone the flags place, 16 points below place 7 as on
+CI's iPhone, stood whole from 367 to 663 points down, the size it was
+on CI's iPhone, and the check did not name it there. Apple does not
+say how its contrast check picks the colours it compares, so why the
+same place at the same size fails on one machine and passes on another
+is not known.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1349,8 +1426,9 @@ long lists with assistive input*), and how a real hardware keyboard and
 Full Keyboard Access meet the editor is A3's. The held drags and the
 category's crossing (*Lists that move only with the finger*) first ran
 in the app on CI's run of `275f067` (*CI on `275f067`*). `53ae5e0`'s
-longer drags had not run in the app before their push, and `243c0c4`'s
-faster swipes failed at the first swipe (*The crossing's speed*). Two quick-choice flows were not run in the app: a New
+longer drags first ran in the app on the Mac after their push, and
+`243c0c4`'s faster swipes failed at the first swipe (*The crossing's
+speed*). Two quick-choice flows were not run in the app: a New
 Category screen opened again while the first one's save is under way,
 and "Leave … Here" chosen while a move waits to save. A save answers too
 quickly to act during one by hand, so the rules they rest on are pinned

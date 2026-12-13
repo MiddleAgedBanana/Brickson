@@ -687,14 +687,21 @@ release in docs/ROADMAP.md when no thread has it yet.
   Settings keeps. A plain
   "Saved." or "Added" stays behind the keyboard, and Save itself takes a
   scroll or Return to reach. *(the next library thread)*
+- On a phone at the largest text sizes a category's screen in Settings
+  opens with no phrase row in view: the line kept for a save's result
+  above Add a Phrase is 366 points tall (iPhone 17e, AX5, 2026-12-13,
+  on `main` as well). *(the next library thread)*
 - At the largest text sizes a long Move question shows about one place
   a screen. Every place is as tall as the tallest, whose 120-character
   preview sets it: with the largest backup on the 11-inch iPad Pro
   simulator at AX5 (2026-12-13), each place is about 730 points tall,
   and reaching the second of about 500 took six slow drags (three on
-  the 11-inch iPad simulator, in a category of about 600). It is not
-  new: before the 500-phrase limit the places showed whole phrases, so
-  rows were taller still.
+  the 11-inch iPad simulator, in a category of about 600). On an iPhone
+  17e simulator at AX5 each place is 2,030 points tall (271 at the
+  default size), its words centred, so a screen of it can show only a
+  place's fill. It is not new: before the 500-phrase limit the places
+  showed whole phrases, so rows were taller still (129,690 points each
+  on `main` on the same iPhone at AX5).
   Equal heights keep a held look from resting nearest another place
   after a move (docs/DECISIONS.md, "The Library's question screens"), so
   a shorter preview in this question, or another way to choose a place,
