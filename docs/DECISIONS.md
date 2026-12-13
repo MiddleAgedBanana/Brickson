@@ -6752,8 +6752,9 @@ other kind of check then runs on the same screen with no exception.
   place declares it. The Move question's own colours are audited in
   full, with no exception, on the starter library, whose places are
   plain words, in light and dark (`auditTheScreens`).
-- **Revisit.** Seen on CI's iOS 27.2 simulators (Xcode 27.2) and the
-  Mac's simulators. The exception does not end itself, so with each new major
+- **Revisit.** Seen on 2026-12-13 on CI's iOS 27.2 simulators and on
+  the owner's Mac's (iOS 27.2, build 24B8117), both with Xcode 27.2
+  (27B52). The exception does not end itself, so with each new major
   iOS the move to its Xcode runs the Move question's test without it
   (docs/ACCESSIBILITY.md, "Keeping this list current"); if Apple's check no
   longer names a row of colour emoji, it goes.
@@ -6808,8 +6809,9 @@ no element fails the test.
   place's words are under the bar depends on where the list stops, and
   whether Apple names it varies by run, so, as for colour emoji, the
   audit passes whether it is reported or not.
-- **Revisit.** Seen on CI's iOS 27.2 simulators (Xcode 27.2) and the
-  Mac's simulators, and by Apple's engineer on iOS 27.2.1. With each new
+- **Revisit.** Seen on 2026-12-13 on CI's iOS 27.2 simulators and on
+  the owner's Mac's (iOS 27.2, build 24B8117), both with Xcode 27.2
+  (27B52), and by Apple's engineer on iOS 27.2.1. With each new
   major iOS the move to its Xcode runs the Move question's test without
   it (docs/ACCESSIBILITY.md, "Keeping this list current"); if Apple's check
   no longer names a row under the bar, it goes.
