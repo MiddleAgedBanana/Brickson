@@ -168,9 +168,13 @@ words, and nowhere else, because no fill gives every emoji 3:1
   speed*). `635da8c` proposes the exception for colour emoji (*The
   owner's decision on colour emoji*), and `2a30e5f` the one for words
   under the bar (*The owner's decision on words under the bar*), each
-  for the owner to decide. The commit that adds this line lets both
-  audits pass whether Apple's check reports their findings or not
-  (*Exceptions that do not wait for a finding*).
+  for the owner to decide. `590d501` lets both audits pass whether
+  Apple's check reports their findings or not (*Exceptions that do not
+  wait for a finding*). The commit that adds this sentence keeps the
+  result line's tallest height only at the text size and width it has
+  now, takes back `14be0eb`'s change to the Move question's audit and
+  checks every kind of it strictly (*A text size that comes back leaves
+  no gap*).
 
 ## Verified
 
@@ -1484,7 +1488,7 @@ names the iOS it was seen on, and with each new major iOS the move to
 its Xcode runs the Move question's test without them
 (docs/ACCESSIBILITY.md, "Keeping this list current").
 
-### Apple's text-clipping check changes the text size
+### A text size that comes back leaves no gap
 
 On the Mac's first run of `590d501` on an iPhone simulator, the Move
 question's contrast check passed with both exceptions used: the place
@@ -1492,39 +1496,69 @@ under the bar excused as under the bar, the place of flags as colour
 emoji. Element detection, hit regions and element descriptions passed.
 Then the test failed: place 8 was gone after the text-clipping check
 (kind 131072). The Mac's screen recording showed that check growing
-the text through several sizes, as Dynamic Type's check does. Every
-row regrew to the tallest place's height at each size, and the list
-kept its offset from its top, so it showed earlier places; when the
-check ended, place 8 was no longer built. The test stopped there,
-since a failure stops it, though `auditWhereItStands` said each kind
-runs after another fails.
+the text through several sizes, as Dynamic Type's check does, with
+every row regrowing at each size. The test stopped there, since a
+failure stops it, though `auditWhereItStands` said each kind runs
+after another fails.
 
-What a person sees: when the text size changes while the Move question
-is scrolled, the rows regrow and the list shows other places. Settings'
-scroll view is the one `main` has, and it binds no scroll position.
-Apple's documentation says a scroll view "may consult the anchor" when
-its content size changes ([`defaultScrollAnchor(_:)`](https://developer.apple.com/documentation/swiftui/view/defaultscrollanchor(_:))),
-and keeps a chosen view in sight through changes the system makes only
-where the app binds one
-([`scrollPosition(id:anchor:)`](https://developer.apple.com/documentation/swiftui/view/scrollposition(id:anchor:))).
-So `main` shows other places too, where with the largest backup each
-place was 7,138 points tall on the iPad at the default size and 64,820
-at the largest.
+The Mac then changed the text size to the largest and back by hand
+(`simctl ui content_size`) on an iPhone 17 simulator, on this branch
+with the largest backup (a list built as it shows), on this branch
+with the starter library (a list built at once) and on `main`
+(`1998fa4`) with the starter library. All three came back the same
+way. The list's offset came back exactly (Leave It Here at 142.7
+points before and after), but every place stood about 659 points
+lower than before: place 0 went from 473.3 to 1132.3, below the
+874-point screen, and was still there 13 seconds later; on `main`,
+unscrolled, from 910 to 1569. Opening the screen again put it back.
 
-The text-clipping check now runs last with Dynamic Type's
-(`auditKindsChangingTheTextSize`). The five kinds that keep the text
-size still fail if any place showing whole has moved or gone after
-each. After the two that change it, every row built must be one height
-again, as before, and the places that showed must show again as wide,
-as tall and as far from one another as they were: the last and then
-the first are brought whole, and each place must be built at least
-once and stand where it stood beside the one brought whole. A place
-that went, moved among the others or kept another size still fails,
-wherever the list was left; where it was left is printed
-(`TEXT-SIZE-CHECKS`) and captured. Bringing a place back may now drag
-toward the question's top, for a place before every place built. The
-audit now runs with `continueAfterFailure` on and puts it back after,
-so one run reports every kind, as its comment said.
+The cause is the line above the choices that says what a change did
+(`LibraryResultLine`). It kept the tallest height it had had since its
+screen opened (`settingsKeepsItsTallestHeight()`): 42.3 points at the
+default size, 373.3 at the largest, and still 373.3 once the size came
+back. A question screen puts its choices far enough below the words
+that every point on them is nearer the way back
+(`LibraryQuestionPlace`), so the choices move about twice as far as the
+words grow: a copy of that layout code run on Linux moved them 661 to
+662 points for the line's 331. So what a person sees, on `main` too,
+is a blank band under the words of any Library question, and its
+choices pushed down, after the text size changes and comes back while
+it is open, until it is opened again. The same keeper holds Voice
+Settings' Personal Voice card.
+
+The kept height is now the tallest at the text size and width the view
+has now (`SettingsKeptHeight`). A new text size or a new width starts
+again from the view's next measurement, and until then the view takes
+its own height. At one text size and width it keeps its tallest height
+as before, so words that get shorter still pull nothing up under a
+resting pointer, the reason it is kept (docs/DECISIONS.md, "The
+Library in Settings" and "Voice Settings keeps its places while it is
+open"). Each measurement carries the text size it was taken at, so
+none is kept for another. The view fills its width, so the width
+measured is the room it is given, never its words' own; the three
+views that use it already filled theirs. The width counts as well as
+the text size because an iPad turned, or a window made narrower, makes
+the same words taller and leaves the same gap when it comes back.
+`SettingsKeptHeightTests` pins it; on Linux, with a copy of the type
+and Swift's default main-actor isolation, all eight tests passed, and
+each failed under the change its comment names. The Move question's
+equal rows (64 places or fewer) keep their tallest row too, per width
+(`LibraryEqualRowsLayout`); SwiftUI calls a layout's `updateCache`
+"when your layout or its subviews change", and its default makes the
+cache again
+([`updateCache(_:subviews:)`](https://developer.apple.com/documentation/swiftui/layout/updatecache(_:subviews:))),
+so their height starts again too, as the starter library's even drop
+above suggests.
+
+The Move question's audit is strict again, and stricter than before:
+after every kind, the two that change the text size included, every
+place that showed whole must stand where it stood. Dynamic Type's check
+had been let off that check because it "has left the list scrolled
+elsewhere", which was this same gap. `14be0eb` had instead run the
+text-clipping check last and compared the places only with one
+another, which would have passed over the gap; that change is taken
+back. The audit still runs with `continueAfterFailure` on and puts it
+back after, so one run reports every kind, as its comment says.
 
 ### Earlier verification
 
@@ -1561,8 +1595,10 @@ in the app on CI's run of `275f067` (*CI on `275f067`*). `53ae5e0`'s
 longer drags first ran in the app on the Mac after their push, and
 `243c0c4`'s faster swipes failed at the first swipe (*The crossing's
 speed*). The colour-emoji exception, the bar's exception and the
-Move question's full audit are checked only by CI; the rule under them ran on Linux, not on a Mac. Two quick-choice
-flows were not run in the app: a New Category screen opened again while
+Move question's full audit are checked only by CI; the rule under them
+ran on Linux, not on a Mac. `SettingsKeptHeight` ran on Linux only
+until the Mac's run (*A text size that comes back leaves no gap*). Two
+quick-choice flows were not run in the app: a New Category screen opened again while
 the first one's save is under way, and "Leave … Here" chosen while a
 move waits to save. A save answers too quickly to act during one by
 hand, so the rules they rest on are pinned by `LibraryModelTests` and

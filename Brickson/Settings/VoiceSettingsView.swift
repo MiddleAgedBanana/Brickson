@@ -86,8 +86,8 @@ private struct VoiceSettingsPlaced: View {
 /// list keeps the places it had when the screen opened, with each voice that
 /// arrives added after them as it first appears (`VoiceList.keepingPlaces`,
 /// `VoiceList.addingArrivals`), and the words above it keep the tallest
-/// height they have had, so no Hear, Use or speed button moves under a
-/// resting pointer.
+/// height they have had at the text size and width they have now, so no
+/// Hear, Use or speed button moves under a resting pointer.
 struct VoiceContent: View {
     @Environment(SpeechService.self) private var speech
     /// The voice list as it was when the screen opened, with the voices

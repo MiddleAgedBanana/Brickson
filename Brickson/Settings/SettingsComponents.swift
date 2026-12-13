@@ -212,24 +212,35 @@ extension View {
         buttonStyle(SettingsRowButtonStyle(fill: fill))
     }
 
-    /// Keeps the view at the tallest it has been since its screen opened,
-    /// so words that get shorter while the screen is open (Personal Voice
+    /// Keeps the view at the tallest it has been since its screen opened
+    /// at the text size and width it has now (`SettingsKeptHeight`), so
+    /// words that get shorter while the screen is open (Personal Voice
     /// turned on in the Settings app, say) pull nothing below them up under
-    /// a resting pointer (AGENTS.md, invariant 10). Words that get longer
+    /// a resting pointer (AGENTS.md, invariant 10), and a text size or
+    /// width that comes back leaves no blank gap. Words that get longer
     /// still push what is below down; where every version is known,
-    /// reserve them all instead (`SettingsReservedParagraph`).
+    /// reserve them all instead (`SettingsReservedParagraph`). The view
+    /// fills its width, so the width measured is the room it is given,
+    /// never its words' own.
     func settingsKeepsItsTallestHeight() -> some View {
         modifier(SettingsTallestHeight())
     }
 }
 
 private struct SettingsTallestHeight: ViewModifier {
-    @State private var tallest: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var kept = SettingsKeptHeight<DynamicTypeSize>()
 
     func body(content: Content) -> some View {
+        let textSize = dynamicTypeSize
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tallest = max(tallest, $0) }
-            .frame(minHeight: tallest, alignment: .top)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: SettingsKeptHeight<DynamicTypeSize>.Reading.self) { proxy in
+                SettingsKeptHeight<DynamicTypeSize>.Reading(size: proxy.size, textSize: textSize)
+            } action: { reading in
+                kept.measured(reading)
+            }
+            .frame(minHeight: kept.height(at: textSize), alignment: .top)
     }
 }
 

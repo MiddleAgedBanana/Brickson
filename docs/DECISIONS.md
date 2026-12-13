@@ -1780,12 +1780,18 @@ Home (invariant 2; "Editing the library").
   stored and written by `LibraryEditor.apply` in one save, or not at all,
   through `LibraryModel`; what it did, or why not, shows as passive words
   in a line kept for it (`LibraryResultLine`), with every version the line
-  can show laid out hidden and its tallest height kept, so nothing moves
-  when words appear. A control that would only be refused is dimmed in
-  place with its reason beside it, never removed. A dimmed row is drawn
-  as Home draws a control that is off, unfilled with primary-ink words
-  and edge (`SettingsRowButtonStyle`): the system's own dimmed look
-  measured under 4.5:1 in Apple's audit on CI (invariant 6).
+  can show laid out hidden and its tallest height kept at the text size
+  and width it has now (`SettingsKeptHeight`), so nothing moves when
+  words appear. *2026-12-13:* kept since the screen opened, the line
+  stayed as tall as it had been at the largest text size once the size
+  came back, and a question's choices stood about twice that gap lower
+  (`LibraryQuestionPlace`); a new text size or width now starts again
+  (docs/log/2026-12-09-backup-resource-budget.md). A control that would
+  only be refused is dimmed in place with its reason beside it, never
+  removed. A dimmed row is drawn as Home draws a control that is off,
+  unfilled with primary-ink words and edge (`SettingsRowButtonStyle`):
+  the system's own dimmed look measured under 4.5:1 in Apple's audit on
+  CI (invariant 6).
 - **A person's words** (phrases, category names, titles) are shown with
   `Text(verbatim:)` and never translated; `SettingsScreen` gained a
   verbatim title for a category's screen.
@@ -5901,9 +5907,10 @@ one visit to the screen:
   row's height. Each row still shows whether it is chosen now. The next
   time the screen opens, the normal order (`VoiceList.rows`) decides
   again.
-- The Personal Voice card keeps its tallest height
-  (`settingsKeepsItsTallestHeight()`), so words that get shorter pull
-  nothing up.
+- The Personal Voice card keeps its tallest height at the text size
+  and width it has now (`settingsKeepsItsTallestHeight()`), so words
+  that get shorter pull nothing up, and a text size or width that comes
+  back leaves no blank gap (2026-12-13, "The Library in Settings").
 - "Speaking with …" keeps room for every voice on the device when the
   screen opened, and names only those. A voice that appears while it is
   open, such as a Personal Voice just allowed (iOS hides its name until

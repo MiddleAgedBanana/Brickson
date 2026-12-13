@@ -29,9 +29,10 @@ enum LibraryMessages {
 /// A line kept for what a change did, or why it could not be made, as
 /// passive words. Every version the line can show while its screen is
 /// open is laid out hidden under it, and the line keeps the tallest height
-/// it has had, so words that come and go never move a control below them
-/// (AGENTS.md, "Controls keep their frames across every state of a
-/// screen"). A person's own words in it are never translated.
+/// it has had at the text size and width it has now, so words that come
+/// and go never move a control below them (AGENTS.md, "Controls keep
+/// their frames across every state of a screen"). A person's own words in
+/// it are never translated.
 struct LibraryResultLine: View {
     let text: String?
     let alternatives: [String]
