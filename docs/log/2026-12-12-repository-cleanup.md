@@ -62,6 +62,10 @@
   under the same twenty-minute cap. The script's introduction had
   the order backward. It restores priority before measuring load.
   See docs/DECISIONS.md, "Tests".
+- Shortened seven decision summaries changed here. Combining this
+  branch with #146 exceeded the 15 KiB index limit. The titles, full
+  decisions and limit stay the same (docs/DECISIONS.md, "When the
+  index reaches its limit").
 
 ## Commits
 
@@ -77,9 +81,10 @@
 - `01738b2` clarifies device builds, the unused-code scan and the
   simulator audio comparison.
 - `0a06308` waits for sustained low load before CI's first UI launch.
+- `033c975` links this record to #147 and adds the measurements.
 
 The [complete commit list for #147](https://github.com/MiddleAgedBanana/Brickson/pull/147/commits)
-includes the review follow-up that links this record to the pull request.
+includes the follow-up that shortens the decision index.
 
 ## Verified
 
@@ -180,6 +185,11 @@ includes the review follow-up that links this record to the pull request.
   description. The original text and both attribution lines stayed
   intact. Testing the files alone cannot establish which settings a
   hosted reviewer used.
+- Checked the decision index with each of #137 and #143–146 separately.
+  With #146 at `7f48997`, the combined index fell from 15,483 to 15,342
+  bytes against a limit of 15,360. All five previews passed the index
+  check. Other files still overlap. The previews left those branches
+  untouched.
 - Xcode's formatter parsed 233 maintained Swift files. A full rewrite
   would touch 168 Swift and 19 Python files, so formatting remains a
   preview. The local Codex reviews of `48abc70` and `2a2f447` found no

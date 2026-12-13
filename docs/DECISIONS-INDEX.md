@@ -71,7 +71,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Why a drag spoke": A Button speaks on lift unless the scroll view takes over the touch.
 - "Sideways slides": Owner's call. A sideways slide speaks its phrase; silencing it swallows presses from weak hands.
 - "Home's slot plan": Every control has a fixed slot framed by space, profile and text size, never by state or use.
-- "The layout engine": HomeLayout uses the available space, profile and text size. Stop clearance requires complete control frames.
+- "The layout engine": HomeLayout uses space, profile and text size. Stop needs all required frames for clearance.
 - "Home on the engine": Home takes every frame from HomeLayout.
 - "Home's scan order and names": Yes, No and Emergency come first for VoiceOver and switches, by fixed region priority.
 - "Settings on Home": Settings is the last cell of the categories region.
@@ -95,7 +95,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Settings' first row, placed from Home's frames": So a held look from Home meets a row that only navigates.
 - "The first step's own rows": Learn About Each Way sits in the frame just activated; answers start below where a look rests.
 - "The later setup steps, reached with a held look": Chose recording three hazards through Next and Done as open, not accepted, over moving controls the new design will place.
-- "Speed is a set of fixed choices": SpeedChoice owns seven fixed speeds and their preview keys. A held look keeps its choice.
+- "Speed is a set of fixed choices": SpeedChoice pairs seven rates with previews so a held look keeps its choice.
 - "Settings resets when idle and never closes": Only after use: it returns to its root once, 90 seconds after its last use, and stays open.
 - "Setup answers are kept as offered, never as completed": Each answer is kept when chosen; an unreadable record is moved aside, not deleted.
 - "Check-ins come every three months": A passive card in Family Setup, never on Home; answered words take its place.
@@ -129,11 +129,11 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 
 ## Tests and checks
-- "Tests": Swift Testing for units and XCTest for UI. Verify normal simulator priority within ten passes. CI waits for low load before the first UI launch. launchedApp turns animations off.
+- "Tests": Swift Testing for units, XCTest for UI. Check priority in up to ten passes. CI waits for low load before UI. launchedApp disables animations.
 - "A check for code the app must never contain": Chose a script for rules a script can decide over reviewers remembering them.
 - "A probe app for the experiments, kept out of Brickson": Chose a separate BricksonProbe target on public API that CI builds.
-- "A design review sheet in debug builds": Render the real Palette on the Mac and check the reporting math in CI.
-- "Source checks for Swift, Python and shell": SwiftLint, Ruff and ShellCheck run in CI. Formatting is optional and stays outside the app.
+- "A design review sheet in debug builds": The Mac renders the real Palette. CI tests the reports.
+- "Source checks for Swift, Python and shell": CI runs SwiftLint, Ruff and ShellCheck. Optional formatting.
 
 ## Privacy and personal details
 - "Personal details stay out of the repository": Chose a local check against an owner-kept list over an outside service; it never prints the words.
@@ -141,8 +141,8 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 
 ## Reviews and GitHub
 - "Reviews, updates and GitHub settings": The settings live on GitHub; this records what they are meant to be.
-- "Code review": Tested settings for Greptile on open, cubic on each push and CodeRabbit on request at most hourly. Copilot once per code PR while credits last.
-- "Dependencies": No app packages. Homebrew supplies build tools. Actions use a lockfile and grouped monthly updates after seven days.
+- "Code review": Greptile on open, cubic on open and each push, CodeRabbit by request at most hourly. Copilot once per code PR while credits last.
+- "Dependencies": No app packages. Homebrew tools. Actions pinned by commit. Monthly Dependabot groups after seven days.
 - "Code scanning": Chose CodeQL default setup for actions and Python over a Swift scan, which needs a Mac runner.
 - "SonarQube Cloud's alerts": Its alerts' verdicts and how a script hands a value to another program; answering them ended on 2026-12-08.
 - "SonarQube Cloud and Graphify removed": Owner's call: both removed, unused; CodeQL, the compiler's strict checks, the tests and the other reviewers cover the ground.
