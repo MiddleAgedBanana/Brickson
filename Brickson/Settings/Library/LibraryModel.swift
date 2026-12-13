@@ -180,13 +180,18 @@ final class LibraryModel {
     /// hand it answers in any order; the app's answers come only from the
     /// queue.
     func finish(_ answer: LibraryStoreQueue.Answer, turn: Turn) -> Outcome {
-        if keep(answer.stored), case .saved = answer.outcome {
-            // A line says what the last change did, so a change must not
-            // leave an older line saying something no longer true. A line
-            // said since the change was asked, such as why a backup chosen
-            // while it saved cannot be opened, is newer and stays. An
-            // answer from an earlier step than the library kept leaves
-            // the lines too: they may already speak of a later change.
+        keep(answer.stored)
+        // A line says what the last change did, so a change that saved
+        // must not leave an older line saying something no longer true,
+        // even where a later step's answer, such as a read asked after
+        // it, was kept first. A line said since the change was asked, such
+        // as why a backup chosen while it saved cannot be opened, or a
+        // later change's, is newer and stays, whichever answered first:
+        // changes take their turns in the order they join the queue. A
+        // change that changed nothing, such as an item left where it is,
+        // made no line untrue, so every line stays, and one still waiting
+        // for its words is said after it.
+        if case .saved(let plan) = answer.outcome, !plan.changes.isEmpty {
             speaking(for: turn) {
                 if lineTurn(at: .backup) < turn {
                     backupResult = nil

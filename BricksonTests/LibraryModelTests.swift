@@ -104,29 +104,32 @@ struct LibraryModelTests {
         #expect(model.backupResult == "A restore's line.")
     }
 
-    /// The queue's answers can only come back in the order its steps ran,
-    /// and the model keeps the latest: an answer from an earlier step
-    /// brings back neither its library nor blank lines over a later
-    /// change's, even handed over in a turn newer than those lines, and
-    /// where the later change's answer comes first, the earlier change's
-    /// line is not said after it. Fails if `LibraryModel` keeps every
-    /// answer as it comes, clears the lines for an answer it does not
-    /// keep, or says an earlier change's line after a later change
-    /// answered.
+    /// A change takes its turn as it joins the queue, so changes' turns
+    /// follow their steps' order; the model keeps the latest library by
+    /// step and the newest lines by turn. An answer from an earlier step,
+    /// handed over after a later one's, brings back neither its library
+    /// nor blank lines over the later change's or over a line said since,
+    /// and the earlier change's line is not said after the later change
+    /// answered. Fails if `LibraryModel` keeps every answer as it comes,
+    /// clears a line newer than the change that answered, or says an
+    /// earlier change's line after a later change answered.
     @Test func anEarlierStepNeverReplacesALaterOne() throws {
         let model = LibraryModel()
         let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
             .plan(in: LibraryFixtures.library)
+        let needs = LibraryModel.LinePlace.category(LibraryFixtures.needsID)
+        let earlierTurn = model.nextTurn()
+        let laterTurn = model.nextTurn()
         let later = LibraryStoreQueue.Answer(stored: .init(plan.after, step: 2), outcome: .saved(plan))
-        #expect(model.finish(later, turn: model.nextTurn()) == .saved(plan))
-        model.categoryResults[LibraryFixtures.needsID] = "The later change's line."
-        model.backupResult = "The later restore's line."
+        #expect(model.finish(later, turn: laterTurn) == .saved(plan))
+        #expect(model.say("The later change's line.", at: needs, in: laterTurn))
+        model.backupResult = "A line said since."
 
         let earlier = LibraryStoreQueue.Answer(stored: .init(LibraryFixtures.library, step: 1), outcome: .saved(plan))
-        #expect(model.finish(earlier, turn: model.nextTurn()) == .saved(plan))
+        #expect(model.finish(earlier, turn: earlierTurn) == .saved(plan))
         #expect(model.snapshot == plan.after)
         #expect(model.categoryResults[LibraryFixtures.needsID] == "The later change's line.")
-        #expect(model.backupResult == "The later restore's line.")
+        #expect(model.backupResult == "A line said since.")
 
         // Answers in the other order than asked: the earlier change's line
         // stays unsaid once the later change has answered.
@@ -139,6 +142,65 @@ struct LibraryModelTests {
         #expect(!model.say("Added “Wants”.", at: .category(LibraryFixtures.needsID), in: asked))
         #expect(model.categoryResults[LibraryFixtures.needsID] == nil)
         #expect(model.snapshot == plan.after)
+    }
+
+    /// A change that saved clears the lines older than it whichever answer
+    /// the model kept first: a read asked after it (as a restore opens) or
+    /// a change refused after it may answer first, and the change still
+    /// clears what its save made untrue, so a new category's line that
+    /// waited for its words is not said under the category's new name.
+    /// Fails if `finish` clears the lines only for an answer whose library
+    /// it keeps.
+    @Test(arguments: [true, false])
+    func aSavedChangeClearsTheOlderLinesWhicheverAnswerCameFirst(laterRead: Bool) async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        let rename = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        // A category was added, and its line waits for its words; a line
+        // is said; then the category is renamed.
+        let added = model.nextTurn()
+        model.backupResult = "A line said before the rename."
+        let renamed = model.nextTurn()
+
+        // A step asked after the rename answers first.
+        if laterRead {
+            await model.refresh(container)
+        } else {
+            let refused = LibraryStoreQueue.Answer(stored: .init(rename.after, step: .max), outcome: .refused("Not saved."))
+            _ = model.finish(refused, turn: model.nextTurn())
+        }
+        let kept = model.snapshot
+        let saved = LibraryStoreQueue.Answer(stored: .init(rename.after, step: 0), outcome: .saved(rename))
+        #expect(model.finish(saved, turn: renamed) == .saved(rename))
+        #expect(model.snapshot == kept)
+        #expect(model.backupResult == nil)
+        #expect(!model.say("Added “Needs”.", at: .category(LibraryFixtures.needsID), in: added))
+        #expect(model.categoryResults[LibraryFixtures.needsID] == nil)
+    }
+
+    /// A change that saved nothing, such as a category left where it is
+    /// (its own Leave Here place), made no line untrue: the lines stay, and
+    /// a line still waiting for its words, such as a new category's, is
+    /// said after it. Fails if `finish` clears the lines, or rules out
+    /// every line older than it, for a plan with no changes.
+    @Test func aChangeThatChangesNothingKeepsTheLines() throws {
+        let model = LibraryModel()
+        let stays = try LibraryEdit.moveCategory(LibraryFixtures.needsID, before: nil)
+            .plan(in: LibraryFixtures.library)
+        #expect(stays.changes.isEmpty)
+        let added = model.nextTurn()
+        model.backupResult = "A restore's line."
+        model.categoryResults[LibraryFixtures.basicsID] = "Added “Tea”."
+        let left = model.nextTurn()
+
+        let answer = LibraryStoreQueue.Answer(stored: .init(stays.after, step: 1), outcome: .saved(stays))
+        #expect(model.finish(answer, turn: left) == .saved(stays))
+        #expect(model.backupResult == "A restore's line.")
+        #expect(model.categoryResults[LibraryFixtures.basicsID] == "Added “Tea”.")
+        #expect(model.say("Added “Needs”.", at: .category(LibraryFixtures.needsID), in: added))
+        #expect(model.categoryResults[LibraryFixtures.needsID] == "Added “Needs”.")
     }
 
     /// A change's line is as new as the change: it is said in the turn the
@@ -171,10 +233,11 @@ struct LibraryModelTests {
 
         // A refused change, an earlier step's answer and lines said in
         // other places leave its place to it.
+        let stale = model.nextTurn()
         let restored = model.nextTurn()
-        _ = model.finish(saved(step: 3), turn: restored)
-        _ = model.finish(.init(stored: .init(plan.after, step: 4), outcome: .refused("Not saved.")), turn: model.nextTurn())
-        _ = model.finish(.init(stored: .init(LibraryFixtures.library, step: 1), outcome: .saved(plan)), turn: model.nextTurn())
+        _ = model.finish(saved(step: 4), turn: restored)
+        _ = model.finish(.init(stored: .init(plan.after, step: 5), outcome: .refused("Not saved.")), turn: model.nextTurn())
+        _ = model.finish(.init(stored: .init(LibraryFixtures.library, step: 3), outcome: .saved(plan)), turn: stale)
         model.libraryResult = "Deleted “Fun”."
         model.categoryResults[LibraryFixtures.basicsID] = "Deleted “Tea”."
         #expect(model.say("Added 3 phrases.", at: .backup, in: restored))
@@ -184,8 +247,8 @@ struct LibraryModelTests {
         // of a change asked before it is said after that, in any place.
         let earlier = model.nextTurn()
         let later = model.nextTurn()
-        _ = model.finish(saved(step: 5), turn: earlier)
-        _ = model.finish(saved(step: 6), turn: later)
+        _ = model.finish(saved(step: 6), turn: earlier)
+        _ = model.finish(saved(step: 7), turn: later)
         #expect(model.categoryResults.isEmpty)
         #expect(model.backupResult == nil)
         #expect(!model.say("Added “Family”.", at: needs, in: earlier))
@@ -199,15 +262,15 @@ struct LibraryModelTests {
         // than the later one, which clears it as it answers.
         let first = model.nextTurn()
         let second = model.nextTurn()
-        _ = model.finish(saved(step: 7), turn: first)
+        _ = model.finish(saved(step: 8), turn: first)
         #expect(model.say("Added 2 phrases.", at: .backup, in: first))
-        _ = model.finish(saved(step: 8), turn: second)
+        _ = model.finish(saved(step: 9), turn: second)
         #expect(model.backupResult == nil)
 
         // Settings' reset clears every line, and no change asked before it
         // says one after it.
         let beforeReset = model.nextTurn()
-        _ = model.finish(saved(step: 9), turn: beforeReset)
+        _ = model.finish(saved(step: 10), turn: beforeReset)
         model.reset()
         #expect(!model.say("Added 3 phrases.", at: .backup, in: beforeReset))
         #expect(!model.say("Added “Family”.", at: needs, in: beforeReset))

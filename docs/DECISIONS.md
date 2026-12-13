@@ -2389,21 +2389,28 @@ now bounded and the library's saves run off the main thread:
   (`LibraryModel.perform`, `apply`), a line a screen says itself takes
   the next turn as it is said, and a change's line, saved or refused,
   is said only where no newer line stands in its place
-  (`LibraryModel.say`). A change that saves clears the older backup and
-  category lines, and no change asked before it, or before Settings'
-  reset, says a line after it. So a backup chosen while a restore saves
-  keeps its own line under Restore, and a line that waited for its
-  words never covers a newer one or brings back one a later change
-  cleared. Chosen *over keeping each refusal in the model until the
+  (`LibraryModel.say`). A change that saves something clears the older
+  backup and category lines, whichever answer the model kept first, and
+  no change asked before it, or before Settings' reset, says a line
+  after it; one that saves nothing, such as an item left where it is,
+  made no line untrue and clears none. So a backup chosen while a
+  restore saves keeps its own line under Restore, and a line that
+  waited for its words never covers a newer one or brings back one a
+  later change cleared. Chosen *over keeping each refusal in the model until the
   library changes*, which would need every change to clear it, for no
   gain once the check is cheap, *over working out the shared names
   inside every plan*, which would slow every save in the queue, *over
   leaving Save on while it saves*, which showed nothing for a repeat
   that did nothing, *over counting the lines said since a save
   answered*, which let a restore clear or cover the line of a backup
-  chosen while it saved (CodeRabbit found it), and *over a count for
+  chosen while it saved (CodeRabbit found it), *over a count for
   each place*, which would keep an earlier change's line said while a
-  later change saved.
+  later change saved, *over clearing the lines only for an answer whose
+  library the model keeps*, which left a line a save had made untrue
+  where a read asked after the save answered first, and *over clearing
+  them for a save that changed nothing*, which took a new category's
+  line away when the family left the category where it was (CodeRabbit
+  found both).
 - **Home reads its phrases once each time it draws, and never for the
   window alone.** Home groups its phrases by category in one pass
   (`CategorySelection.Grouped`): every category's count and the shown

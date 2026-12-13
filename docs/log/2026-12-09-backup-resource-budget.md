@@ -130,8 +130,10 @@ Settings' rows look as they do on `main`.
   `7a88711` fixes the build CI stopped at on `fadcc91` (*CI on
   `fadcc91`*), `9358db6` takes the corner, the room and their checks
   out again, so Settings' rows look as they do on `main` (*Settings'
-  rows as on `main`*), and the commit that adds this line records the
-  Mac's last block on `39e5f37` (*The Mac's timings of `39e5f37`*).
+  rows as on `main`*), `6ed1dc5` records the Mac's last block on
+  `39e5f37` (*The Mac's timings of `39e5f37`*), and the commit that adds
+  this line answers two of CodeRabbit's findings on `fadcc91` (*The
+  review of `fadcc91`*).
 
 ## Verified
 
@@ -379,7 +381,9 @@ What makes each new test fail:
   move chosen just before it would stand) or only the items the list
   shows (a category's would skip Emergency and move past it).
 - `LibraryModelTests`: an earlier step's answer replacing a later one's
-  library or clearing its lines, the queue numbering steps out of the
+  library or clearing lines newer than its change, a save leaving the
+  older lines because a later read or refused change answered first, a
+  save that changed nothing clearing any line, the queue numbering steps out of the
   order they ran, `load` reading again while a read is under way or a
   library is kept, or never trying a failed read again, a save that
   leaves earlier result lines, a refused save showing the planned library
@@ -784,6 +788,42 @@ which draws nothing differently and lets the Move question's stand-in
 measure a place's words through the row's own look. The Move question's
 places go back to the height of their tallest preview in the system's
 look, 138 points at the default size on the Mac's iPad.
+
+### The review of `fadcc91`
+
+Beside the build error (*CI on `fadcc91`*), CodeRabbit found:
+
+- A move that changes nothing, such as a category's own "Leave …
+  Here" chosen with no other move waiting, saved an empty plan, and the
+  model cleared every older line for it, so a new category's "Added"
+  line went away though nothing had changed. On `main` the item's own
+  place answered without saving. It still joins the queue, so it puts
+  the item back where the list showed it when a move chosen just before
+  has not saved (*A responsive large library*), and the model now
+  clears lines only for a save that changed something: an empty plan
+  makes no line untrue, and a line still waiting for its words is said
+  after it.
+- The model cleared the older lines only for an answer whose library it
+  kept. A read asked after a save, such as Settings' read as a restore
+  opens, could be kept first if the answers reached the main actor out
+  of order, and the save would then leave a line it had made untrue: a
+  new category's "Added" line, still waiting for its words, could be
+  said under the category's new name. Lines now follow their turns
+  alone, as the library follows its steps: a save clears every line
+  older than its own turn whichever answer came first, and lines newer
+  than it stay. Two tests had handed an earlier step's answer over in a
+  newer turn than a later change's, which the app cannot do, since a
+  change takes its turn as it joins the queue; they now hand it over in
+  its own, earlier turn, and still check that it clears no line said
+  since.
+
+`aSavedChangeClearsTheOlderLinesWhicheverAnswerCameFirst`, with a later
+read and with a later refused change, and
+`aChangeThatChangesNothingKeepsTheLines` failed before the change and
+pass after it with Swift on Linux; the rest of `LibraryModelTests` pass
+there too, except the main-thread control of
+`stepsRunAwayFromTheMainThread`, which cannot hold on Linux, where the
+main actor is not the main thread.
 
 ### Earlier verification
 
