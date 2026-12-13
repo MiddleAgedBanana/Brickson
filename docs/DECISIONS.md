@@ -2289,34 +2289,49 @@ now bounded and the library's saves run off the main thread:
   [`log/2026-10-21-ui-test-diagnosis.md`](log/2026-10-21-ui-test-diagnosis.md)).
   Every row has the same height, so a lazy row sits exactly where an
   eager one would, which the UI test under *Evidence* checks tile by
-  tile. A tile's label stops setting lines once they cannot
-  fit and draws only the lines that can show, so a 2,000-character
-  phrase costs about what a short one does, and it chooses exactly the
-  size the full measure chose (`FittedLabelBoundTests`). A word longer
-  than 64 characters is measured and drawn as its first 64 and an
-  ellipsis (`WordFit.drawable`): an unbroken run of flags or joined emoji
-  takes time to set that grows faster than its length, and a tile sets
-  each line at every size it tries, so a 2,000-flag word would hold Home
-  for seconds. Such a word is wider than a tile at every size Home
-  allows unless all its letters are among the narrowest, so it was cut
-  with an ellipsis before too. The button still speaks the whole phrase,
-  and its accessibility label keeps every word. Chosen *over 128
-  characters*, which would double what a label sets in the worst case
-  for no word a tile could show whole.
-- **Settings shows a preview of each phrase.** A category's phrase rows
-  and the Move question's rows show at most 120 characters, cut at a
-  word, with an ellipsis; VoiceOver, Voice Control and the UI tests still
-  get the whole phrase, so two phrases that start alike stay two places
-  in the Move question (`LibraryMovePlace`), and a phrase of 120
+  tile. A tile's label stops setting lines once they cannot fit and
+  draws only the lines that can show, so a 2,000-character phrase costs
+  about what a short one does, and it chooses exactly the size the full
+  measure chose (`FittedLabelBoundTests`). A word longer than 64
+  characters is measured and drawn as its first 64 and an ellipsis
+  (`WordFit.drawable`): an unbroken run of flags or joined emoji takes
+  time to set that grows faster than its length, and a tile sets each
+  line at every size it tries, so a 2,000-flag word would hold Home for
+  seconds. Such a word is wider than a tile at every size Home allows
+  unless all its letters are among the narrowest, so it was cut with an
+  ellipsis before too. The button still speaks the whole phrase, and its
+  accessibility label keeps every word. A phrase with more words than a
+  tile holds at the smallest size Home allows ends where the tile's room
+  ends, with an ellipsis, as on `main`, and Home's message area shows it
+  whole once it is spoken. Chosen *over 128 characters*, which would
+  double what a label sets in the worst case for no word a tile could
+  show whole.
+- **Settings shows a preview of each phrase.** A person's phrase longer
+  than 120 characters is shown shortened in Settings: a category's
+  phrase rows, the Move question's places and the Move question's own
+  sentence show its start, ended at the last space in its first 120
+  characters where that space comes after the 60th, otherwise after the
+  120th character, and then an ellipsis (`PhrasePreview`). On `main`
+  they showed every word, and with a 2,000-character phrase each of the
+  Move question's places stood over 16,000 points tall on an iPhone.
+  Only what is drawn is shortened. The stored words never change, Home
+  speaks the whole phrase, and VoiceOver, Voice Control and the UI tests
+  get every word from each row's and place's label
+  (`HomePhraseLabel.accessibleText`), so two phrases that start alike
+  stay two places in the Move question (`LibraryMovePlace`). A person
+  sees the whole phrase in its editor, which its row opens (the Phrase
+  field shows four lines and scrolls for the rest), and on Home, whose
+  message area shows a phrase whole once it is spoken. A phrase of 120
   characters or fewer looks as before. Two phrases whose first 120
   characters match show the same preview in both lists, and a sighted
   reader tells them apart by their place, which the Move question keeps
-  in Home's order. Chosen *over showing a phrase's end, or a number,
-  in the Move question's rows only* (a review asked for a visible
+  in Home's order. Chosen *over showing a phrase's end, or a number, in
+  the Move question's rows only* (a review asked for a visible
   difference), which would make those rows read differently from the
-  category's own list. A category's rows are lazy above 64 phrases. After a delete the
-  screen says "Deleted the phrase." rather than repeating its words, so
-  the result line no longer reserves one hidden sentence for each phrase.
+  category's own list. A category's rows are lazy above 64 phrases.
+  After a delete the screen says "Deleted the phrase." rather than
+  repeating its words, so the result line no longer reserves one hidden
+  sentence for each phrase.
 - **The library's store work runs off the main thread, in the order
   asked.** One queue (`LibraryStoreQueue.shared`, the same for every
   visit to Settings) reads, plans and saves one step at a time, in the

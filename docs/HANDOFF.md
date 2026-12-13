@@ -161,15 +161,17 @@ up to 8 MiB opens in one step, including Replace on an untouched starter
 library. Only files outside the writer's limits need part-by-part recovery.
 A category holds at most 500 phrases (one saved with more by an earlier
 build keeps every phrase and may only shrink), and a character at most
-32 Unicode scalars. Past 64 rows, Home, a category's screen and the
-Move question lay out only the rows they show (not yet crossed with
+32 Unicode scalars. Past 64 rows, Home, a category's screen and the Move
+question lay out only the rows they show (not yet crossed with
 VoiceOver, Switch Control or Full Keyboard Access on a device: *Known
-gaps*), and a label draws at most 64 characters of
-one word, with an ellipsis; Settings shows a 120-character preview of
-each phrase; the Library's reads and saves run on one queue away from
-the main thread, and the Library opens once its read has answered. Home
-still fetches every phrase on the main thread after a save
-(docs/DECISIONS.md, "Large libraries stay responsive").
+gaps*), and a label draws at most 64 characters of one word, with an
+ellipsis; Settings shows a phrase over 120 characters by its start and
+an ellipsis, while speech, VoiceOver and Voice Control keep every word
+and the phrase's editor and Home's message area show it whole; the
+Library's reads and saves run on one queue away from the main thread,
+and the Library opens once its read has answered. Home still fetches
+every phrase on the main thread after a save (docs/DECISIONS.md, "Large
+libraries stay responsive").
 Category names and picture names have a shared 256-scalar limit, which
 Export and restore both keep. An overlong phrase stays
 in the original file in its own refused part. A move keeps the words of

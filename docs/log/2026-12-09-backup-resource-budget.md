@@ -152,9 +152,11 @@ fall off its fill.
   a tap*), `fc32b98` records what made `35bebea`'s list jump (*Lists
   that move only with the finger*), `53ae5e0` makes every held drag at
   least 100 points long and starts it in the middle of the list,
-  `243c0c4` crosses a category at four times XCUITest's fast swipe, and
-  the commit that adds this line records the rest of CI's run on
-  `275f067` (*CI on `275f067`*).
+  `243c0c4` crosses a category at four times XCUITest's fast swipe,
+  `295f82a` records the rest of CI's run on `275f067` (*CI on
+  `275f067`*), and the commit that adds this line says plainly where a
+  person's words are shown shortened (*Where a person's words are shown
+  shortened*).
 
 ## Verified
 
@@ -1261,6 +1263,27 @@ out of time with no test failed (*CI on `eb83f74`*). The time goes to
 steps this pull request does not change, so the job is not run again: a
 change for `main` moves the Python checks into a job of their own, and
 this pull request brings in `main` once it merges.
+
+### Where a person's words are shown shortened
+
+The Mac measured `main` with the Move question test's longest phrase on
+an iPhone 17e simulator: each of the Move question's places, showing
+every word, stood 16,663 points tall, place 8 about 134,000 points down
+the list, and Basics' screen in Settings opened blank at its top. On
+`eb83f74` each place is 271 points tall and Basics' rows 146 and 296.
+The difference is that Settings now shows a phrase longer than 120
+characters by its start and an ellipsis (docs/DECISIONS.md, "Large
+libraries stay responsive"). Those are a person's own words shown
+shortened, so the decision now says plainly where it happens (a
+category's phrase rows, the Move question's places and its own
+sentence), where the cut falls (at the last space in the first 120
+characters, if that space comes after the 60th), that the stored words,
+speech, VoiceOver and Voice Control keep every word, and where the whole
+phrase shows: in the phrase's editor, which its row opens, and in Home's
+message area once it is spoken. On Home a tile draws a word over 64
+characters as its first 64 and an ellipsis, and a phrase with more words
+than the tile holds ends with an ellipsis where the tile's room ends, as
+on `main`.
 
 ### Earlier verification
 
