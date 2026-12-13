@@ -6413,17 +6413,24 @@ takes is that look's to decide, the owner's.
   shape rounds a taller row by half its height, which on the Move
   question's tallest places, about 288 points tall on CI's iPhone and
   113 on its iPad, left the start of the first and last lines and the
-  icon off the fill, white on the screen: Apple's contrast audit failed
-  it on both (AGENTS.md, invariant 6), and docs/HANDOFF.md had recorded
-  the cut icon on rows several lines tall. The corner alone is not
+  icon off the fill, white on the screen, which is 1:1 (AGENTS.md,
+  invariant 6), and docs/HANDOFF.md had recorded the cut icon on rows
+  several lines tall. Apple's contrast audit failed those screens too;
+  with this corner it still failed them, and a run on the Mac traced
+  that to the flag emoji in the same list. The corner alone is not
   enough: in CI's trees the icon of a row whose words fill it sits
   beside the first line, 14 points in and 9 down, and its top corner
   lay on the 39-point curve, a tenth of a point past it. So at the
-  standard text sizes a row's words keep 6 more points above and below
+  standard text sizes a row's words keep 4 more points above and below
   them inside the label's least height (`SettingsMetrics.wordsRoom(at:)`):
   a row of one line, or of two at the default size, is centred in that
-  height and does not change; a row whose words fill it is 12 points
-  taller, its icon 15 down and about 4 points inside the curve. At the
+  height and does not change; a row whose words fill it is 8 points
+  taller, its icon 13 down and about 3 points inside the curve. Four is
+  the least step of the spacing scale that keeps the icon 2 points
+  inside (2 leaves it 1.4 inside); the same room below keeps the
+  words centred and the last line's end off the bottom corner. The
+  first version kept 6 points, more than the corner needs, so fewer
+  places of the Move question fitted on a screen. At the
   accessibility sizes the system leaves more room by itself (17 points
   down and 27 in at the largest, on CI's iPad), and the room would make
   every row of one line taller there, so none is added. `LibraryTests`
@@ -6435,9 +6442,10 @@ takes is that look's to decide, the owner's.
   must read unreadable, *over the corner alone*, which leaves an icon on
   its curve, *over a smaller corner on every row* (about 31 points
   clears that icon, as would the system's `.roundedRectangle`), which
-  changes every row of one line, the look's to choose, and *over the
-  room at every size*, which makes every row taller at the largest
-  text sizes.
+  changes every row of one line, the look's to choose, *over room
+  above the words only*, which puts them off the row's centre, and
+  *over the room at every size*, which makes every row taller at the
+  largest text sizes.
 
 Before: one fixed 12-point radius written into Home's button style and
 reused by its message field, the same number written again in Settings'

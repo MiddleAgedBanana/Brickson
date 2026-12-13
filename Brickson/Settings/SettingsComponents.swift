@@ -24,13 +24,16 @@ enum SettingsMetrics {
     /// from the rows' corner. Without it, at the default size, that icon's
     /// top corner sat 9 points down and 14 in, on the curve of the rows' one
     /// corner (`SettingsRowButtonStyle.shape`), where the system's capsule
-    /// had cut it. At the accessibility sizes the system leaves more room by
-    /// itself (17 points down and 27 in at the largest, on CI's iPad), and a
-    /// row of one line already fills its least height, so none is added
-    /// there and no row grows (AGENTS.md, invariant 6; docs/DECISIONS.md,
-    /// "Concentric corners").
+    /// had cut it. Four points is the least step of `Spacing` that keeps it
+    /// 2 points inside the curve (2 points leave it 1.4 inside), and the
+    /// same below keeps the words centred and the last line's end off the
+    /// bottom corner. At the accessibility sizes the system leaves more room
+    /// by itself (17 points down and 27 in at the largest, on CI's iPad),
+    /// and a row of one line already fills its least height, so none is
+    /// added there and no row grows (AGENTS.md, invariant 6;
+    /// docs/DECISIONS.md, "Concentric corners").
     static func wordsRoom(at size: DynamicTypeSize) -> CGFloat {
-        size.isAccessibilitySize ? 0 : Spacing.xSmall
+        size.isAccessibilitySize ? 0 : Spacing.xxSmall
     }
     /// The name of each screen's content as a coordinate space, from the
     /// top leading corner of its first view (`SettingsScreen`). Every
@@ -129,8 +132,8 @@ struct SettingsRowButtonStyle: PrimitiveButtonStyle {
     /// before, and a row whose words wrap keeps that corner. The system
     /// rounds a taller row by half its own height, which left the start of
     /// its first and last lines, and its icon, off the fill, white on the
-    /// screen: Apple's contrast audit failed the Move question's tallest
-    /// places on CI. A row's words keep room from this corner's curve
+    /// screen, on the Move question's tallest places on CI. A row's words
+    /// keep room from this corner's curve
     /// (`SettingsMetrics.wordsRoom(at:)`; AGENTS.md, invariant 6;
     /// docs/DECISIONS.md, "Concentric corners").
     static let shape = ButtonBorderShape.roundedRectangle(radius: SettingsMetrics.rowHeight / 2 + systemVerticalInset)

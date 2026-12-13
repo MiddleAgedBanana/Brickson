@@ -110,7 +110,7 @@ stay on their fill (docs/DECISIONS.md, "Concentric corners").
   so a later New Category screen keeps its words. The test of two
   callers waiting for one read now holds the read until both are inside
   `load`.
-- The commit that adds this line answers CodeRabbit's follow-up on
+- `d06b324` answers CodeRabbit's follow-up on
   `c36a994`. The Move question's own place ("Leave … Here") answered at
   once without asking the queue, so choosing it while a move chosen just
   before it waited to save let that move stand. It now names the item
@@ -124,8 +124,12 @@ stay on their fill (docs/DECISIONS.md, "Concentric corners").
   review of `32c88d8`*). `39e5f37` answers CI's iPad audit, which the
   corner alone did not, with the words' room, and moves the device-only
   items of the Mac's third block to the device checks (*The Mac's third
-  block on `32c88d8`*). The commit that adds this line answers
-  CodeRabbit's review of `39e5f37` (*The review of `39e5f37`*).
+  block on `32c88d8`*). `b3b130f` answers CodeRabbit's review of
+  `39e5f37` (*The review of `39e5f37`*), and `6ba04a6` records the
+  Mac's timings of it. `abc5448` stops the Move question's test
+  outlasting Settings' idle reset on CI's iPad, and the commit that adds
+  this line takes the words' room down to what the corner needs (*CI on
+  `39e5f37`*).
 
 ## Verified
 
@@ -689,6 +693,20 @@ queries for each place's icon took 86 seconds, past Settings'
 middle of the audit, so the next scroll found no question. The icon
 check now reads every place and its icon from one snapshot.
 
+So the words' room of `39e5f37` was not what the audit needed: the
+audit's failure came from the flags, not the rows. The room stays for
+its own reason, at the least that reason needs. With the corner alone,
+a row whose words fill it puts its icon on the corner's curve, and,
+worked out from the same geometry, a full last line can end past the
+bottom corner. Four points above and
+below, the least step of the spacing scale that keeps the icon 2 points
+inside the curve, replace the 6 points: such a row is 8 points taller
+than before this pull request, not 12. The Mac measured the Move
+question's places at 150 points at the default size on its iPad, up
+from 138; they should now measure 146. Rows of one line, and every row
+at the accessibility sizes, do not change (docs/DECISIONS.md,
+"Concentric corners").
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -714,7 +732,7 @@ real voice. What the commit that adds *The Mac's timings of `32c88d8`*
 does for the Save tap was not run on a Mac before the push; the Mac
 times that hang again, with typing and opening the editor and Home.
 The rows' one corner and their words' room are checked only by CI's
-audit, captures and icon frames, at the default text size; at the
+captures and icon frames, at the default text size; at the
 smaller standard sizes the room was worked out from the default's
 geometry, not measured. The Mac's screenshots look at them too.
 The long Move question's rows are built as they show: how

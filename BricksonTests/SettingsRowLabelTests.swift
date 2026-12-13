@@ -15,12 +15,12 @@ struct SettingsRowLabelTests {
         .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5,
     ]
 
-    /// Fails if a standard size loses the room or an accessibility size
-    /// gains it.
+    /// Fails if a standard size loses the room or takes more than the
+    /// corner needs, or an accessibility size gains it.
     @Test func wordsKeepRoomOnlyAtTheStandardSizes() {
         #expect(Set(Self.standardSizes + Self.accessibilitySizes) == Set(DynamicTypeSize.allCases))
         for size in Self.standardSizes {
-            #expect(SettingsMetrics.wordsRoom(at: size) == Spacing.xSmall, "\(size)")
+            #expect(SettingsMetrics.wordsRoom(at: size) == Spacing.xxSmall, "\(size)")
         }
         for size in Self.accessibilitySizes {
             #expect(SettingsMetrics.wordsRoom(at: size) == 0, "\(size)")
