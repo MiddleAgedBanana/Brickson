@@ -318,7 +318,9 @@ once.
   missing or fails: on agy 1.5.29 a hook that exits with an error,
   cannot be found, runs past its timeout or answers with something that
   is not JSON lets the command run, and only an answer that refuses
-  stops it (agy 1.5.3 refused in each of those cases on 2026-11-08).
+  stops it (agy 1.5.3 refused in each of those cases on 2026-11-08, as
+  [that day's record](2026-11-08-codex-antigravity-setup.md) says; the
+  later measurement is recorded here, not there).
   Through the installed adapter, a guard that exits with an error,
   answers with something unreadable, answers "ask" or hangs is still
   refused, each with the adapter's reason. But a write job's sandbox
@@ -446,6 +448,104 @@ once.
   own session was refused on one more command, which `main`'s guard
   refuses too (*Verified*).
 
+### The second review round
+
+- **The guard reads a sed script as GNU sed does.** Greptile, then
+  CodeRabbit and cubic, found that the first round's check for a sed
+  script that runs a shell command (GNU sed's `e` command, or the `s`
+  command's `e` flag) took about four times as long for each two more
+  escaped characters in an address: half a second at 22 and, at that
+  rate, past the adapter's 20 seconds near 28, in a command that also
+  holds the glob alone. Reading GNU sed's own parser (`sed/compile.c`) for the fix
+  showed the pattern also missed scripts GNU sed runs: a bracket
+  expression holding the delimiter, a backslash as the delimiter,
+  blanks between an `s` command's flags, and a command after a label
+  with only a blank before it. The pattern is replaced by a reader that
+  follows that parser one character at a time (`sed_runs_shell`):
+  regular expressions, bracket expressions and escapes as
+  `match_slash` and `snarf_char_class` read them, an `s` command's
+  flags as `mark_subst_opts` does, and a label's end as `read_label`
+  does, at every place a command may begin. Compared release by
+  release, every release the GNU sed repository tags from 4.1 to its
+  current source reads a script of tabs, new lines and printable ASCII
+  characters the same way but in three places, each confined to a range
+  of releases: the current source since its last tagged release (4.9),
+  releases before 4.2.1, and releases before 4.6 built with Perl's
+  regular expressions, which take more flags. The reader takes those
+  flags as flags; a script where either of the other two differences
+  shows counts as running a command, and so do one it
+  cannot read within its allowance (100,000 characters, and ten more
+  for each of the script's) and one holding a character whose meaning
+  the locale decides (one outside ASCII, or a control character other
+  than a tab or a new line, which a locale may count as a blank).
+  Checked against a separate reading of the whole parser written for
+  this round, in the current source's reading and those older
+  releases', over 2,939,815 scripts (every script of up to five
+  characters from four alphabets of 13 or 14, 400,000 longer random
+  ones, and 400,000 `s` commands heavy with brackets): the reader
+  missed none that any of those readings runs (as first committed, it
+  missed 71 that a release built with Perl's regular expressions runs,
+  and 811 that such a release before 4.2.1 runs); the 75,774 the
+  pushed pattern refused and the reader allows are all ones none of
+  them runs; and the pushed pattern missed 18,843 that the current
+  source runs. A script of a million characters is read in under a
+  fifth of a second.
+- **The background job's folder** was taken from its log before the
+  line was whole: since the first round the job writes a long line in
+  parts (write_line), so a folder over about 116 characters could come
+  back cut (CodeRabbit). It is now taken only from a whole line
+  (`announced_folder`).
+- **A group left with only ended processes.** `end_group` waits, with
+  no time limit, until a stopped check's process group is gone. A group
+  whose members have all ended, but whose parent, still running, never
+  reaps them, answers as present for as long as that parent runs, on
+  macOS too (measured: `killpg` answers EPERM, and `ps` lists the member
+  as `Z`), so the wait could last for ever (CodeRabbit). Such a group
+  now counts as gone once `ps` shows nothing of it still running; a
+  process list that cannot be read, or a member in any other state, is
+  still waited for.
+- **Fetching `main`.** `status` fetched `main` and then read
+  `origin/main`, which a clone whose own fetch settings leave `main` out
+  does not move, and still said "fetched just now" (CodeRabbit). Every
+  fetch of `main` the bridge makes now names `origin/main` in full
+  (`FETCH_MAIN`); three of the four were there before this pull
+  request.
+- **A kept registration whose copy went.** `status` said an earlier
+  job's registration left Codex running its clean copy without looking
+  for the copy; where it is not all there, the adapter refuses every
+  Codex call in that checkout (CodeRabbit). `status` now makes the copy
+  again from the commit the registration names, in the owner's clone,
+  keeping the registration, or says the hook is not ready until the
+  next Codex job there makes and registers its own, which the test
+  checks a job does.
+- **Three tests that could not fail.** They checked that no branch
+  reached the remote with a `git ls-remote` that left out the fixture's
+  settings; once this pull request pointed the owner's clone at the
+  public repository's address, they asked the public repository, and a
+  query that failed passed them (CodeRabbit). They now ask through the
+  fixture's git, which reaches the made-up remote and fails when it
+  cannot, and check that `main` is there.
+- **Records.** The note on agy 1.5.29 that this pull request added to
+  [the 2026-11-08 record](2026-11-08-codex-antigravity-setup.md) is
+  taken back out, since a merged record keeps what it said and later
+  changes go in a new one (cubic and CodeRabbit); this record holds the
+  measurement. The index line for "What the job-giver may grant without
+  asking" now says it covers switching a tool on, not what a tool does
+  off the Mac (CodeRabbit). `docs/HANDOFF.md`'s line on
+  `CornerShapesTests` failing on this pull request rests on the "Unit
+  tests" job of
+  [the run on 6d4852f](https://github.com/MiddleAgedBanana/Brickson/actions/runs/48777363643),
+  which measured 26 points where the rule gives 30, after the
+  renderer's "image provider ... timed out", and was not run again
+  (cubic).
+- **CI on 67a187c.** Every job passed, "Unit tests" and
+  `CornerShapesTests` with it, but "UI tests on iPhone, part 2 of 3",
+  which stopped at the simulator's start check before any test ran
+  ("after 5 passes new processes were still appearing"), as a unit job
+  did once before
+  ([the 2026-12-07 record](2026-12-07-bridge-every-time.md)); this pull
+  request changes no app code, and the round's push runs it again.
+
 ### The plan, and a decision for later
 
 [`work/agent-bridge-next.md`](../work/agent-bridge-next.md) holds the
@@ -500,7 +600,13 @@ Nothing of either is built here.
   cannot read, whatever its name.
 - 4dcc09c: a test case for an option right after php's inline-code
   option, which no case held once deno's word counted as a script; then
-  this record's results for the round.
+  this record's results for the round (4e03606), and the round's
+  declined and deferred findings in docs/DECISIONS.md (67a187c).
+- 7720e74: the second review round's reader of sed scripts.
+- d2b9281: the second review round's findings on the bridge.
+- 4585e5f: the reader, for what GNU sed's releases read differently;
+  then this record's results for the round, in the pull request's last
+  commit.
 
 ## Verified
 
@@ -720,6 +826,32 @@ and 0.177.1 for the real jobs after the first review round:
   `status` there said agy write jobs are paused. Each write job's
   worktree and branch were removed; the worktree the proofs ran from,
   with their job records, is kept until this pull request merges.
+- **The second review round.** Each new test of a change to the
+  bridge failed on the code as the round began (67a187c), in a copy:
+  five failures and one error: the background job's folder, the group
+  left with ended processes, the kept registration, and three on the
+  fetch of `main`; the three tests that asked the remote the wrong way
+  pass on both, as that fix is to the tests. The guard's tests
+  gain 40 sed commands, 29 refused and 11 allowed: the guard as the
+  round began judges 28 of them wrongly, 4 of those by giving no answer
+  within 30 seconds, and the reader as first committed (7720e74) lets
+  through 5 of the 6 refused ones added after it. Each part of the
+  reader and of the bridge's changes was then broken on purpose, one at
+  a time, in a copy of the final code: 19 breakages of the reader and 6
+  of the bridge, and each made a test fail, one of the bridge's (a
+  group counted as ended whatever its members do) only once its test
+  also checked a group with a member still running and a process list
+  that cannot be read. On 209 distinct real commands
+  from this Mac's Claude Code and Codex sessions that hold a glob alone,
+  `main` refuses all 209, and the guard as the round began and the final
+  guard each allow the same 147. At the round's last code (4585e5f),
+  `scripts/test-agent-bridge.py` whole: 247 tests pass on
+  `/usr/bin/python3` (3.9) with a temporary folder outside every
+  checkout and with `TMPDIR=/tmp`, and on Homebrew's Python (3.15);
+  `test-hooks.py` (236), `test-privacy.py` (153),
+  `test-forbidden-code.py` (114), `test-runner.py` (152),
+  `test-site.py` (7), `test-select-xcode.py` (23) and `test-docs.py`
+  (81) pass on both.
 
 ## Not verified
 
@@ -785,6 +917,11 @@ and 0.177.1 for the real jobs after the first review round:
   from the account's record.
 - A glob alone in code is not always seen as one, on `main` too; the
   bridge's next pull request takes it up.
+- The guard's reading of a sed script rests on the parser of every
+  release the GNU sed repository tags from 4.1 to its current source,
+  read for this round, and on a second reading of it written for the
+  round, not on runs of GNU sed, which is not installed on the Mac.
+  Releases before 4.1, and builds others have changed, were not read.
 
 ## Follow-ups
 
@@ -798,10 +935,12 @@ and 0.177.1 for the real jobs after the first review round:
   as running code and the folders it counts as installed programs'
   that an agent can write (*Not verified*), the guard's other checks
   knowing a program by its name with a version on it, as the checks on
-  a glob alone now do, and a refusal this branch's guard makes, as
-  `main`'s does, that was not needed (a short Python program reading a
+  a glob alone now do, and refusals this branch's guard makes, as
+  `main`'s does, that were not needed (a short Python program reading a
   file of test commands, taken for a push the guard could not
-  inspect). Owner:
+  inspect; and a command or a here-document whose text only quotes the
+  glob, which kept the agent answering this pull request's reviews from
+  posting four of its replies the plain way). Owner:
   a thread on the Mac, once the owner says to start it.
 - Then the stages in
   [`work/agent-bridge-next.md`](../work/agent-bridge-next.md), in order.

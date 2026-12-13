@@ -151,13 +151,6 @@ the end of this record.
 
 ### What each tool does when its hook fails
 
-*No longer true for Antigravity (2026-12-11):* on agy 1.5.29 a hook
-that exits with an error, cannot be found, runs past its timeout or
-answers with something that is not JSON lets the command run; only an
-answer that refuses stops it. The bridge pauses agy write jobs until
-agy's hook sits where no job can write it (docs/AGENT-BRIDGE.md, "agy
-write jobs are paused"). The measurement below is kept as it was made.
-
 Measured for Antigravity (`agy 1.5.3`, `agy -p` in an empty scratch
 folder, Gemini 3.8 Flash), by a hook that failed in a different way for
 each of eight `touch` commands, then looking for the files: the tool

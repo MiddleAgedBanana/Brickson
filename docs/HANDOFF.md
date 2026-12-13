@@ -1007,13 +1007,16 @@ release in docs/ROADMAP.md when no thread has it yet.
 - `CornerShapesTests.aConcentricShapeTakesItsContainersCurveLessTheRoom()`
   failed twice in a row on 2026-11-19, on pull request #127, which
   changes documents only, and again on 2026-12-11 on #146, which
-  changes no app or test code: each time it measured a 26-point corner
+  changes no app or test code
+  ([record](log/2026-12-11-guard-clean-copy.md), *The second review
+  round*): each time it measured a 26-point corner
   where the rule gives 30, after the renderer timed out ("image
   provider ... timed out"). The same app and test code passed it on
-  #127's previous push and on #130's run the same evening. 26 is
+  #127's previous push, on #130's run the same evening and on #146's
+  next push. 26 is
   what the test's own note says measuring along the diagonal would give.
-  Cause unknown; a second try did not clear it. *(the next thread on
-  corners or CI)*
+  Cause unknown; on #127 a second try did not clear it. *(the next
+  thread on corners or CI)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound

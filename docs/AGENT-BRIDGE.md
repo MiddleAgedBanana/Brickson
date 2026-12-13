@@ -112,7 +112,11 @@ The checks before every job:
   something running keeps its registration too, and says so, with the
   command, on its error output. `status` registers a copy for the moment
   it asks and removes it after; when one is left, `status` names it and
-  leaves it.
+  leaves it, and where the copy it names is no longer all there (so
+  Codex's hook would refuse every call there), makes that copy again
+  from the commit it names, in your clone, or, where it cannot, says the
+  hook is not ready until the next Codex job there makes and registers
+  its own.
 - **Codex runs the hook.** Codex runs a hook only once the owner has
   trusted it, and stops trusting it when `hooks.json` changes; `codex
   exec` then runs without the guard and says nothing. So whenever the
