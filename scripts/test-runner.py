@@ -2791,6 +2791,52 @@ def step_keeps_no_token(step):
     return False
 
 
+def unconditional(condition):
+    """Whether a job's or step's `if:` lets it run on every pull request:
+    none, `always()` or `!cancelled()`, with or without `${{ }}`."""
+    if condition is None:
+        return True
+    bare = re.sub(r"^\$\{\{\s*(.*?)\s*\}\}$", r"\1", condition.strip())
+    return bare in ("always()", "!cancelled()")
+
+
+def suites_no_required_job_runs(workflow, script, suites):
+    """The suites (file names in scripts/) that no required job runs on
+    every pull request. A job is required when the `main` ruleset names
+    it ("Unit tests", "UI tests") or one of those waits for it; a step
+    counts only when neither it nor its job has a condition that could
+    skip it (`unconditional`), and only when the workflow runs on pull
+    requests. `scripts/test.sh checks` counts for each suite its checks
+    mode runs with the failure recorded for that file (docs/DECISIONS.md,
+    "Tests", 2026-12-13)."""
+    if not re.search(r"(?m)^  pull_request:", workflow):
+        return sorted(suites)
+    jobs = workflow_jobs(workflow)
+
+    def field(lines, key):
+        return next((line.split(":", 1)[1].strip() for line in lines
+                     if re.match(rf"    {key}:", line)), None)
+
+    required = {job for job, lines in jobs.items()
+                if field(lines, "name") in ("Unit tests", "UI tests")}
+    for job in list(required):
+        needs = field(jobs[job], "needs")
+        if needs:
+            required |= {name.strip() for name in needs.strip("[]").split(",") if name.strip()}
+    commands = [step["run"] for job in sorted(required & set(jobs))
+                if unconditional(field(jobs[job], "if"))
+                for step in job_steps(jobs[job]) if unconditional(step["if"])]
+    block = re.search(r'(?ms)^if \[ "\$mode" = checks \]; then\n(.*?)^fi$', script)
+    in_checks = set(re.findall(
+        r"(?m)^    /usr/bin/python3 scripts/(test-[\w-]+\.py) \|\| failed\+=\(scripts/\1\)$",
+        block.group(1))) if block else set()
+    checks_run = any(command.strip() == "scripts/test.sh checks" for command in commands)
+    return sorted(suite for suite in suites
+                  if not (suite in in_checks and checks_run)
+                  and not any(re.fullmatch(r"(/usr/bin/)?python3 scripts/" + re.escape(suite),
+                                           command.strip()) for command in commands))
+
+
 def checkout_steps(text):
     return [step for step in workflow_steps(text) if CHECKOUT.search(step_uses(step))]
 
@@ -3084,26 +3130,87 @@ class WorkflowTests(unittest.TestCase):
         self.assertIsNone(runs[0]["if"])
         self.assertNotIn("scripts/test.sh checks", unit)
 
-    # Every Python suite in scripts/ runs on every pull request: in the
-    # workflow itself or in `scripts/test.sh checks`, which records each
-    # failure for its own file. A suite no job runs, or a checks line that
-    # swallows its failure or blames another file, fails this test.
+    # Every Python suite in scripts/ runs on every pull request, in a job
+    # the ruleset requires: in the workflow itself or in
+    # `scripts/test.sh checks`, which records each failure for its own
+    # file. A suite no such job runs, one run only by a step or job that a
+    # condition can skip, or a checks line that swallows its failure or
+    # blames another file, fails this test.
     def test_every_python_suite_runs_on_every_pull_request(self):
-        workflow = WORKFLOW.read_text()
-        block = re.search(r'(?ms)^if \[ "\$mode" = checks \]; then\n(.*?)^fi$',
-                          SCRIPT.read_text())
-        self.assertIsNotNone(block, "scripts/test.sh has no checks mode.")
-        in_checks = set(re.findall(
-            r"(?m)^    /usr/bin/python3 scripts/(test-[\w-]+\.py) \|\| failed\+=\(scripts/\1\)$",
-            block.group(1)))
-        self.assertTrue(in_checks)
         suites = sorted(path.name for path in SCRIPT.parent.glob("test-*.py"))
-        for suite in suites:
-            with self.subTest(suite=suite):
-                in_workflow = re.search(r"(?m)^ +run: *(/usr/bin/)?python3 scripts/"
-                                        + re.escape(suite) + r" *$", workflow)
-                self.assertTrue(suite in in_checks or in_workflow,
-                                f"No job runs scripts/{suite}.")
+        self.assertGreaterEqual(len(suites), 8, suites)
+        self.assertEqual(suites_no_required_job_runs(WORKFLOW.read_text(), SCRIPT.read_text(),
+                                                     suites), [],
+                         "No required job runs these on every pull request.")
+
+    # Counting a step a condition skips, a job with such a condition, a
+    # job nothing requires, the checks mode in a job nothing requires, a
+    # checks line that does not record its own failure, or a workflow
+    # that does not run on pull requests fails this test.
+    def test_a_suite_run_only_where_a_pull_request_may_skip_it_counts_as_not_run(self):
+        workflow = textwrap.dedent("""\
+            on:
+              pull_request:
+              push:
+                branches: [main]
+
+            jobs:
+              unit:
+                name: Unit tests
+                needs: privacy
+                if: ${{ !cancelled() }}
+                runs-on: xcode-27
+                steps:
+                  - name: Check website contrast and links
+                    run: python3 scripts/test-site.py
+              checks:
+                name: Script checks
+                runs-on: xcode-27
+                steps:
+                  - name: Run the script checks
+                    run: scripts/test.sh checks
+              ui-result:
+                name: UI tests
+                needs: [checks]
+                if: always()
+                runs-on: ubuntu-latest
+                steps:
+                  - name: Check
+                    run: |
+                      true
+            """)
+        script = ('if [ "$mode" = checks ]; then\n'
+                  '    /usr/bin/python3 scripts/test-docs.py || failed+=(scripts/test-docs.py)\n'
+                  'fi\n')
+        suites = ["test-docs.py", "test-site.py"]
+        self.assertEqual(suites_no_required_job_runs(workflow, script, suites), [])
+        site = "        run: python3 scripts/test-site.py\n"
+        checks = "        run: scripts/test.sh checks\n"
+        cases = {
+            "a step skipped on pull requests": (workflow.replace(
+                site, "        if: github.event_name == 'workflow_dispatch'\n" + site),
+                script, ["test-site.py"]),
+            "a job skipped on pull requests": (workflow.replace(
+                "    name: Script checks\n",
+                "    name: Script checks\n    if: github.event_name == 'push'\n"),
+                script, ["test-docs.py"]),
+            "a job nothing requires": (workflow.replace("    name: Unit tests\n",
+                                                        "    name: Website\n"),
+                                       script, ["test-site.py"]),
+            "the checks mode in a job nothing requires": (workflow.replace(
+                "needs: [checks]", "needs: [unit]"), script, ["test-docs.py"]),
+            "a checks step skipped on pull requests": (workflow.replace(
+                checks, "        if: ${{ github.event_name != 'pull_request' }}\n" + checks),
+                script, ["test-docs.py"]),
+            "a checks line that swallows its failure": (workflow, script.replace(
+                "|| failed+=(scripts/test-docs.py)", "|| true"), ["test-docs.py"]),
+            "no pull request trigger": (workflow.replace("  pull_request:\n", ""), script,
+                                        suites),
+        }
+        for case, (text, mode, expected) in cases.items():
+            with self.subTest(case):
+                self.assertNotEqual(text + mode, workflow + script)
+                self.assertEqual(suites_no_required_job_runs(text, mode, suites), expected)
 
     # The privacy check (docs/DECISIONS.md, "Personal details stay out of
     # the repository"). A value a job is given stays in its machine's memory

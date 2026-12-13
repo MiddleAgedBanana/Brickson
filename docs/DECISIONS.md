@@ -6573,7 +6573,7 @@ request merges only when they pass.
   slowest machine seen ran the hooks' tests 1.45 times and the bridge's
   1.62 times as long as main's last run; #143's larger bridge suite on
   such a machine comes to about 44 minutes with the checkout and the
-  Xcode choice, so 60 leaves a sixth of the job spare and still stops a
+  Xcode choice, so 60 leaves a quarter of the job spare and still stops a
   hung run within the hour. **Every check runs even after one fails,**
   and the run then names each that failed, so one push shows every
   failure; before, the first failure stopped the rest. Pull request
