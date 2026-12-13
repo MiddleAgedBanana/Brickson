@@ -170,11 +170,12 @@ words, and nowhere else, because no fill gives every emoji 3:1
   under the bar (*The owner's decision on words under the bar*), each
   for the owner to decide. `590d501` lets both audits pass whether
   Apple's check reports their findings or not (*Exceptions that do not
-  wait for a finding*). The commit that adds this sentence keeps the
-  result line's tallest height only at the text size and width it has
-  now, takes back `14be0eb`'s change to the Move question's audit and
-  checks every kind of it strictly (*A text size that comes back leaves
-  no gap*).
+  wait for a finding*). `dbacd00` keeps the result line's tallest
+  height only at the text size and width it has now, takes back
+  `14be0eb`'s change to the Move question's audit and checks every kind
+  of it strictly (*A text size that comes back leaves no gap*). The
+  commit that adds this sentence audits the places of family emoji
+  again, on every device (*Exceptions that do not wait for a finding*).
 
 ## Verified
 
@@ -1488,6 +1489,16 @@ names the iOS it was seen on, and with each new major iOS the move to
 its Xcode runs the Move question's test without them
 (docs/ACCESSIBILITY.md, "Keeping this list current").
 
+With that check went the only audit of the place of family emoji in
+lines of their own (place 10) on an iPhone: on the Mac's iPhone 17 the
+audit's screen showed the place of flags whole and not place 10, where
+its iPad Pro 13-inch showed places 5 to 11. So the test brings the
+place of family emoji whole and runs every kind of Apple's audit again,
+the same exceptions allowed (`auditWhereItStands`). Words of family
+emoji are audited on both devices, every kind of check with no
+exception but the contrast check, where a finding on them passes as one
+on flags does.
+
 ### A text size that comes back leaves no gap
 
 On the Mac's first run of `590d501` on an iPhone simulator, the Move
@@ -1597,7 +1608,8 @@ longer drags first ran in the app on the Mac after their push, and
 speed*). The colour-emoji exception, the bar's exception and the
 Move question's full audit are checked only by CI; the rule under them
 ran on Linux, not on a Mac. `SettingsKeptHeight` ran on Linux only
-until the Mac's run (*A text size that comes back leaves no gap*). Two
+until the Mac's run (*A text size that comes back leaves no gap*), and
+the audit of the places of family emoji had not run in the app. Two
 quick-choice flows were not run in the app: a New Category screen opened again while
 the first one's save is under way, and "Leave … Here" chosen while a
 move waits to save. A save answers too quickly to act during one by

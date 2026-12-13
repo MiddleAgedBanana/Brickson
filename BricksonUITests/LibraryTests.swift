@@ -420,10 +420,11 @@ final class LibraryTests: XCTestCase {
     /// near the screen; every place, its own words short or as long as a
     /// phrase can be, must be one height; places far down must be reached
     /// by scrolling, every held drag moving the places only with the
-    /// finger, at that height and passing Apple's audit, whose contrast
-    /// check excuses only a place whose words hold colour emoji or start
-    /// under the navigation bar (docs/DECISIONS.md, "Colour emoji in a
-    /// person's words" and "Words under the navigation bar"); and a move
+    /// finger, at that height and passing Apple's audit with the place of
+    /// flags showing and again with the places of family emoji, whose
+    /// contrast check excuses only a place whose words hold colour emoji
+    /// or start under the navigation bar (docs/DECISIONS.md, "Colour emoji
+    /// in a person's words" and "Words under the navigation bar"); and a move
     /// must leave every row where it was (docs/DECISIONS.md, "Large
     /// libraries stay responsive"). Before that decision the question built all 500
     /// of its places at once and held the screen for most of a second in
@@ -465,6 +466,21 @@ final class LibraryTests: XCTestCase {
         // `auditTheScreens`, where its places are plain words.
         try auditWhereItStands(
             app, window: window, height: height, "the Move question of a full category", colourEmojiShowing: true,
+            listUnderTheBar: true
+        )
+
+        // Then the places of family emoji, which the screen with the
+        // flags left out on the Mac's iPhone: every kind again, with the
+        // same narrow exception, so a person's words of colour emoji are
+        // audited on every device.
+        let family = "\(LibraryChains.movePlacePrefix)10"
+        try showWhole(family, in: app, window: window)
+        XCTAssertTrue(
+            app.buttons[family].label.contains(where: ColourEmojiContrast.drawsInColour),
+            "\(family) shows no colour emoji to audit"
+        )
+        try auditWhereItStands(
+            app, window: window, height: height, "the Move question's places of family emoji", colourEmojiShowing: true,
             listUnderTheBar: true
         )
 

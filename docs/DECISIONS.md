@@ -6755,10 +6755,13 @@ other kind of check then runs on the same screen with no exception.
   random gets retried or switched off. So the audit passes whether
   Apple reports the finding or not, and the exception is narrow only in
   what it may excuse.
-- **Where it applies.** Only the Move question test with the flags
-  place declares it. The Move question's own colours are audited in
-  full, with no exception, on the starter library, whose places are
-  plain words, in light and dark (`auditTheScreens`).
+- **Where it applies.** Only the Move question test declares it, where
+  Apple's audit runs with the flags place showing and again with the
+  places of family emoji, so words of colour emoji are audited by every
+  kind of check on an iPhone and an iPad. The Move question's own
+  colours are audited in full, with no exception, on the starter
+  library, whose places are plain words, in light and dark
+  (`auditTheScreens`).
 - **Revisit.** Seen on 2026-12-13 on CI's iOS 27.2 simulators and on
   the owner's Mac's (iOS 27.2, build 24B8117), both with Xcode 27.2
   (27B52). The exception does not end itself, so with each new major
