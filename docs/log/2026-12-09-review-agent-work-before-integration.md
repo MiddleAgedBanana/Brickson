@@ -49,6 +49,20 @@ it as dropped instead of applying it again.
   result before advancing and restores the stop decision.
 - With the owner's go-ahead, one more push after the final follow-up
   closes the four findings left open on `35f8642`.
+- A merge commit brings in `main` at `1998fa4` (#146). #146 added the
+  guard's adapter source, `scripts/agent-hooks/brickson_guard_adapter.py`,
+  which the owner copies from the checkout into Codex's and agy's hook
+  folders, so integration now protects `scripts/agent-hooks/` too. #146
+  also ends a job `guard-changed` when its commits change a file that
+  runs outside any sandbox or decides what does, before review can see
+  it; `test_protected_paths` now checks that stop for those paths and
+  review's own refusal for the rest. The integration tests that show
+  review refusing a hook file (a merge-only change, the newer-main and
+  thread-change histories, and the content, mode, link and reverted
+  attacks) run their job in a copy of the bridge whose hook-change stop
+  finds nothing, the one line changed, since the bridge itself no longer
+  lets such a job reach review. The other conflicts were both sides'
+  tests and records, kept whole.
 
 ## Verified
 
