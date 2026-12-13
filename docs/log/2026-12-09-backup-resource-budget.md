@@ -157,12 +157,13 @@ fall off its fill.
   `275f067` (*CI on `275f067`*), `b135a64` says plainly where a
   person's words are shown shortened (*Where a person's words are shown
   shortened*), `b43c45d` puts the crossing back at XCUITest's fast
-  swipe (*The crossing's speed*), and the commit that adds this line
-  records the Mac's round trip at the largest text size (*Lists that
-  move only with the finger*), its pictures against `main` (*Settings'
-  rows: one corner again*), its walk through Home's long grid (*Home's
-  long categories in place*) and its run of the crossing at that speed
-  (*The crossing's speed*).
+  swipe (*The crossing's speed*), `888697b` records the Mac's round
+  trip at the largest text size (*Lists that move only with the
+  finger*), its pictures against `main` (*Settings' rows: one corner
+  again*), its walk through Home's long grid (*Home's long categories
+  in place*) and its run of the crossing at that speed (*The crossing's
+  speed*), and the commit that adds this line records CI's run of
+  `295f82a` (*CI on `295f82a`*).
 
 ## Verified
 
@@ -1393,6 +1394,36 @@ on CI's iPhone, and the check did not name it there. Apple does not
 say how its contrast check picks the colours it compares, so why the
 same place at the same size fails on one machine and passes on another
 is not known.
+
+### CI on `295f82a`
+
+Both second parts failed in the Move question's test at the crossing's
+first swipe, on the speed XCTest refuses, before any check of the test
+ran (*The crossing's speed*); `b43c45d` puts the crossing back at
+`.fast`. Every other test in those two parts passed.
+
+On the iPad, part 1 failed its first test,
+`testQuickControlsComeFirstInEveryStateAtDefaultText`, at "Basics was
+not selected (default text, portrait, iPad)", a 10-second wait that ran
+out though Basics was already the category showing. The simulator had
+just started, and the machine's load rose from 116 to 179 while the app
+opened (`simulator-load-ipad-part1.txt`). XCUITest's first steps took
+11 to 18 seconds each and its first two taps 13.6 and 14.8, so the wait
+ran out in the middle of a read. From about 105 seconds into the test
+every tap took under half a second; the test's later steps and the
+part's other 24 tests passed. No app code has changed since `eb83f74`,
+on which the same test passed. The iPhone's parts 1 and 3 and the
+iPad's part 3 passed.
+
+The unit job ran out of its 60 minutes again with no test failed: 471
+tests had passed, and none had failed, when it stopped. The Python
+checks took 27.5 minutes, the simulator 9 to start (its data migration
+ended in a failure after almost 9 minutes, and the run went on), the
+build 3 and waiting for the machine to settle almost 4, which left
+under 14 minutes for tests that took 18 on `275f067`'s run. That is the
+fifth such run (*CI on `275f067`*), and, as there, the job is not run
+again: this pull request brings in `main` once the change that moves
+the Python checks into a job of their own merges.
 
 ### Earlier verification
 
