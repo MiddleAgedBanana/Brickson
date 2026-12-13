@@ -128,9 +128,10 @@ Settings' rows look as they do on `main`.
   words' room down to what the corner needs, and `fadcc91` records the
   Mac's timings of the rest of `39e5f37`'s flows (*CI on `39e5f37`*).
   `7a88711` fixes the build CI stopped at on `fadcc91` (*CI on
-  `fadcc91`*), and the commit that adds this line takes the corner, the
-  room and their checks out again, so Settings' rows look as they do on
-  `main` (*Settings' rows as on `main`*).
+  `fadcc91`*), `9358db6` takes the corner, the room and their checks
+  out again, so Settings' rows look as they do on `main` (*Settings'
+  rows as on `main`*), and the commit that adds this line records the
+  Mac's last block on `39e5f37` (*The Mac's timings of `39e5f37`*).
 
 ## Verified
 
@@ -668,7 +669,7 @@ size, against 191, 85 and 83 on `32c88d8`, and 173 (354), 47 and 45 at
 the largest. Every median passes. The one 354 ms open used as much of
 the main thread as the others, about 145 ms, but from 250 ms on the
 simulator gave the app only 1 to 18 ms of every 25, with no lock or
-wait in the app, so that set is being run again. Home's part of a
+wait in the app, so that set was run again (below). Home's part of a
 later open fell from 49 of 85 samples to about 10 of 44: one pass over
 every phrase's category each time Settings opens
 (`CategorySelection.Grouped`), about 10 ms with 2,500 phrases. A first
@@ -685,10 +686,30 @@ is UIKit's, a device check as before (docs/DEVICE-CHECKS.md, A3). The
 hang Save's tap lands in when XCTest's hardware keyboard detaches had a
 median of 259 and 249, at the line; with hardware keys, attaching and
 detaching took 261 and 256 and Save's own stall 9 and 9. How much of
-that detach is Brickson's is being measured: on `32c88d8` it was 131 of
-353 samples, mostly Home's sort, which `b3c82a1` took out. The Move
+that detach is Brickson's was measured next (below): on `32c88d8` it was
+131 of 353 samples, mostly Home's sort, which `b3c82a1` took out. The Move
 question's places measured 150 points at the default size, up from 138
 without the words' room, and 730 at the largest.
+
+The Mac's last block on `39e5f37`, on the same simulator, median (worst)
+of five at the default and the largest text size, in ms, all under 250.
+Replace with the largest backup stalled 74 (80) and 131 (132), against
+105 and 160 on `32c88d8`, and Basics showed on Home after 93 (103) and
+134 (135); in all twelve runs a phrase spoke on its first tap and the
+line read "Replaced. Your phrases now match this backup." Save's tap
+held the main thread 35 (39) and 10 (17); Save was on before every tap
+and dimmed after "Saved." in all twelve runs. From a tap to its result
+line, which counts XCTest's own round trip and polling, Add took 2.01 s
+and 1.56 s with stalls of 78 and 139, and Replace 1.57 s and 1.55 s with
+78 and 138. Opening Settings at the largest text size again took
+147 (148), 46 and 44: the 354 ms open did not come back. Of the detach,
+Brickson's code was 22 of 245 profile samples at the default size and
+19 of 240 at the largest, 8 of them through Home each time, small and
+spread across the editor, Home and Settings; on `32c88d8` it was 131 of
+353. So both holds over 250 ms on the iPad are the system's: the
+software keyboard's first appearance, 311 to 344, and the detach, 249 to
+261, which a person meets only when a real keyboard disconnects. Both
+are device checks (docs/DEVICE-CHECKS.md, A3), not passes.
 
 ### CI on `39e5f37`
 

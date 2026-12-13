@@ -702,9 +702,11 @@ release in docs/ROADMAP.md when no thread has it yet.
   at the default and the largest text size (2026-12-13). Brickson's own
   code was 4 of about 180 profile samples, and 7 of 198 when the typing
   that followed used the keyboard's own keys; the rest was UIKit setting
-  up the simulator's keyboard. Whether a device's first keyboard takes as
-  long is the Hangs check in *Checks that need a real device*. *(the
-  device check)*
+  up the simulator's keyboard. A hardware keyboard's disconnect holds it
+  249 to 261 ms there, where XCTest fakes the keyboard; 22 of 245 samples
+  were Brickson's. Whether a device's first keyboard, or a real
+  keyboard's disconnect, takes as long is the Hangs check in *Checks
+  that need a real device*. *(the device check)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
