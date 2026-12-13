@@ -150,9 +150,10 @@ fall off its fill.
   the largest text size (*Lists that move only with the finger*),
   `7a086bb` records where a place answers a tap (*Where a place answers
   a tap*), `fc32b98` records what made `35bebea`'s list jump (*Lists
-  that move only with the finger*), and the commit that adds this line
-  makes every held drag at least 100 points long and starts it in the
-  middle of the list (*CI on `275f067`*).
+  that move only with the finger*), `53ae5e0` makes every held drag at
+  least 100 points long and starts it in the middle of the list, and the
+  commit that adds this line crosses a category at four times
+  XCUITest's fast swipe (*CI on `275f067`*).
 
 ## Verified
 
@@ -1154,8 +1155,8 @@ only with the finger, and comes back to its top with the rows that
 showed whole there in the same frames. Add a Phrase is left out of the
 drags, since it sits above the lazy rows and moves by whatever the
 stack corrects. The swipes each crossing took go to the test's log as
-`CATEGORY-CROSSING`, and CI's run of this head says what both checks
-add to the UI tests' time. Neither had run in the app before the push.
+`CATEGORY-CROSSING`; what both checks cost on CI is under *CI on
+`275f067`*. Neither had run in the app before `275f067`'s push.
 
 The Mac walked the same screen on `eb83f74`, with the largest library
 on an iPhone 17e simulator at the default text size in light
@@ -1224,6 +1225,21 @@ moved the list no further than the finger. So every held drag is now at
 least 100 points long, `showWhole` aims each at the middle of the band,
 and each starts in the middle of the list's width (*Lists that move
 only with the finger*).
+
+On the iPhone, part 2 passed everything up to the Move question's
+audit, `showWhole`'s drags included, and failed there on Apple's
+contrast check of the flags place, as on `eb83f74` (*CI on
+`eb83f74`*): the owner's decision. Its crossing took 87 fast swipes to
+Basics' foot and 87 back (`CATEGORY-CROSSING`); the iPad's took 58 and
+57. That is what the crossing costs: the Move question's test took 837
+seconds on the iPhone against 104 on `eb83f74`, and the part 60 minutes
+of its 90 against 35, of which about 5 more minutes went to other tests
+and 6 to the build on a busier machine. Each fast swipe took about 3.3
+seconds on the iPad, two thirds of it waiting for the list's coast to
+end. The swipes only carry the screen to the places the crossing
+checks, so the crossing now swipes at four times XCUITest's fast speed,
+which coasts further for little more time; the checks are unchanged,
+and `CATEGORY-CROSSING` says how many swipes the next run takes.
 
 On the iPad, part 1 failed one test,
 `testQuickControlsComeFirstInEveryStateAtDefaultText`: "Timed out while

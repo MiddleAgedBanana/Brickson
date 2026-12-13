@@ -1080,7 +1080,7 @@ final class LibraryTests: XCTestCase {
                 XCTFail("\(swipes) swipes did not bring Rename into view at Basics' foot: \(rename.frame) in \(showing)", file: file, line: line)
                 return
             }
-            list.swipeUp(velocity: .fast)
+            list.swipeUp(velocity: Self.crossingSwipe)
             swipes += 1
         }
         _ = try settledCategoryRows(in: app, window: window, "at Basics' foot", file: file, line: line)
@@ -1106,7 +1106,7 @@ final class LibraryTests: XCTestCase {
                 XCTFail("\(swipes) swipes did not bring Basics back to its top: Add a Phrase at \(addPhrase.frame), first at \(addPhraseTop)", file: file, line: line)
                 return
             }
-            list.swipeDown(velocity: .fast)
+            list.swipeDown(velocity: Self.crossingSwipe)
             swipes += 1
         }
         let back = try settledCategoryRows(in: app, window: window, "back at Basics' top", file: file, line: line)
@@ -1121,11 +1121,20 @@ final class LibraryTests: XCTestCase {
         }
     }
 
-    /// The most fast swipes `crossTheFullCategory` takes each way before it
-    /// fails. A phone's 500 rows run to about 50,000 points, a few dozen
-    /// swipes; the limit only ends a list that never gets there, and the
+    /// The most swipes `crossTheFullCategory` takes each way before it
+    /// fails. A phone's 500 rows run to about 80,000 points at the default
+    /// text size; the limit only ends a list that never gets there, and the
     /// log says how many each crossing took (`CATEGORY-CROSSING`).
     private static let mostSwipesAcrossACategory = 150
+
+    /// How fast `crossTheFullCategory` swipes: four times XCUITest's fast
+    /// swipe. At `.fast` a crossing took 87 swipes each way on CI's iPhone
+    /// and 58 on its iPad, about twelve minutes on the iPhone, most of it
+    /// waiting for each swipe's coast to end
+    /// (docs/log/2026-12-09-backup-resource-budget.md). A faster swipe
+    /// coasts further for little more time, and the swipes only carry the
+    /// screen between the places the crossing checks.
+    private static let crossingSwipe = XCUIGestureVelocity(rawValue: XCUIGestureVelocity.fast.rawValue * 4)
 
     /// The controls of a category's screen that scroll with it, from one
     /// snapshot: its phrase rows built so far and the rows above and below
