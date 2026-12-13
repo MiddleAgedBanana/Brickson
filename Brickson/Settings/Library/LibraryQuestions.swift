@@ -285,10 +285,6 @@ private struct LibraryMoveContent: View {
 
     private func move(to place: LibraryMovePlace) {
         activity?.recordActivity()
-        guard !place.isItself else {
-            result = String(localized: "It's already there.")
-            return
-        }
         let change: LibraryEdit
         switch item {
         case .phrase(let id):
@@ -297,10 +293,13 @@ private struct LibraryMoveContent: View {
         case .category(let id):
             change = .moveCategory(id, before: place.before)
         }
-        // Each move joins the queue inside its activation and is planned
+        // Each choice joins the queue inside its activation and is planned
         // against the library as stored when its turn comes, so two in
         // quick succession run in the order chosen and both land where
-        // chosen (`LibraryStoreQueue`).
+        // chosen (`LibraryStoreQueue`). The item's own place joins too: it
+        // names the item after it, so it puts the item back where the list
+        // shows it even when a move chosen just before has not saved yet,
+        // and the last choice stands.
         saving += 1
         Task.immediate {
             let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)

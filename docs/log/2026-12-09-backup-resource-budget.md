@@ -93,7 +93,7 @@ longer name words from the file, so their reserved space is a fixed list.
   file is opened again, and adding a part again after an edit brings its
   words back once rather than once for every Add. A restore test also
   now refuses a character only the per-character scalar limit catches.
-- The commit that adds this line answers CodeRabbit's review of
+- `c36a994` answers CodeRabbit's review of
   `f478398`. The store queue was an actor, which promises no order: a
   later request from a task of higher priority ran first, so of two
   quick picture or move choices the earlier could be the one stored. It
@@ -106,6 +106,12 @@ longer name words from the file, so their reserved space is a fixed list.
   so a later New Category screen keeps its words. The test of two
   callers waiting for one read now holds the read until both are inside
   `load`.
+- The commit that adds this line answers CodeRabbit's follow-up on
+  `c36a994`. The Move question's own place ("Leave … Here") answered at
+  once without asking the queue, so choosing it while a move chosen just
+  before it waited to save let that move stand. It now names the item
+  stored after it and joins the queue like every other place, so the
+  last choice stands.
 
 ## Verified
 
@@ -327,8 +333,10 @@ What makes each new test fail:
   the file's mark, or two files one byte apart sharing it.
 - `LibraryMovePlaceTests`: two phrases that start alike giving the Move
   question two places VoiceOver and Voice Control cannot tell apart,
-  short words read differently from how they show, or places that leave
-  Home's order.
+  short words read differently from how they show, places that leave
+  Home's order, or the item's own place naming nothing to go before (a
+  move chosen just before it would stand) or only the items the list
+  shows (a category's would skip Emergency and move past it).
 - `LibraryModelTests`: an earlier step's answer replacing a later one's
   library or clearing its lines, the queue numbering steps out of the
   order they ran, `load` reading again while a read is under way or a
@@ -340,7 +348,9 @@ What makes each new test fail:
   main thread; a caller of `load` returning before the read under way
   answers; each visit to Settings keeping its own record of the
   library, or a visit opening on the record without reading it; and a
-  New Category screen opening a category another screen added.
+  New Category screen opening a category another screen added; and
+  "Leave … Here" chosen while an earlier move waits to save leaving that
+  move standing.
 - `LaunchOptionsTests.theLargestSampleFillsEveryCategoryInOneStep`: the
   largest sample no longer filling every category to 500 with phrases
   of 2,000 characters in one step, or not starting each category's added
@@ -382,7 +392,12 @@ outstanding. See PR #144 for results on the final commit. The tables under
 before the responsive large library; that change was not run on a Mac or
 a device before the push. The timings listed at the end of *A responsive
 large library* are still to take, and nothing in it was heard with a real
-voice.
+voice. Two quick-choice flows were not run in the app: a New Category
+screen opened again while the first one's save is under way, and
+"Leave … Here" chosen while a move waits to save. A save answers too
+quickly to act during one by hand, so the rules they rest on are pinned
+by `LibraryModelTests` and `LibraryMovePlaceTests`, and the screens only
+call them.
 
 ## Follow-ups
 

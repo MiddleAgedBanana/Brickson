@@ -2326,7 +2326,15 @@ now bounded and the library's saves run off the main thread:
   that is dropped on a failure (docs/LESSONS.md, "Never roll back a
   cascade delete"). Every control that saves starts its request inside
   its own activation (`Task.immediate`), so of two quick choices (two
-  pictures, two moves) the last is the one stored and shown. Screens
+  pictures, two moves) the last is the one stored and shown. The item's
+  own place in the Move question ("Leave … Here") is such a choice: it
+  names the item stored after it (for a category that can be Emergency,
+  which the list leaves out) and joins the queue like the others, so
+  choosing it while an earlier move waits to save puts the item back
+  where the list showed it (`LibraryMovePlace`). Chosen *over answering
+  "It's already there." at once without asking the queue*, which a
+  review showed lets the earlier move stand after the later choice.
+  Screens
   wait for its answer without holding the main thread: a Delete or Save
   cannot run twice while it saves, words typed in an editor during its
   save stay in the field (a new category's name field takes no words

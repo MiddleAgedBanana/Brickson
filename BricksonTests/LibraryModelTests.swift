@@ -313,6 +313,45 @@ struct LibraryModelTests {
         #expect(closed.snapshot == plan.after)
     }
 
+    /// Choosing "Leave … Here" while a move chosen just before it is still
+    /// waiting to save puts the phrase back where the list showed it, so
+    /// the last choice stands (docs/DECISIONS.md, "Large libraries stay
+    /// responsive"). The earlier move is held inside its read, so it has
+    /// not saved when the later choice is asked. Fails if the item's own
+    /// place names nothing to go before: the earlier move would stand.
+    @Test func leavingAPhraseHereAfterAMoveKeepsItWhereItWasShown() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        await model.load(container)
+        let shown = try #require(model.snapshot)
+        let moving = LibraryFixtures.id(102)
+        let places = LibraryMovePlace.places(movingPhrase: moving, in: shown)
+        let end = try #require(places.last)
+        let own = try #require(places.first { $0.isItself })
+
+        let held = HeldRead()
+        let toTheEnd = Task.immediate {
+            await model.perform(
+                .movePhrase(moving, category: LibraryFixtures.basicsID, before: end.before), in: container, restBoard: nil,
+                read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in try held.read(container) }
+            )
+        }
+        try await held.waitUntilHolding()
+        let leaveHere = Task.immediate {
+            await model.perform(.movePhrase(moving, category: LibraryFixtures.basicsID, before: own.before), in: container, restBoard: nil)
+        }
+        held.release()
+        _ = await toTheEnd.value
+        let outcome = await leaveHere.value
+        guard case .saved = outcome else {
+            Issue.record("Leave Here was refused: \(outcome)")
+            return
+        }
+        #expect(try LibraryEditor.read(container) == shown)
+        #expect(model.snapshot == shown)
+    }
+
     /// A new category's save can answer after the family went Back and
     /// opened Add a Category again; only the screen that asked opens the
     /// category it added, so the later screen keeps its own words. Fails

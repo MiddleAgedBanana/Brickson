@@ -48,13 +48,44 @@ struct LibraryMovePlaceTests {
     /// own place, or leave out the end.
     @Test func placesFollowHomesOrder() {
         let phrases = LibraryMovePlace.places(movingPhrase: F.id(102), in: F.library)
-        #expect(phrases.map(\.before) == [F.id(101), nil, F.id(103), nil])
+        #expect(phrases.map(\.before) == [F.id(101), F.id(103), F.id(103), nil])
         #expect(phrases.map(\.isItself) == [false, true, false, false])
 
         // Emergency is never a place for an everyday category.
         let categories = LibraryMovePlace.places(movingCategory: F.needsID, in: F.library)
         #expect(categories.map(\.before) == [F.basicsID, nil, nil])
         #expect(categories.map(\.isItself) == [false, true, false])
+    }
+
+    /// The item's own place names the item stored after it, so choosing
+    /// it keeps the item where the list showed it: it changes nothing on
+    /// its own, and puts the item back after a move chosen just before it
+    /// that has not saved yet, so the last choice stands (docs/DECISIONS.md,
+    /// "Large libraries stay responsive"). Fails if it names nothing (the
+    /// earlier move would stand) or the next item in the list, which for a
+    /// category skips Emergency and so would move the category past it.
+    @Test func theItemsOwnPlaceKeepsItWhereTheListShowedIt() throws {
+        for category in F.library.categories {
+            for phrase in category.phrases {
+                let own = try #require(LibraryMovePlace.places(movingPhrase: phrase.id, in: F.library).first { $0.isItself })
+                let stay = LibraryEdit.movePhrase(phrase.id, category: category.id, before: own.before)
+                #expect(try stay.plan(in: F.library).after == F.library)
+            }
+            guard !category.isEmergency else { continue }
+            let own = try #require(LibraryMovePlace.places(movingCategory: category.id, in: F.library).first { $0.isItself })
+            #expect(try LibraryEdit.moveCategory(category.id, before: own.before).plan(in: F.library).after == F.library)
+        }
+
+        let phrase = try #require(LibraryMovePlace.places(movingPhrase: F.id(102), in: F.library).first { $0.isItself })
+        let phraseAtTheEnd = try LibraryEdit.movePhrase(F.id(102), category: F.basicsID, before: nil).plan(in: F.library).after
+        let phraseBack = LibraryEdit.movePhrase(F.id(102), category: F.basicsID, before: phrase.before)
+        #expect(try phraseBack.plan(in: phraseAtTheEnd).after == F.library)
+
+        // Basics is stored before Emergency, which the list leaves out.
+        let basics = try #require(LibraryMovePlace.places(movingCategory: F.basicsID, in: F.library).first { $0.isItself })
+        #expect(basics.before == F.emergencyID)
+        let basicsAtTheEnd = try LibraryEdit.moveCategory(F.basicsID, before: nil).plan(in: F.library).after
+        #expect(try LibraryEdit.moveCategory(F.basicsID, before: basics.before).plan(in: basicsAtTheEnd).after == F.library)
     }
 
     /// Fails if an item that is no longer in the library is offered
