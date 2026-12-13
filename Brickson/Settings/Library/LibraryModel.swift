@@ -207,16 +207,12 @@ final class LibraryModel {
 
     /// Why `edit` would be refused on the library as last read, or nil
     /// where it would not: a control that would only be refused is dimmed
-    /// in place, with this reason beside it. `restBoard` is as for
-    /// `perform`.
+    /// in place, with this reason beside it. Screens ask as they draw, so
+    /// this applies the plan's rules without counting what the edit changes
+    /// (`LibraryEdit.rejection`). `restBoard` is as for `perform`.
     func refusal(of edit: LibraryEdit, restBoard: UUID?) -> String? {
         guard let snapshot else { return readFailure }
-        do {
-            _ = try edit.plan(in: snapshot, starter: starter, restBoard: restBoard)
-            return nil
-        } catch {
-            return error.message
-        }
+        return edit.rejection(in: snapshot, starter: starter, restBoard: restBoard)?.message
     }
 }
 

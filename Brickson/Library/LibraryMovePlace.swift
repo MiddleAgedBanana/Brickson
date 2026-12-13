@@ -10,10 +10,12 @@ import Foundation
 nonisolated struct LibraryMovePlace: Equatable, Sendable {
     /// The words the row shows.
     let label: String
-    /// The words VoiceOver and Voice Control use: the same, with each
-    /// phrase whole (`HomePhraseLabel.accessibleText`).
-    let accessibilityLabel: String
     let systemImage: String
+    /// The item the row names, the same in every order: the item it goes
+    /// before, or for the item's own place the item itself; nil at the
+    /// end. A long list measures its rows by this, so a move only
+    /// reorders what was measured (`LibraryTallestPlaceRow`).
+    let item: UUID?
     /// The item it goes before; nil goes to the end. The item's own place
     /// names the item stored after it (for a category that can be
     /// Emergency, which this list leaves out), so choosing it keeps the
@@ -24,6 +26,25 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
     /// before it has not saved yet, which it then undoes, so the last
     /// choice stands (docs/DECISIONS.md, "Large libraries stay responsive").
     let isItself: Bool
+    /// The phrase whose whole words the row answers to, beside the
+    /// preview it shows; nil for a category or the end.
+    private let phrase: Phrase?
+
+    private struct Phrase: Equatable, Sendable {
+        let text: String
+        let preview: String
+    }
+
+    /// The words VoiceOver and Voice Control use: the label, with a phrase
+    /// whole (`HomePhraseLabel.accessibleText`). Worked out when a row
+    /// asks, since it reads the whole phrase: a long category's Move
+    /// question builds only the rows that show (docs/DECISIONS.md, "Large
+    /// libraries stay responsive").
+    var accessibilityLabel: String {
+        guard let phrase else { return label }
+        let whole = HomePhraseLabel.accessibleText(phrase.text, visible: phrase.preview)
+        return isItself ? String(localized: "Leave “\(whole)” Here") : String(localized: "Before “\(whole)”")
+    }
 
     /// The places a phrase can go in its own category, or none if it is
     /// no longer in the library.
@@ -31,8 +52,7 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
         guard let location = library.location(ofPhrase: id) else { return [] }
         let phrases = library.categories[location.category].phrases
         return places(moving: id, among: phrases.map { phrase in
-            let preview = PhrasePreview.text(phrase.text)
-            return Sibling(id: phrase.id, shown: preview, spoken: HomePhraseLabel.accessibleText(phrase.text, visible: preview))
+            Sibling(id: phrase.id, shown: PhrasePreview.text(phrase.text), text: phrase.text, isPhrase: true)
         }, storedAfter: follower(of: id, in: phrases.map(\.id)))
     }
 
@@ -41,7 +61,7 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
     static func places(movingCategory id: UUID, in library: LibrarySnapshot) -> [LibraryMovePlace] {
         let everyday = library.categories.filter { !$0.isEmergency }
         return places(
-            moving: id, among: everyday.map { Sibling(id: $0.id, shown: $0.name, spoken: $0.name) },
+            moving: id, among: everyday.map { Sibling(id: $0.id, shown: $0.name, text: $0.name, isPhrase: false) },
             storedAfter: follower(of: id, in: library.categories.map(\.id))
         )
     }
@@ -55,26 +75,28 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
     private struct Sibling {
         let id: UUID
         let shown: String
-        let spoken: String
+        let text: String
+        let isPhrase: Bool
     }
 
     private static func places(moving id: UUID, among siblings: [Sibling], storedAfter follower: UUID?) -> [LibraryMovePlace] {
         guard siblings.contains(where: { $0.id == id }) else { return [] }
         var places = siblings.map { sibling in
-            sibling.id == id
+            let phrase = sibling.isPhrase ? Phrase(text: sibling.text, preview: sibling.shown) : nil
+            return sibling.id == id
                 ? LibraryMovePlace(
                     label: String(localized: "Leave “\(sibling.shown)” Here"),
-                    accessibilityLabel: String(localized: "Leave “\(sibling.spoken)” Here"),
-                    systemImage: "pin.fill", before: follower, isItself: true
+                    systemImage: "pin.fill", item: sibling.id, before: follower, isItself: true, phrase: phrase
                 )
                 : LibraryMovePlace(
                     label: String(localized: "Before “\(sibling.shown)”"),
-                    accessibilityLabel: String(localized: "Before “\(sibling.spoken)”"),
-                    systemImage: "arrow.up.to.line", before: sibling.id, isItself: false
+                    systemImage: "arrow.up.to.line", item: sibling.id, before: sibling.id, isItself: false, phrase: phrase
                 )
         }
-        let end = String(localized: "At the End")
-        places.append(LibraryMovePlace(label: end, accessibilityLabel: end, systemImage: "arrow.down.to.line", before: nil, isItself: false))
+        places.append(LibraryMovePlace(
+            label: String(localized: "At the End"),
+            systemImage: "arrow.down.to.line", item: nil, before: nil, isItself: false, phrase: nil
+        ))
         return places
     }
 }

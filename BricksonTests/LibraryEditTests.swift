@@ -63,6 +63,49 @@ struct LibraryEditTests {
         }
     }
 
+    /// A screen dims a control that would only be refused by asking
+    /// `rejection` as it draws, which skips counting what the edit changes
+    /// (docs/DECISIONS.md, "Large libraries stay responsive"). Fails if
+    /// `rejection` ever answers differently from `plan`: a check it skips,
+    /// an answer of nil where `plan` refuses, or a refusal where `plan`
+    /// would make the edit.
+    @Test func aRejectionIsThePlansOwnAnswer() {
+        var damaged = library
+        damaged.categories[2].phrases.append(.init(id: F.id(101), text: "Copy."))
+        let libraries = [library, F.libraryOfFour, withOneEmergencyPhrase, damaged]
+        var answers: [LibraryEditRejection?] = []
+        for library in libraries {
+            let categories = library.categories.map(\.id)
+            let phrases = library.categories.flatMap(\.phrases).map(\.id)
+            var edits = categories.map(LibraryEdit.deleteCategory) + phrases.map(LibraryEdit.deletePhrase)
+            edits += [.deleteCategory(F.id(999)), .deletePhrase(F.id(999))]
+            edits += LibraryEdit.Kind.allCases.map(F.sampleEdit)
+            edits += [
+                .addCategory(name: "   ", symbolName: "star.fill"),
+                .addPhrase(text: "", category: F.needsID),
+                .renameCategory(F.emergencyID, name: ""),
+                .movePhrase(F.id(201), category: F.needsID, before: nil),
+            ]
+            for restBoard in [nil] + categories {
+                for edit in edits {
+                    let planned: LibraryEditRejection?
+                    do {
+                        _ = try edit.plan(in: library, starter: F.library, restBoard: restBoard)
+                        planned = nil
+                    } catch {
+                        planned = error
+                    }
+                    let rejection = edit.rejection(in: library, starter: F.library, restBoard: restBoard)
+                    #expect(rejection == planned, "\(edit.kind) with rest board \(String(describing: restBoard))")
+                    if !answers.contains(where: { $0 == planned }) { answers.append(planned) }
+                }
+            }
+        }
+        // The cases reach both answers, and several different refusals.
+        #expect(answers.contains { $0 == nil })
+        #expect(answers.count(where: { $0 != nil }) >= 5)
+    }
+
     // MARK: Categories
 
     @Test func aNewCategoryGoesAtTheEndAndIsNeverAnEmergencyOne() throws {

@@ -1876,7 +1876,8 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   picture chosen again is the one the category has. That holds only
   while the places keep their frames, and their words trade rows after
   a move, so every place is as tall as the tallest
-  (`LibraryEqualRowsLayout`). Codex found the first version, in which a
+  (`LibraryEqualRowsLayout`; above 64 places, a stand-in measures the
+  tallest, "Large libraries stay responsive"). Codex found the first version, in which a
   long phrase's place taking a short one's moved every row under it,
   and a look held where the chosen place had been could rest nearest
   another place.
@@ -2315,7 +2316,6 @@ now bounded and the library's saves run off the main thread:
   category's own list. A category's rows are lazy above 64 phrases. After a delete the
   screen says "Deleted the phrase." rather than repeating its words, so
   the result line no longer reserves one hidden sentence for each phrase.
-  The Move question measures each row once.
 - **The library's store work runs off the main thread, in the order
   asked.** One queue (`LibraryStoreQueue.shared`, the same for every
   visit to Settings) reads, plans and saves one step at a time, in the
@@ -2368,6 +2368,57 @@ now bounded and the library's saves run off the main thread:
   `ModelActor`*, which keeps one context for its life and so cannot drop
   a failed save, and *over synchronous saves*, which take a third to
   half a second on the Mac at 2,500 long phrases and longer on a phone.
+- **No screen redoes a whole-library check as it draws.** A screen that
+  dims a control asks whether the edit would be refused
+  (`LibraryEdit.rejection`), the same check a plan makes without the
+  count of what changed, which compared the whole library before and
+  after; the phrase editor asked it on every character typed, and on
+  the Mac's simulator it held the editor about 190 ms each time, and
+  over a second around Save on an iPad simulator, where the keyboard's
+  change of mode redrew the editor again (on a device that is likely a
+  hardware keyboard, which Full Keyboard Access uses). Each screen now
+  asks once per draw, and
+  `aRejectionIsThePlansOwnAnswer` pins the answer to the plan's. Whether
+  a saved phrase, a new category or a restore now shares a name with a
+  control or another category, which reads every phrase, is worked out
+  away from the main thread (`OffTheMainThread`) while the control that
+  saved stays dim, and its line appears with the answer. Chosen *over
+  keeping each refusal in the model until the library changes*, which
+  would need every change to clear it, for no gain once the check is
+  cheap, and *over working out the shared names inside every plan*,
+  which would slow every save in the queue.
+- **A long Move question builds only the rows that show.** Above 64
+  places (`LibraryRules.mostEagerRows`) its rows are lazy, as a
+  category's are, and each takes the height of a stand-in that is never
+  seen or reached (`LibraryTallestPlaceRow`): the rows' own button and
+  label around every place's words laid one over another, one label for
+  each picture, so it is exactly as tall as the tallest row at the
+  width and text size the rows have (`LibraryTallestPlaceRowTests`).
+  Every row is still as tall as the tallest, so words that trade rows
+  after a move move nothing ("The Library's question screens"), and the
+  stack's guess for rows not yet built, the average of the ones it has
+  built, is exact, so no row moves as it is built (WWDC26, "Dive into
+  lazy stacks and scrolling with SwiftUI"). The stand-in's words keep
+  the order of their items, which a move does not change, so a move
+  measures nothing again. A place's whole-phrase label is made only for
+  a row that is built. On the Mac's simulator the question took about
+  three quarters of a second to open with all 500 rows built.
+  `testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` checks on CI that
+  only rows near the screen are built, every built row is one height
+  across short and emoji-filled words, rows far down are reached by
+  scrolling and pass Apple's audit, and a move keeps every row in place.
+  Apple documents that the system's rotors do not pick up rows far down
+  a lazy stack that are not built ("Accessible navigation"), and the
+  category's own list already works this way; how VoiceOver, Switch
+  Control, Voice Control and Eye Tracking with dwell move past the rows
+  built so far is a check on a device
+  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).
+  Chosen *over rows as tall as their own words*, which lets a held look
+  rest nearest another place after a move, *over cutting a row's words
+  to a fixed number of lines*, which Apple's audit reports as clipped
+  text, *over measuring the words with UIKit*, which does not match what
+  SwiftUI draws exactly, and *over splitting the places into parts*, a
+  new design the screen does not otherwise need.
 - **At most 32 Unicode scalars in one character** of a phrase or typed
   message (`MessageComposer.maximumScalarsPerCharacter`). Unicode's
   stream-safe text format allows 30 combining marks in a row, and the
@@ -2398,7 +2449,10 @@ now bounded and the library's saves run off the main thread:
   slowest a tile lays out: one word of flags, one run of joined family
   emoji, and words of 65 such emoji, `--restore-largest-backup`) and
   then needs Home to show a full category, speak from it and switch to
-  Emergency within an ordinary library's waits. The log lists the Mac timings still to take.
+  Emergency within an ordinary library's waits;
+  `testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` opens the Move
+  question of a full category after it. The log has the Mac's timings
+  and what is still to measure.
 - **Not changed.** Everyday edits can still grow a library past the
   8 MiB a backup may hold; Export says so, as before. Home's query still
   reads every phrase on the main thread after a save, a fetch of the

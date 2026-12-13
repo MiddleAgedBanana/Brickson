@@ -128,6 +128,52 @@ nonisolated extension LibraryEdit {
         restBoard: UUID? = nil,
         makeID: () -> UUID = { UUID() }
     ) throws(LibraryEditRejection) -> LibraryPlan {
+        let checked = try check(in: library, starter: starter, restBoard: restBoard, makeID: makeID)
+        return LibraryPlan(
+            kind: kind,
+            before: library,
+            after: checked.after,
+            changes: LibraryChanges(from: library, to: checked.after),
+            needsSafetyCopy: checked.needsSafetyCopy,
+            importReport: checked.importReport
+        )
+    }
+
+    /// Why `plan` would refuse this edit on `library`, or nil where it
+    /// would make it: the same checks, without counting what the edit
+    /// changes (`LibraryChanges`), which compares every phrase of the two
+    /// libraries. A screen asks this as it draws, to dim a control that
+    /// would only be refused (`LibraryModel.refusal`), and in a library
+    /// of long phrases the count was most of what held the phrase editor
+    /// as it opened (docs/DECISIONS.md, "Large libraries stay responsive").
+    /// Parameters as for `plan`.
+    func rejection(
+        in library: LibrarySnapshot,
+        starter: LibrarySnapshot? = nil,
+        restBoard: UUID? = nil
+    ) -> LibraryEditRejection? {
+        do {
+            _ = try check(in: library, starter: starter, restBoard: restBoard, makeID: { UUID() })
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// The library after this edit, once every rule allows it.
+    private struct Checked {
+        let after: LibrarySnapshot
+        let needsSafetyCopy: Bool
+        let importReport: LibraryImportReport?
+    }
+
+    /// Every rule `plan` and `rejection` apply, and the library they leave.
+    private func check(
+        in library: LibrarySnapshot,
+        starter: LibrarySnapshot?,
+        restBoard: UUID?,
+        makeID: () -> UUID
+    ) throws(LibraryEditRejection) -> Checked {
         guard library.hasUniqueIDs else { throw .libraryNeedsRepair }
         var after = library
         var importReport: LibraryImportReport?
@@ -314,14 +360,7 @@ nonisolated extension LibraryEdit {
         }
         guard after.hasUniqueIDs else { throw .libraryNeedsRepair }
 
-        return LibraryPlan(
-            kind: kind,
-            before: library,
-            after: after,
-            changes: LibraryChanges(from: library, to: after),
-            needsSafetyCopy: needsSafetyCopy,
-            importReport: importReport
-        )
+        return Checked(after: after, needsSafetyCopy: needsSafetyCopy, importReport: importReport)
     }
 }
 

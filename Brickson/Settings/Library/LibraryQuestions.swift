@@ -69,6 +69,7 @@ private struct LibraryDeleteContent: View {
     @State private var isSaving = false
 
     var body: some View {
+        let refusal = self.refusal
         LibraryQuestion {
             SettingsParagraph(verbatim: asked ?? question)
                 .onAppear {
@@ -214,8 +215,12 @@ private struct LibraryMoveContent: View {
     /// Moves being saved: Settings waits to reset until each has answered.
     /// A second move is never refused, since each is planned in its turn.
     @State private var saving = 0
+    /// A long list's row height, once its stand-in has measured every
+    /// place (`LibraryTallestPlaceRow`); nil until then.
+    @State private var rowHeight: CGFloat?
 
     var body: some View {
+        let places = self.places
         LibraryQuestion {
             SettingsParagraph(verbatim: words.shown)
                 .accessibilityLabel(Text(verbatim: words.spoken))
@@ -226,21 +231,48 @@ private struct LibraryMoveContent: View {
             // By place, not by item, so each row keeps its frame and only
             // its words change after a move; every row is as tall as the
             // tallest, so words that trade rows move none of them.
-            LibraryEqualRowsLayout(spacing: SettingsMetrics.rowSpacing) {
-                ForEach(Array(places.enumerated()), id: \.offset) { index, place in
-                    Button {
-                        move(to: place)
-                    } label: {
-                        SettingsRowLabel(text: Text(verbatim: place.label), systemImage: place.systemImage)
-                            .frame(maxHeight: .infinity)
+            if places.count > LibraryRules.mostEagerRows {
+                // A long list builds only the rows that show, as a
+                // category's phrase rows do. Every row takes the height of
+                // a stand-in measured once with every place's words, so
+                // the rows not yet built are exactly where the stack
+                // expects them, and none moves as it is built
+                // (docs/DECISIONS.md, "Large libraries stay responsive").
+                LazyVStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
+                    if let rowHeight {
+                        ForEach(Array(places.enumerated()), id: \.offset) { index, place in
+                            row(index, place)
+                                .frame(height: rowHeight)
+                        }
                     }
-                    .settingsRowStyle()
-                    .accessibilityLabel(Text(verbatim: place.accessibilityLabel))
-                    .accessibilityIdentifier("libraryMovePlace\(index)")
+                }
+                // As wide before its rows are built as after, so the
+                // stand-in measures at the rows' width.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(alignment: .top) {
+                    LibraryTallestPlaceRow(places: places)
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { height in
+                            rowHeight = height
+                        }
+                }
+            } else {
+                LibraryEqualRowsLayout(spacing: SettingsMetrics.rowSpacing) {
+                    ForEach(Array(places.enumerated()), id: \.offset) { index, place in
+                        row(index, place)
+                    }
                 }
             }
         }
         .holdsSettingsIdleReset(saving > 0)
+    }
+
+    private func row(_ index: Int, _ place: LibraryMovePlace) -> some View {
+        LibraryMovePlaceRow(place: place) {
+            move(to: place)
+        }
+        .accessibilityIdentifier("libraryMovePlace\(index)")
     }
 
     private var results: [String] {
@@ -311,6 +343,61 @@ private struct LibraryMoveContent: View {
                 result = reason
             }
         }
+    }
+}
+
+/// One of the Move question's places: a row showing the place's words and
+/// answering to its whole phrase (`LibraryMovePlace`).
+struct LibraryMovePlaceRow: View {
+    let place: LibraryMovePlace
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            SettingsRowLabel(text: Text(verbatim: place.label), systemImage: place.systemImage)
+                .frame(maxHeight: .infinity)
+        }
+        .settingsRowStyle()
+        .accessibilityLabel(Text(verbatim: place.accessibilityLabel))
+    }
+}
+
+/// A stand-in for the tallest of a long Move question's rows, never seen
+/// or reached: the rows' own button, look and label
+/// (`LibraryMovePlaceRow`) around every place's words at once, laid one
+/// over another, so it is exactly as tall as the tallest row would be, at
+/// the width, text size and weight the rows have
+/// (`LibraryTallestPlaceRowTests`). Each row then takes its height, so a
+/// long list can build only the rows that show and still keep every row
+/// as tall as the tallest (`LibraryMoveContent`; docs/DECISIONS.md,
+/// "Large libraries stay responsive"). The words are set apart by
+/// picture, since each picture leaves its words a width of its own, and
+/// kept in the order of their items, which a move does not change, so a
+/// move measures nothing again.
+struct LibraryTallestPlaceRow: View {
+    let places: [LibraryMovePlace]
+
+    var body: some View {
+        let groups = Dictionary(grouping: places, by: \.systemImage)
+            .mapValues { $0.sorted { ($0.item?.uuidString ?? "") < ($1.item?.uuidString ?? "") } }
+        Button {} label: {
+            ZStack(alignment: .topLeading) {
+                ForEach(groups.keys.sorted(), id: \.self) { systemImage in
+                    SettingsRowLabelLook(systemImage: systemImage) {
+                        ZStack(alignment: .topLeading) {
+                            ForEach(groups[systemImage] ?? [], id: \.item) { place in
+                                Text(verbatim: place.label)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .settingsRowStyle()
+        .fixedSize(horizontal: false, vertical: true)
+        .hidden()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -437,9 +524,13 @@ enum LibraryRestoreWords {
     /// What a restore's line says: what it did, then a note where it
     /// brought a name two of Home's controls now share, since a backup's
     /// words are never changed on the way in (docs/DECISIONS.md, "Phrases
-    /// named like Home's controls").
-    static func line(_ words: String, after plan: LibraryPlan) -> String {
-        plan.bringsASharedName ? "\(words) \(LibraryRules.restoredSharedNameNote)" : words
+    /// named like Home's controls"). Finding that compares Home's names
+    /// across both libraries, long enough in a large one to hold the
+    /// screen, so it runs away from the main thread (docs/DECISIONS.md,
+    /// "Large libraries stay responsive").
+    static func line(_ words: String, after plan: LibraryPlan) async -> String {
+        let bringsASharedName = await OffTheMainThread.answer { plan.bringsASharedName }
+        return bringsASharedName ? "\(words) \(LibraryRules.restoredSharedNameNote)" : words
     }
 
     /// The lines a restore can leave, numbers aside.
@@ -672,17 +763,19 @@ private struct LibraryRestoreContent: View {
             isDone = true
             result = Self.saving
             let outcome = await library.apply(plan, in: modelContext.container)
-            planRequestID = nil
             switch outcome {
             case .saved(let saved):
                 let words = switch choice {
                 case .add: LibraryRestoreWords.added(saved.changes)
                 case .replace: LibraryRestoreWords.replaced
                 }
-                let line = LibraryRestoreWords.line(words, after: saved)
+                // "Saving…" stays until the line is ready.
+                let line = await LibraryRestoreWords.line(words, after: saved)
+                planRequestID = nil
                 result = line
                 library.backupResult = line
             case .refused(let reason):
+                planRequestID = nil
                 result = reason
                 library.backupResult = reason
             }
@@ -737,14 +830,16 @@ private struct LibraryRestoreContent: View {
             }
             result = Self.saving
             let outcome = await library.apply(plan, in: modelContext.container)
-            planRequestID = nil
             switch outcome {
             case .saved(let saved):
+                // "Saving…" stays until the line is ready.
+                let line = await LibraryRestoreWords.line(LibraryRestoreWords.added(saved.changes), after: saved)
+                planRequestID = nil
                 hasRecovered = true
-                let line = LibraryRestoreWords.line(LibraryRestoreWords.added(saved.changes), after: saved)
                 result = line
                 library.backupResult = line
             case .refused(let reason):
+                planRequestID = nil
                 result = reason
                 library.backupResult = reason
             }

@@ -345,22 +345,7 @@ final class LibraryTests: XCTestCase {
     @MainActor
     func testTheLargestBackupLeavesHomeResponsive() throws {
         let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
-        openLibrary(in: app)
-        let restore = app.buttons["libraryRestore"]
-        waitToAppear(restore, "the Library has no Restore from a Backup")
-        for _ in 0..<4 where !restore.isHittable {
-            app.swipeUp()
-        }
-        restore.tap()
-        let add = app.buttons["libraryRestoreAdd"]
-        waitToAppear(add, "Restore from a Backup did not ask")
-        waitUntil(add, "isEnabled == true", "Add to My Phrases is off for the largest backup")
-        add.tap()
-        waitForLine("libraryQuestionResult", saying: "Added. New categories: 0.", in: app)
-        let wayBack = app.buttons["libraryWayBack"]
-        waitUntil(wayBack, "label == 'Done'", "Cancel did not read Done after the restore")
-        wayBack.tap()
-        waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library")
+        addTheLargestBackup(in: app)
         closeSettings(in: app)
 
         // A full category's first tile, in its starter place, speaks on
@@ -380,6 +365,60 @@ final class LibraryTests: XCTestCase {
             within: .quickResponse, "Emergency did not show its phrases"
         )
         XCTAssertEqual(firstTile(in: app), "I need help now.", "Emergency's first phrase left its place")
+    }
+
+    /// Fails if the Move question of a phrase in a full category builds its
+    /// rows up front or lets a row change height or place: after the
+    /// largest backup, Move Phrase must build only the places near the
+    /// screen; every place, its own words short or as long as a phrase can
+    /// be, must be one height; places far down must be reached by
+    /// scrolling, at that height and passing Apple's audit; and a move must
+    /// leave every row where it was (docs/DECISIONS.md, "Large libraries
+    /// stay responsive"). Before that decision the question built all 500
+    /// of its places at once and held the screen for most of a second in
+    /// the Mac's simulator.
+    @MainActor
+    func testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow() throws {
+        let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
+        addTheLargestBackup(in: app)
+        open("libraryCategory0", leaving: "libraryAddCategory", in: app)
+        waitToAppear(app.navigationBars["Basics"], "Basics did not open")
+        open("libraryPhrase0", leaving: "libraryAddPhrase", in: app)
+        waitToAppear(app.navigationBars["Edit Phrase"], "Basics' first phrase did not open its editor")
+        let moveRow = app.buttons["libraryMovePhrase"]
+        waitToAppear(moveRow, "Move Phrase does not show as Edit Phrase opens")
+        moveRow.tap()
+        let wayBack = app.buttons["libraryWayBack"]
+        waitToAppear(wayBack, "Move Phrase did not ask")
+        let window = app.windows.firstMatch.frame
+
+        // Its own place first, then Basics' other starter phrases: short
+        // words, in rows as tall as the tallest place's.
+        showWhole("\(LibraryChains.movePlacePrefix)0", in: app)
+        let height = try expectBuiltPlacesOfOneHeight(nil, in: app, window: window, "with its first places showing")
+
+        // Then the phrases slowest to draw (`LaunchOptions.largestBackup`),
+        // whose lines of emoji make some of the tallest rows: built as they
+        // come, at the same height, and passing Apple's audit.
+        showWhole("\(LibraryChains.movePlacePrefix)8", in: app)
+        _ = try expectBuiltPlacesOfOneHeight(height, in: app, window: window, "with its tallest places showing")
+        try audit(app, "the Move question of a full category")
+
+        // A move redraws the places in their new order in the same rows.
+        let far = "\(LibraryChains.movePlacePrefix)12"
+        showWhole(far, in: app)
+        let before = try builtPlaces(in: app, window: window)
+        let wayBackFrame = wayBack.frame
+        app.buttons[far].tap()
+        waitForLine("libraryQuestionResult", saying: "Moved.", in: app)
+        let after = try builtPlaces(in: app, window: window)
+        let kept = before.filter { place in after.contains { $0.name == place.name } }
+        XCTAssertFalse(kept.isEmpty, "no place built before the move stayed built: \(before), then \(after)")
+        for place in kept {
+            let moved = try XCTUnwrap(after.first { $0.name == place.name })
+            expectSameFrame(moved.frame, place.frame, "\(place.name) moved when a place was chosen")
+        }
+        expectSameFrame(wayBack.frame, wayBackFrame, "Leave It Here moved when a place was chosen")
     }
 
     /// Fails if a held look can add a part, paging moves Add, or the
@@ -774,6 +813,91 @@ final class LibraryTests: XCTestCase {
         waitToAppear(
             app.navigationBars["Phrases and Categories"], "the Library did not open", file: file, line: line
         )
+    }
+
+    /// Adds the largest backup a family can restore in one step
+    /// (`--restore-largest-backup`) from the Library, and comes back to it.
+    @MainActor
+    private func addTheLargestBackup(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        openLibrary(in: app, file: file, line: line)
+        let restore = app.buttons["libraryRestore"]
+        waitToAppear(restore, "the Library has no Restore from a Backup", file: file, line: line)
+        for _ in 0..<4 where !restore.isHittable {
+            app.swipeUp()
+        }
+        restore.tap()
+        let add = app.buttons["libraryRestoreAdd"]
+        waitToAppear(add, "Restore from a Backup did not ask", file: file, line: line)
+        waitUntil(add, "isEnabled == true", "Add to My Phrases is off for the largest backup", file: file, line: line)
+        add.tap()
+        waitForLine("libraryQuestionResult", saying: "Added. New categories: 0.", in: app, file: file, line: line)
+        let wayBack = app.buttons["libraryWayBack"]
+        waitUntil(wayBack, "label == 'Done'", "Cancel did not read Done after the restore", file: file, line: line)
+        wayBack.tap()
+        waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library", file: file, line: line)
+    }
+
+    /// Scrolls a question until the control `name` shows whole between a
+    /// gutter under the navigation bar and one above the screen's foot,
+    /// building a long list's rows on the way. Each drag is slow and held
+    /// at its end, so the list never coasts past the control, and starts
+    /// in the trailing gutter beside the rows, so no drag chooses one.
+    @MainActor
+    private func showWhole(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let control = app.buttons[name]
+        let list = app.scrollViews.containing(.button, identifier: "libraryWayBack").firstMatch
+        let top = app.navigationBars.firstMatch.frame.maxY + Self.gutter
+        for _ in 0..<40 {
+            let bottom = list.frame.maxY - Self.gutter
+            let reach = (bottom - top) * 0.6
+            var distance = reach
+            if control.exists {
+                let frame = control.frame
+                if frame.minY >= top && frame.maxY <= bottom { return }
+                // A little past the edge, since a drag's first points do
+                // not scroll.
+                distance = frame.minY < top
+                    ? -min(top - frame.minY + Self.gutter, reach)
+                    : min(frame.maxY - bottom + Self.gutter, reach)
+            }
+            let start = list.coordinate(withNormalizedOffset: .zero).withOffset(
+                CGVector(dx: list.frame.width - 6, dy: (distance > 0 ? bottom - 8 : top + 8) - list.frame.minY)
+            )
+            start.press(
+                forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)), withVelocity: .slow,
+                thenHoldForDuration: 0.3
+            )
+        }
+        XCTFail("\(name) never showed whole between \(top) and the screen's foot", file: file, line: line)
+    }
+
+    /// The Move question's places the accessibility tree holds, from one
+    /// snapshot: the rows built so far.
+    @MainActor
+    private func builtPlaces(in app: XCUIApplication, window: CGRect) throws -> [ScreenControl] {
+        try screenControls(in: app, window: window).filter { $0.name.hasPrefix(LibraryChains.movePlacePrefix) }
+    }
+
+    /// Fails unless the Move question has built only the places near the
+    /// screen, far fewer than the most rows Settings builds at once
+    /// (`LibraryRules.mostEagerRows`, 64), and every built place is one
+    /// height, `height` when given. Returns that height.
+    @MainActor
+    private func expectBuiltPlacesOfOneHeight(
+        _ height: CGFloat?, in app: XCUIApplication, window: CGRect, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws -> CGFloat {
+        let places = try builtPlaces(in: app, window: window)
+        XCTAssertFalse(places.isEmpty, "the Move question has built no places (\(context))", file: file, line: line)
+        XCTAssertLessThan(places.count, 64, "the Move question built \(places.count) places at once (\(context))", file: file, line: line)
+        let expected = height ?? places.first?.frame.height ?? 0
+        for place in places {
+            XCTAssertEqual(
+                place.frame.height, expected, accuracy: 0.5,
+                "\(place.name) is not as tall as the other places (\(context)): \(places)", file: file, line: line
+            )
+        }
+        return expected
     }
 
     /// Opens a screen with the control named `name`, and waits until

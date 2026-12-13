@@ -380,20 +380,95 @@ What makes each new test fail:
   after adding that sample, failing to show a full category, speak from
   it or switch to Emergency within an ordinary library's waits.
 
-Mac timings still to take, with the largest sample and with one category
-of about 600 phrases from a build before the limit, each the median of
-five after a warm-up on an iPhone and an iPad simulator, at the default
-and the largest text sizes: Home's first layout of a full category and
-of Emergency (each starts with the sample's three slowest tiles), a
-full category's screen in Settings, the Move question, Add and Replace
-from the question to the result line, an edit's save, the worst
-joined-emoji tile, and a tile holding one word of 2,000 flags. Anything
-over 250 ms is fixed before the merge.
+Mac timings to take, with the largest sample and with one category of
+about 600 phrases from a build before the limit, each the median of five
+after a warm-up on an iPhone and an iPad simulator, at the default and
+the largest text sizes: Home's first layout of a full category and of
+Emergency (each starts with the sample's three slowest tiles), a full
+category's screen in Settings, the Move question, Add and Replace from
+the question to the result line, an edit's save, the worst joined-emoji
+tile, and a tile holding one word of 2,000 flags. Anything over 250 ms
+is fixed before the merge. The first round is under *Timing the
+responsive library on a Mac*; the next takes the rows that were over
+or at the line, the editor's typing and Save on an iPad with the
+simulator's hardware keyboard connected, and a profile of opening
+Settings.
 With the same build, screenshots on the same two simulators at the
 default and the largest accessibility text sizes, in light and dark
 (AGENTS.md, *Workflow rules*): Home with the largest sample's first
 category, a full category's screen in Settings, the Move question, and
 Restore's result lines.
+
+### Timing the responsive library on a Mac
+
+The Mac measured `bf4e9ca` on an iPhone 17e simulator (iOS 27.2,
+Xcode 27.2, a Debug build with whole-module optimization), each figure
+the median of five, at the default and then the largest accessibility
+text size; rows marked iPad are from an 11-inch iPad Pro simulator.
+
+- **Passed.** Home's first layout of a full category after Add, 104 and
+  105 ms (28 to 31 seconds before); Emergency, 96 and 124 ms (worst
+  175); the 64 KiB joined-emoji tile, 81 and 53 ms, and speaking it, 82
+  and 87 ms. With about 600 short phrases, main and then this branch:
+  Home 286 and 109 ms (500 and 58 at the largest size), the category's
+  screen in Settings 580 and 64 ms (714 and 57).
+- **Over 250 ms, with a full category of 500.** The Move question, 785
+  and 1,021 ms (iPad 740); choosing a place, 309 and 313; going back to
+  the editor, 274 and 288; opening a phrase's editor, 475 and 486 (worst
+  648); typing in the editor, 664 and 691 (worst 1,171; iPad 1.21 s);
+  Save in the editor on iPad, about 1.2 s, starting just before the tap
+  as the keyboard changed mode; Add, a 368 ms stall within the 1.6 to
+  1.8 s from the tap to the result line; Replace, 373 to 377 ms.
+- **At the line.** A full category's screen, 271 and 259 ms (worst
+  314); one edit's save, 239 and 246 (worst 251); opening Settings, 233
+  to 249, and 246 to 248 on main.
+
+What the profiles showed, and what this change does about each
+(docs/DECISIONS.md, "Large libraries stay responsive"):
+
+- The editor, the Move question, going back and choosing a place spent
+  about 190 ms of each draw asking whether Delete would be refused,
+  which planned the whole delete, and a plan counts what changed by
+  comparing the whole library before and after. Each screen now asks
+  `LibraryEdit.rejection`, the plan's check without the count, once per
+  draw. Built optimized with the Linux toolchain, with the largest
+  library: deleting a phrase took 24.2 ms to plan and takes 0.24 ms to
+  check; a category, 19.5 and 0.20 ms.
+- Add and Replace read every phrase twice on the main thread to say
+  whether the result brings a name a control or a category already has
+  (774 ms optimized on Linux for the largest library), and a phrase's
+  Save read its category (143 ms). These now run away from the main
+  thread while the choice stays dim with "Saving…".
+- The Move question built all of its rows, 504 buttons with three on
+  the screen, and every place's whole-phrase label: 384 ms of SwiftUI
+  and 103 ms of places. Its rows are now lazy above 64, sized by a
+  stand-in, and a place's label is made only for a built row; working
+  out the places took 24.9 ms and takes 3.6 ms on Linux.
+- Opening Settings takes as long on main as on this branch and is under
+  250 ms. The next measurement profiles it with the largest library and
+  with the starter one: if the library's size is the cause, the fix
+  goes in this change; if not, it is recorded in docs/HANDOFF.md's
+  Known gaps for its own change.
+
+What makes the tests added for these fail. Checked by changing the code
+on Linux: `LibraryEditTests.aRejectionIsThePlansOwnAnswer` fails when
+the check ignores the rest board, and
+`LibraryMovePlaceTests.aMoveOnlyReordersThePlaces` fails when the item's
+own place names the item after it (two places then name one item, and a
+move changes what the stand-in measures).
+`OffTheMainThreadTests.workRunsAwayFromTheMainThread` fails when the
+work runs on the main thread; like the queue's test, it first checks
+that it starts there, which cannot hold on Linux, so only the simulator
+shows it. These run on CI only:
+`LibraryTallestPlaceRowTests.theStandInIsExactlyAsTallAsTheTallestRow`
+fails when the stand-in is half a point shorter or taller than the
+tallest row, at three widths and every text size, or when no place's
+words decide its height; and
+`LibraryTests.testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` (UI)
+fails when the question builds 64 places or more at once, a built place
+differs in height from the first, a place far down cannot be scrolled
+to, Apple's audit finds an issue with the emoji rows showing, or a move
+moves any built row or Leave It Here.
 
 ### Earlier verification
 
@@ -418,7 +493,11 @@ outstanding. See PR #144 for results on the final commit. The tables under
 before the responsive large library; that change was not run on a Mac or
 a device before the push. The timings listed at the end of *A responsive
 large library* are still to take, and nothing in it was heard with a real
-voice. Two quick-choice flows were not run in the app: a New Category
+voice. The long Move question's rows are built as they show: how
+VoiceOver's swipes, Switch Control's scanning, Voice Control's numbers
+and Eye Tracking with dwell move past the rows built so far, and how a
+real hardware keyboard and Full Keyboard Access meet the editor, are
+checks on a device. Two quick-choice flows were not run in the app: a New Category
 screen opened again while the first one's save is under way, and
 "Leave … Here" chosen while a move waits to save. A save answers too
 quickly to act during one by hand, so the rules they rest on are pinned

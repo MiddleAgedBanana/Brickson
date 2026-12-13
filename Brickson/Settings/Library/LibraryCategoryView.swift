@@ -65,6 +65,7 @@ private struct LibraryCategoryContent: View {
             if category.isEmergency {
                 SettingsParagraph("Emergency is always one step away on Home, so it can't be renamed, moved or deleted. You can change its phrases.")
             } else {
+                let deleteRefusal = self.deleteRefusal
                 LibraryAskingRow(title: "Change Picture", systemImage: "photo.fill", route: .categoryPicture(categoryID), path: $path)
                     .accessibilityIdentifier("libraryChangePicture")
                 LibraryAskingRow(title: "Move Category", systemImage: "arrow.up.arrow.down", route: .moveCategory(categoryID), path: $path)

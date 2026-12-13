@@ -52,7 +52,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
 - "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery.
-- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget) and 32 scalars a character; lazy long lists; one off-main store queue that runs in the order asked (over an actor or main-thread saves), and one record of the library for every Settings visit.
+- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget) and 32 scalars a character; lazy long lists, Move rows sized by a stand-in; no whole-library check per draw; one off-main store queue that runs in the order asked (over an actor or main-thread saves), and one record of the library for every Settings visit.
 
 ## Words people read
 - "Text people read is in American English": American English (MND in UK and Australian store text); a person's words are never respelled.

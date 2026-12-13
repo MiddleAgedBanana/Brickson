@@ -82,6 +82,7 @@ private struct LibraryPhraseEditorContent: View {
         LibraryResultLine(text: result, alternatives: resultLines, identifier: "libraryEditorResult")
 
         if let phraseID {
+            let deleteRefusal = deleteRefusal(of: phraseID)
             LibraryAskingRow(title: "Move Phrase", systemImage: "arrow.up.arrow.down", route: .movePhrase(phraseID), path: $path)
                 .accessibilityIdentifier("libraryMovePhrase")
             LibraryAskingRow(title: "Delete Phrase", systemImage: "trash.fill", route: .deletePhrase(phraseID), isLast: true, path: $path)
@@ -95,9 +96,10 @@ private struct LibraryPhraseEditorContent: View {
 
     /// Why Delete Phrase is dimmed (Emergency's last phrase with words, a
     /// category's fourth phrase, or any phrase of an Emergency or a rest
-    /// board already under four), or nil.
-    private var deleteRefusal: String? {
-        phraseID.flatMap { library.refusal(of: .deletePhrase($0), restBoard: setup.record.restBoardCategory) }
+    /// board already under four), or nil. Asked once each time the editor
+    /// draws, which is every character typed.
+    private func deleteRefusal(of phraseID: UUID) -> String? {
+        library.refusal(of: .deletePhrase(phraseID), restBoard: setup.record.restBoardCategory)
     }
 
     private var resultLines: [String] {
@@ -160,13 +162,18 @@ private struct LibraryPhraseEditorContent: View {
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
             let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
-            isSaving = false
             switch outcome {
             case .saved(let plan):
                 let stored = LibraryText.trimmed(typed)
                 let isWide = !HomeWordRoom.wordsTooWide(inPhrase: stored).isEmpty
                 let shownIn = categoryID ?? phraseID.flatMap { library.phrase($0)?.category.id }
-                let sharesAName = shownIn.map { plan.after.sharesAName(phrase: stored, inCategory: $0) } ?? false
+                // Compared with every phrase of the category, away from the
+                // main thread; Save stays dim until the line is ready.
+                let after = plan.after
+                let sharesAName = await OffTheMainThread.answer {
+                    shownIn.map { after.sharesAName(phrase: stored, inCategory: $0) } ?? false
+                }
+                isSaving = false
                 // At the largest text sizes on a phone the keyboard covers
                 // the line, and a note is there to be read. Nothing moves
                 // with it.
@@ -193,6 +200,7 @@ private struct LibraryPhraseEditorContent: View {
                     text = words.composer.text
                 }
             case .refused(let reason):
+                isSaving = false
                 // The reason is there to be read too.
                 isFocused = false
                 result = reason
@@ -342,15 +350,22 @@ private struct LibraryNameEditorContent: View {
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
             let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
-            isSaving = false
             switch outcome {
             case .saved(let plan):
+                let before = Set(plan.before.categories.map(\.id))
+                let savedID = categoryID ?? plan.after.categories.first { !before.contains($0.id) }?.id
+                // Compared with every phrase of every category, away from
+                // the main thread; Save stays dim until the line is ready.
+                let after = plan.after
+                let sharesAName = await OffTheMainThread.answer {
+                    savedID.map { after.sharesAName(category: $0) } ?? false
+                }
+                isSaving = false
                 if categoryID == nil {
-                    let before = Set(plan.before.categories.map(\.id))
-                    guard let added = plan.after.categories.first(where: { !before.contains($0.id) }) else { return }
-                    library.categoryResults[added.id] = LibraryRules.savedLine(
+                    guard let added = savedID else { return }
+                    library.categoryResults[added] = LibraryRules.savedLine(
                         String(localized: "Added “\(name)”. Add its phrases here."),
-                        sharesAName: plan.after.sharesAName(category: added.id)
+                        sharesAName: sharesAName
                     )
                     // Only from the screen that asked: if the family went
                     // Back and opened Add a Category again meanwhile, that
@@ -358,10 +373,9 @@ private struct LibraryNameEditorContent: View {
                     // the Library's list with its line.
                     if library.opensAddedCategory(from: screen),
                        let last = path.indices.last, path[last] == .newCategory {
-                        path[last] = .libraryCategory(added.id)
+                        path[last] = .libraryCategory(added)
                     }
-                } else if let categoryID {
-                    let sharesAName = plan.after.sharesAName(category: categoryID)
+                } else {
                     if sharesAName {
                         isFocused = false
                     }
@@ -376,6 +390,7 @@ private struct LibraryNameEditorContent: View {
                     text = words.composer.text
                 }
             case .refused(let reason):
+                isSaving = false
                 isFocused = false
                 result = reason
             }

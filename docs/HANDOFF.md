@@ -6,10 +6,14 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-09: `main` is at `331f9d7`, pull request #142,
-which closes the gaps #140 left in how the bridge stops a job
+**State as of 2026-12-13: `main` is at `1998fa4`, pull request #146,
+which runs the guard of the bridge's Codex jobs from a clean copy no job
+can write to
+([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)),
+merged 2026-12-13, after #142, which closes the gaps #140 left in how
+the bridge stops a job
 ([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)),
-merged 2026-12-09, after #141, which records the owner's choice to
+merged 2026-12-09, and #141, which records the owner's choice to
 remove SonarQube Cloud and Graphify
 ([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)),
 #140, rebuilding the agent bridge and proving it with real Codex and
@@ -26,11 +30,9 @@ ask each reviewer,
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
-#143, #144 and #145, from Codex (reviewed commits before an agent's work
-is brought in, bounded backup restores, and the push destination check);
-and #146, which runs the guard of the bridge's Codex jobs from a clean
-copy no job can write to
-([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)).
+and #143, #144 and #145, from Codex (reviewed commits before an agent's
+work is brought in, bounded backup restores, and the push destination
+check).
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -159,8 +161,8 @@ up to 8 MiB opens in one step, including Replace on an untouched starter
 library. Only files outside the writer's limits need part-by-part recovery.
 A category holds at most 500 phrases (one saved with more by an earlier
 build keeps every phrase and may only shrink), and a character at most
-32 Unicode scalars. Past 64 phrases, Home and a category's screen lay
-out only the rows they show, and a label draws at most 64 characters of
+32 Unicode scalars. Past 64 rows, Home, a category's screen and the
+Move question lay out only the rows they show, and a label draws at most 64 characters of
 one word, with an ellipsis; Settings shows a 120-character preview of
 each phrase; the Library's reads and saves run on one queue away from
 the main thread, and the Library opens once its read has answered. Home
