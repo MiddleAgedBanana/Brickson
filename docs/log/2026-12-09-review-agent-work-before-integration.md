@@ -42,20 +42,22 @@ it as dropped instead of applying it again.
 - `6113af1` added review and integration on top of #142.
 - `fbdf1ff` addressed the first review findings, including
   signed Git configurations, job ancestry, import names and recovery.
-- The follow-up to `fbdf1ff` covers Python 3.9, destination renames, hard
-  stops, ignored local files and the second round of reviews.
-- The final follow-up checks ignored files at the paths in each preview,
-  clears branch merge options for the command, verifies the complete
-  result before advancing and restores the stop decision.
-- With the owner's go-ahead, one more push after the final follow-up
-  closes the four findings left open on `35f8642`.
-- A merge commit brings in `main` at `1998fa4` (#146). #146 added the
-  guard's adapter source, `scripts/agent-hooks/brickson_guard_adapter.py`,
-  which the owner copies from the checkout into Codex's and agy's hook
-  folders, so integration now protects `scripts/agent-hooks/` too. #146
-  also ends a job `guard-changed` when its commits change a file that
-  runs outside any sandbox or decides what does, before review can see
-  it; `test_protected_paths` now checks that stop for those paths and
+- `1ded9bf`, the follow-up to `fbdf1ff`, covers Python 3.9, destination
+  renames, hard stops, ignored local files and the second round of
+  reviews.
+- `35f8642`, the final follow-up, checks ignored files at the paths in
+  each preview, clears branch merge options for the command, verifies
+  the complete result before advancing and restores the stop decision.
+- `06c4704`, with the owner's go-ahead one more push after the final
+  follow-up, closes the four findings left open on `35f8642`.
+- After `06c4704`, a merge commit brings in `main` at `1998fa4` (#146).
+  #146 added the guard's adapter source,
+  `scripts/agent-hooks/brickson_guard_adapter.py`, which the owner
+  copies from the checkout into Codex's and agy's hook folders, so
+  integration now protects `scripts/agent-hooks/` too. #146 also ends a
+  job `guard-changed` when its commits change a file that runs outside
+  any sandbox or decides what does, before review can see it;
+  `test_protected_paths` now checks that stop for those paths and
   review's own refusal for the rest. The integration tests that show
   review refusing a hook file (a merge-only change, the newer-main and
   thread-change histories, and the content, mode, link and reverted
@@ -63,6 +65,11 @@ it as dropped instead of applying it again.
   finds nothing, the one line changed, since the bridge itself no longer
   lets such a job reach review. The other conflicts were both sides'
   tests and records, kept whole.
+- A second merge commit brings in #145's head, `2933ffa` (the push
+  destination check with `main` merged), so the two pull requests can be
+  ready together. The pre-push hook and its test keep this branch's
+  isolated mode (`python3 -I`) and #145's second argument, the push
+  address; the handoff says #145 merges first.
 
 ## Verified
 
@@ -138,4 +145,6 @@ suites again on macOS with the system Python.
 
 ## Follow-ups
 
-If #145 lands first, merge main and reconcile the pre-push hook and its tests.
+#145 merges first: this branch already holds its head (`2933ffa`), so
+#143 then merges with no conflict. If #145's head changes before it
+merges, merge it into this branch again.
