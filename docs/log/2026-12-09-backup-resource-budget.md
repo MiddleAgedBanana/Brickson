@@ -152,11 +152,12 @@ fall off its fill.
   a tap*), `fc32b98` records what made `35bebea`'s list jump (*Lists
   that move only with the finger*), `53ae5e0` makes every held drag at
   least 100 points long and starts it in the middle of the list,
-  `243c0c4` crosses a category at four times XCUITest's fast swipe,
-  `295f82a` records the rest of CI's run on `275f067` (*CI on
-  `275f067`*), and the commit that adds this line says plainly where a
+  `243c0c4` asks the crossing for four times XCUITest's fast swipe, a
+  speed XCTest refuses, `295f82a` records the rest of CI's run on
+  `275f067` (*CI on `275f067`*), `b135a64` says plainly where a
   person's words are shown shortened (*Where a person's words are shown
-  shortened*).
+  shortened*), and the commit that adds this line puts the crossing
+  back at XCUITest's fast swipe (*The crossing's speed*).
 
 ## Verified
 
@@ -1241,9 +1242,8 @@ of its 90 against 35, of which about 5 more minutes went to other tests
 and 6 to the build on a busier machine. Each fast swipe took about 3.3
 seconds on the iPad, two thirds of it waiting for the list's coast to
 end. The swipes only carry the screen to the places the crossing
-checks, so the crossing now swipes at four times XCUITest's fast speed,
-which coasts further for little more time; the checks are unchanged,
-and `CATEGORY-CROSSING` says how many swipes the next run takes.
+checks, so `243c0c4` asked for four times XCUITest's fast speed, a
+speed XCTest refuses (*The crossing's speed*).
 
 On the iPad, part 1 failed one test,
 `testQuickControlsComeFirstInEveryStateAtDefaultText`: "Timed out while
@@ -1285,6 +1285,38 @@ characters as its first 64 and an ellipsis, and a phrase with more words
 than the tile holds ends with an ellipsis where the tile's room ends, as
 on `main`.
 
+### The crossing's speed
+
+`243c0c4` asked the crossing's swipes for four times XCUITest's fast
+speed,
+`XCUIGestureVelocity(rawValue: XCUIGestureVelocity.fast.rawValue * 4)`,
+taking the raw value for a speed. Apple gives a gesture's speed
+in pixels a second (`XCUIGestureVelocity`) but publishes no number for
+`.slow`, `.default` or `.fast`, and they are markers: `.fast` reads
+-30. So the swipe asked for -120, and XCTest refused it at the
+crossing's first swipe ("-120.00 is an invalid velocity. Velocity must
+be a value greater than 0."), on the Mac's iPhone 17 and iPad Pro 13
+simulators and in CI's run of `295f82a`, before any check of the test
+ran. Nothing in the cloud runs a UI test, and the change went up
+untried; for the rest of this pull request, a change to a UI test runs
+on the Mac, on its own, before its push.
+
+A number in Apple's unit was tried that way first. At 10,000 pixels a
+second, 150 swipes left Rename about 66,000 points down the iPhone's
+window and 49,000 down the iPad's, far less ground than 87 and 58
+swipes covered at `.fast`. Its swipes came about 0.44 seconds apart,
+which the Mac read as each touch stopping the last one's coast, so
+what carries the list is how far each swipe goes before the next
+touch, not how fast it leaves the finger. The crossing is back at
+`.fast`, the speed CI measured (*CI on `275f067`*), with every check
+kept. A family crosses the whole category, and only the whole crossing
+fails if Rename cannot be reached past 500 rows of estimated heights;
+the held drags at the foot and the first rows' frames back at the top
+would also fail on a shorter crossing, but over a fraction of the list.
+It costs about twelve minutes of the iPhone's second part, which took
+60 of its 90 minutes on the busiest machine seen; if a run comes near
+the limit, the crossing is the first cost to cut.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1316,9 +1348,9 @@ device check B3, which passes before any build goes to TestFlight (*The
 long lists with assistive input*), and how a real hardware keyboard and
 Full Keyboard Access meet the editor is A3's. The held drags and the
 category's crossing (*Lists that move only with the finger*) first ran
-in the app on CI's run of `275f067` (*CI on `275f067`*); `53ae5e0`'s
-longer drags and `243c0c4`'s faster swipes had not run in the app before
-their push. Two quick-choice flows were not run in the app: a New
+in the app on CI's run of `275f067` (*CI on `275f067`*). `53ae5e0`'s
+longer drags had not run in the app before their push, and `243c0c4`'s
+faster swipes failed at the first swipe (*The crossing's speed*). Two quick-choice flows were not run in the app: a New
 Category screen opened again while the first one's save is under way,
 and "Leave … Here" chosen while a move waits to save. A save answers too
 quickly to act during one by hand, so the rules they rest on are pinned

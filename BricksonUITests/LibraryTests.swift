@@ -1127,14 +1127,16 @@ final class LibraryTests: XCTestCase {
     /// log says how many each crossing took (`CATEGORY-CROSSING`).
     private static let mostSwipesAcrossACategory = 150
 
-    /// How fast `crossTheFullCategory` swipes: four times XCUITest's fast
-    /// swipe. At `.fast` a crossing took 87 swipes each way on CI's iPhone
-    /// and 58 on its iPad, about twelve minutes on the iPhone, most of it
-    /// waiting for each swipe's coast to end
-    /// (docs/log/2026-12-09-backup-resource-budget.md). A faster swipe
-    /// coasts further for little more time, and the swipes only carry the
-    /// screen between the places the crossing checks.
-    private static let crossingSwipe = XCUIGestureVelocity(rawValue: XCUIGestureVelocity.fast.rawValue * 4)
+    /// How fast `crossTheFullCategory` swipes: XCUITest's fast swipe, the
+    /// speed CI measured, at which a crossing took 87 swipes each way on
+    /// CI's iPhone and 58 on its iPad, about twelve minutes on the iPhone
+    /// (docs/log/2026-12-09-backup-resource-budget.md, "The crossing's
+    /// speed"). XCUITest's named speeds are markers, not speeds (`.fast`
+    /// reads -30), so a multiple of one is a negative speed XCTest refuses;
+    /// and a number, 10,000 pixels a second, carried the list far less per
+    /// swipe on the Mac's simulators: its swipes came about 0.44 seconds
+    /// apart, which the Mac read as each touch stopping the last coast.
+    private static let crossingSwipe = XCUIGestureVelocity.fast
 
     /// The controls of a category's screen that scroll with it, from one
     /// snapshot: its phrase rows built so far and the rows above and below
