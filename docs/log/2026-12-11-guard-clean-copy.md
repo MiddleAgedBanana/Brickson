@@ -466,11 +466,12 @@ once.
   `match_slash` and `snarf_char_class` read them, an `s` command's
   flags as `mark_subst_opts` does, and a label's end as `read_label`
   does, at every place a command may begin. Compared release by
-  release, every release the GNU sed repository tags from 4.1 to its
-  current source reads a script of tabs, new lines and printable ASCII
-  characters the same way but in three places, each confined to a range
-  of releases: the current source since its last tagged release (4.9),
-  releases before 4.2.1, and releases before 4.6 built with Perl's
+  release, every release the GNU sed repository tags (4.1.5, the test
+  releases 4.1a to 4.1f, and 4.2 to 4.10) and its current source find
+  the commands of a script of tabs, new lines and printable ASCII
+  characters at the same places, but for three differences, each
+  confined to a range of releases: in 4.10 and the current source, in
+  releases before 4.2.1, and in releases before 4.6 built with Perl's
   regular expressions, which take more flags. The reader takes those
   flags as flags; a script where either of the other two differences
   shows counts as running a command, and so do one it
@@ -479,8 +480,8 @@ once.
   the locale decides (one outside ASCII, or a control character other
   than a tab or a new line, which a locale may count as a blank).
   Checked against a separate reading of the whole parser written for
-  this round, in the current source's reading and those older
-  releases', over 2,939,815 scripts (every script of up to five
+  this round, in the current source's reading (which 4.10 shares) and
+  those older releases', over 2,939,815 scripts (every script of up to five
   characters from four alphabets of 13 or 14, 400,000 longer random
   ones, and 400,000 `s` commands heavy with brackets): the reader
   missed none that any of those readings runs (as first committed, it
@@ -488,8 +489,12 @@ once.
   and 811 that such a release before 4.2.1 runs); the 75,774 the
   pushed pattern refused and the reader allows are all ones none of
   them runs; and the pushed pattern missed 18,843 that the current
-  source runs. A script of a million characters is read in under a
-  fifth of a second.
+  source runs. Over every script of up to six characters from two
+  alphabets built around the `L` command, which releases before 4.10
+  have, it missed none that a reading of those releases runs. An
+  ordinary script of a million characters is read in under a fifth of a
+  second, and one built to use the reader's whole allowance in 1.6
+  seconds.
 - **The background job's folder** was taken from its log before the
   line was whole: since the first round the job writes a long line in
   parts (write_line), so a folder over about 116 characters could come
@@ -541,10 +546,12 @@ once.
 - **CI on 67a187c.** Every job passed, "Unit tests" and
   `CornerShapesTests` with it, but "UI tests on iPhone, part 2 of 3",
   which stopped at the simulator's start check before any test ran
-  ("after 5 passes new processes were still appearing"), as a unit job
-  did once before
-  ([the 2026-12-07 record](2026-12-07-bridge-every-time.md)); this pull
-  request changes no app code, and the round's push runs it again.
+  ("after 5 passes new processes were still appearing"), and with it
+  the required "UI tests" job. The same check stopped a unit job once
+  before ([the 2026-12-07 record](2026-12-07-bridge-every-time.md)),
+  and stopped "Unit tests" on iPad in `main`'s newest run, on 331f9d7;
+  this pull request changes no app code, and the round's push runs it
+  again.
 
 ### The plan, and a decision for later
 
@@ -605,13 +612,17 @@ Nothing of either is built here.
 - 7720e74: the second review round's reader of sed scripts.
 - d2b9281: the second review round's findings on the bridge.
 - 4585e5f: the reader, for what GNU sed's releases read differently;
-  then this record's results for the round, in the pull request's last
-  commit.
+  then this record's results for the round, and its findings on the
+  records (6507795).
+- 70759db, cdf6daf: test cases for the parts of the reader that no test
+  held, and the guard's comment naming the releases read; then this
+  record's last results, in the pull request's last commit.
 
 ## Verified
 
 On the owner's Mac, with `/usr/bin/python3` (3.9) and codex-cli 0.175.0,
-and 0.177.1 for the real jobs after the first review round:
+0.177.1 for the real jobs after the first review round, and 0.177.4 for
+the second's:
 
 - **Failing first.** Each change above has tests that failed on the code
   before it: the two stop-while-output-waits tests (both hung); the
@@ -832,19 +843,30 @@ and 0.177.1 for the real jobs after the first review round:
   left with ended processes, the kept registration, and three on the
   fetch of `main`; the three tests that asked the remote the wrong way
   pass on both, as that fix is to the tests. The guard's tests
-  gain 40 sed commands, 29 refused and 11 allowed: the guard as the
-  round began judges 28 of them wrongly, 4 of those by giving no answer
+  gain 45 sed commands, 34 refused and 11 allowed: the guard as the
+  round began judges 31 of them wrongly, 4 of those by giving no answer
   within 30 seconds, and the reader as first committed (7720e74) lets
-  through 5 of the 6 refused ones added after it. Each part of the
+  through 6 of the 11 refused ones added after it. Each part of the
   reader and of the bridge's changes was then broken on purpose, one at
-  a time, in a copy of the final code: 19 breakages of the reader and 6
+  a time, in a copy of the final code: 24 breakages of the reader and 6
   of the bridge, and each made a test fail, one of the bridge's (a
   group counted as ended whatever its members do) only once its test
   also checked a group with a member still running and a process list
-  that cannot be read. On 209 distinct real commands
+  that cannot be read, and five of the reader's (a `v` command's label,
+  a tab before a label, a `[` in an `s` command's replacement, a form
+  feed, and a `[` inside a class) only once 70759db added a case for
+  each. On 209 distinct real commands
   from this Mac's Claude Code and Codex sessions that hold a glob alone,
   `main` refuses all 209, and the guard as the round began and the final
-  guard each allow the same 147. At the round's last code (4585e5f),
+  guard each allow the same 147. From the worktree the proofs ran
+  from, at cdf6daf, through this branch's bridge: `status` fetched
+  `main` and said Codex's hook refuses `git add -A` through a clean copy
+  of `main`'s guard; a read job started with `--background` printed its
+  folder whole and finished in 13.1 seconds; a write job committed its
+  change on its own branch in 11.3 seconds; each ran the clean copy from
+  331f9d79184b with the checkout's guard code unchanged and its
+  registration removed, and `status` afterwards said Codex was seen
+  refusing the canary. At the round's last code (cdf6daf),
   `scripts/test-agent-bridge.py` whole: 247 tests pass on
   `/usr/bin/python3` (3.9) with a temporary folder outside every
   checkout and with `TMPDIR=/tmp`, and on Homebrew's Python (3.15);
@@ -918,10 +940,19 @@ and 0.177.1 for the real jobs after the first review round:
 - A glob alone in code is not always seen as one, on `main` too; the
   bridge's next pull request takes it up.
 - The guard's reading of a sed script rests on the parser of every
-  release the GNU sed repository tags from 4.1 to its current source,
-  read for this round, and on a second reading of it written for the
-  round, not on runs of GNU sed, which is not installed on the Mac.
-  Releases before 4.1, and builds others have changed, were not read.
+  release the GNU sed repository tags (4.1.5, the test releases 4.1a to
+  4.1f, and 4.2 to 4.10) and of its current source, read for this
+  round, and on a second reading of it written for the round by the
+  same hand as the reader, not on runs of GNU sed, which is not
+  installed on the Mac. Releases 4.1 to 4.1.4, published but not
+  tagged, releases before them, and builds others have changed, were
+  not read.
+- An empty registration file, which only damage from outside the bridge
+  leaves (a job's registration always names a commit), reads to
+  `status` as no registration, so `status` registers a clean copy over
+  it and removes it, while the adapter refuses every command there as
+  naming no commit until then; the bridge's next pull request
+  (*Follow-ups*).
 
 ## Follow-ups
 
@@ -940,7 +971,8 @@ and 0.177.1 for the real jobs after the first review round:
   file of test commands, taken for a push the guard could not
   inspect; and a command or a here-document whose text only quotes the
   glob, which kept the agent answering this pull request's reviews from
-  posting four of its replies the plain way). Owner:
+  posting four of its replies the plain way), and an empty registration
+  file read the same way by `status` and the adapter (*Not verified*). Owner:
   a thread on the Mac, once the owner says to start it.
 - Then the stages in
   [`work/agent-bridge-next.md`](../work/agent-bridge-next.md), in order.
