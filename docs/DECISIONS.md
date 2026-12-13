@@ -2484,14 +2484,16 @@ now bounded and the library's saves run off the main thread:
   at most 120 characters (`PhrasePreview`), and keep that height while
   they show. The UI tests pin it: each slow, held drag starts in the
   leading gutter, where there is no control and no scroll indicator,
-  and must move every row it reads by one distance, only with the
-  finger, and leave each its height (`heldDrag`), through the Move
+  and must move every row it reads by the same distance, at least a
+  point in the finger's direction and no further than the finger went,
+  and leave each its height (`heldDrag`), through the Move
   question and back up from the foot of a 500-phrase category, whose
   first rows must be back in their frames once it returns to its top
   (`crossTheFullCategory`). When a Mac's simulator saw the Move
   question's list jump on `35bebea`, its rows were already exactly the
-  stand-in's height, so the least height is not what stopped it; what
-  caused that jump is not known yet
+  stand-in's height, so the least height is not what stopped it: the
+  test's own press, 6 points from the trailing edge, had taken hold of
+  the system's scroll indicator and scrolled the list fast
   ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).
 - **The long lists wait on a device check.** Above 64 rows, Home's
   phrase grid, a category's list and the Move question are each a

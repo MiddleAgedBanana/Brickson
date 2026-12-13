@@ -147,9 +147,10 @@ fall off its fill.
   test move its rows only with the finger and crosses a full category's
   screen first, `d90c917` makes each held drag move the list at least a
   point and says what each moved, `cf748f3` records the Mac's walk at
-  the largest text size (*Lists that move only with the finger*), and
-  the commit that adds this line records where a place answers a tap
-  (*Where a place answers a tap*).
+  the largest text size (*Lists that move only with the finger*),
+  `7a086bb` records where a place answers a tap (*Where a place answers
+  a tap*), and the commit that adds this line records what made
+  `35bebea`'s list jump (*Lists that move only with the finger*).
 
 ## Verified
 
@@ -1075,23 +1076,40 @@ already exactly the stand-in's height, and the stand-in is measured
 behind the stack before any place exists, so no place could change
 height as it was built; the least height `eb83f74` gives them changes
 nothing at rest, and stays only for a text-size change
-(docs/DECISIONS.md, "Large libraries stay responsive"). Nor does a
-press on the scroll indicator explain it: on `eb83f74` the Mac pressed
-the indicator itself nine times on two iPhone simulators, for 0.05 and
-for 1 second, and each time it stayed a thin bar and the list did not
-jump, though the old recipe's press point lies inside the indicator's
-span there. What made `35bebea`'s list jump is not known yet; the Mac
-is building `35bebea` again to run the old recipe at the edge and in
-the gutter, reading the list's height and the built rows around the
-jump.
+(docs/DECISIONS.md, "Large libraries stay responsive"). On `eb83f74`
+the Mac then pressed the scroll indicator itself nine times on two
+iPhone simulators, for 0.05 and for 1 second, and each time it stayed a
+thin bar and the list did not jump, so `275f067` said the cause was not
+known.
+
+The Mac's next run found it: the press took hold of iOS's own scroll
+indicator. Built again on the iPhone 17 simulator the audits use, with
+every run recorded, `35bebea` jumped again with the same numbers under
+the old recipe (place 8 asked for, a press 6 points from the trailing
+edge, a 26-point drag at 250 pixels a second): place 8 gone, places 18
+to 24 built, place 20 at the top. The same drag pressed in the leading
+gutter never jumped, in 6 drags over two runs; each moved the list 16
+points, and nothing moved in the 0.7 seconds after. The recording
+shows the hold: the list is still until 62.7 seconds; by 62.9 places 8
+and 9 are replaced by 22 and 23; in the frames at 62.9 and 63.1 seconds
+the indicator is the wide knob iOS draws while it is held; by 63.3 it
+is the thin bar again. About 4,140 points of list moved for 16 points
+of finger, about 260 to 1, the ratio of a list about 152,000 points
+tall to an indicator track about 600 long. So the list itself never
+moved further than the finger: a press within a few points of the
+trailing edge of a very long list can take hold of the system's
+indicator and scroll the list fast, as on any long list, `main`'s
+included, and the nine presses on `eb83f74` simply never took hold of
+it. docs/HANDOFF.md, *Known gaps*, records what that means for a
+pointer or dwell press on a long list.
 
 The test's drags now start in the leading gutter, which holds no
 control and no indicator, and each held drag reads the controls before
 and after it: every one must have moved by the same distance, at least
 a point in the finger's direction and no further than the finger went,
 and kept its height (`heldDrag`). That fails a jump whatever its cause
-and names the rows. It does not reproduce `35bebea`'s jump, whose
-cause is not known. How close to the finger's distance the list comes
+and names the rows, and starting in the gutter keeps the test's own
+press off the indicator that made `35bebea`'s list jump. How close to the finger's distance the list comes
 is not checked: a drag's first points go to the system deciding it is
 a drag, about 10 on the Mac's simulators, and how many on a busy CI
 machine is not measured. Each drag prints `HELD-DRAG` with both

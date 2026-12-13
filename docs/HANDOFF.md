@@ -712,6 +712,14 @@ release in docs/ROADMAP.md when no thread has it yet.
   rules for dwell, switch and pointer input*), so it is a question for
   this screen's design, beside the one above. *(the owner, then a
   library thread)*
+- On a very long list, a press and drag within a few points of the
+  trailing edge can take hold of the system's scroll indicator and
+  scroll the list fast: on the Mac's simulator, 16 points of travel
+  moved a 500-place Move question about 4,140 points. It is the
+  system's behaviour on any long list, `main` included, but a pointer
+  or dwell press and drag that lands there can carry someone far from
+  where they were, so it belongs with the two observations above in
+  the long lists' design. *(the owner, then a library thread)*
 - Past 64 rows, Home's phrases, a category's screen in Settings and the
   Move question build their rows as they scroll into view, and how
   VoiceOver, Switch Control and Full Keyboard Access cross them is not
