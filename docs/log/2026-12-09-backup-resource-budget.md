@@ -43,7 +43,7 @@ at most 500 phrases, and a character at most 32 Unicode scalars. Home and
 Settings lay out only the rows they show once a category passes 64
 phrases, a tile sets only the lines that can show, Settings shows a
 120-character preview of each phrase, and the library's reads and saves
-run on one queue away from the main thread. Restore's result lines no
+run on one queue away from the main thread, in the order asked. Restore's result lines no
 longer name words from the file, so their reserved space is a fixed list.
 
 ## Commits
@@ -85,14 +85,27 @@ longer name words from the file, so their reserved space is a fixed list.
   writer's exact size check, and `LibraryEditorTests` fills a category
   to the 500-phrase limit rather than past it, which `eafc9c9` left
   failing.
-- The commit that adds this line answers the two findings in the body
-  of that review. Recovery tells the phrases a file's own parts added
+- `3a074ee` answers the two findings in the body of that review.
+  Recovery tells the phrases a file's own parts added
   from the library's other words by a mark the file's identities carry
   (`RecoveryMark`), not by the library as it was when the file was
   opened, so a phrase the file repeats in a later part is kept after the
   file is opened again, and adding a part again after an edit brings its
   words back once rather than once for every Add. A restore test also
   now refuses a character only the per-character scalar limit catches.
+- The commit that adds this line answers CodeRabbit's review of
+  `f478398`. The store queue was an actor, which promises no order: a
+  later request from a task of higher priority ran first, so of two
+  quick picture or move choices the earlier could be the one stored. It
+  is now one worker fed in the order the requests were made, and every
+  control that saves starts its request inside its own activation. The
+  library as last read or written is one record for every visit to
+  Settings, so a save a closed visit still makes (a restore planned
+  before the family left) reaches the visit open now and Export. A new
+  category's save opens the category only from the screen that asked,
+  so a later New Category screen keeps its words. The test of two
+  callers waiting for one read now holds the read until both are inside
+  `load`.
 
 ## Verified
 
@@ -203,7 +216,8 @@ category again, `LibraryMovePlaceTests` failed when a place's
 accessibility label used the preview, and `LibraryModelTests` failed
 when the model kept every answer, cleared the lines for an earlier
 step's answer, read again while a read was under way, or read whenever
-asked. For the last push: `HomePhraseLabelTests` failed when a run of
+asked. For the push that ended at
+`f478398`: `HomePhraseLabelTests` failed when a run of
 oversized characters became one ellipsis per character, either byte
 check cut a text of exactly 64 KiB, or the accessibility label fell
 back to the preview; `WordFitTests` failed when a word was cut at 63
@@ -215,7 +229,14 @@ largest alone, or a new one was let in beside them; and `CategoryLimitTests` and
 failed when Emergency was matched by identity alone or the limit was
 off by one; `BackupCodecTests` failed when contents skipped the
 writer's exact size check, the writer kept a 257-scalar picture name,
-or a restore into a library holding one gave another reason.
+or a restore into a library holding one gave another reason. For the
+push after `f478398`, the queue-order test failed on the actor (both of
+its checks), and the others failed with `load` returning before the
+read, each visit keeping its own record, a visit opening without
+reading, and any New Category screen leaving clearing the one showing.
+The main-thread test could not fail on Linux, where the main actor does
+not run on the main thread; it first checks that it runs there, so on
+the simulator it means what it says.
 
 The measurements this answers, moved here word for word from
 docs/HANDOFF.md's Known gaps, where this change ends both entries:
@@ -313,7 +334,13 @@ What makes each new test fail:
   order they ran, `load` reading again while a read is under way or a
   library is kept, or never trying a failed read again, a save that
   leaves earlier result lines, a refused save showing the planned library
-  rather than the stored one, or Export's check not following a change.
+  rather than the stored one, or Export's check not following a change;
+  the queue running a later request first (as the actor did when the
+  later request's task had a higher priority), or running a step on the
+  main thread; a caller of `load` returning before the read under way
+  answers; each visit to Settings keeping its own record of the
+  library, or a visit opening on the record without reading it; and a
+  New Category screen opening a category another screen added.
 - `LaunchOptionsTests.theLargestSampleFillsEveryCategoryInOneStep`: the
   largest sample no longer filling every category to 500 with phrases
   of 2,000 characters in one step, or not starting each category's added

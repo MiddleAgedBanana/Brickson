@@ -2316,27 +2316,47 @@ now bounded and the library's saves run off the main thread:
   screen says "Deleted the phrase." rather than repeating its words, so
   the result line no longer reserves one hidden sentence for each phrase.
   The Move question measures each row once.
-- **The library's store work runs off the main thread.** One serial
-  queue (`LibraryStoreQueue.shared`, an actor, the same for every visit
-  to Settings) reads, plans and saves one step at a time, each change
-  planned against the library as stored when its turn comes, with a
-  fresh context each time that is dropped on a failure (docs/LESSONS.md,
-  "Never roll back a cascade delete"). Screens wait for its answer
-  without holding the main thread: a Delete or Save cannot run twice
-  while it saves, words typed in an editor during its save stay in the
-  field (a new category's name field takes no words until its save
-  answers, since that save ends by closing the editor), every editor,
-  Move and Change Picture holds Settings' idle reset until its save
-  answers, and Restore's and recovery's choices stay dim with "Saving…"
-  until the save ends. Add This Part reads the library again when the
-  last read failed, and says why where it still cannot. The queue numbers its steps as they run and the Library
-  keeps only a later step's answer, so a slow read never replaces a
-  later save. Settings reads the library as it opens, and Phrases and
-  Categories opens the Library once that read has answered
-  (`LibraryModel.load`), so the screen never opens empty and nothing
-  reads the store on the main thread; a slow read only delays that
-  screen. Home sees each save through its query, as before. Export's check (a full encode) runs in
-  the queue once for each answer, not on every redraw. Chosen *over a
+- **The library's store work runs off the main thread, in the order
+  asked.** One queue (`LibraryStoreQueue.shared`, the same for every
+  visit to Settings) reads, plans and saves one step at a time, in the
+  order the steps were asked for: a request joins the queue before it
+  first waits, on its caller's actor, and one worker task runs the steps
+  in turn away from the main thread. Each change is planned against the
+  library as stored when its turn comes, with a fresh context each time
+  that is dropped on a failure (docs/LESSONS.md, "Never roll back a
+  cascade delete"). Every control that saves starts its request inside
+  its own activation (`Task.immediate`), so of two quick choices (two
+  pictures, two moves) the last is the one stored and shown. Screens
+  wait for its answer without holding the main thread: a Delete or Save
+  cannot run twice while it saves, words typed in an editor during its
+  save stay in the field (a new category's name field takes no words
+  until its save answers, since that save ends by opening the category),
+  every editor, Move and Change Picture holds Settings' idle reset until
+  its save answers, and Restore's and recovery's choices stay dim with
+  "Saving…" until the save ends. Add This Part reads the library again
+  when the last read failed, and says why where it still cannot. The
+  queue numbers its steps as they run, which is the order asked, and the
+  app keeps the library in one record for every visit to Settings
+  (`LibraryModel.Kept`) that keeps only a later step's answer: a slow
+  read never replaces a later save, and a save that a closed visit still
+  makes (a restore planned before the family left) reaches the visit
+  open now, so no screen shows, and Export never shares, a library older
+  than a save the app made. Settings reads the library as each visit
+  opens, and Phrases and Categories opens the Library once that read has
+  answered (`LibraryModel.load`), so the screen never opens empty and
+  nothing reads the store on the main thread; a slow read only delays
+  that screen. A new category's save opens the category only from the
+  New Category screen that asked; if the family went Back and opened
+  another meanwhile, that one keeps its words, and the category waits in
+  the Library with its line. Home sees each save through its query, as
+  before. Export's check (a full encode) runs in the queue once for each
+  answer, not on every redraw. Chosen *over an actor*, which runs one
+  step at a time but promises no order (a request from a task of higher
+  priority runs first, so an earlier choice could be the one stored),
+  *over a serial dispatch queue*, which keeps the order but is Dispatch
+  where Swift concurrency does the job with no loss (AGENTS.md, *Apple's
+  current frameworks first*), *over reading the library again before
+  the Library opens*, which misses a save asked after that read, *over a
   `ModelActor`*, which keeps one context for its life and so cannot drop
   a failed save, and *over synchronous saves*, which take a third to
   half a second on the Mac at 2,500 long phrases and longer on a phone.

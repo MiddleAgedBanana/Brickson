@@ -3,8 +3,9 @@ import Observation
 import SwiftData
 
 /// What the Library's screens share while Settings is open: the library as
-/// last read or written, the words each screen keeps a line for, a backup
-/// waiting for its answer, and where the row that opened a question was.
+/// last read or written (`Kept`, one for the app), the words each screen
+/// keeps a line for, a backup waiting for its answer, and where the row
+/// that opened a question was.
 ///
 /// The screens hold identities and this snapshot, never stored objects:
 /// every change is planned (`LibraryEdit.plan`) and written in one save of
@@ -22,17 +23,17 @@ final class LibraryModel {
         case refused(String)
     }
 
-    /// The library as last read or written; nil until the Library opens,
-    /// and nil again when `refresh` finds the store cannot be read, so
-    /// Export cannot share, and Restore cannot plan against, a library
-    /// read before it failed (docs/DECISIONS.md, "Exporting and restoring
-    /// a backup").
-    private(set) var snapshot: LibrarySnapshot?
+    /// The library as last read or written; nil until it is first read,
+    /// and nil again when a read finds the store cannot be read, so Export
+    /// cannot share, and Restore cannot plan against, a library read
+    /// before it failed (docs/DECISIONS.md, "Exporting and restoring a
+    /// backup").
+    var snapshot: LibrarySnapshot? { kept.snapshot }
     /// Why the library could not be read, where it could not.
-    private(set) var readFailure: String?
+    var readFailure: String? { kept.readFailure }
     /// Why Export cannot share `snapshot`, or nil where it can: checked
     /// with each read and save, never while a screen draws.
-    private(set) var exportRefusal: String?
+    var exportRefusal: String? { kept.exportRefusal }
     /// The Library's line at its top: what the last delete of a category
     /// did.
     var libraryResult: String?
@@ -64,30 +65,42 @@ final class LibraryModel {
     /// theirs, which only makes Replace more careful.
     let starter: LibrarySnapshot? = try? StarterLibrary.bundled()
 
-    /// Every read and save, one at a time.
+    /// Every read and save, one at a time, in the order asked.
     private let store = LibraryStoreQueue.shared
-    /// The queue's step whose library is kept. An answer from an earlier
-    /// step changes nothing, so a read that answers late never brings back
-    /// a library a later read or change replaced.
-    @ObservationIgnored private var keptStep = 0
+    /// The library as last read or written, which every visit to Settings
+    /// shares in the app.
+    private let kept: Kept
+    /// This visit to Settings has read the library.
+    @ObservationIgnored private var hasRead = false
     /// The read `load` started and has not finished, so a screen that needs
     /// the library waits for it rather than asking the store again.
     @ObservationIgnored private var reading: Task<Void, Never>?
+    /// The New Category screen showing now, so a save that answers after
+    /// the family left that screen opens the category it added only from
+    /// the screen that asked for it.
+    @ObservationIgnored private var newCategoryScreen: UUID?
 
-    /// The library has been read and no read is under way, so a screen
-    /// that needs it can open now.
-    var isRead: Bool {
-        reading == nil && snapshot != nil
+    /// A model for one visit to Settings. The app passes `Kept.app`; a
+    /// model made without one keeps its own, as each test's does.
+    init(kept: Kept = Kept()) {
+        self.kept = kept
     }
 
-    /// Makes sure the library has been read, away from the main thread:
-    /// waits for the read already under way, or reads it where nothing is
-    /// kept (none was read yet, or the last read failed). A library kept
-    /// is current, because every change made here answers with the library
-    /// as stored after it. `read` exists so tests can make the read fail;
-    /// the app never passes it.
+    /// This visit has read the library and no read is under way, so a
+    /// screen that needs it can open now.
+    var isRead: Bool {
+        reading == nil && hasRead && snapshot != nil
+    }
+
+    /// Makes sure this visit has read the library, away from the main
+    /// thread: waits for the read already under way, or reads it where
+    /// this visit has not yet, or where nothing is kept (the last read
+    /// failed). A library kept is current after that, because every change
+    /// in the app answers with the library as stored after it, and the
+    /// answer reaches every visit (`Kept`). `read` exists so tests can make
+    /// the read fail; the app never passes it.
     func load(_ container: ModelContainer, read: @escaping LibraryStoreQueue.Read = LibraryEditor.read) async {
-        if reading == nil, snapshot == nil {
+        if reading == nil, !hasRead || snapshot == nil {
             reading = Task {
                 await refresh(container, read: read)
                 reading = nil
@@ -98,8 +111,9 @@ final class LibraryModel {
 
     /// Reads the library afresh, or keeps no library and says why it could
     /// not be read. `read` is as for `load`.
-    func refresh(_ container: ModelContainer, read: LibraryStoreQueue.Read = LibraryEditor.read) async {
+    func refresh(_ container: ModelContainer, read: @escaping LibraryStoreQueue.Read = LibraryEditor.read) async {
         keep(await store.read(container, using: read))
+        hasRead = true
     }
 
     /// Plans `edit` against the library as stored now and writes it in one
@@ -114,7 +128,7 @@ final class LibraryModel {
         _ edit: LibraryEdit,
         in container: ModelContainer,
         restBoard: UUID?,
-        read: LibraryStoreQueue.Read = LibraryEditor.read
+        read: @escaping LibraryStoreQueue.Read = LibraryEditor.read
     ) async -> Outcome {
         finish(await store.perform(edit, in: container, starter: starter, restBoard: restBoard, using: read))
     }
@@ -143,18 +157,27 @@ final class LibraryModel {
     /// says whether it did.
     @discardableResult
     private func keep(_ stored: LibraryStoreQueue.Stored) -> Bool {
-        guard stored.step > keptStep else { return false }
-        keptStep = stored.step
-        switch stored.library {
-        case .success(let library):
-            snapshot = library
-            readFailure = nil
-        case .failure(let error):
-            snapshot = nil
-            readFailure = error.message
+        kept.keep(stored)
+    }
+
+    // MARK: The New Category screen
+
+    /// A New Category screen, named by `screen`, is showing.
+    func newCategoryScreenAppeared(_ screen: UUID) {
+        newCategoryScreen = screen
+    }
+
+    /// That screen has gone; a later one that showed first stays.
+    func newCategoryScreenDisappeared(_ screen: UUID) {
+        if newCategoryScreen == screen {
+            newCategoryScreen = nil
         }
-        exportRefusal = stored.exportRefusal
-        return true
+    }
+
+    /// The category a New Category screen added may open in its place:
+    /// only while that same screen is showing.
+    func opensAddedCategory(from screen: UUID) -> Bool {
+        newCategoryScreen == screen
     }
 
     /// Settings went back to its first screen: nothing a Library screen
@@ -193,6 +216,46 @@ final class LibraryModel {
             return nil
         } catch {
             return error.message
+        }
+    }
+}
+
+extension LibraryModel {
+    /// The library as last read or written, with the queue's step that
+    /// found it. The app keeps one (`app`) for every visit to Settings,
+    /// since it has one store and one queue (`LibraryStoreQueue.shared`):
+    /// a visit that closed may still be saving (a restore saves after the
+    /// family leaves), and its answer then reaches the visit open now, so
+    /// no screen shows, and Export never shares, a library older than a
+    /// save the app made. An answer from an earlier step changes nothing,
+    /// so a read that answers late never brings back a library a later
+    /// read or change replaced.
+    @Observable
+    final class Kept {
+        /// The app's one record, for every visit to Settings.
+        static let app = Kept()
+
+        fileprivate(set) var snapshot: LibrarySnapshot?
+        fileprivate(set) var readFailure: String?
+        fileprivate(set) var exportRefusal: String?
+        /// The queue's step whose library is kept.
+        @ObservationIgnored private var step = 0
+
+        /// Keeps `stored` unless a later step's library is kept already,
+        /// and says whether it did.
+        fileprivate func keep(_ stored: LibraryStoreQueue.Stored) -> Bool {
+            guard stored.step > step else { return false }
+            step = stored.step
+            switch stored.library {
+            case .success(let library):
+                snapshot = library
+                readFailure = nil
+            case .failure(let error):
+                snapshot = nil
+                readFailure = error.message
+            }
+            exportRefusal = stored.exportRefusal
+            return true
         }
     }
 }

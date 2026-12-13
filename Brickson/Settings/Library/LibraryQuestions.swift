@@ -154,7 +154,9 @@ private struct LibraryDeleteContent: View {
         case .category: categoryID = nil
         }
         isSaving = true
-        Task {
+        // Started inside the activation, so the change joins the queue
+        // before anything asked after it (`LibraryStoreQueue`).
+        Task.immediate {
             let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
             isSaving = false
             switch outcome {
@@ -295,10 +297,12 @@ private struct LibraryMoveContent: View {
         case .category(let id):
             change = .moveCategory(id, before: place.before)
         }
-        // Each move is planned against the library as stored when its turn
-        // comes, so two in quick succession both land where chosen.
+        // Each move joins the queue inside its activation and is planned
+        // against the library as stored when its turn comes, so two in
+        // quick succession run in the order chosen and both land where
+        // chosen (`LibraryStoreQueue`).
         saving += 1
-        Task {
+        Task.immediate {
             let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
             saving -= 1
             switch outcome {
@@ -398,7 +402,9 @@ private struct LibraryPictureContent: View {
     private func choose(_ symbol: String) {
         activity?.recordActivity()
         saving += 1
-        Task {
+        // Joins the queue inside the activation, so of two quick choices
+        // the last is the one saved and shown (`LibraryStoreQueue`).
+        Task.immediate {
             let outcome = await library.perform(
                 .changeCategorySymbol(categoryID, symbolName: symbol), in: modelContext.container, restBoard: setup.record.restBoardCategory
             )

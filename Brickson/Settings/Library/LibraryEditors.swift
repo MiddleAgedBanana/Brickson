@@ -156,7 +156,9 @@ private struct LibraryPhraseEditorContent: View {
             return
         }
         isSaving = true
-        Task {
+        // Started inside the activation, so the change joins the queue
+        // before anything asked after it (`LibraryStoreQueue`).
+        Task.immediate {
             let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
             isSaving = false
             switch outcome {
@@ -242,6 +244,9 @@ private struct LibraryNameEditorContent: View {
     /// As on the phrase editor. A new category's field takes no words
     /// while it saves, since the screen then opens the category saved.
     @State private var isSaving = false
+    /// Names this screen, so a new category's save opens the category
+    /// only while this same screen shows (`LibraryModel.opensAddedCategory`).
+    @State private var screen = UUID()
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -249,6 +254,14 @@ private struct LibraryNameEditorContent: View {
             .disabled(isSaving && categoryID == nil)
             .accessibilityIdentifier("libraryNameField")
             .onAppear(perform: load)
+            .onAppear {
+                if categoryID == nil {
+                    library.newCategoryScreenAppeared(screen)
+                }
+            }
+            .onDisappear {
+                library.newCategoryScreenDisappeared(screen)
+            }
             .task {
                 if categoryID == nil {
                     isFocused = true
@@ -324,7 +337,10 @@ private struct LibraryNameEditorContent: View {
         let change: LibraryEdit = categoryID.map { LibraryEdit.renameCategory($0, name: name) }
             ?? LibraryEdit.addCategory(name: name, symbolName: LibraryRules.newCategorySymbol)
         isSaving = true
-        Task {
+        let screen = screen
+        // Started inside the activation, so the change joins the queue
+        // before anything asked after it (`LibraryStoreQueue`).
+        Task.immediate {
             let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
             isSaving = false
             switch outcome {
@@ -336,7 +352,12 @@ private struct LibraryNameEditorContent: View {
                         String(localized: "Added “\(name)”. Add its phrases here."),
                         sharesAName: plan.after.sharesAName(category: added.id)
                     )
-                    if let last = path.indices.last, path[last] == .newCategory {
+                    // Only from the screen that asked: if the family went
+                    // Back and opened Add a Category again meanwhile, that
+                    // screen keeps its words, and the category waits in
+                    // the Library's list with its line.
+                    if library.opensAddedCategory(from: screen),
+                       let last = path.indices.last, path[last] == .newCategory {
                         path[last] = .libraryCategory(added.id)
                     }
                 } else if let categoryID {

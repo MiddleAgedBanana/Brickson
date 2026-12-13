@@ -1,3 +1,4 @@
+import Foundation
 import SwiftData
 import Synchronization
 import Testing
@@ -152,24 +153,40 @@ struct LibraryModelTests {
     /// Family Setup opens the Library once its library is read, waiting for
     /// the read Settings started rather than reading again; a library kept
     /// is current and not read again, and one that could not be read is
-    /// tried again. Fails if `load` reads whenever it is asked, never
-    /// waits for the read under way, or never tries a failed read again.
+    /// tried again. The first read is held until both callers are inside
+    /// `load`, so each must wait for it. Fails if `load` reads whenever it
+    /// is asked, if a caller returns before the read under way answers
+    /// (Family Setup would open the Library empty), or if it never tries a
+    /// failed read again.
     @Test func loadingWaitsForTheReadUnderWay() async throws {
         let container = try PhraseLibraryStore.makeInMemoryContainer()
         try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
         let reads = ReadCount()
+        let held = HeldRead()
         let counted: LibraryStoreQueue.Read = { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
             reads.count.withLock { $0 += 1 }
-            return try LibraryEditor.read(container)
+            return try held.read(container)
         }
         let model = LibraryModel()
         #expect(!model.isRead)
-        // Both are asked before either read can answer: the main actor runs
-        // the second while the first waits on the queue.
-        let first = Task { await model.load(container, read: counted) }
-        let second = Task { await model.load(container, read: counted) }
+        // Each caller starts inside `Task.immediate`, so it has entered
+        // `load` by the time the task is made.
+        let returned = Noted([false, false])
+        let first = Task.immediate {
+            await model.load(container, read: counted)
+            returned.value.withLock { $0[0] = true }
+        }
+        try await held.waitUntilHolding()
+        let second = Task.immediate {
+            await model.load(container, read: counted)
+            returned.value.withLock { $0[1] = true }
+        }
+        #expect(returned.value.withLock { $0 } == [false, false])
+        #expect(!model.isRead)
+        held.release()
         await first.value
         await second.value
+        #expect(returned.value.withLock { $0 } == [true, true])
         #expect(reads.count.withLock { $0 } == 1)
         #expect(model.snapshot == LibraryFixtures.library)
         #expect(model.isRead)
@@ -187,6 +204,138 @@ struct LibraryModelTests {
         #expect(reads.count.withLock { $0 } == 2)
         #expect(failed.isRead)
         #expect(failed.readFailure == nil)
+    }
+
+    /// Steps run in the order they were asked for, whatever their tasks'
+    /// priorities, so of two quick choices (a picture, then another) the
+    /// last is the one stored and shown (docs/DECISIONS.md, "Large
+    /// libraries stay responsive"). The queue is held busy while
+    /// both are asked. Fails if the queue runs a later request first, as
+    /// an actor does when the later request's task has a higher priority.
+    @Test func stepsRunInTheOrderAsked() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let queue = LibraryStoreQueue()
+        let held = HeldRead()
+        let holding = Task {
+            await queue.read(container, using: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+                try held.read(container)
+            })
+        }
+        try await held.waitUntilHolding()
+        let first = Task.immediate(priority: .background) {
+            await queue.perform(
+                .renameCategory(LibraryFixtures.needsID, name: "First"), in: container, starter: nil, restBoard: nil
+            )
+        }
+        let second = Task.immediate(priority: .high) {
+            await queue.perform(
+                .renameCategory(LibraryFixtures.needsID, name: "Second"), in: container, starter: nil, restBoard: nil
+            )
+        }
+        held.release()
+        _ = await holding.value
+        let firstAnswer = await first.value
+        let secondAnswer = await second.value
+        #expect(firstAnswer.stored.step < secondAnswer.stored.step)
+        let stored = try LibraryEditor.read(container)
+        #expect(stored.categories.first { $0.id == LibraryFixtures.needsID }?.name == "Second")
+    }
+
+    /// The queue reads and saves away from the main thread, so a large
+    /// library never holds up a screen (docs/DECISIONS.md, "Large
+    /// libraries stay responsive"). The test asks from the main thread, so
+    /// a step that ran where it was asked would be seen. Fails if a step
+    /// runs on the main thread.
+    @Test func stepsRunAwayFromTheMainThread() async throws {
+        #expect(Self.isOnMainThread())
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let onMain = Noted<[Bool]>([])
+        let noted: LibraryStoreQueue.Read = { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+            onMain.value.withLock { $0.append(Thread.isMainThread) }
+            return try LibraryEditor.read(container)
+        }
+        let queue = LibraryStoreQueue()
+        _ = await queue.read(container, using: noted)
+        let answer = await queue.perform(
+            .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, starter: nil, restBoard: nil, using: noted
+        )
+        guard case .saved = answer.outcome else {
+            Issue.record("the rename was refused: \(answer.outcome)")
+            return
+        }
+        #expect(onMain.value.withLock { $0 } == [false, false])
+        #expect(Self.isOnMainThread())
+    }
+
+    private nonisolated static func isOnMainThread() -> Bool {
+        Thread.isMainThread
+    }
+
+    /// The app keeps one record of the library for every visit to
+    /// Settings: a visit that closed while a restore was still being
+    /// planned saves after the next visit has read the library, and that
+    /// visit then shows, and Export shares, the library the save left. The
+    /// next visit still reads once as it opens, and an earlier step's
+    /// answer from either visit never replaces a later one's. Fails if
+    /// each visit keeps a record of its own, or if a visit opens on the
+    /// record without reading.
+    @Test func aSaveFromAVisitThatClosedReachesTheVisitOpenNow() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let kept = LibraryModel.Kept()
+        let closed = LibraryModel(kept: kept)
+        await closed.load(container)
+
+        let reads = ReadCount()
+        let open = LibraryModel(kept: kept)
+        #expect(!open.isRead)
+        await open.load(container, read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+            reads.count.withLock { $0 += 1 }
+            return try LibraryEditor.read(container)
+        })
+        #expect(reads.count.withLock { $0 } == 1)
+        #expect(open.isRead)
+
+        let outcome = await closed.perform(
+            .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil
+        )
+        guard case .saved(let plan) = outcome else {
+            Issue.record("the rename was refused: \(outcome)")
+            return
+        }
+        #expect(open.snapshot == plan.after)
+
+        let late = LibraryStoreQueue.Answer(stored: .init(LibraryFixtures.library, step: 1), outcome: .saved(plan))
+        _ = open.finish(late)
+        #expect(open.snapshot == plan.after)
+        #expect(closed.snapshot == plan.after)
+    }
+
+    /// A new category's save can answer after the family went Back and
+    /// opened Add a Category again; only the screen that asked opens the
+    /// category it added, so the later screen keeps its own words. Fails
+    /// if any New Category screen on top opens it, or if the earlier
+    /// screen leaving clears a later one that showed first.
+    @Test func onlyTheNewCategoryScreenThatSavedOpensItsCategory() {
+        let model = LibraryModel()
+        let first = UUID()
+        let second = UUID()
+        let third = UUID()
+        model.newCategoryScreenAppeared(first)
+        #expect(model.opensAddedCategory(from: first))
+
+        model.newCategoryScreenDisappeared(first)
+        #expect(!model.opensAddedCategory(from: first))
+        model.newCategoryScreenAppeared(second)
+        #expect(!model.opensAddedCategory(from: first))
+        #expect(model.opensAddedCategory(from: second))
+
+        model.newCategoryScreenAppeared(third)
+        model.newCategoryScreenDisappeared(second)
+        #expect(model.opensAddedCategory(from: third))
+        #expect(!model.opensAddedCategory(from: second))
     }
 
     /// Export is dimmed with its reason exactly when a backup could not be
@@ -213,7 +362,61 @@ struct LibraryModelTests {
     }
 }
 
-/// Counts reads made on the queue's thread, for the test above.
+/// Counts reads made on the queue's thread, for the tests above.
 private nonisolated final class ReadCount: Sendable {
     let count = Mutex(0)
+}
+
+/// A value the queue's thread, or a task, and the test both reach.
+private nonisolated final class Noted<Value: Sendable>: Sendable {
+    let value: Mutex<Value>
+
+    init(_ value: Value) {
+        self.value = Mutex(value)
+    }
+}
+
+/// Holds one read on the queue's worker until the test lets it go, so the
+/// test can ask for more while the queue is busy. A read runs
+/// synchronously inside its step, so only a lock that blocks can hold it;
+/// the test waits for the hold with `waitUntilHolding`, which never blocks
+/// a thread. The condition guards both flags.
+private nonisolated final class HeldRead: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var held = false
+    private var released = false
+
+    /// Waits for `release()`, then reads as the app does.
+    func read(_ container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot {
+        condition.lock()
+        held = true
+        while !released {
+            condition.wait()
+        }
+        condition.unlock()
+        return try LibraryEditor.read(container)
+    }
+
+    func release() {
+        condition.lock()
+        released = true
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    /// Returns once the queue's worker is inside `read`.
+    func waitUntilHolding() async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(30))
+        while !isHolding {
+            try #require(clock.now < deadline, "The queue never reached the held read.")
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    private var isHolding: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return held && !released
+    }
 }
