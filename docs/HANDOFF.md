@@ -743,11 +743,22 @@ release in docs/ROADMAP.md when no thread has it yet.
   CI's first run read every word whole but "Go", drawn whole beside an
   icon the button's rounded end cuts on a row four lines tall, so the
   check also reads past that icon (`RenderedWords.pastItsIcon`), and
-  CI's next run read every word whole. Since 2026-12-13 that icon is on
-  the fill: a row keeps a one-line row's corner however tall it grows,
-  and its words keep room from that corner at the standard text sizes
-  (docs/DECISIONS.md, "Concentric corners").
+  CI's next run read every word whole. The cut icon, on Settings rows several lines tall
+  at the largest sizes, is the system's capsule and is not changed.
   *(the next Settings thread)*
+- The Move question's places are all as tall as the tallest, so one long
+  phrase in a category, or a long run of emoji, makes every place
+  several lines tall even at the default text size. The system's capsule
+  rounds such a row by half its height, which puts the start of its
+  first and last lines, and its icon, off the fill, white on the screen
+  (AGENTS.md, invariant 6):
+  [CI's iPhone](log/ui-test-evidence/iphone-move-question-capsule.png).
+  It is older than 2026-12-13, and was worse before then, when a place
+  showed its phrase's whole words; a place now shows at most 120
+  characters of them (docs/DECISIONS.md, "Large libraries stay
+  responsive"). A row's shape is the look's to choose, so it is not
+  changed here.
+  *(the design work; the next Settings thread)*
 - On windows under 345pt with Bold Text, the message beside Phrases and
   Type is too narrow for "understand.", which can break there; since
   typing came to Home (2026-10-24) this is Home's (docs/DECISIONS.md,

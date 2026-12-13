@@ -45,10 +45,7 @@ phrases, a tile sets only the lines that can show, Settings shows a
 120-character preview of each phrase, and the library's reads and saves
 run on one queue away from the main thread, in the order asked. Restore's result lines no
 longer name words from the file, so their reserved space is a fixed list.
-A Settings row keeps a one-line row's corner however tall its words
-make it, and at the standard text sizes its words keep room from that
-corner, so the words and icons of the Move question's tallest places
-stay on their fill (docs/DECISIONS.md, "Concentric corners").
+Settings' rows look as they do on `main`.
 
 ## Commits
 
@@ -127,9 +124,13 @@ stay on their fill (docs/DECISIONS.md, "Concentric corners").
   block on `32c88d8`*). `b3b130f` answers CodeRabbit's review of
   `39e5f37` (*The review of `39e5f37`*), and `6ba04a6` records the
   Mac's timings of it. `abc5448` stops the Move question's test
-  outlasting Settings' idle reset on CI's iPad, and the commit that adds
-  this line takes the words' room down to what the corner needs (*CI on
-  `39e5f37`*).
+  outlasting Settings' idle reset on CI's iPad, `d2d91fd` takes the
+  words' room down to what the corner needs, and `fadcc91` records the
+  Mac's timings of the rest of `39e5f37`'s flows (*CI on `39e5f37`*).
+  `7a88711` fixes the build CI stopped at on `fadcc91` (*CI on
+  `fadcc91`*), and the commit that adds this line takes the corner, the
+  room and their checks out again, so Settings' rows look as they do on
+  `main` (*Settings' rows as on `main`*).
 
 ## Verified
 
@@ -729,6 +730,40 @@ from 138; they should now measure 146. Rows of one line, and every row
 at the accessibility sizes, do not change (docs/DECISIONS.md,
 "Concentric corners").
 
+### CI on `fadcc91`
+
+Every job stopped at the build: the delete question passed its line,
+which is `nil` when the item has left the screen's library, to
+`LibraryModel.say`, which takes words (`b3b130f`). The library's model
+and its tests build and run with Swift on Linux, but its SwiftUI screens
+do not, so this push was the first build of that screen. The question
+now says its line only when it has one. Delete for Good is dimmed
+whenever the item is not in the screen's library (its refusal), so the
+words are there whenever it can be chosen.
+
+### Settings' rows as on `main`
+
+The corner and the room are out again, with `SettingsRowLabelTests` and
+the Move question's icon check, so every Settings row, its dimmed look
+and the filled choices of Voice Settings and setup are drawn exactly as
+on `main`, at every text size. Asked plainly which defect they cure,
+the answer is one this pull request did not bring: the system's capsule
+cutting the ends of a row several lines tall. That was on `main` already
+and worse there, where the Move question's places showed whole phrases
+(docs/HANDOFF.md had recorded the cut icon), and the 120-character
+preview makes those places shorter, not taller. No audit ever needed
+either change: the contrast failure they were made for is the flags'
+(*CI on `39e5f37`*). How a row is shaped is the look's to choose, and
+the look is being redone from Apple's own components, so a restyle does
+not belong in a pull request about restores. The cut ends are a Known
+gap in docs/HANDOFF.md for the design work, with
+[CI's iPhone capture](ui-test-evidence/iphone-move-question-capsule.png)
+of `32c88d8`, before the corner. Kept from the change: `SettingsRowLabelLook`,
+which draws nothing differently and lets the Move question's stand-in
+measure a place's words through the row's own look. The Move question's
+places go back to the height of their tallest preview in the system's
+look, 138 points at the default size on the Mac's iPad.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -753,10 +788,6 @@ before the responsive large library, and nothing in it was heard with a
 real voice. What the commit that adds *The Mac's timings of `32c88d8`*
 does for the Save tap was not run on a Mac before the push; the Mac
 times that hang again, with typing and opening the editor and Home.
-The rows' one corner and their words' room are checked only by CI's
-captures and icon frames, at the default text size; at the
-smaller standard sizes the room was worked out from the default's
-geometry, not measured. The Mac's screenshots look at them too.
 The long Move question's rows are built as they show: how
 VoiceOver's swipes, Switch Control's scanning, Voice Control's numbers
 and Eye Tracking with dwell move past the rows built so far, and how a
@@ -772,9 +803,10 @@ call them.
 
 Add here what the Mac measures on the head after `f55b337`. The
 two large-library entries are gone from Known gaps in docs/HANDOFF.md,
-and two take their place: the long Move question at the largest text
-sizes, a design question for the owner, and the first software
-keyboard's load, a device check. That load, a hardware keyboard's
+and three take their place: the long Move question at the largest text
+sizes, a design question for the owner; the cut ends of its tall
+places, for the design work; and the first software keyboard's load, a
+device check. That load, a hardware keyboard's
 disconnect and reconnect, and Full Keyboard Access through the Move
 question are steps of *A3. Hangs* in docs/DEVICE-CHECKS.md. See the
 real-device checks in docs/HANDOFF.md for what still needs hardware.

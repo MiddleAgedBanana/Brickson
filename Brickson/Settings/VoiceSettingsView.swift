@@ -221,7 +221,6 @@ private struct SpeedChoiceButton: View {
             SettingsRowLabel(text: title, systemImage: isChosen ? "checkmark.circle.fill" : "circle")
         }
         .buttonStyle(.borderedProminent)
-        .buttonBorderShape(SettingsRowButtonStyle.shape)
         .tint(isChosen ? Palette.phraseFill : Palette.controlFill)
         .accessibilityLabel(spokenTitle)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
