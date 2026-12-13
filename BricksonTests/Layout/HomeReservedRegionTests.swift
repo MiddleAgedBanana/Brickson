@@ -841,8 +841,34 @@ nonisolated struct HomeReservedRegionTests {
         #expect(abs(tightLayout.frame(.type).maxX - tightOcclusion.minX) < 0.001)
     }
 
+    /// A missing control cannot establish that the space for Stop is safe.
+    /// Fails if either input skips a rival or assumes every frame exists.
+    @Test func incompleteFramesCannotProveTheStopWellIsPreserved() {
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 1032, height: 1376)] {
+            let layout = HomeLayout(
+                space: .init(size: size),
+                text: Self.defaultText, modes: .phrasesAndTyping
+            )
+            let complete = layout.frames
+            #expect(HomeWellEnvelope.preserves(complete, complete))
+            for slot in HomeLayout.Slot.controls {
+                var incomplete = complete
+                incomplete[slot] = nil
+                #expect(!HomeWellEnvelope.preserves(complete, incomplete), "missing final \(slot)")
+                #expect(!HomeWellEnvelope.preserves(incomplete, complete), "missing original \(slot)")
+            }
+            // A phrases-only layout really does omit both mode buttons.
+            var phrasesOnly = complete
+            phrasesOnly[.phrases] = nil
+            phrasesOnly[.type] = nil
+            #expect(HomeWellEnvelope.preserves(phrasesOnly, phrasesOnly))
+            #expect(!HomeWellEnvelope.preserves(complete, phrasesOnly))
+            #expect(!HomeWellEnvelope.preserves(phrasesOnly, complete))
+        }
+    }
+
     /// Direct unit tests for `HomeWellEnvelope.preserves(_:_:)` covering:
-    /// - empty/missing `.stop` well returning `false`;
+    /// - empty `.stop` well returning `false`;
     /// - downward shift of `.again` toward `.stop` failing `aboveGain`;
     /// - another control moving closer than the well's category + tie failing
     ///   `otherControlsAreFarther`;
