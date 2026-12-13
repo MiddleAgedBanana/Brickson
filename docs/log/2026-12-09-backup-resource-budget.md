@@ -162,8 +162,11 @@ fall off its fill.
   finger*), its pictures against `main` (*Settings' rows: one corner
   again*), its walk through Home's long grid (*Home's long categories
   in place*) and its run of the crossing at that speed (*The crossing's
-  speed*), and the commit that adds this line records CI's run of
-  `295f82a` (*CI on `295f82a`*).
+  speed*), `42630ef` records CI's run of `295f82a` (*CI on
+  `295f82a`*), and the commit that adds this line records the Mac's
+  pictures and walk on the iPad and how much of the longest phrase
+  the iPhone's row shows at the largest text size (*Settings' rows:
+  one corner again*, *Home's long categories in place*).
 
 ## Verified
 
@@ -949,8 +952,14 @@ three columns of 78-point tiles, 23 to 39 built at a time, and no tile
 changed height; the tiles that showed first came back in identical
 frames. No drag spoke: the message area kept "Choose a phrase to speak
 it." and Again stayed disabled throughout. With the starter library,
-Home did not scroll. The walk stands for the commits after `eb83f74`,
-which change no app code.
+Home did not scroll. On the 11-inch iPad Pro simulator, at the default
+text size with the machine's load at 10 to 40, 70 slow drags of 409
+points each moved every tile together by 393 to 397 points, never
+further than the finger, and nothing moved at rest. All 500 phrases
+were seen, in four columns, the tiles that showed first came back in
+identical frames, and no drag spoke; with the starter library Home did
+not scroll and no drag spoke. The walks stand for the commits after
+`eb83f74`, which change no app code.
 
 ### The review of `35bebea`
 
@@ -1070,13 +1079,37 @@ background, where this branch's row is 108 points, four lines ending
 in an ellipsis inside the fill; its row of flags is 3,400 points
 against 218; and its Move places are 14,642 points each against 240.
 At the largest accessibility text size, on the same simulator, every
-control stood in the same frame on both, with the same line breaks and
-icons and no words cut; `main` draws its taller rows as half-circle
-capsules, where this branch draws them as rounded rectangles. There
-Basics' screen opens on both with no phrase row in view: the line kept
-for a save's result above Add a Phrase is 366 points tall, Add a Phrase
-starts 631 points down and "Maybe." 792. That is not new, and
-docs/HANDOFF.md, *Known gaps*, now records it.
+control in view stood in the same frame on both, with the same line
+breaks and icons and no words cut; `main` draws its taller rows as
+half-circle capsules, where this branch draws them as rounded
+rectangles. There Basics' screen opens on both with no phrase row in
+view: the line kept for a save's result above Add a Phrase is 366
+points tall, Add a Phrase starts 631 points down and "Maybe." 792.
+That is not new, and docs/HANDOFF.md, *Known gaps*, now records it.
+Further down, this branch's row for the longest phrase is 1,510 points
+tall and keeps its words inside the fill, but not all of them: it shows
+the phrase's first 120 characters, about 23 lines of one word each, and
+an ellipsis, as at every size (docs/DECISIONS.md, "Large libraries stay
+responsive"). `main`'s row shows all of its 400 or so words in 25,950
+points.
+
+The Mac took the same pairs on the 11-inch iPad Pro simulator. At the
+default and smallest text sizes the rows of one line were identical on
+both (157 and 152 controls), and only the Back button's glass and
+scroll offsets of a point differed. At the largest accessibility size
+every frame was the same on both, with rows of two lines drawn as
+capsules on `main` and rounded rectangles here. On neither was anything
+cut off, overlapping or below its floor. The Move question's places
+measured 146 points at the default size, as the room above predicted.
+The tall phrases, in points at the default, smallest and largest text
+sizes:
+
+| On the iPad | `main` | This branch |
+| --- | --- | --- |
+| The longest phrase's row in Basics | 738, 562, 5,215 | 78, 78, 340, ending in an ellipsis |
+| The flags phrase's row | 1,738, 1,398, 11,845 | 121, 108, 730 |
+| Each place in the Move question | 7,138, 5,513, 64,820, with no place reachable | 146, 109, 730, each as tall as the tallest |
+| Add a Phrase in Basics, from the top | 5,730, 4,030, 41,475, under a blank top | 252, 249, 430 |
 
 ### CI on `eb83f74`
 
