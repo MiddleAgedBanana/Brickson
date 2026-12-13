@@ -2830,9 +2830,15 @@ docs/work/layout-engine.md; the record is
   Stop's well is nearest Again on every width, never Yes (*Home on the
   engine*, *Yes stays off Stop's well*). The chain engine finds that
   and nothing else.
-- **A fold is reported, not avoided.** The engine says which slots a
-  reserved region crosses and moves nothing yet; how Home keeps clear of
-  a fold waits for R0 item 13 (*iPhone Duo*, *The fold*).
+- **Reserved regions.** The first version reported which slots a
+  reserved region crossed. Since item 6 the engine also allocates
+  around those regions ([layout plan](work/layout-engine.md)).
+  As of 2026-12-12, `HomeWellEnvelope` checks that both sets of frames
+  have every required control before comparing the space for Stop.
+  Only Phrases and Type can be omitted, together, in both sets. An
+  incomplete set cannot establish clearance. The distance rules and
+  independent `ChainEngine` checks stay the same. Device checks remain
+  open (*iPhone Duo*, *The fold*).
 
 ### Home on the engine
 
@@ -4577,9 +4583,16 @@ again changes nothing, so a held look, a lingering dwell or a switch's
 auto-select that fires it again after the sample finished cannot walk the
 speed (invariant 10, "chains of several activations are scored"). Each
 speed keys its own sample (`VoicePreviewControl.speed`), so another speed
-chosen while a sample plays takes effect at once. The speeds sit on
-`SpeechRateSteps`' grid; a speed that is not one of them is named
+chosen while a sample plays takes effect at once. A stored speed
+outside these choices is named
 ("Speaking at 130% of normal speed") and no choice shows as chosen.
+
+**2026-12-12.** `SpeedChoice` defines the seven buttons in display
+order and identifies each preview. Its percentages still map to the
+same saved rates. The unused stepper and its preview keys are gone.
+The voice and speed samples share one sentence in the String Catalog.
+The tests cover old rates, every pair of choices and repeated activation
+during and after the sample.
 
 Before: Slower, Faster and Normal Speed buttons, as in the reference app,
 were built first and replaced the same day after Codex's review of PR
@@ -6541,6 +6554,16 @@ request merges only when they pass.
   agent's lines in the simulator's record), if a return fails on CI, or
   when GitHub's Macs get more processors. Record:
   [`log/2026-11-22-simulator-start-in-the-background.md`](log/2026-11-22-simulator-start-in-the-background.md).
+- **2026-12-12.** Allow up to ten passes to return a simulator's
+  processes to normal priority before the wait to settle. The previous
+  five ran out on [the unit job on main](https://github.com/MiddleAgedBanana/Brickson/actions/runs/48429760596/job/148753049826)
+  and [an iPhone UI job](https://github.com/MiddleAgedBanana/Brickson/actions/runs/48996932613/job/150704255749).
+  Both records show new processes still arriving when all three main
+  services were back at priority 31. One other job needed all five
+  passes. A second five gives a burst room to end. Stop on the first
+  reading with no new children. Keep the same priority checks and fail
+  on continued arrivals, now with the number still to return. No added
+  sleep, change to a test's wait or rerun of a test.
 
 ## Guards for Apple's look
 
@@ -7444,11 +7467,36 @@ it prints must be measured from those renders.
   scaled, and lays one column for each appearance with the measured ratios
   under each crop, plus Home, Home while typing (Apple's keyboard),
   Home with the alarm sounding and Settings in each appearance.
-- **Not in CI.** It needs AXe, `devicectl` and simulators whose settings it
-  changes, so it runs on the Mac when the design changes. Its unit tests
-  (`DesignReviewTests`, `ReviewPixelsTests`) run in CI with the rest; the
-  script's own checks run by hand (`python3 -I
-  scripts/design-review/test_review.py`).
+- **Capture runs on the Mac** when the design changes. It needs AXe,
+  `devicectl` and simulators whose settings it changes. The unit job runs
+  `DesignReviewTests` and `ReviewPixelsTests`. Since 2026-12-12 it also
+  runs `scripts/design-review/test_review.py`. A ratio below the required
+  contrast must never round up to a passing number in the report.
+
+## Source checks for Swift, Python and shell
+
+*2026-12-12. The owner requested a repository cleanup and source checks.*
+
+`scripts/lint.sh` runs SwiftLint on the app, probe, tests and Swift
+tools, Ruff on maintained Python including the Claude hook, and
+ShellCheck on shell scripts including the Git hook. Any diagnostic from
+the selected rules fails the command. Archived code and measurement
+captures stay as recorded. The unit job runs the command once, before
+building. The checks need no new GitHub actions or job permissions.
+
+The command asks Xcode to read the formatter settings. Formatting
+stays a separate choice. Xcode's
+[swift-format](https://github.com/swiftlang/swift-format) already uses
+SwiftSyntax. Neither belongs in the app. Ruff targets the Python that
+ships with the Mac tools. Both formatters can preview a single file
+without rewriting it. A whole-tree rewrite would bury the changes
+reviewers need to see. See [setup](GETTING_STARTED.md#source-checks).
+
+An unused-code report is a starting point for reading callers. For
+example, the audio coordinator must retain the session event adapter
+even though it never reads the stored property. Removing it would stop
+notifications when the factory returns. Check the lifetime and the
+tests before removing a declaration.
 
 ## Reviews, updates and GitHub settings
 
@@ -7460,6 +7508,15 @@ what they are meant to be, and why, so a change to the workflows or the
 review setup does not quietly break them.
 
 ### Code review
+
+- **2026-12-12.** Keep `AGENTS.md` as the shared briefing. Greptile and
+  cubic also point to the decision index. Make the existing request-only
+  rule for CodeRabbit explicit in its file, put its summary in the
+  walkthrough and disable approvals. Greptile also leaves the description
+  and approvals alone. `scripts/test-tooling.py` checks these settings,
+  cubic's review and fix settings, the shared exclusions and the
+  `CLAUDE.md` import. These checks cover the files. The owner's installed
+  apps and account settings still determine what runs on GitHub.
 
 - **2026-11-07, owner: a roster of reviewers, each configured in the
   repository.** The owner keeps several AI reviewers on purpose: models
@@ -7770,9 +7827,10 @@ review setup does not quietly break them.
 
 ### Dependencies
 
-Brickson has no packages (invariant 9), so the actions
-in `.github/workflows` are its dependencies, with one tool a workflow
-installs (below). Dependabot proposes new
+Brickson has no package dependencies (invariant 9). For development,
+Homebrew supplies XcodeGen, SwiftLint, Ruff and ShellCheck. The lockfile
+job installs `gh actions-lock` separately (below). For the GitHub
+actions in `.github/workflows`, Dependabot proposes new
 versions once a month in one grouped pull request, waiting seven days
 after each release (`.github/dependabot.yml`); security fixes come at
 once through Dependabot security updates. Those need three switches in
@@ -8156,6 +8214,14 @@ through its API on 2026-10-15:
 *2026-11-03. Default, from notes the owner passed on; reversible if
 the owner objects
 ([`log/2026-11-03-agents-md-for-codex.md`](log/2026-11-03-agents-md-for-codex.md)).*
+
+**2026-12-12.** At 32,759 bytes the briefing still fit Codex, but
+Antigravity would stop before the end. Keep it within 24,000 bytes and
+check both limits. The invariants and Code Review Rules stay verbatim.
+The examples for choosing tests live in README.md and the procedure
+for testing a pushed branch lives in docs/GETTING_STARTED.md. Codex
+and Antigravity read the root file and Claude imports it. A second
+set of instructions in a tool-specific folder could drift.
 
 **2026-11-12: AGENTS.md is one short file.** The owner asked for
 AGENTS.md to follow agents.md, OpenAI's Codex documentation, Anthropic's

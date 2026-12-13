@@ -130,7 +130,12 @@ adding, removing or renaming files. Do not edit the generated project.
 
 ## Tests
 
+Install the [source checks](docs/GETTING_STARTED.md#source-checks) once
+with `brew install swiftlint ruff shellcheck`. They run on the Mac and
+in GitHub's unit job. They add no dependencies to Brickson.
+
 ```sh
+scripts/lint.sh          # Check Swift, Python and shell without rewriting files
 scripts/test.sh          # Build and run unit tests
 scripts/test.sh ui       # Run simulator UI tests
 python3 scripts/test-site.py  # Check the static website
@@ -179,9 +184,9 @@ through the build and, for the UI tests, the warm-up launch. That is
 meant to keep GitHub's agent on the machine in touch with GitHub so it
 does not cancel the job; about twenty runs on `main` will show whether
 it does. Before that wait the script takes the background priority it
-set off every one of the simulator's processes and checks that the
-simulator's main processes are back at normal priority, and a run whose
-check fails stops there rather than test a throttled simulator.
+set off every one of the simulator's processes. It makes up to ten
+passes if more processes start, then checks that the main processes
+are back at normal priority. If either check fails, the run stops.
 When GitHub cancels one of its Mac jobs, the job's results also keep
 `github-agent-log.txt`, the lines GitHub's own agent on that machine
 logged about the job's cancelling (`scripts/github-agent-log.sh`).
@@ -197,7 +202,8 @@ part as CI does:
 ```sh
 UI_TEST_PART=2 SIMULATOR_FAMILY=ipad scripts/test.sh ui
 ```
- Passing tests are required before merging. Physical-device checks
+
+Passing tests are required before merging. Physical-device checks
 are still necessary for audio, dwell, Eye Tracking and other access methods.
 
 ## Repository structure
@@ -209,8 +215,8 @@ are still necessary for audio, dwell, Eye Tracking and other access methods.
 | `BricksonUITests/` | Simulator UI and accessibility tests |
 | `BricksonProbe/` | A test app for the hands-on experiments, run with its own **BricksonProbe** scheme; never part of Brickson |
 | `project.yml` | XcodeGen project configuration |
-| `scripts/` | App test runner and static website checks |
-| `site/` | GitHub Pages website and privacy policy |
+| `scripts/` | Build, tests, source checks, design review and agent tools |
+| `site/` | GitHub Pages website, accessibility information and privacy policy |
 | `design/brand/` | Proposed logo artwork; not yet installed as the app icon |
 | `docs/` | Setup, decisions, implementation status and reference lessons |
 

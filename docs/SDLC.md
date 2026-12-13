@@ -149,9 +149,9 @@ stepping on each other.
   under a page (p23); this one is longer on purpose, because its
   invariants are the safety rules every agent and reviewer must apply,
   but it holds only short rules: history, measurements and reasons belong
-  in `docs/`. Codex reads only its first 32 KiB by default, so the rules
-  that protect people, the review rules and the workflow come first, and
-  `scripts/test-docs.py` keeps them, and the whole file, within that
+  in `docs/`. Codex reads the first 32 KiB by default and Antigravity
+  reads 24,000 bytes. `scripts/test-docs.py` checks that both can read
+  the entire file, including the workflow and simulator instructions
   (docs/DECISIONS.md, "AGENTS.md puts first what Codex reads").
 - **Test first** (AGENTS.md, *Workflow rules*): a failing test before new
   behaviour, a failing reproduction before a fix.
@@ -177,6 +177,7 @@ person sees it (p31), with one command:
 
 | Command | Healthy output |
 |---|---|
+| `scripts/lint.sh` | `All source checks passed.` |
 | `scripts/test.sh` | `All unit tests passed.` |
 | `scripts/test.sh ui` | `All UI tests passed.` |
 | `scripts/test.sh device` | `The device build succeeded.` |
@@ -190,13 +191,13 @@ nothing can be built, CI is green before the pull request merges
 (AGENTS.md, *Workflow rules*).
 
 **Three levels, because a simulator cannot show everything:**
-1. **Unit and UI tests** on simulators, locally and in GitHub CI, on the
-   iPad and, as the test-seams work lands, the iPhone. Planned, not yet
-   built: UI tests keep screenshots and compare them with the accepted
-   Figma frames (p32: close the loop with a visual check). Today no
-   screenshot leaves CI, so a green UI check says nothing about how a
-   screen looks; the author checks layout changes in the running app
-   (AGENTS.md, *Workflow rules*).
+1. **Unit and UI tests** run on simulators. By default the unit suite
+   runs on iPad and the UI suite runs on iPad and iPhone. GitHub splits
+   each family's UI tests into three jobs and keeps result bundles for
+   14 days, including captured screens and failure screenshots. The
+   author checks layout changes in the running app and reads the images
+   (AGENTS.md, *Workflow rules*). Automatic comparison with accepted
+   Figma frames remains planned (p32).
 2. **Device checks** on the owner's own iPhone and iPad: sound, the real
    keyboard, every input method, Snap to Item. The list and its results
    are on the handoff's front page, *Checks that need a real device*.
