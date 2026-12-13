@@ -698,6 +698,20 @@ release in docs/ROADMAP.md when no thread has it yet.
   a shorter preview in this question, or another way to choose a place,
   changes what the family sees and is a design question for its own
   change. *(the owner, then a library thread)*
+- The Move question has no resting space. On an iPhone 17e simulator
+  with the largest backup at the default text size (`eb83f74`), a tap
+  anywhere beside a place, out to the window's edge on either side,
+  moved the phrase there, and the 16-point gap between two places is
+  split between them at its middle, so no strip does nothing; a place
+  cut off by the list's foot did not answer below the foot. `main`
+  behaves the same, and so do its Library rows in Settings: it is how a
+  standard button that fills a list row answers, not a defect of this
+  question. It matters for someone resting a dwell pointer there, since
+  a move reorders the person's phrases and the dwell rules keep such a
+  control from lying nearest where a pointer rests (AGENTS.md, *Design
+  rules for dwell, switch and pointer input*), so it is a question for
+  this screen's design, beside the one above. *(the owner, then a
+  library thread)*
 - Past 64 rows, Home's phrases, a category's screen in Settings and the
   Move question build their rows as they scroll into view, and how
   VoiceOver, Switch Control and Full Keyboard Access cross them is not

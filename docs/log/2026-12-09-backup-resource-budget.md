@@ -146,9 +146,10 @@ fall off its fill.
   `35bebea`*), `275f067` makes every held drag in the Move question's
   test move its rows only with the finger and crosses a full category's
   screen first, `d90c917` makes each held drag move the list at least a
-  point and says what each moved, and the commit that adds this line
-  records the Mac's walk at the largest text size (*Lists that move
-  only with the finger*).
+  point and says what each moved, `cf748f3` records the Mac's walk at
+  the largest text size (*Lists that move only with the finger*), and
+  the commit that adds this line records where a place answers a tap
+  (*Where a place answers a tap*).
 
 ## Verified
 
@@ -1144,6 +1145,25 @@ the first rows come back to exactly their starting frames at that size
 was not answered when this was written. The Mac's walks ran on
 `eb83f74`, and they stand for `275f067` and the commits after it,
 which change no app code.
+
+### Where a place answers a tap
+
+A press 11 points right of a Move place's fill once put that place in
+its pressed state on the Mac, so the Mac measured where a place
+answers, on an iPhone 17e simulator at the default text size in light
+appearance, on `eb83f74` and on `main` (`1998fa4`), which answered the
+same at every point. A place is a standard `Button` whose label fills
+the row and whose style is the system's bordered prominent one; nothing
+in Settings sets a hit shape, and this pull request changed only its
+corner, its inner room and its least height. Every tap 1 to 15 points
+beside the fill, out to the window's edge on either side, gave "Moved."
+and moved the phrase; the 16-point gap between two places went to the
+nearer place, split at its middle; and a place cut off by the list's
+foot did not answer below the foot. `main`'s Library rows in Settings
+answer the same way. That is how a standard button filling a list row
+answers, so nothing changes here, but it leaves the Move question no
+space where a resting pointer does nothing: docs/HANDOFF.md, *Known
+gaps*, records it for the question's design.
 
 ### Earlier verification
 
