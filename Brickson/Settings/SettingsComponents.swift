@@ -99,6 +99,22 @@ struct SettingsRowButtonStyle: PrimitiveButtonStyle {
     /// scale").
     static let systemWordsInset: CGFloat = 14
 
+    /// The room the system's bordered prominent button leaves above and
+    /// below its words, measured on CI's captures: a row of one line is
+    /// the label's least height (`SettingsMetrics.rowHeight`) and this
+    /// above and below.
+    static let systemVerticalInset: CGFloat = 7
+
+    /// Every row's corner, however tall the row: half the height of a row
+    /// of one line, so a row of one line is the system's capsule, as
+    /// before, and a row whose words wrap keeps that corner. The system
+    /// rounds a taller row by half its own height, which left the start of
+    /// its first and last lines, and its icon, off the fill, white on the
+    /// screen: Apple's contrast audit failed the Move question's tallest
+    /// places on CI (AGENTS.md, invariant 6; docs/DECISIONS.md, "Concentric
+    /// corners").
+    static let shape = ButtonBorderShape.roundedRectangle(radius: SettingsMetrics.rowHeight / 2 + systemVerticalInset)
+
     func makeBody(configuration: Configuration) -> some View {
         SettingsRowButton(configuration: configuration, fill: fill)
     }
@@ -112,11 +128,12 @@ private struct SettingsRowButton: View {
     var body: some View {
         BorderedProminentButtonStyle().makeBody(configuration: configuration)
             .tint(fill)
+            .buttonBorderShape(SettingsRowButtonStyle.shape)
             .overlay {
                 if !isEnabled {
                     ZStack {
                         Rectangle().fill(Palette.screen)
-                        Capsule().strokeBorder(Color.primary, lineWidth: 2)
+                        SettingsRowButtonStyle.shape.strokeBorder(Color.primary, lineWidth: 2)
                         // The system's own inset for the words (measured on
                         // CI's captures), so they sit where they did.
                         configuration.label
