@@ -2261,8 +2261,9 @@ now bounded and the library's saves run off the main thread:
 - **Settings shows a preview of each phrase.** A category's phrase rows
   and the Move question's rows show at most 120 characters, cut at a
   word, with an ellipsis; VoiceOver, Voice Control and the UI tests still
-  get the whole phrase, and a phrase of 120 characters or fewer looks as
-  before. A category's rows are lazy above 64 phrases. After a delete the
+  get the whole phrase, so two phrases that start alike stay two places
+  in the Move question (`LibraryMovePlace`), and a phrase of 120
+  characters or fewer looks as before. A category's rows are lazy above 64 phrases. After a delete the
   screen says "Deleted the phrase." rather than repeating its words, so
   the result line no longer reserves one hidden sentence for each phrase.
   The Move question measures each row once.

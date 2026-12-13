@@ -210,19 +210,10 @@ private struct LibraryMoveContent: View {
     @Environment(\.modelContext) private var modelContext
     @State private var result: String?
 
-    /// One place the item can go.
-    private struct Place {
-        let label: String
-        let systemImage: String
-        /// The item it goes before; nil goes to the end.
-        let before: UUID?
-        /// The item's own place: choosing it changes nothing.
-        let isItself: Bool
-    }
-
     var body: some View {
         LibraryQuestion {
-            SettingsParagraph(verbatim: words)
+            SettingsParagraph(verbatim: words.shown)
+                .accessibilityLabel(Text(verbatim: words.spoken))
             LibraryResultLine(text: result, alternatives: results, identifier: "libraryQuestionResult")
         } back: {
             LibraryWayBack(title: "Leave It Here", path: $path)
@@ -239,6 +230,7 @@ private struct LibraryMoveContent: View {
                             .frame(maxHeight: .infinity)
                     }
                     .settingsRowStyle()
+                    .accessibilityLabel(Text(verbatim: place.accessibilityLabel))
                     .accessibilityIdentifier("libraryMovePlace\(index)")
                 }
             }
@@ -249,44 +241,43 @@ private struct LibraryMoveContent: View {
         [String(localized: "Moved."), String(localized: "It's already there.")] + LibraryMessages.anyChange
     }
 
-    /// The items in the list the item moves in, in Home's order: the
-    /// phrases of its category, or the everyday categories.
-    private var siblings: [(id: UUID, name: String)] {
+    /// Where the item can go, in Home's order (`LibraryMovePlace`).
+    private var places: [LibraryMovePlace] {
+        guard let snapshot = library.snapshot else { return [] }
         switch item {
         case .phrase(let id):
-            // A preview of each, so hundreds of long phrases make short rows.
-            return (library.phrase(id)?.category.phrases ?? []).map { ($0.id, PhrasePreview.text($0.text)) }
-        case .category:
-            return (library.snapshot?.categories ?? []).filter { !$0.isEmergency }.map { ($0.id, $0.name) }
-        }
-    }
-
-    private var places: [Place] {
-        guard siblings.contains(where: { $0.id == item.id }) else { return [] }
-        var places: [Place] = []
-        for sibling in siblings {
-            if sibling.id == item.id {
-                places.append(Place(label: String(localized: "Leave “\(sibling.name)” Here"), systemImage: "pin.fill", before: nil, isItself: true))
-            } else {
-                places.append(Place(label: String(localized: "Before “\(sibling.name)”"), systemImage: "arrow.up.to.line", before: sibling.id, isItself: false))
-            }
-        }
-        places.append(Place(label: String(localized: "At the End"), systemImage: "arrow.down.to.line", before: nil, isItself: false))
-        return places
-    }
-
-    private var words: String {
-        switch item {
-        case .phrase(let id):
-            guard let found = library.phrase(id) else { return String(localized: "This isn't in your phrases any more.") }
-            return String(localized: "Choose where “\(PhrasePreview.text(found.phrase.text))” goes in \(found.category.name). Home shows the phrases in this order.")
+            return LibraryMovePlace.places(movingPhrase: id, in: snapshot)
         case .category(let id):
-            guard let category = library.category(id) else { return String(localized: "This isn't in your phrases any more.") }
-            return String(localized: "Choose where “\(category.name)” goes. Home shows the categories in this order.")
+            return LibraryMovePlace.places(movingCategory: id, in: snapshot)
         }
     }
 
-    private func move(to place: Place) {
+    /// The question, showing a phrase's preview and saying it whole, as
+    /// its places do.
+    private var words: (shown: String, spoken: String) {
+        switch item {
+        case .phrase(let id):
+            guard let found = library.phrase(id) else {
+                let gone = String(localized: "This isn't in your phrases any more.")
+                return (gone, gone)
+            }
+            let preview = PhrasePreview.text(found.phrase.text)
+            let whole = HomePhraseLabel.accessibleText(found.phrase.text, visible: preview)
+            return (
+                String(localized: "Choose where “\(preview)” goes in \(found.category.name). Home shows the phrases in this order."),
+                String(localized: "Choose where “\(whole)” goes in \(found.category.name). Home shows the phrases in this order.")
+            )
+        case .category(let id):
+            guard let category = library.category(id) else {
+                let gone = String(localized: "This isn't in your phrases any more.")
+                return (gone, gone)
+            }
+            let words = String(localized: "Choose where “\(category.name)” goes. Home shows the categories in this order.")
+            return (words, words)
+        }
+    }
+
+    private func move(to place: LibraryMovePlace) {
         activity?.recordActivity()
         guard !place.isItself else {
             result = String(localized: "It's already there.")

@@ -57,8 +57,10 @@ longer name words from the file, so their reserved space is a fixed list.
   shared phrase rules, Home layout and recovery tests.
 - `88f9914` keeps ordinary messages flowing, unifies the category-name
   limit and makes legacy long phrases movable.
-- The commit that adds this line keeps large libraries responsive and
-  answers the open review comments.
+- `eafc9c9` keeps large libraries responsive and answers the open review
+  comments; `5ee45c3` tests a save the queue refuses.
+- The commit that adds this line gives each of the Move question's places
+  the whole phrase for VoiceOver and Voice Control.
 
 ## Verified
 
@@ -163,9 +165,10 @@ CI is its build and test run, and its results are in PR #144. Before the
 push, a Linux Swift 6.4 toolchain built the pure-Swift parts with the
 app's concurrency settings (the main actor by default, strict checking)
 and ran their tests, with SwiftData replaced by an in-memory stand-in for
-the queue's tests. One rule was taken out to check its test:
+the queue's tests. Two rules were taken out to check their tests:
 `RestoreResultLineTests` failed when one refusal's result line named the
-category again.
+category again, and `LibraryMovePlaceTests` failed when a place's
+accessibility label used the preview.
 
 The measurements this answers, moved here word for word from
 docs/HANDOFF.md's Known gaps, where this change ends both entries:
@@ -234,6 +237,10 @@ What makes each new test fail:
   that says nothing, or an older draft holding one that cannot shrink.
 - `RestoreResultLineTests`: a refusal with no result line, or one whose
   result line names a word from the file.
+- `LibraryMovePlaceTests`: two phrases that start alike giving the Move
+  question two places VoiceOver and Voice Control cannot tell apart,
+  short words read differently from how they show, or places that leave
+  Home's order.
 - `LibraryModelTests`: a slow read replacing a later save, a save that
   leaves earlier result lines, a refused save showing the planned library
   rather than the stored one, or Export's check not following a change.
