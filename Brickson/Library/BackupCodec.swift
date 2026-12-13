@@ -44,6 +44,7 @@ nonisolated enum BackupCodec {
         guard !library.hasOverlongCategoryName else { throw BackupEncodeError.categoryNameTooLong }
         guard !library.hasOverlongPhrase else { throw BackupEncodeError.phraseTooLong }
         guard !library.hasOverfullCategory else { throw BackupEncodeError.categoryTooFull }
+        guard !library.hasOverlongSymbolName else { throw BackupEncodeError.symbolNameTooLong }
         let document = Document(
             format: format,
             formatVersion: formatVersion,
@@ -149,6 +150,12 @@ nonisolated extension LibrarySnapshot {
     var hasOverfullCategory: Bool {
         categories.contains { $0.phrases.count > LibraryRules.mostPhrasesInACategory }
     }
+
+    /// Whether a category's picture name is longer than a backup may hold
+    /// (`LibraryRules.symbolNameFits`), which restore refuses.
+    var hasOverlongSymbolName: Bool {
+        categories.contains { !LibraryRules.symbolNameFits($0.symbolName) }
+    }
 }
 
 /// Why a file could not be read as a backup. Nothing was changed.
@@ -200,6 +207,9 @@ nonisolated enum BackupEncodeError: Error, Equatable, Sendable {
     /// A category has more than `LibraryRules.mostPhrasesInACategory`
     /// phrases, which only a library saved before that limit can.
     case categoryTooFull
+    /// A category's picture name is longer than restore accepts, which
+    /// only a library saved before restore checked it can hold.
+    case symbolNameTooLong
 
     var message: String {
         switch self {
@@ -209,6 +219,8 @@ nonisolated enum BackupEncodeError: Error, Equatable, Sendable {
             String(localized: "A category has more than \(LibraryRules.mostPhrasesInACategory) phrases, too many for a backup. Move or delete some of them in the Library before exporting.")
         case .phraseTooLong:
             String(localized: "A phrase is too long for a backup. Shorten it in the Library before exporting.")
+        case .symbolNameTooLong:
+            String(localized: "A category's picture name is too long for a backup. Choose its picture again in the Library before exporting.")
         case .tooLarge:
             String(localized: "This library is too large to fit in one backup. Nothing was saved.")
         }

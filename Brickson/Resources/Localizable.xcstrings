@@ -37,6 +37,9 @@
     "A button on Home that must always be one step away already answers to this. Add another word, such as “Help me.” or “Yes, please.”" : {
 
     },
+    "A category already in your library has a picture name too long for a backup. Choose its picture again in the Library, then try again." : {
+
+    },
     "A category already in your library has more than %lld phrases, too many for a backup. Move or delete some of them in the Library, then try again." : {
 
     },
@@ -65,6 +68,9 @@
 
     },
     "A category with fewer than four phrases can't be chosen until it has four." : {
+
+    },
+    "A category's picture name is too long for a backup. Choose its picture again in the Library before exporting." : {
 
     },
     "A character in this phrase has too many parts. Remove it, then save." : {
@@ -381,6 +387,9 @@
 
     },
     "Everything in this backup is already in your phrases." : {
+
+    },
+    "Everything in this part is already in your phrases." : {
 
     },
     "Export a Backup" : {

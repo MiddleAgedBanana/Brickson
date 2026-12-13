@@ -89,9 +89,19 @@ struct RestoreChoices {
             ]
         }
 
-        /// Every sentence `resultLine` can say.
+        /// What the recovery question's result line says when the part
+        /// shown is refused: `resultLine`, except that a part whose words
+        /// are all in the library already says so of the part, because the
+        /// backup's other parts may still have words to add.
+        var partResultLine: String {
+            self == .nothingToAdd
+                ? String(localized: "Everything in this part is already in your phrases.")
+                : resultLine
+        }
+
+        /// Every sentence `resultLine` and `partResultLine` can say.
         static var everyResultLine: [String] {
-            examples().map(\.resultLine)
+            examples().map(\.resultLine) + [Refusal.nothingToAdd.partResultLine]
         }
     }
 
@@ -362,9 +372,7 @@ struct RestoreChoices {
         if backup.hasOverlongCategoryName {
             return .categoryNameTooLong
         }
-        if backup.categories.contains(where: {
-            $0.symbolName.unicodeScalars.prefix(257).count > 256
-        }) {
+        if backup.hasOverlongSymbolName {
             return .symbolNameTooLong
         }
         return nil

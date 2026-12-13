@@ -77,7 +77,13 @@ longer name words from the file, so their reserved space is a fixed list.
   also fixes a test `eafc9c9` added, which inserted an oversized
   character and expected the field to be told to update, though a
   refused insert changes nothing in the field; it now replaces the
-  draft, as pasting does.
+  draft, as pasting does. With it, from CodeRabbit's review of the same
+  commits: Export refuses a picture name restore would refuse, Add This
+  Part reads the library again after a failed read, a recovery part
+  already added says so of the part, `compactFileMustFitAfterFormatting`
+  now reaches the writer's exact size check, and
+  `LibraryEditorTests` fills a category to the 500-phrase limit rather
+  than past it, which `eafc9c9` left failing.
 
 ## Verified
 
@@ -198,7 +204,9 @@ refusal replaced "Message not restored"; `MessageComposerTests` failed
 when older oversized characters were compared by their total or by the
 largest alone, or a new one was let in beside them; and `CategoryLimitTests` and `LibraryEditTests`
 failed when Emergency was matched by identity alone or the limit was
-off by one.
+off by one; `BackupCodecTests` failed when contents skipped the
+writer's exact size check, the writer kept a 257-scalar picture name,
+or a restore into a library holding one gave another reason.
 
 The measurements this answers, moved here word for word from
 docs/HANDOFF.md's Known gaps, where this change ends both entries:
@@ -272,8 +280,14 @@ What makes each new test fail:
   holding one that cannot shrink, an edit that makes any older one
   larger (the second largest included), an accessibility label that
   drops the words around one, or a preview past 64 KiB.
-- `RestoreResultLineTests`: a refusal with no result line, or one whose
-  result line names a word from the file.
+- `RestoreResultLineTests`: a refusal with no result line, one whose
+  result line names a word from the file, or a recovery part already
+  added that speaks of the whole backup.
+- `BackupCodecTests`: the writer saving a picture name restore refuses,
+  or refusing one at the limit; a restore into a library holding one
+  refused for another reason; a file that passes the reader's quick
+  size check opening in one step though Brickson's own file of it would
+  be too large.
 - `LibraryMovePlaceTests`: two phrases that start alike giving the Move
   question two places VoiceOver and Voice Control cannot tell apart,
   short words read differently from how they show, or places that leave

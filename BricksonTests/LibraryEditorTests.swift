@@ -231,17 +231,19 @@ struct LibraryEditorTests {
         #expect(try BackupCodec.encode(BackupCodec.decode(exported)) == exported)
     }
 
-    /// A one-step backup can take an existing category past 512 phrases.
-    /// Fails if that result is locked out despite remaining exportable, or if
-    /// persistence and reopen lose any phrase.
-    @Test func aMergePast512PhrasesPersistsAndReexports() throws {
+    /// A one-step backup can fill an existing category to
+    /// `LibraryRules.mostPhrasesInACategory` phrases (one more is refused,
+    /// `CategoryLimitTests`). Fails if that result is locked out despite
+    /// remaining exportable, or if persistence and reopen lose any phrase.
+    @Test func aMergeThatFillsACategoryPersistsAndReexports() throws {
+        let room = LibraryRules.mostPhrasesInACategory - F.basics.phrases.count
         let incoming = LibrarySnapshot(categories: [
             .init(
                 id: F.basicsID,
                 name: "Basics",
                 symbolName: "star.fill",
                 isEmergency: false,
-                phrases: (0..<510).map { index in
+                phrases: (0..<room).map { index in
                     .init(id: F.id(60_000 + index), text: "Recovered phrase \(index).")
                 }
             ),
@@ -252,7 +254,7 @@ struct LibraryEditorTests {
         _ = try LibraryEditor.apply(plan, to: container)
         let reopened = try LibraryEditor.read(container)
         #expect(reopened == plan.after)
-        #expect(reopened.categories[0].phrases.count == F.basics.phrases.count + 510)
+        #expect(reopened.categories[0].phrases.count == LibraryRules.mostPhrasesInACategory)
         #expect(try BackupCodec.encode(reopened).count <= BackupCodec.maximumByteCount)
         #expect(!container.mainContext.hasChanges)
     }

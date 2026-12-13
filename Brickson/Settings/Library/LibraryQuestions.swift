@@ -689,14 +689,26 @@ private struct LibraryRestoreContent: View {
         from recovery: RecoveryRestore
     ) {
         activity?.recordActivity()
-        guard planRequestID == nil,
-              let current = library.snapshot,
-              recovery.backup.position(of: part) != nil
-        else { return }
+        guard planRequestID == nil, recovery.backup.position(of: part) != nil else { return }
         let requestID = UUID()
         planRequestID = requestID
         result = Self.checking
         Task {
+            // A failed save whose read back also failed keeps no library,
+            // so this part reads it again rather than doing nothing, and
+            // says why where it still cannot.
+            await library.load(modelContext.container)
+            guard planRequestID == requestID,
+                  path.last == .restoreBackup,
+                  library.recovery?.id == recovery.id
+            else { return }
+            guard let current = library.snapshot else {
+                planRequestID = nil
+                let line = library.readFailure ?? LibraryEditError.libraryUnreadable.message
+                result = line
+                library.backupResult = line
+                return
+            }
             let planned = await RestoreChoices.planRecoveryPart(
                 part,
                 from: recovery,
@@ -714,8 +726,8 @@ private struct LibraryRestoreContent: View {
                 plan = checked
             case .failure(let refusal):
                 planRequestID = nil
-                result = refusal.resultLine
-                library.backupResult = refusal.resultLine
+                result = refusal.partResultLine
+                library.backupResult = refusal.partResultLine
                 return
             }
             result = Self.saving

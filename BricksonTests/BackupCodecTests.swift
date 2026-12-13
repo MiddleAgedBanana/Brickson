@@ -185,10 +185,33 @@ struct BackupCodecTests {
         #expect(refusal(data) == .tooLarge)
     }
 
-    /// A compact file can fit on disk while the same words in Brickson's
-    /// indented v1 file would be too large. It must use recovery.
+    /// Every file the writer saves opens: a picture name restore refuses
+    /// is one the writer refuses too, and a library that already holds one
+    /// is named as the thing to fix. Fails if the writer saves a picture
+    /// name of 257 Unicode scalars or refuses one of 256, if restore takes
+    /// the longer one, or if a restore into a library holding one is
+    /// refused for another reason.
+    @Test func aPictureNameRestoreRefusesIsNeverWritten() throws {
+        var library = F.library
+        library.categories[0].symbolName = String(repeating: "a", count: LibraryRules.maximumCategoryNameScalars)
+        _ = try BackupCodec.encode(library)
+        #expect(RestoreChoices(backup: library, library: F.library, starter: nil, restBoard: nil).add.refusal != .symbolNameTooLong)
+        library.categories[0].symbolName += "a"
+        #expect(throws: BackupEncodeError.symbolNameTooLong) { try BackupCodec.encode(library) }
+        let file = RestoreChoices(backup: library, library: F.library, starter: nil, restBoard: nil)
+        #expect(file.add == .refused(.symbolNameTooLong))
+        #expect(file.replace == .refused(.symbolNameTooLong))
+        let into = RestoreChoices(backup: F.library, library: library, starter: nil, restBoard: nil)
+        #expect(into.add == .refused(.rejected(.existingSymbolNameTooLongForRestore)))
+    }
+
+    /// A compact file can fit on disk, and pass the reader's quick size
+    /// check, while the same words in Brickson's indented v1 file would be
+    /// too large. It must use recovery, which only the writer's exact
+    /// check can tell: a quote counts one byte in the quick check and two
+    /// once written.
     @Test func compactFileMustFitAfterFormatting() throws {
-        let words = String(repeating: "x", count: 1_980)
+        let words = String(repeating: "\"", count: 1_000)
         // 4,050 phrases, at most `LibraryRules.mostPhrasesInACategory` in
         // each category: eight of 500 and one of 50.
         let library = LibrarySnapshot(categories: (0..<9).map { number in
@@ -196,6 +219,7 @@ struct BackupCodecTests {
         })
         let data = try Self.uncheckedData(library)
         #expect(data.count < BackupCodec.maximumByteCount)
+        #expect(try BackupRecovery.inspect(data).isWithinInteractiveBudget)
         #expect(throws: BackupEncodeError.tooLarge) { try BackupCodec.encode(library) }
         let indexed = try #require(try recovery(data))
         #expect(indexed.phraseCount == 4_050)

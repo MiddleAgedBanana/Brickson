@@ -3,9 +3,12 @@ import SwiftData
 
 /// The Library's screens read and write the stored library through this
 /// queue, away from the main thread (docs/DECISIONS.md, "Large libraries
-/// stay responsive"). Each step runs whole before the next one starts, in
-/// the order the screens asked, through `LibraryEditor`, which makes a fresh
-/// context for the step and drops it if the save fails (docs/LESSONS.md,
+/// stay responsive"). Each step runs whole before the next one starts,
+/// and plans a change against the library as stored when its turn comes,
+/// so steps that run in another order than asked (an actor does not
+/// promise the order) still never undo one another. Each runs through
+/// `LibraryEditor`, which makes a fresh context for the step and drops it
+/// if the save fails (docs/LESSONS.md,
 /// "Never roll back a cascade delete"). Every answer carries the library as
 /// stored after the step, whether it can be exported, and the step's place
 /// in the queue's order, so no screen reads the store or encodes the

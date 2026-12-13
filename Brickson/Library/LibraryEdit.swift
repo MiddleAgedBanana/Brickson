@@ -260,6 +260,10 @@ nonisolated extension LibraryEdit {
                 throw importSource.hasOverlongCategoryName ? .categoryNameTooLong : .existingCategoryNameTooLongForRestore
             } catch BackupEncodeError.categoryTooFull {
                 throw Self.growsACategoryPastTheLimit(from: library, to: after) ? .categoryFull : .existingCategoryFullForRestore
+            } catch BackupEncodeError.symbolNameTooLong {
+                // Restore refuses a file's own long picture name before it
+                // plans (`RestoreChoices`), so one here is the library's.
+                throw importSource.hasOverlongSymbolName ? .unknownSymbol : .existingSymbolNameTooLongForRestore
             } catch {
                 throw .restoreExceedsResourceBudget
             }

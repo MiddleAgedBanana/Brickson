@@ -173,6 +173,15 @@ nonisolated enum LibraryRules {
         name.unicodeScalars.prefix(maximumCategoryNameScalars + 1).count <= maximumCategoryNameScalars
     }
 
+    /// Whether a category's picture name is short enough to read safely
+    /// from a backup, the same bound as a name's. Every picture offered is
+    /// far shorter; only a library saved before restore checked it can
+    /// hold a longer one. The writer and the restore check share this, so
+    /// a backup Brickson writes always opens.
+    static func symbolNameFits(_ symbolName: String) -> Bool {
+        symbolName.unicodeScalars.prefix(maximumCategoryNameScalars + 1).count <= maximumCategoryNameScalars
+    }
+
     /// The name to store for a category, or why it cannot be used.
     /// `excluding` is the category being renamed, which may keep its own name.
     static func categoryName(
@@ -256,6 +265,10 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
     /// A category already in the library has more phrases than a backup
     /// holds, so a restore's result could not be exported.
     case existingCategoryFullForRestore
+    /// A category already in the library has a picture name too long for
+    /// a backup (`LibraryRules.symbolNameFits`), which only a library saved
+    /// before that check can, so a restore's result could not be exported.
+    case existingSymbolNameTooLongForRestore
     case duplicateCategoryName
     case duplicatePhrase
     case reservedCategoryName
@@ -309,7 +322,7 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
         [
             .emptyName, .categoryNameTooLong, .emptyText, .phraseTooLong, .characterTooLarge,
             .existingPhraseTooLongForRestore, .existingCategoryNameTooLongForRestore,
-            .categoryFull, .existingCategoryFullForRestore,
+            .categoryFull, .existingCategoryFullForRestore, .existingSymbolNameTooLongForRestore,
             .duplicateCategoryName, .duplicatePhrase, .reservedCategoryName,
             .phraseNamedLikeASafetyControl, .unknownSymbol,
             .emergencyCategoryCannotBeDeleted, .emergencyCategoryNeedsAPhrase, .libraryNeedsACategory,
@@ -334,6 +347,8 @@ nonisolated enum LibraryEditRejection: Error, Equatable, Sendable {
             String(localized: "A category can hold up to \(LibraryRules.mostPhrasesInACategory) phrases, and this would put more in one.")
         case .existingCategoryFullForRestore:
             String(localized: "A category already in your library has more than \(LibraryRules.mostPhrasesInACategory) phrases, too many for a backup. Move or delete some of them in the Library, then try again.")
+        case .existingSymbolNameTooLongForRestore:
+            String(localized: "A category already in your library has a picture name too long for a backup. Choose its picture again in the Library, then try again.")
         case .existingPhraseTooLongForRestore:
             String(localized: "A phrase already in your library is too long for a backup. Shorten it in the Library, then try again.")
         case .existingCategoryNameTooLongForRestore:

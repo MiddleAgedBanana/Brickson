@@ -1642,6 +1642,13 @@ One JSON file, read and written by `BackupCodec`:
   names unchanged. This bounds the text the restore planner may send for
   main-thread font measurement. A family can rename a longer existing
   name before exporting it.
+- A category's picture name has the same 256-scalar bound
+  (`LibraryRules.symbolNameFits`), shared by restore, which refuses a
+  file holding a longer one, and the writer, which refuses to export
+  one, so every file Brickson writes opens. Every picture the Library
+  offers is far shorter; only a library saved before restore checked
+  picture names can hold a longer one, and Export, Add and Replace then
+  say to choose that category's picture again.
 - Each phrase follows the editor's 2,000-character limit. Joined emoji
   and accented letters each count as one character. A 64 KiB UTF-8
   ceiling also bounds a single character made of many combining marks,
@@ -2288,17 +2295,18 @@ now bounded and the library's saves run off the main thread:
   The Move question measures each row once.
 - **The library's store work runs off the main thread.** One serial
   queue (`LibraryStoreQueue.shared`, an actor, the same for every visit
-  to Settings) reads, plans and saves in the order the family acts, with
-  a fresh context each time that is dropped on a failure (docs/LESSONS.md,
+  to Settings) reads, plans and saves one step at a time, each change
+  planned against the library as stored when its turn comes, with a
+  fresh context each time that is dropped on a failure (docs/LESSONS.md,
   "Never roll back a cascade delete"). Screens wait for its answer
   without holding the main thread: a Delete or Save cannot run twice
   while it saves, words typed in an editor during its save stay in the
   field (a new category's name field takes no words until its save
   answers, since that save ends by closing the editor), every editor,
   Move and Change Picture holds Settings' idle reset until its save
-  answers, and
-  Restore's and recovery's choices stay dim with "Saving…" until the
-  save ends. The queue numbers its steps as they run and the Library
+  answers, and Restore's and recovery's choices stay dim with "Saving…"
+  until the save ends. Add This Part reads the library again when the
+  last read failed, and says why where it still cannot. The queue numbers its steps as they run and the Library
   keeps only a later step's answer, so a slow read never replaces a
   later save. Settings reads the library as it opens, and Phrases and
   Categories opens the Library once that read has answered
@@ -2330,7 +2338,9 @@ now bounded and the library's saves run off the main thread:
   reserved for the result holds every one, and `RestoreResultLineTests`
   fails when a refusal has none. Each choice's own reason line, which
   reserves room for its one sentence only, keeps naming a word that is
-  too wide.
+  too wide. A recovery part whose words are all in the library already
+  says so of the part (`Refusal.partResultLine`), since the backup's
+  other parts may still have words to add.
 - **Evidence.** `testTheLargestBackupLeavesHomeResponsive` adds the
   largest one-step backup (every category full, every added phrase
   2,000 characters, and the first three added to each category the

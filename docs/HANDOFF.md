@@ -160,7 +160,8 @@ each phrase; the Library's reads and saves run on one queue away from
 the main thread, and the Library opens once its read has answered. Home
 still fetches every phrase on the main thread after a save
 (docs/DECISIONS.md, "Large libraries stay responsive").
-Category names have a shared 256-scalar limit. An overlong phrase stays
+Category names and picture names have a shared 256-scalar limit, which
+Export and restore both keep. An overlong phrase stays
 in the original file in its own refused part. A move keeps the words of
 an existing overlong phrase unchanged. If that phrase blocks Add or
 export, the app asks the family to shorten it in the Library.

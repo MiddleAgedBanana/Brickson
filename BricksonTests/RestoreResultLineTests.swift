@@ -51,6 +51,20 @@ struct RestoreResultLineTests {
         #expect(unnamed == short.count - 2)
     }
 
+    /// A part whose words are all in the library says so of the part, not
+    /// of the whole backup, whose other parts may still have words to add;
+    /// every other refusal reads as on the one-step line. Fails if the
+    /// part's sentence is the backup's, or is not reserved.
+    @Test func aPartAlreadyAddedSaysSoOfThePart() {
+        let part = RestoreChoices.Refusal.nothingToAdd.partResultLine
+        #expect(part != RestoreChoices.Refusal.nothingToAdd.resultLine)
+        #expect(part.contains("part"))
+        #expect(RestoreChoices.Refusal.everyResultLine.contains(part))
+        for refusal in RestoreChoices.Refusal.examples(naming: "Al") where refusal != .nothingToAdd {
+            #expect(refusal.partResultLine == refusal.resultLine)
+        }
+    }
+
     /// The line says which way out to take, without the name.
     @Test func theRestBoardLineStillSaysWhatToDo() {
         let line = RestoreChoices.Refusal.rejected(.restBoardComesBackShort("Family")).resultLine
@@ -60,7 +74,7 @@ struct RestoreResultLineTests {
 
     // MARK: Numbering every case
 
-    private static let rejectionCount = 28
+    private static let rejectionCount = 29
 
     private static func number(of rejection: LibraryEditRejection) -> Int {
         switch rejection {
@@ -92,6 +106,7 @@ struct RestoreResultLineTests {
         case .notFound: 25
         case .libraryNeedsRepair: 26
         case .restoreExceedsResourceBudget: 27
+        case .existingSymbolNameTooLongForRestore: 28
         }
     }
 

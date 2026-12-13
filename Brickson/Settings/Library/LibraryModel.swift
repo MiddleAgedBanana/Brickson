@@ -64,7 +64,7 @@ final class LibraryModel {
     /// theirs, which only makes Replace more careful.
     let starter: LibrarySnapshot? = try? StarterLibrary.bundled()
 
-    /// Every read and save, one at a time, in the order asked.
+    /// Every read and save, one at a time.
     private let store = LibraryStoreQueue.shared
     /// The queue's step whose library is kept. An answer from an earlier
     /// step changes nothing, so a read that answers late never brings back
