@@ -45,6 +45,9 @@ phrases, a tile sets only the lines that can show, Settings shows a
 120-character preview of each phrase, and the library's reads and saves
 run on one queue away from the main thread, in the order asked. Restore's result lines no
 longer name words from the file, so their reserved space is a fixed list.
+A Settings row keeps a one-line row's corner however tall its words
+make it, so the words of the Move question's tallest places stay on
+their fill (docs/DECISIONS.md, "Concentric corners").
 
 ## Commits
 
@@ -112,6 +115,11 @@ longer name words from the file, so their reserved space is a fixed list.
   before it waited to save let that move stand. It now names the item
   stored after it and joins the queue like every other place, so the
   last choice stands.
+- `849142e` brings in main at `1998fa4`, and `32c88d8` answers the
+  Mac's timings of `bf4e9ca` (*Timing the responsive library on a
+  Mac*). The commit that adds this line answers its timings of
+  `32c88d8` (*The Mac's timings of `32c88d8`*), and what CI's audit
+  and CodeRabbit found on `32c88d8` (*CI and the review of `32c88d8`*).
 
 ## Verified
 
@@ -444,11 +452,10 @@ What the profiles showed, and what this change does about each
   and 103 ms of places. Its rows are now lazy above 64, sized by a
   stand-in, and a place's label is made only for a built row; working
   out the places took 24.9 ms and takes 3.6 ms on Linux.
-- Opening Settings takes as long on main as on this branch and is under
-  250 ms. The next measurement profiles it with the largest library and
-  with the starter one: if the library's size is the cause, the fix
-  goes in this change; if not, it is recorded in docs/HANDOFF.md's
-  Known gaps for its own change.
+- Opening Settings took as long on main as on this branch and was under
+  250 ms. The next measurement profiled it with the largest library and
+  with the starter one, to fix it here if the library's size was the
+  cause: it was not (below).
 
 What makes the tests added for these fail. Checked by changing the code
 on Linux: `LibraryEditTests.aRejectionIsThePlansOwnAnswer` fails when
@@ -470,6 +477,97 @@ differs in height from the first, a place far down cannot be scrolled
 to, Apple's audit finds an issue with the emoji rows showing, or a move
 moves any built row or Leave It Here.
 
+### The Mac's timings of `32c88d8`
+
+The Mac measured `32c88d8`, each figure the median of five (worst in
+brackets where given), at the default and then the largest
+accessibility text size.
+
+- **11-inch iPad simulator, a category of about 600 places.** Every row
+  passed. The Move question, 103 (109) and 95 (96) ms, building 15 of
+  600 places at the default size and 1 at the largest; 8 places, 34 and
+  34; choosing a place, 2 and 3; back to the editor, 35 and 36; opening
+  the editor, 74 and 73; the category's screen, 59 and 58. Against
+  main: Home 288 and 103 ms (416 and 75 at the largest size), the
+  category's screen 494 and 58 (507 and 57), opening Settings 195 and
+  176 (182 and 185).
+- **11-inch iPad Pro simulator, the largest backup** (`bf4e9ca` in
+  square brackets). The Move question of about 500 places, 142 (148)
+  and 131 (135) ms [740 and 821]; choosing a place, 59 and 73; back to
+  the editor, 40 and 36; opening the editor, 89 and 79; typing Delete
+  and "!", 133 and 134 [1,209 and 946]; Save after its tap, 60 and 61;
+  Add's stall, 106 and 163; Basics' screen, 79 and 82; Home with
+  Basics, 122 and 166, Emergency, 130 and 177, Needs, 125 and 169;
+  opening Settings, 98 and 99 with the largest library and 151 and 142
+  with the starter one, so the library's size is not its cost.
+- **Still over 250 ms.** The keyboard's first appearance, on the tap
+  into the phrase field, 330 (349) and 351 (360) ms: 4 of about 180
+  samples were Brickson's code and the rest UIKit setting up the
+  simulator's software keyboard, so it is recorded in docs/HANDOFF.md's
+  Known gaps for a device check. The hang the editor's Save tap lands
+  in, 367 (376) and 359 (377) ms [about 1,175 and 946]: about a second
+  after typing, UIKit leaves hardware-keyboard mode and every screen
+  updates. About 121 to 132 of its 340 samples were Brickson's code:
+  Home, alive under Settings, sorting Basics' 500 phrases again through
+  each phrase's stored place (65 to 77) and comparing each phrase's
+  words with the last draw's, byte by byte (about 36), and the editor's
+  refusal check (2 to 8).
+- **At the largest text size the Move question shows about one place a
+  screen**: on the iPad Pro each place is about 730 points tall, and
+  reaching the second took six slow drags (three on the 11-inch iPad).
+  The places were taller still before this change, which caps their
+  words at the 120-character preview; equal heights are the dwell rule,
+  so a shorter preview there is a design question, recorded in
+  docs/HANDOFF.md's Known gaps.
+
+What this change does about the Save tap's share (docs/DECISIONS.md,
+"Large libraries stay responsive"): Home works out the shown category's phrases where its
+body starts, so a change of the window's room alone gives the grid the
+very same values and sorts and compares nothing; it reads each phrase's
+category once for the counts and the grid together
+(`CategorySelection.Grouped`), where it read it twice; a sort reads
+each item's place, words and identity once (`DisplayOrder`), where it
+read them in every comparison; and words are compared as memory where
+both hold their bytes in one buffer (`LibraryText.sameBytes`), with
+Home's words made so (`LibraryText.contiguous`). Nothing keeps Home's
+order while Settings covers it, so Home cannot show a stale order when
+Settings closes. What makes the tests added for these fail, checked by
+changing the code on Linux: `DisplayOrderTests.eachKeyIsReadOnce` fails
+when a sort reads the keys inside its comparisons, and
+`DisplayOrderTests.theOrderIsTheOneBeforeIt` when the order differs
+from the comparison it replaced, ties, accents written two ways and
+repeated identities included; `LibraryTextTests.everyByteCounts` fails
+when the memory comparison skips the last byte, and
+`equivalentTextOfTheSameLengthIsNotTheSame` when the comparison stops
+comparing bytes. `textFromAFrameworkComparesTheSame` compares a bridged
+string on Apple's platforms, which only CI runs.
+
+### CI and the review of `32c88d8`
+
+- **Apple's contrast audit failed the Move question on CI's iPhone**
+  (`testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow`, its first
+  audit of that question): the places are about 288 points tall, as
+  tall as the tallest, and the system rounded each by half its height,
+  so the start of its first and last lines and its icon sat off the
+  fill, white on the screen. This was not new: the places showed whole
+  phrases before, taller still, with no audit, and docs/HANDOFF.md had
+  recorded the icon a tall row's end cut. Every Settings row now keeps
+  the corner of a row of one line (`SettingsRowButtonStyle.shape`, 39
+  points; CI's tree measures a one-line row at 78), so a row of one line
+  looks as it did. The failing audit is the test that fails without it.
+- **CodeRabbit** found three things about the line a save works out
+  after it answers. Save stayed on while it saved, doing nothing when
+  chosen again: it is now dimmed from the moment it is chosen
+  (`LibraryEditorWords.isSaving`), and
+  `LibraryEditorWordsTests.saveDimsWhileItSaves` fails when Save ignores
+  a save under way. A new category's line, and a restore's, could
+  appear after a later change had cleared the lines, or over the line
+  of a backup chosen since: a late line is now said only where no line
+  was set or cleared since its save answered (`LibraryModel.sayLate`),
+  and `LibraryModelTests.aLineSaidLateNeverReplacesALaterOne` fails
+  when the check is left out or a line's change goes uncounted, both
+  checked by changing the code on Linux.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -490,10 +588,13 @@ the changes. No assertions were relaxed.
 Physical-device performance and hands-on assistive technology checks remain
 outstanding. See PR #144 for results on the final commit. The tables under
 *Restore timing on a Mac* and *Home timing on the same Mac* were measured
-before the responsive large library; that change was not run on a Mac or
-a device before the push. The timings listed at the end of *A responsive
-large library* are still to take, and nothing in it was heard with a real
-voice. The long Move question's rows are built as they show: how
+before the responsive large library, and nothing in it was heard with a
+real voice. What the commit that adds *The Mac's timings of `32c88d8`*
+does for the Save tap was not run on a Mac before the push; the Mac
+times that hang again, with typing and opening the editor and Home.
+The rows' one corner is checked only by CI's audit and captures; the
+Mac's screenshots look at it too.
+The long Move question's rows are built as they show: how
 VoiceOver's swipes, Switch Control's scanning, Voice Control's numbers
 and Eye Tracking with dwell move past the rows built so far, and how a
 real hardware keyboard and Full Keyboard Access meet the editor, are
@@ -506,6 +607,9 @@ call them.
 
 ## Follow-ups
 
-Take the Mac timings listed above on a Mac and add them here. The two large-library entries are gone from Known gaps in
-docs/HANDOFF.md. See the real-device checks there for what still needs
-hardware.
+Add here what the Mac measures on the commit after `32c88d8`. The
+two large-library entries are gone from Known gaps in docs/HANDOFF.md,
+and two take their place: the long Move question at the largest text
+sizes, a design question for the owner, and the first software
+keyboard's load, a device check. See the real-device checks there for
+what still needs hardware.

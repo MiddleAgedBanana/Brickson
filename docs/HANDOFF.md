@@ -683,6 +683,27 @@ release in docs/ROADMAP.md when no thread has it yet.
   Settings keeps. A plain
   "Saved." or "Added" stays behind the keyboard, and Save itself takes a
   scroll or Return to reach. *(the next library thread)*
+- At the largest text sizes a long Move question shows about one place
+  a screen. Every place is as tall as the tallest, whose 120-character
+  preview sets it: with the largest backup on the 11-inch iPad Pro
+  simulator at AX5 (2026-12-13), each place is about 730 points tall,
+  and reaching the second of about 500 took six slow drags (three on
+  the 11-inch iPad simulator, in a category of about 600). It is not
+  new: before the 500-phrase limit the places showed whole phrases, so
+  rows were taller still.
+  Equal heights keep a held look from resting nearest another place
+  after a move (docs/DECISIONS.md, "The Library's question screens"), so
+  a shorter preview in this question, or another way to choose a place,
+  changes what the family sees and is a design question for its own
+  change. *(the owner, then a library thread)*
+- The first time the software keyboard appears after launch, on the tap
+  into the phrase editor's field, the screen is held 330 to 351 ms
+  (worst 360) on the 11-inch iPad Pro simulator with the largest backup,
+  at the default and the largest text size (2026-12-13). Brickson's own
+  code was 4 of about 180 profile samples; the rest was UIKit setting up
+  the simulator's keyboard. Whether a device's first keyboard takes as
+  long is the Hangs check in *Checks that need a real device*. *(the
+  device check)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
@@ -721,8 +742,9 @@ release in docs/ROADMAP.md when no thread has it yet.
   CI's first run read every word whole but "Go", drawn whole beside an
   icon the button's rounded end cuts on a row four lines tall, so the
   check also reads past that icon (`RenderedWords.pastItsIcon`), and
-  CI's next run read every word whole. The cut icon, on Settings rows several lines tall
-  at the largest sizes, is the system's capsule and is not changed.
+  CI's next run read every word whole. Since 2026-12-13 that icon is on
+  the fill: a row keeps a one-line row's corner however tall it grows
+  (docs/DECISIONS.md, "Concentric corners").
   *(the next Settings thread)*
 - On windows under 345pt with Bold Text, the message beside Phrases and
   Type is too narrow for "understand.", which can break there; since

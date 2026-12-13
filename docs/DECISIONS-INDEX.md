@@ -52,7 +52,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
 - "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery.
-- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget) and 32 scalars a character; lazy long lists, Move rows sized by a stand-in; no whole-library check per draw; one off-main store queue that runs in the order asked (over an actor or main-thread saves), and one record of the library for every Settings visit.
+- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget) and 32 scalars a character; lazy long lists, Move rows sized by a stand-in; no whole-library check per draw; Home reads each phrase once per draw (over a cache); a late line never replaces a newer one; one off-main store queue in the order asked (over an actor or main-thread saves), one library record for every Settings visit.
 
 ## Words people read
 - "Text people read is in American English": American English (MND in UK and Australian store text); a person's words are never respelled.
@@ -117,7 +117,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Accessibility API coverage": One row per API in docs/ACCESSIBILITY.md; Assistive Access runs full-screen, never in its own scene.
 - "Solid fills on Home, system glass elsewhere": Chose measured solid fills on Home over Liquid Glass, whose contrast cannot be promised.
 - "Colour tokens in four appearances": Chose asset-catalog colour sets over code colours, whose provider runs off the main thread.
-- "Concentric corners": Chose one CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks.
+- "Concentric corners": Chose one CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks; tall Settings rows keep a one-line row's corner.
 - "Show Borders and the Large Content Viewer on Home": A 2pt inner border under Show Borders and in dark mode; no Large Content Viewer on Home but Settings' gear, since a slow press then said nothing.
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 

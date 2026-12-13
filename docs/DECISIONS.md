@@ -2382,11 +2382,38 @@ now bounded and the library's saves run off the main thread:
   a saved phrase, a new category or a restore now shares a name with a
   control or another category, which reads every phrase, is worked out
   away from the main thread (`OffTheMainThread`) while the control that
-  saved stays dim, and its line appears with the answer. Chosen *over
-  keeping each refusal in the model until the library changes*, which
-  would need every change to clear it, for no gain once the check is
-  cheap, and *over working out the shared names inside every plan*,
-  which would slow every save in the queue.
+  saved stays dim (an editor's Save from the moment it is chosen,
+  `LibraryEditorWords.isSaving`; Restore's choices with "Saving…"), and
+  its line appears with the answer, unless a line was set or cleared
+  since its save answered: a later change's, a backup chosen since, or
+  Settings' reset (`LibraryModel.sayLate`). The late line then stays
+  unsaid, as it would have been had it been ready as its save answered.
+  Chosen *over keeping each refusal in the model until the library
+  changes*, which would need every change to clear it, for no gain once
+  the check is cheap, *over working out the shared names inside every
+  plan*, which would slow every save in the queue, *over leaving Save on
+  while it saves*, which showed nothing for a repeat that did nothing,
+  and *over one number for each kind of line*, since a later change
+  clears them all.
+- **Home reads its phrases once each time it draws, and never for the
+  window alone.** Home groups its phrases by category in one pass
+  (`CategorySelection.Grouped`): every category's count and the shown
+  category's phrases come from the same reads of each phrase's category.
+  It does so where its body starts, not where the grid is placed, so
+  when only the window's room changes, as when the keyboard changes mode
+  while Settings covers Home, the grid keeps the very same values and
+  nothing is sorted or compared again. A sort reads each item's place,
+  words and identity once (`DisplayOrder`), where it read them in every
+  comparison, and every list keeps exactly the order it had
+  (`DisplayOrderTests`). Words are compared as memory where both hold
+  their bytes in one buffer (`LibraryText.sameBytes`), still byte for
+  byte, and the words Home shows are made so (`LibraryText.contiguous`).
+  On an iPad simulator with the largest backup, the editor's Save landed
+  in a 367 ms hang as the keyboard changed mode, and about a third of it
+  was Home, under Settings, sorting a 500-phrase category again and
+  comparing it with the last draw's. Chosen *over keeping Home's order
+  while Settings covers it*, which could show a stale order the moment
+  Settings closes, for no gain once the work is cheap and always fresh.
 - **A long Move question builds only the rows that show.** Above 64
   places (`LibraryRules.mostEagerRows`) its rows are lazy, as a
   category's are, and each takes the height of a stand-in that is never
@@ -6365,11 +6392,34 @@ takes is that look's to decide, the owner's.
   hit shape (`contentShape`) still meets each profile's target floor at
   its corners. The adopting change measures each of these on CI's
   simulators before it ships.
+- **Settings' rows keep one corner.** *2026-12-13, pull request #144:
+  an objective fix, reversible; the look may take another corner whose
+  curve every label clears.* Every row drawn with the system's bordered
+  prominent button (`settingsRowStyle`, and the choices of Voice
+  Settings and setup) takes a fixed corner of half the height of a row
+  of one line (`SettingsRowButtonStyle.shape`, 39 points: the label's
+  64-point least height and the 7 points the system keeps above and
+  below it, measured on CI). A row of one line is the capsule it was.
+  The system's own shape rounds a taller row by half its height, which
+  on the Move question's tallest places, about 288 points tall on CI's
+  iPhone, left the start of the first and last lines and the icon off
+  the fill, white on the screen: Apple's contrast audit failed it
+  (AGENTS.md, invariant 6), and docs/HANDOFF.md had recorded the cut
+  icon on rows several lines tall at the largest text sizes. In CI's
+  tree the icon starts 14 points in and 21 down and the words start
+  after it, so both sit on the fill inside a 39-point curve; the dimmed
+  look strokes the same shape. Chosen *over the system's shape with the
+  failure recorded*, which leaves words a family must read unreadable,
+  *over more room beside the words of a tall row*, which makes it taller
+  and its ends rounder still, and *over the system's smaller rounded
+  corner on every row* (`.roundedRectangle`), which changes every row
+  of one line.
 
 Before: one fixed 12-point radius written into Home's button style and
 reused by its message field, the same number written again in Settings'
 card and the Library editor's field, and a capsule drawn round a dimmed
-Settings row. They stay as they are until the look adopts the shapes.
+Settings row, now the rows' one corner (above). They stay as they are
+until the look adopts the shapes.
 
 ## Show Borders and the Large Content Viewer on Home
 
