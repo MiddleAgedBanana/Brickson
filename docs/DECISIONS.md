@@ -6715,9 +6715,11 @@ other kind of check then runs on the same screen with no exception.
 
 - **Why.** The Move question of a full category failed Apple's
   contrast check on CI's iPhone. A run on the Mac traced the finding to
-  one place, a phrase of about 140 flag emoji: the check failed whenever
-  that row was on screen and passed on the same layout with plain words
-  and on the places of family emoji. The flag's red, measured from CI's capture, is
+  one place, a phrase of about 140 flag emoji: in that run the check
+  failed whenever that row was on screen and passed on the same layout
+  with plain words and on the places of family emoji, though later runs
+  did not always name it (*Why no rule that it is used*). The flag's
+  red, measured from CI's capture, is
   1.58:1 on the Settings row's fill, 1.52:1 on Home's phrase tiles and
   1.55:1 on Emergency's fill, under the 3:1 a control's graphics need.
 - **Why no fill can fix it.** An emoji is a picture the system draws
@@ -6737,20 +6739,24 @@ other kind of check then runs on the same screen with no exception.
   the contrast check alone names the row's words and frame. Excusing
   every contrast finding, or one on no element, would hide a failure of
   the app's own colours.
-- **Why no rule that it is used.** Apple's check reads how much of a
-  row its colours fill. On CI on 2026-12-13 it failed the flags place
-  on the iPhone, a row 370 points wide whose flags fill several lines,
-  and passed the same place on the iPad, 1,000 points wide. A rule that
-  every declared audit excuse something would fail one of them, so the
-  exception stays narrow instead, and the test shows a row of colour
-  emoji passing on its own (below).
+- **Why no rule that it is used.** Apple's check names the flags
+  place on some runs and not others. On CI on 2026-12-13 it failed it
+  on the iPhone and passed it on the iPad; the same day the Mac's
+  simulators did the opposite, with the place the same size on both
+  iPhones. A test that failed when nothing was excused, or when a row
+  of colour emoji was, would fail at random, and a gate that fails at
+  random gets retried or switched off. So the audit passes whether
+  Apple reports the finding or not, and the exception is narrow only in
+  what it may excuse.
 - **Where it applies.** Only the Move question test with the flags
-  place declares it. The same test then shows the place of family emoji
-  and fails if its contrast passed only by the exception, so the
-  exception is not what lets every row of colour emoji through. The Move
-  question is also audited in full, with no exception, on the starter
-  library, whose places are plain words, in light and dark
-  (`auditTheScreens`).
+  place declares it. The Move question's own colours are audited in
+  full, with no exception, on the starter library, whose places are
+  plain words, in light and dark (`auditTheScreens`).
+- **Revisit.** Seen on CI's iOS 27.2 simulators (Xcode 27.2) and the
+  Mac's simulators. The exception does not end itself, so with each new major
+  iOS the move to its Xcode runs the Move question's test without it
+  (docs/ACCESSIBILITY.md, "Keeping this list current"); if Apple's check no
+  longer names a row of colour emoji, it goes.
 - **Not findings.** This entry is the record *Not findings* means by
   "a gap the base branch already records as accepted"; `AGENTS.md`
   itself does not change.
@@ -6796,6 +6802,17 @@ no element fails the test.
   points under the bar and the places stand 16 points apart, so a
   scrolled list always has a place under it; only the list's top has none, and the places
   the test must audit are far below it.
+- **Why no rule that it is used.** The same day the Mac's iPhone
+  simulator named a place under the bar and CI's iPhone did not, since
+  on CI the place's centred words sat below the bar's foot. Whether a
+  place's words are under the bar depends on where the list stops, and
+  whether Apple names it varies by run, so, as for colour emoji, the
+  audit passes whether it is reported or not.
+- **Revisit.** Seen on CI's iOS 27.2 simulators (Xcode 27.2) and the
+  Mac's simulators, and by Apple's engineer on iOS 27.2.1. With each new
+  major iOS the move to its Xcode runs the Move question's test without
+  it (docs/ACCESSIBILITY.md, "Keeping this list current"); if Apple's check
+  no longer names a row under the bar, it goes.
 - **Why so narrow.** The bar's own Back button and title are still
   judged, and so is every place whole below the bar, which has the
   excused place's colours. Excusing every finding near the top would

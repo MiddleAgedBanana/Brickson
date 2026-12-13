@@ -398,5 +398,12 @@ and individual `.md` symbol pages on `developer.apple.com`:
   AVFAudio and App Intents update pages
   (`https://developer.apple.com/documentation/updates/<framework>.md`) and
   adds what is new (docs/DECISIONS.md, "Build with Apple's current Xcode").
+  It also runs, on a branch of its own, the long Move question's test
+  (`testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow`) three times on
+  CI's iPhone and iPad with `colourEmojiShowing:` and `listUnderTheBar:`
+  set to false: an exception whose finding appears in none of the six
+  runs is removed, and one that still appears stays, with the new iOS
+  added to its entry (docs/DECISIONS.md, "Colour emoji in a person's
+  words" and "Words under the navigation bar").
 - Device results go in a `docs/log/` file and the handoff's device table,
   then the row here says what was found.

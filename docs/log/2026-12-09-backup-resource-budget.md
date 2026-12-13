@@ -166,9 +166,11 @@ words, and nowhere else, because no fill gives every emoji 3:1
   again*), its walk through Home's long grid (*Home's long categories
   in place*) and its run of the crossing at that speed (*The crossing's
   speed*). `635da8c` proposes the exception for colour emoji (*The
-  owner's decision on colour emoji*), and the commit that adds this line
-  the one for words under the bar (*The owner's decision on words under
-  the bar*), each for the owner to decide.
+  owner's decision on colour emoji*), and `2a30e5f` the one for words
+  under the bar (*The owner's decision on words under the bar*), each
+  for the owner to decide. The commit that adds this line lets both
+  audits pass whether Apple's check reports their findings or not
+  (*Exceptions that do not wait for a finding*).
 
 ## Verified
 
@@ -1418,9 +1420,7 @@ half a point on every edge, to the buttons on screen as the audit
 starts. The same run passed the same place on the iPad, 1,000 points
 wide against the iPhone's 370, and the Mac's iPad later named it (*The
 crossing's speed*), so a rule that every declared audit excuse
-something would fail on some runs; it is not kept. Instead the Move
-question's test then shows the place of family emoji and fails if Apple's
-check passed it only by the exception.
+something would fail on some runs; it is not kept.
 
 The rule is one plain type, `ColourEmojiContrast`, in the UI tests'
 folder and compiled into the unit tests (`ColourEmojiContrastTests`).
@@ -1465,6 +1465,25 @@ one width fails them.
 To make room for its index line, the line of "App identity", one of the
 earliest decisions, moved to the archive.
 
+### Exceptions that do not wait for a finding
+
+`635da8c` also showed the place of family emoji after the audit and
+failed if Apple's check reported it, to show that the exception is not
+what lets a row of colour emoji through. That check is gone. Apple's
+check reports the same rows on some runs and not others (*The
+crossing's speed*), so it would have failed whenever Apple happened to
+report the family place, a row the decision says to excuse, and a test
+that fails at random gets retried or switched off. Both exceptions now
+pass whether Apple reports their findings or not, and stay narrow in
+what they may excuse: a contrast finding on a control of the person's
+words, matched by frame, whose words hold colour emoji or start under
+the bar. The Move question's own colours are audited with no exception
+on the starter library, in light and dark. What keeps the exceptions
+from outliving their reason is a record, not a test: each decision
+names the iOS it was seen on, and with each new major iOS the move to
+its Xcode runs the Move question's test without them
+(docs/ACCESSIBILITY.md, "Keeping this list current").
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1499,9 +1518,8 @@ category's crossing (*Lists that move only with the finger*) first ran
 in the app on CI's run of `275f067` (*CI on `275f067`*). `53ae5e0`'s
 longer drags first ran in the app on the Mac after their push, and
 `243c0c4`'s faster swipes failed at the first swipe (*The crossing's
-speed*). The colour-emoji exception, the family place's check, the
-bar's exception and the Move question's full audit are checked only by
-CI; the rule under them ran on Linux, not on a Mac. Two quick-choice
+speed*). The colour-emoji exception, the bar's exception and the
+Move question's full audit are checked only by CI; the rule under them ran on Linux, not on a Mac. Two quick-choice
 flows were not run in the app: a New Category screen opened again while
 the first one's save is under way, and "Leave … Here" chosen while a
 move waits to save. A save answers too quickly to act during one by
