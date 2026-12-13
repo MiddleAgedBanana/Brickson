@@ -2469,6 +2469,30 @@ now bounded and the library's saves run off the main thread:
   text, *over measuring the words with UIKit*, which does not match what
   SwiftUI draws exactly, and *over splitting the places into parts*, a
   new design the screen does not otherwise need.
+- **No lazy row changes height once it is built.** Apple asks that a
+  lazy stack's rows not change their layout after they appear; the
+  stack then keeps the rows that show in place while it corrects its
+  guess for the rows around them (WWDC26, "Dive into lazy stacks and
+  scrolling with SwiftUI"). Home's tiles take the layout engine's size
+  before any is built. The Move question's places take the stand-in's
+  height, measured before any place is built. That height is a least
+  height, not an exact one, and must stay so: in the update after a
+  text-size change, before the stand-in catches up, an exact height
+  squeezes the words, which Apple's Dynamic Type check failed on CI's
+  iPad, while at rest the two are the same, so it moves nothing. A
+  category's phrase rows are as tall as their own words, a preview of
+  at most 120 characters (`PhrasePreview`), and keep that height while
+  they show. The UI tests pin it: each slow, held drag starts in the
+  leading gutter, where there is no control and no scroll indicator,
+  and must move every row it reads by one distance, only with the
+  finger, and leave each its height (`heldDrag`), through the Move
+  question and back up from the foot of a 500-phrase category, whose
+  first rows must be back in their frames once it returns to its top
+  (`crossTheFullCategory`). When a Mac's simulator saw the Move
+  question's list jump on `35bebea`, its rows were already exactly the
+  stand-in's height, so the least height is not what stopped it; what
+  caused that jump is not known yet
+  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).
 - **The long lists wait on a device check.** Above 64 rows, Home's
   phrase grid, a category's list and the Move question are each a
   `LazyVStack`, SwiftUI's standard lazy stack, inside a `ScrollView`; at
@@ -2549,8 +2573,9 @@ now bounded and the library's saves run off the main thread:
   tile it builds in its lane and row from the category's top to its end
   and back and, on the iPad, after a turn and back, and switch to
   Emergency within an ordinary library's waits;
-  `testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` opens the Move
-  question of a full category after it. The log has the Mac's timings
+  `testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` crosses a full
+  category's screen to its foot and back, then opens the Move question
+  of a phrase in it. The log has the Mac's timings
   and what is still to measure.
 - **Not changed.** Everyday edits can still grow a library past the
   8 MiB a backup may hold; Export says so, as before. Home's query still

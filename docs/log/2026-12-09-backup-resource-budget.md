@@ -139,11 +139,14 @@ fall off its fill.
   (*The long lists with assistive input*), `a7ab0ed` checks every tile
   Home builds in a long category against the whole grid's place
   (*Home's long categories in place*), `855d252` answers CodeRabbit's
-  two findings on `35bebea` (*The review of `35bebea`*), and the commit
-  that adds this line puts the corner and the room back (*Settings'
-  rows: one corner again*), lets the long Move question's rows grow
-  with their words, and audits that question one kind at a time where
-  it stands (*CI on `35bebea`*).
+  two findings on `35bebea` (*The review of `35bebea`*), `eb83f74` puts
+  the corner and the room back (*Settings' rows: one corner again*),
+  lets the long Move question's rows grow with their words, and audits
+  that question one kind at a time where it stands (*CI on
+  `35bebea`*), and the commit that adds this line makes every held drag
+  in the Move question's test move its rows only with the finger and
+  crosses a full category's screen first (*Lists that move only with
+  the finger*).
 
 ## Verified
 
@@ -506,8 +509,13 @@ words decide its height; and
 `LibraryTests.testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` (UI)
 fails when the question builds 64 places or more at once, a built place
 differs in height from the first, a place far down cannot be scrolled
-to, Apple's audit finds an issue with the emoji rows showing, or a move
-moves any built row or Leave It Here.
+to, a held drag moves a place or Leave It Here other than with the
+finger, Apple's audit finds an issue with the emoji rows showing, or a
+move moves any built row or Leave It Here; and, before the question
+opens, when the full category's screen builds 64 rows or more at once,
+cannot reach Rename, moves a row other than with the finger in a held
+drag back from its foot, or does not bring its first rows back to
+their frames at its top (*Lists that move only with the finger*).
 
 ### The Mac's timings of `32c88d8`
 
@@ -1017,6 +1025,99 @@ and after pictures of the Move question, a Settings row of several
 lines, Voice Settings' speeds and setup's choices go to the owner with
 the merge.
 
+### CI on `eb83f74`
+
+Every job passed but the second part of the UI tests on each device,
+and each of those failed one check: Apple's contrast check in the Move
+question's audit where it stands. Every other kind of that audit
+passed on both devices, Dynamic Type's included, which failed on
+`35bebea`'s iPad; every place was one height after it, the icons
+cleared their corners, and a move kept every row in place.
+
+- **On the iPhone, the flags place**, as on `39e5f37` (*CI on
+  `39e5f37`*). What the check does with colour emoji in a person's own
+  words is the owner's decision.
+- **On the iPad, place 0, "Leave “Maybe.” Here"**, which the
+  screenshot shows under the navigation bar, faded by the system's
+  scroll edge effect, while places 1 to 8 showed whole below the bar
+  and passed. An Apple engineer reproduced the same on iOS 27.2.1
+  ([Apple Developer Forums, thread 854036](https://developer.apple.com/forums/thread/854036)):
+  the check failed rows under the navigation bar and behind a search
+  field at the foot, and none between them. On the iPad no scrolled
+  position keeps every built place's words out from under the bar,
+  since the bar's band is about 200 points and the places are 137
+  apart; on the iPhone the place under the bar sat behind its opaque
+  top and was not reported. Excusing a row the system's bar covers
+  would change how invariant 6 is checked, so that too is the owner's
+  decision; until then this test fails on both devices.
+- **Home's long grid** (*Home's long categories in place*) passed on
+  both devices: `testTheLargestBackupLeavesHomeResponsive` took 138.5
+  seconds on the iPhone and 139.6 on the iPad, against 33 and 61 on
+  `35bebea`.
+
+### Lists that move only with the finger
+
+On `35bebea` the Mac's simulator saw the Move question's list jump in
+both runs of one recipe: a 26-point drag, pressed 6 points from the
+trailing edge within about half a second of the last scroll, moved the
+places about 4,150 points. In the recording the scroll indicator is
+drawn as a thick knob in the same frame as the jump. On `eb83f74` the
+same recipe did not jump: a 26-point slow drag moved the places 16
+points, pressed at the edge, away from it, or 2 seconds later, and
+every reading at rest held 6 or 7 places built, in order, 312.3 points
+apart.
+
+The code rules out one cause. On `35bebea` every lazy place was
+already exactly the stand-in's height, and the stand-in is measured
+behind the stack before any place exists, so no place could change
+height as it was built; the least height `eb83f74` gives them changes
+nothing at rest, and stays only for a text-size change
+(docs/DECISIONS.md, "Large libraries stay responsive"). Nor does a
+press on the scroll indicator explain it: on `eb83f74` the Mac pressed
+the indicator itself nine times on two iPhone simulators, for 0.05 and
+for 1 second, and each time it stayed a thin bar and the list did not
+jump, though the old recipe's press point lies inside the indicator's
+span there. What made `35bebea`'s list jump is not known yet; the Mac
+is building `35bebea` again to run the old recipe at the edge and in
+the gutter, reading the list's height and the built rows around the
+jump.
+
+The test's drags now start in the leading gutter, which holds no
+control and no indicator, and each held drag reads the controls before
+and after it: every one must have moved by one distance, in the
+finger's direction and no further than the finger went, and kept its
+height (`heldDrag`). That fails a jump whatever its cause and names
+the rows. It does not reproduce `35bebea`'s jump, whose cause is not
+known.
+
+A category's screen is the one lazy list whose rows are as tall as
+their own words, so the stack's guess for the rows not yet built is an
+average, corrected as they are built, and Apple's stack keeps the rows
+that show where they are while it corrects (WWDC26, "Dive into lazy
+stacks and scrolling with SwiftUI"). `crossTheFullCategory` checks it
+in the app before the Move question opens: with the largest backup,
+Basics' screen builds fewer than 64 of its 500 phrase rows at once,
+reaches Rename at its foot by fast swipes, takes two held drags back
+up from there, each moving the phrase rows and the rows below them
+only with the finger, and comes back to its top with the rows that
+showed whole there in the same frames. Add a Phrase is left out of the
+drags, since it sits above the lazy rows and moves by whatever the
+stack corrects. The swipes each crossing took go to the test's log as
+`CATEGORY-CROSSING`, and CI's run of this head says what both checks
+add to the UI tests' time. Neither had run in the app before the push.
+
+The Mac walked the same screen on `eb83f74`, with the largest library
+on an iPhone 17e simulator at the default text size in light
+appearance: 216 slow drags of 388 points in the leading gutter to the
+foot and 216 back, reading the whole accessibility tree at once and
+0.7 seconds later after each. Every drag moved every built row by the
+same 378 to 379 points, no frame changed at rest in any of 433
+readings, and the 9 rows that showed at the top came back to the same
+frames. All 500 rows were seen, in order, with 5 to 13 built at a
+time, at heights of 78, 146, 171 and 296 points, and no row changed
+height once built. The same walk at the largest accessibility text
+size was still running when this was written.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1046,12 +1147,9 @@ are built as they show: how VoiceOver, Switch Control, Full Keyboard
 Access, Voice Control and Dwell move past the rows built so far is
 device check B3, which passes before any build goes to TestFlight (*The
 long lists with assistive input*), and how a real hardware keyboard and
-Full Keyboard Access meet the editor is A3's. The checks of Home's long
-grid in *Home's long categories in place* had not run in the app
-before the push, nor had the Move question's rows taking the
-stand-in's height as their least, its audit one kind at a time, or the
-room's 4 points and the icon check from one snapshot (*CI on
-`35bebea`*, *Settings' rows: one corner again*). Two quick-choice flows were not run in the app: a New Category
+Full Keyboard Access meet the editor is A3's. The held drags and the
+category's crossing (*Lists that move only with the finger*) had not
+run in the app before the push. Two quick-choice flows were not run in the app: a New Category
 screen opened again while the first one's save is under way, and
 "Leave … Here" chosen while a move waits to save. A save answers too
 quickly to act during one by hand, so the rules they rest on are pinned
