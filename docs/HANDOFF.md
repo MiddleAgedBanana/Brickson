@@ -1992,7 +1992,8 @@ settings, date) and summarise it here.
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
   PR #143 adds `review` and `integrate` for agy write jobs. Use
-  `python3 -I` for both, including on the Mac's Python 3.9. Review keeps
+  `python3 -I` for both, including on the Mac's Python 3.9, and Git 2.40
+  or later, which `review` checks before it prints. Review keeps
   the tip reachable and checks the agent's commits since the recorded
   start, including merges, case changes and reverted edits. Integration
   pins the destination and full IDs, previews each merge or pick to

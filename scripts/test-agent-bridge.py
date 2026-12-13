@@ -7042,5 +7042,172 @@ class IntegrationTests(BridgeFixture):
         self.assertFalse(commit_hook.exists())
 
 
+    def test_review_first_finds_out_whether_git_can_preview(self):
+        # Integration previews every step with merge-tree; a Git that cannot
+        # must stop review before anything is fetched or shown (CodeRabbit,
+        # on #143). Fails if review_command stops probing first.
+        _, out, _ = self.agy_write_job('old-git')
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\ncase " $* " in *" merge-tree "*" --merge-base="*)\n'
+                           '  echo "error: unknown option" >&2; exit 129;; esac\n'
+                           f'exec "{shutil.which("git")}" "$@"\n')
+        wrapper.chmod(0o755)
+        result = self.bridge('review', str(out))
+        wrapper.unlink()
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertNotIn('Review ID', result.stdout)
+        self.assertIn('--merge-base', result.stderr)
+        self.assertIn('run review again', result.stderr)
+        self.assertEqual(self.review_refs(), [])
+        self.review_agy_job(out)  # the same job reviews once Git can preview
+
+    def test_a_first_record_that_cannot_be_written_whole_is_never_left(self):
+        # A full disk mid-write must leave no partial record and no
+        # traceback (CodeRabbit, on #143). Fails if the first record is
+        # written at its final name instead of published whole.
+        _, out, _ = self.agy_write_job('full-disk')
+        driver = self.driver('full-disk',
+                             'import errno\n'
+                             'real_open, real_fdopen, watched = os.open, os.fdopen, set()\n'
+                             'def opening(path, flags, *args, **kwargs):\n'
+                             '    handle = real_open(path, flags, *args, **kwargs)\n'
+                             '    if Path(path).parent.name == "reviews":\n'
+                             '        watched.add(handle)\n'
+                             '    return handle\n'
+                             'class Full:\n'
+                             '    def __init__(self, file):\n'
+                             '        self.file = file\n'
+                             '    def __enter__(self):\n'
+                             '        return self\n'
+                             '    def __exit__(self, *exc):\n'
+                             '        self.file.close()\n'
+                             '    def write(self, data):\n'
+                             '        self.file.write(data[:32])\n'
+                             '        self.file.flush()\n'
+                             '        raise OSError(errno.ENOSPC, "No space left on device")\n'
+                             'def fdopen(handle, *args, **kwargs):\n'
+                             '    file = real_fdopen(handle, *args, **kwargs)\n'
+                             '    return Full(file) if handle in watched else file\n'
+                             'os.open, os.fdopen = opening, fdopen\n')
+        result = subprocess.run([sys.executable, '-I', str(driver), str(BRIDGE), 'review',
+                                 str(out)], cwd=self.worktree, env={**os.environ, **self.env},
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertIn('could not record integration review', result.stderr)
+        self.assertIn('No space left on device', result.stderr)
+        reviews = self.home / '.cache/brickson-agent-bridge/reviews'
+        self.assertEqual(list(reviews.iterdir()), [])
+        self.assertEqual(self.review_refs(), [])
+        self.review_agy_job(out)  # nothing left behind stands in the way
+
+    def test_cleanup_a_finished_integration_left_can_be_retried(self):
+        # A finished record authorizes nothing, but what its cleanup left can
+        # be removed later (CodeRabbit, on #143). Fails if a completed record
+        # is refused before its review ref can be deleted.
+        _, out, _ = self.agy_write_job('cleanup-retry')
+        review, _ = self.review_agy_job(out)
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\ncase " $* " in *" update-ref --no-deref -d '
+                           f'refs/agent-bridge/reviews/{review} "*)\n'
+                           '  echo "fatal: cannot lock ref" >&2; exit 128;; esac\n'
+                           f'exec "{shutil.which("git")}" "$@"\n')
+        wrapper.chmod(0o755)
+        stuck = self.bridge('integrate', review, '--merge')
+        wrapper.unlink()
+        self.assertEqual(stuck.returncode, 2, stuck.stderr)
+        self.assertIn('cannot lock ref', stuck.stderr)
+        self.assertIn(f'integrate {review} --continue', stuck.stderr)
+        self.assertTrue((self.worktree / 'self.md').exists())
+        merged = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        self.assertEqual(len(self.review_refs()), 1)
+        record = self.home / '.cache/brickson-agent-bridge/reviews' / f'{review}.json'
+        self.assertTrue(json.loads(record.read_text())['completed'])
+        for mode in ('--merge', '--abort'):
+            with self.subTest(mode=mode):
+                refused = self.bridge('integrate', review, mode)
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn('already finished', refused.stderr)
+                self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), merged)
+        retried = self.bridge('integrate', review, '--continue')
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        self.assertIn('already finished', retried.stdout)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), merged)
+        self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+        self.assertEqual(self.review_refs(), [])
+        self.assertFalse(record.exists())
+
+    def test_an_empty_pick_skipped_before_a_kill_is_not_applied_again(self):
+        # Git skipped the empty resolution, then the bridge died before its
+        # checkpoint: --continue must count the skip, not replay the pick
+        # into the same conflict (CodeRabbit, on #143). Fails if the
+        # pending skip is not saved before `cherry-pick --skip` runs.
+        _, out, summary = self.agy_write_job('killed-skip', 'integrationchange-laterpick')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-am', 'Owner')
+        owner = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        review, _ = self.review_agy_job(out)
+        tip = summary['integration']['tip']
+        first = self.git_out(self.worktree, 'rev-parse', tip + '^').decode().strip()
+        self.assertEqual(self.bridge('integrate', review, '--cherry-pick', first, tip).returncode, 2)
+        self.git(self.worktree, 'restore', '--source=HEAD', '--staged', '--worktree', 'docs/old.md')
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\n'
+                           f'"{shutil.which("git")}" "$@" || exit $?\n'
+                           'case " $* " in *" cherry-pick --skip "*) kill -KILL "$PPID";; esac\n')
+        wrapper.chmod(0o755)
+        killed = self.bridge('integrate', review, '--continue')
+        wrapper.unlink()
+        self.assertEqual(killed.returncode, -signal.SIGKILL, killed.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), owner)
+        resumed = self.bridge('integrate', review, '--continue')
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertIn(first, resumed.stdout)
+        self.assertEqual((self.worktree / 'docs/old.md').read_text(), 'owner\n')
+        self.assertEqual((self.worktree / 'later.md').read_text(), 'remaining pick\n')
+        receipt = self.home / '.cache/brickson-agent-bridge/reviews' / f'{review}.json'
+        saved = json.loads(receipt.read_text())
+        self.assertEqual(saved['dropped'], [first])
+        self.assertTrue(saved['completed'])
+        self.assertEqual(self.review_refs(), [])
+
+    def check_continued_result_mismatch(self, mode):
+        _, out, summary = self.agy_write_job('continued-result', 'integrationchange')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-am', 'Owner')
+        base = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        review, _ = self.review_agy_job(out)
+        args = [mode] if mode == '--merge' else [mode, summary['integration']['tip']]
+        self.assertEqual(self.bridge('integrate', review, *args).returncode, 2)
+        (self.worktree / 'docs/old.md').write_text('resolved\n')
+        self.git(self.worktree, 'add', 'docs/old.md')
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\n'
+                           f'real="{shutil.which("git")}"\n'
+                           'case " $* " in *" merge --continue "*|*" cherry-pick --continue "*)\n'
+                           '  "$real" "$@" || exit $?\n'
+                           '  echo unexpected >> docs/old.md\n'
+                           '  exec "$real" commit -qam "Different result";; esac\n'
+                           'exec "$real" "$@"\n')
+        wrapper.chmod(0o755)
+        result = self.bridge('integrate', review, '--continue')
+        wrapper.unlink()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('differs from the preview', result.stderr)
+        self.assertEqual(len(self.review_refs()), 1)
+        self.assertEqual(self.bridge('integrate', review, '--abort').returncode, 0)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), base)
+        self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+
+    def test_verify_merge_tree_after_continue(self):
+        # Fails if resume_integration stops comparing the committed tree with
+        # the staged resolution after `merge --continue`.
+        self.check_continued_result_mismatch('--merge')
+
+    def test_verify_pick_tree_after_continue(self):
+        # The same comparison after `cherry-pick --continue`.
+        self.check_continued_result_mismatch('--cherry-pick')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -8537,6 +8537,13 @@ it.
   before closing its review, even if Git reports success.
   Record empty picks dropped during conflict resolution. This keeps the
   reviewed order without relying on a mutable Git sequence.
+  Record an empty pick before Git skips it, so a hard stop between the
+  two can never replay it. Check that this Git can preview a step
+  before showing a review, rather than pin a Git version, so no review
+  is shown that this Git cannot integrate. Publish the first record
+  whole or not at all. A finished or aborted review never authorizes
+  another merge, pick or reset; `--continue` on it only removes the ref
+  or record its cleanup left behind.
 - **One outcome word.** `summary.json`'s `outcome`, the most serious
   problem first, with `ok` true only for `finished`, and exit 0 only
   then, over the agent's exit code, because `agy -p` exits 0 after

@@ -26,6 +26,17 @@ It recognises a commit made just before a hard stop by its parents and
 tree. Ignored local state can stay through conflict resolution. The
 import check also works with the system Python used by the unit job.
 
+The last review left four gaps open, each fixed with a test first.
+`review` now checks that Git can preview a step (`git merge-tree
+--merge-base`, Git 2.40 or later) before it prints anything, so it never
+shows a review this Git cannot integrate. The first review record is
+written to a temporary file and published whole, so a full disk never
+leaves half a record behind. When a finished or aborted integration
+cannot remove its ref or record, `--continue` removes what is left, and
+a completed review never merges, picks or resets again. An empty pick is
+recorded before Git skips it, so after a hard stop `--continue` counts
+it as dropped instead of applying it again.
+
 ## Commits
 
 - `6113af1` added review and integration on top of #142.
@@ -36,6 +47,8 @@ import check also works with the system Python used by the unit job.
 - The final follow-up checks ignored files at the paths in each preview,
   clears branch merge options for the command, verifies the complete
   result before advancing and restores the stop decision.
+- With the owner's go-ahead, one more push after the final follow-up
+  closes the four findings left open on `35f8642`.
 
 ## Verified
 
@@ -92,10 +105,22 @@ The iPhone 18 Pro simulator reported a termination signal during
 passed on the iPad Pro 13-inch simulator with 1,110 passes, 13 expected
 failures, one skip and zero failures.
 
+On Linux in a cloud session (Git 2.43), each new test of the last push
+failed before its fix: review printed a review this Git could not
+integrate, a full disk left a traceback and a partial record, the
+cleanup failure named no way to finish, and `--continue` applied a
+skipped empty pick again. Two new tests check the tree after
+`--continue` for a merge and a pick; removing that check made both fail.
+With the fixes, all 235 bridge tests passed on Python 3.13 and on
+Python 3.9, and all eight Python suites passed on Python 3.13 (1,000
+tests).
+
 ## Not verified
 
 The fixtures exercise real Git with stand-in agents. No live agent,
 local UI or physical-device run. See the PR for CI checks on each push.
+The last push ran here on Linux only; CI's unit job runs the Python
+suites again on macOS with the system Python.
 
 ## Follow-ups
 

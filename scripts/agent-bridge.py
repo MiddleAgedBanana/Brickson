@@ -3982,7 +3982,12 @@ def review_record_path(review):
 
 
 def write_review_record(review, record, create=False):
-    """Write a private review record atomically, never through a link."""
+    """Write a private review record whole or not at all, never through a
+    link: it is written under a temporary name first, then published. A
+    new record is published with a hard link, which never replaces a
+    record already there; an update replaces the old one. Either way a
+    write that fails part way (a full disk) leaves no partial record
+    behind and stops plainly (CodeRabbit, on #143)."""
     folder = review_record_path(review).parent
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
@@ -3991,26 +3996,30 @@ def write_review_record(review, record, create=False):
         raise Stop(f'could not protect the integration review folder {folder}: {error}')
     path = review_record_path(review)
     data = (json.dumps(record, indent=2) + '\n').encode()
-    if create:
-        try:
-            handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        except OSError as error:
-            raise Stop(f'could not record integration review {review}: {error}')
-        with os.fdopen(handle, 'wb') as file:
-            file.write(data)
-        return
     temp = folder / f'.{review}.{secrets.token_hex(8)}'
     try:
         handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(handle, 'wb') as file:
             file.write(data)
-        os.replace(temp, path)
+        if create:
+            os.link(temp, path)
+        else:
+            os.replace(temp, path)
     except OSError as error:
-        try:
-            temp.unlink()
-        except OSError:
-            pass
-        raise Stop(f'could not update integration review {review}: {error}')
+        remove_quietly(temp)
+        action = 'record' if create else 'update'
+        raise Stop(f'could not {action} integration review {review}: {error}')
+    if create:
+        # The record is whole at its own name; a temporary name left by a
+        # failed removal is never read as a review.
+        remove_quietly(temp)
+
+
+def remove_quietly(path):
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 def read_review_record(review):
@@ -4230,6 +4239,7 @@ def review_command(args):
     hold_checkout(checkout)
     require_clean(checkout)
     base, branch = integration_position(checkout)
+    require_preview(checkout, base)
     review = secrets.token_hex(16)
     ref = review_ref(review)
     source = Path(os.path.expanduser(AGY_FOLDER)).resolve()
@@ -4248,6 +4258,21 @@ def review_command(args):
         if not kept:
             git(checkout, 'update-ref', '--no-deref', '-d', ref)
     return 0
+
+
+def require_preview(checkout, base):
+    """Find out, before anything is fetched or shown, whether this Git can
+    preview each step integration takes (preview_tree): a pick's preview
+    names its merge base, which `git merge-tree` takes from Git 2.40. A Git
+    that cannot would otherwise stop integration after the owner had read
+    the whole review (CodeRabbit, on #143)."""
+    try:
+        git(checkout, 'merge-tree', '--write-tree', '--name-only', '-z',
+            f'--merge-base={base}', base, base, raw=True)
+    except Stop as error:
+        raise Stop('this Git cannot preview integration steps (`git merge-tree --write-tree '
+                   '--merge-base`, Git 2.40 or later); use a newer Git, then run review '
+                   f'again ({error})') from error
 
 
 def display_review(checkout, review, folder, summary_bytes, integration, base, branch, tip):
@@ -4327,17 +4352,38 @@ def checkpoint(checkout, review, record, kind, remaining):
 
 def finish_integration(checkout, review, record, aborted=False):
     # If cleanup fails, a surviving record must not authorize another reset.
-    record['completed'] = True
+    record['completed'] = 'aborted' if aborted else 'finished'
     write_review_record(review, record)
-    git(checkout, 'update-ref', '--no-deref', '-d', review_ref(review))
-    if not aborted and record.get('dropped'):
+    return clean_up_integration(checkout, review, record)
+
+
+def completed_state(record):
+    # Records made before the state was kept say only True: finished.
+    return 'aborted' if record['completed'] == 'aborted' else 'finished'
+
+
+def clean_up_integration(checkout, review, record):
+    """Remove what a completed integration leaves: the private ref that
+    kept the reviewed commits, and the record, except the receipt of a
+    finished integration that dropped empty picks. Only this is retried:
+    a completed record never authorizes another merge, pick or reset
+    (CodeRabbit, on #143)."""
+    state = completed_state(record)
+    retry = f'run `integrate {review} --continue` to remove what is left'
+    try:
+        git(checkout, 'update-ref', '--no-deref', '-d', review_ref(review))
+    except Stop as error:
+        raise Stop(f'integration {state} but could not remove its review ref ({error}); {retry}')
+    if state == 'finished' and record.get('dropped'):
         say('dropped empty cherry-picks: ' + ', '.join(record['dropped']))
     else:
         try:
             review_record_path(review).unlink()
+        except FileNotFoundError:
+            pass
         except OSError as error:
-            state = 'aborted' if aborted else 'finished'
-            raise Stop(f'integration {state} but could not remove review {review}: {error}')
+            raise Stop(f'integration {state} but could not remove review {review}: {error}; '
+                       f'{retry}')
     return 0
 
 
@@ -4443,6 +4489,15 @@ def already_applied(checkout, operation, head):
     return git(checkout, 'show', '-s', '--format=%P', head).split() == parents
 
 
+def already_skipped(checkout, operation, head):
+    """A hard kill can land after Git skipped an empty pick (its marker is
+    gone and HEAD has not moved) and before the bridge saved it."""
+    return (operation['kind'] == 'cherry-pick' and bool(operation['remaining'])
+            and operation.get('skip') == operation['remaining'][0]
+            and head == operation['head']
+            and git(checkout, 'rev-parse', f'{head}^{{tree}}') == operation.get('tree'))
+
+
 def resume_integration(checkout, review, record, abort):
     operation = record.get('operation')
     if not isinstance(operation, dict) or operation.get('kind') not in ('merge', 'cherry-pick'):
@@ -4480,6 +4535,9 @@ def resume_integration(checkout, review, record, abort):
         if pending is not None or not already_applied(checkout, operation, head):
             raise Stop('HEAD does not match the recorded step; inspect the branch before --abort')
         remaining = remaining[1:]
+    elif pending is None and already_skipped(checkout, operation, head):
+        record.setdefault('dropped', []).append(remaining[0])
+        remaining = remaining[1:]
     if pending is None:
         require_clean(checkout)
         refuse_local_collisions(checkout, record['commits'] if kind == 'merge' else remaining)
@@ -4487,8 +4545,12 @@ def resume_integration(checkout, review, record, abort):
         refuse_changed_trusted_checkout(checkout, expected_trusted_tree(checkout, record, kind))
         refuse_local_collisions(checkout, remaining[1:])
         tree = git(checkout, 'write-tree')
+        empty = kind == 'cherry-pick' and tree == git(checkout, 'rev-parse', 'HEAD^{tree}')
+        # Saved before Git skips, so a kill before the next checkpoint is
+        # read as a skip, never replayed into the same conflict.
+        operation['skip'] = remaining[0] if empty else None
         remember_result(checkout, review, record, tree)
-        if kind == 'cherry-pick' and tree == git(checkout, 'rev-parse', 'HEAD^{tree}'):
+        if empty:
             integration_git(checkout, kind, '--skip')
             record.setdefault('dropped', []).append(remaining[0])
         else:
@@ -4506,7 +4568,12 @@ def integrate_command(args):
     if str(checkout) != record['checkout']:
         raise Stop(f'integration review {args.review} belongs to {record["checkout"]}, not {checkout}')
     if record.get('completed'):
-        raise Stop('this integration already finished')
+        state = completed_state(record)
+        if not args.continue_integration:
+            raise Stop(f'this integration already {state}')
+        clean_up_integration(checkout, args.review, record)
+        say(f'integration {args.review} already {state}; nothing was applied or undone')
+        return 0
     if args.continue_integration or args.abort:
         return resume_integration(checkout, args.review, record, args.abort)
     if record.get('operation') is not None:

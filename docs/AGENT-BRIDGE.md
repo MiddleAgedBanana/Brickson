@@ -346,7 +346,10 @@ Python standard library modules. Path comparisons ignore case and check
 executable modes and symlinks. Changes already on main when the job
 started and changes on the destination branch are reviewed separately
 from the agent's work. Only job commits are offered for cherry-picking.
-Use Python 3.9 or later with `-I` for both commands.
+Use Python 3.9 or later with `-I` for both commands, and Git 2.40 or
+later, whose `git merge-tree --merge-base` previews each step. `review`
+checks that this Git can preview before it prints anything, so it never
+shows a review this Git cannot integrate.
 
 `review` prints every full commit ID, the patches and the branch diff with
 external diff and text conversion off. Read all of it, including changes
@@ -403,13 +406,21 @@ but before it saved progress, wait for Git to finish. Then `--continue`
 can recognise the completed pick and resume with the next one. The bridge
 checks the branch, HEAD and pending operation before resuming. A resolved
 pick with no staged change is skipped and its ID appears in the output
-and saved receipt.
+and saved receipt, even if the bridge is stopped just after Git skips
+it.
 
 To discard conflict resolutions and undo this integration, run
 `python3 -I scripts/agent-bridge.py integrate REVIEW --abort`. Save any
 work you want to keep first. Abort returns the recorded branch to its
 base, undoing all commits since then, even after a hard stop. Start a
 fresh job for older summaries missing the job start or tip.
+
+When integration finishes or is aborted, the bridge deletes the
+review's private ref and its record; a finished integration that
+skipped picks keeps the record as its receipt. If either cannot be
+removed, the bridge says so: run `integrate REVIEW --continue` to remove
+what is left. A finished or aborted review never merges, picks
+or resets again.
 
 Integration commits are unsigned. The bridge disables signing only for
 its own Git commands, so a configured signing key can stay locked.
