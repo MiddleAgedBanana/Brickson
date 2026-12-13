@@ -151,9 +151,10 @@ fall off its fill.
   `7a086bb` records where a place answers a tap (*Where a place answers
   a tap*), `fc32b98` records what made `35bebea`'s list jump (*Lists
   that move only with the finger*), `53ae5e0` makes every held drag at
-  least 100 points long and starts it in the middle of the list, and the
-  commit that adds this line crosses a category at four times
-  XCUITest's fast swipe (*CI on `275f067`*).
+  least 100 points long and starts it in the middle of the list,
+  `243c0c4` crosses a category at four times XCUITest's fast swipe, and
+  the commit that adds this line records the rest of CI's run on
+  `275f067` (*CI on `275f067`*).
 
 ## Verified
 
@@ -1231,7 +1232,8 @@ audit, `showWhole`'s drags included, and failed there on Apple's
 contrast check of the flags place, as on `eb83f74` (*CI on
 `eb83f74`*): the owner's decision. Its crossing took 87 fast swipes to
 Basics' foot and 87 back (`CATEGORY-CROSSING`); the iPad's took 58 and
-57. That is what the crossing costs: the Move question's test took 837
+57. Both crossings passed, every row coming back to its frame. That is
+what the crossing costs: the Move question's test took 837
 seconds on the iPhone against 104 on `eb83f74`, and the part 60 minutes
 of its 90 against 35, of which about 5 more minutes went to other tests
 and 6 to the build on a busier machine. Each fast swipe took about 3.3
@@ -1247,6 +1249,18 @@ launching application via Xcode", before the app showed anything, the
 slow-launch failure `docs/log/2026-11-08-copilot-right-after-opening.md`
 records. `275f067` changes no app code, and the same app passed that
 part on `eb83f74`.
+
+The unit tests all passed: 1,230 ran on the iPad and none failed. The
+job still ran out of its 60 minutes, 8 seconds before its test step
+ended, while the simulator shut down. The machine was busy again: the
+Python checks, unchanged here, took 26 minutes, the build 8, and waiting
+for the machine to settle 4.5, which left 20 minutes for tests that took
+18 on this machine and a simulator that took more than a minute to shut
+down. That is the fourth run on which this pull request's unit job ran
+out of time with no test failed (*CI on `eb83f74`*). The time goes to
+steps this pull request does not change, so the job is not run again: a
+change for `main` moves the Python checks into a job of their own, and
+this pull request brings in `main` once it merges.
 
 ### Earlier verification
 
@@ -1278,10 +1292,12 @@ Access, Voice Control and Dwell move past the rows built so far is
 device check B3, which passes before any build goes to TestFlight (*The
 long lists with assistive input*), and how a real hardware keyboard and
 Full Keyboard Access meet the editor is A3's. The held drags and the
-category's crossing (*Lists that move only with the finger*) had not
-run in the app before the push. Two quick-choice flows were not run in the app: a New Category
-screen opened again while the first one's save is under way, and
-"Leave … Here" chosen while a move waits to save. A save answers too
+category's crossing (*Lists that move only with the finger*) first ran
+in the app on CI's run of `275f067` (*CI on `275f067`*); `53ae5e0`'s
+longer drags and `243c0c4`'s faster swipes had not run in the app before
+their push. Two quick-choice flows were not run in the app: a New
+Category screen opened again while the first one's save is under way,
+and "Leave … Here" chosen while a move waits to save. A save answers too
 quickly to act during one by hand, so the rules they rest on are pinned
 by `LibraryModelTests` and `LibraryMovePlaceTests`, and the screens only
 call them.
