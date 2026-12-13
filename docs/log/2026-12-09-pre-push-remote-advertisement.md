@@ -24,6 +24,12 @@ docs/DECISIONS.md, "Personal details stay out of the repository".
 
 - `c4aa351` Verify which commits the push destination already holds.
 - `8badba4` Read Git's byte separators and bound the destination lookup.
+- `7e8f288` Record the decision, the review evidence and the remaining
+  gaps.
+- A documents-only push restores the decision index line, which says
+  what the decision chose, over what and why; the decision itself
+  records the destination lookup and the `--outgoing` gap. It also
+  records the hook's accepted limits in docs/HANDOFF.md, *Known gaps*.
 
 ## Verified
 

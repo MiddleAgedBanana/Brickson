@@ -474,7 +474,13 @@ release in docs/ROADMAP.md when no thread has it yet.
   A clean result cannot establish that the push is safe. CI reads the
   commits after publication. The pre-push hook checks the destination
   separately. *(Next privacy check thread, to cover agents without the
-  hook while keeping the bridge's local checks offline.)*
+  hook while keeping the bridge's local checks offline.)* The hook's
+  own limits, accepted when #145 merged: it assumes reads and writes at
+  the push address reach one repository, as on GitHub; a push source
+  written with spaces, such as `HEAD@{1 day ago}`, stops the push, as
+  does a destination with more distinct tips than one command line
+  holds; and a connection helper can outlive the lookup's ten-second
+  limit. Each fails closed or costs only time.
 - Home's larger sizes (2026-10-30) have not been tried by a person on
   a device: the switch and head floors are proposals, and no phone holds
   more than touch's sizes, so a gaze, head or switch answer on a phone
