@@ -2982,9 +2982,10 @@ class BridgeTests(unittest.TestCase):
         outside = Path(self.temp.name) / 'outside'
         outside.mkdir()
         self.git(self.owner, 'config', 'core.hooksPath', '.githooks')
-        result, folder, _, summary = self.codex_write('hooks', mode='githooks work',
-                                                      STUB_OUTSIDE=str(outside))
+        result, folder, out, summary = self.codex_write('hooks', mode='githooks work',
+                                                        STUB_OUTSIDE=str(outside))
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual((out / 'done').read_text(), 'finished\n')
         self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
         self.assertIn('.githooks/pre-commit', self.head_files(folder))
         self.assertEqual(list(outside.iterdir()), [])
