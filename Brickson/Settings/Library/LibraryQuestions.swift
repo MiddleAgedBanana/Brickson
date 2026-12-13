@@ -165,8 +165,12 @@ private struct LibraryDeleteContent: View {
                 isDone = true
                 result = line
                 // The screen above says it too, once Done returns there.
-                let place: LibraryModel.LinePlace = categoryID.map { .category($0) } ?? .library
-                library.say(line, at: place, in: answered.turn)
+                // No words only where the item had left the screen's
+                // library before Delete for Good was chosen: nothing to name.
+                if let line {
+                    let place: LibraryModel.LinePlace = categoryID.map { .category($0) } ?? .library
+                    library.say(line, at: place, in: answered.turn)
+                }
             case .refused(let reason):
                 result = reason
             }
