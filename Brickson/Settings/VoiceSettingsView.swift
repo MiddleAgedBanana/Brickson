@@ -127,9 +127,9 @@ struct VoiceContent: View {
         let chosenSpeed = SpeedChoice.matching(speech.speechRate, normal: AVSpeechUtteranceDefaultSpeechRate)
         SettingsReservedParagraph(
             text: Self.speedSentence(for: speech.speechRate),
-            alternatives: SpeedChoice.all.map { Self.speedSentence(for: $0.rate(normal: AVSpeechUtteranceDefaultSpeechRate)) }
+            alternatives: SpeedChoice.allCases.map { Self.speedSentence(for: $0.rate(normal: AVSpeechUtteranceDefaultSpeechRate)) }
         )
-        ForEach(SpeedChoice.all) { choice in
+        ForEach(SpeedChoice.allCases) { choice in
             SpeedChoiceButton(choice: choice, isChosen: choice == chosenSpeed)
         }
 
@@ -197,7 +197,7 @@ extension VoiceContent {
     /// The speed line: normal, or the share of normal as a localized
     /// percent.
     static func speedSentence(for rate: Float) -> Text {
-        if SpeedChoice.matching(rate, normal: AVSpeechUtteranceDefaultSpeechRate)?.isNormal == true {
+        if SpeedChoice.matching(rate, normal: AVSpeechUtteranceDefaultSpeechRate) == .normal {
             return Text("Speaking at normal speed.")
         }
         let share = SpeedChoice.fraction(of: rate, normal: AVSpeechUtteranceDefaultSpeechRate)
@@ -216,7 +216,7 @@ private struct SpeedChoiceButton: View {
     var body: some View {
         Button {
             activity?.recordActivity()
-            speech.stepRate(choice.step(normal: AVSpeechUtteranceDefaultSpeechRate), from: choice.previewControl)
+            speech.chooseSpeed(choice)
         } label: {
             SettingsRowLabel(text: title, systemImage: isChosen ? "checkmark.circle.fill" : "circle")
         }
@@ -227,14 +227,14 @@ private struct SpeedChoiceButton: View {
     }
 
     private var title: Text {
-        if choice.isNormal {
+        if choice == .normal {
             return Text("Normal")
         }
         return Text(choice.fraction, format: .percent)
     }
 
     private var spokenTitle: Text {
-        if choice.isNormal {
+        if choice == .normal {
             return Text("Normal speed")
         }
         return Text("\(choice.fraction, format: .percent) of normal speed")
@@ -290,7 +290,7 @@ private struct VoiceRowView: View {
             HStack(spacing: SettingsMetrics.rowSpacing) {
                 Button {
                     activity?.recordActivity()
-                    speech.preview(from: .voice(id: row.voiceID))
+                    speech.previewVoice(id: row.voiceID)
                 } label: {
                     SettingsPairLabel(title: "Hear", systemImage: "play.fill")
                 }

@@ -41,5 +41,13 @@ xcuserdata/
 # and must never be committed (AGENTS.md, "Skills")
 /xcode-skills/
 
-# Python bytecode, never committed
+# Local Python tools and caches
 __pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# SwiftLint's local cache
+.swiftlint_cache/

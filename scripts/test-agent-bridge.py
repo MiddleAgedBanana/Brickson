@@ -759,9 +759,14 @@ class BridgeTests(unittest.TestCase):
             time.sleep(0.05)
         return int(note.read_text())
 
+    @staticmethod
+    def reported_folder(stdout):
+        prefix = 'Job folder: '
+        line = next(line for line in stdout.splitlines() if line.startswith(prefix))
+        return Path(line[len(prefix):])
+
     def job_folder(self, result):
-        line = next(l for l in result.stdout.splitlines() if l.startswith('Job folder: '))
-        return Path(line[len('Job folder: '):])
+        return self.reported_folder(result.stdout)
 
     def install_codex_hook(self, adapter=ADAPTER):
         (self.home / '.codex' / 'hooks').mkdir(parents=True, exist_ok=True)
@@ -2904,7 +2909,7 @@ class BridgeTests(unittest.TestCase):
         bridge.send_signal(signal.SIGTERM)
         stdout, _ = bridge.communicate(timeout=60)
         self.assertEqual(bridge.returncode, 1)
-        out = Path(next(l for l in stdout.splitlines() if l.startswith('Job folder: '))[12:])
+        out = self.reported_folder(stdout)
         self.assertTrue((out / 'done').read_text().startswith('stopped'))
         # Left running, it would write late.txt 3 s after it started.
         self.assertTrue(self.ended(spawned), 'what the agent started still runs')
@@ -2980,6 +2985,7 @@ class BridgeTests(unittest.TestCase):
         result, folder, out, summary = self.codex_write('hooks', mode='githooks work',
                                                         STUB_OUTSIDE=str(outside))
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual((out / 'done').read_text(), 'finished\n')
         self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
         self.assertIn('.githooks/pre-commit', self.head_files(folder))
         self.assertEqual(list(outside.iterdir()), [])
@@ -3050,7 +3056,7 @@ class BridgeTests(unittest.TestCase):
                 self.git_out(self.owner, 'status', '--porcelain')  # any refresh happens now
                 topic = f'inherited-{case}'
                 before = owner_state(topic)
-                result, folder, out, summary = self.codex_write(topic, **env)
+                result, folder, _, summary = self.codex_write(topic, **env)
                 self.assertEqual(owner_state(topic), before)
                 self.assertEqual(self.git_out(self.owner, 'status', '--porcelain'), b'')
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -3104,7 +3110,7 @@ class BridgeTests(unittest.TestCase):
         copy.mkdir(parents=True)
         for name in ('agent-bridge.py', 'privacy-check.py'):
             (copy / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
-        result, folder, out, summary = self.codex_write(
+        result, folder, _, summary = self.codex_write(
             'sibling', mode='work sibling', script=copy / 'agent-bridge.py',
             STUB_SIBLING=str(copy / 'privacy-check.py'))
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
@@ -3118,8 +3124,8 @@ class BridgeTests(unittest.TestCase):
                  ('timed out', 'work sleep', ['--timeout', '0.02'], 'timed out')]
         for number, (case, mode, extra, status) in enumerate(cases):
             with self.subTest(case):
-                result, folder, out, summary = self.codex_write(f'unfinished-{number}', *extra,
-                                                                mode=mode)
+                result, folder, _, summary = self.codex_write(f'unfinished-{number}', *extra,
+                                                              mode=mode)
                 self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
                 self.assertTrue(summary['status'].startswith(status), summary['status'])
                 self.assertTrue(summary['bridge_commit'].startswith('not committed'), summary)
@@ -3128,12 +3134,12 @@ class BridgeTests(unittest.TestCase):
                 self.assertIn('?? docs/new.md', summary['changed_files'])
 
     def test_codexs_own_commits_stay_and_the_bridge_commits_only_the_rest(self):
-        result, folder, out, summary = self.codex_write('own', mode='selfcommit work')
+        result, _, _, summary = self.codex_write('own', mode='selfcommit work')
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(len(summary['commits']), 2, summary)
         self.assertTrue(summary['commits'][1].endswith('Commit made by the agent'))
         self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
-        result, folder, out, summary = self.codex_write('own-only', mode='selfcommit')
+        result, _, _, summary = self.codex_write('own-only', mode='selfcommit')
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(len(summary['commits']), 1, summary)
         self.assertEqual(summary['bridge_commit'], 'nothing to commit')
@@ -3144,8 +3150,8 @@ class BridgeTests(unittest.TestCase):
         # repository's own settings name (here a filter), outside the sandbox.
         outside = Path(self.temp.name) / 'outside'
         outside.mkdir()
-        result, folder, out, summary = self.codex_write('nested', mode='nested work',
-                                                        STUB_OUTSIDE=str(outside))
+        result, folder, _, summary = self.codex_write('nested', mode='nested work',
+                                                      STUB_OUTSIDE=str(outside))
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         self.assertEqual(list(outside.iterdir()), [])
         self.assertEqual(summary['commits'], [])
@@ -3200,7 +3206,7 @@ class BridgeTests(unittest.TestCase):
             except OSError:
                 pass
         self.assertEqual(bridge.returncode, 1, stderr)
-        out = Path(next(l for l in stdout.splitlines() if l.startswith('Job folder: '))[12:])
+        out = self.reported_folder(stdout)
         summary = json.loads((out / 'summary.json').read_text())
         done = (out / 'done').read_text()
         self.assertEqual(done, summary['status'] + '\n')
@@ -3545,7 +3551,7 @@ class BridgeTests(unittest.TestCase):
         bridge.send_signal(signal.SIGTERM)
         stdout, _ = bridge.communicate(timeout=60)
         self.assertEqual(bridge.returncode, 1)
-        out = Path(next(l for l in stdout.splitlines() if l.startswith('Job folder: '))[12:])
+        out = self.reported_folder(stdout)
         done = (out / 'done').read_text()
         self.assertTrue(done.startswith('stopped'), done)
         self.assertIn("changed the guard's code", done)
@@ -4283,7 +4289,7 @@ class BridgeTests(unittest.TestCase):
         stdout, stderr = bridge.communicate(timeout=60)
         self.assertEqual(bridge.returncode, 1, stderr)
         self.assertNotIn('Traceback', stderr)
-        out = Path(next(l for l in stdout.splitlines() if l.startswith('Job folder: '))[12:])
+        out = self.reported_folder(stdout)
         self.assertTrue((out / 'done').read_text().startswith('stopped'))
         self.assertEqual(json.loads((out / 'summary.json').read_text())['outcome'], 'stopped')
 
@@ -4329,8 +4335,8 @@ class BridgeTests(unittest.TestCase):
             bridge.send_signal(signal.SIGTERM)
             stdout, stderr = bridge.communicate(timeout=60)
             self.assertEqual(bridge.returncode, 1, stderr)
-            out = next(l for l in stdout.splitlines() if l.startswith('Job folder: '))[12:]
-            summary = json.loads((Path(out) / 'summary.json').read_text())
+            out = self.reported_folder(stdout)
+            summary = json.loads((out / 'summary.json').read_text())
             self.assertEqual(summary['outcome'], 'stopped', summary['status'])
             self.assertIs(summary['may_still_run'], True)
             listed = [line for line in self.bridge('jobs').stdout.splitlines()
@@ -4404,8 +4410,8 @@ class BridgeTests(unittest.TestCase):
                                     f'filter.mark.{key}'], capture_output=True)
                 for key, value in settings.items():
                     self.git(self.owner, 'config', f'filter.mark.{key}', value.format(mark=mark))
-                result, folder, out, summary = self.codex_write(f'filter-{case}',
-                                                                mode='attributes work')
+                result, folder, _, summary = self.codex_write(f'filter-{case}',
+                                                              mode='attributes work')
                 # Read before any git of these tests could run the filter.
                 self.assertFalse(mark.exists())
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -4437,7 +4443,7 @@ class BridgeTests(unittest.TestCase):
                 mark = outside / case
                 if case == 'hidden':  # in the shared settings, which GIT_CONFIG hides
                     self.git(self.owner, 'config', 'filter.mark.clean', f"touch '{mark}'; cat")
-                result, folder, out, summary = self.codex_write(
+                result, folder, _, summary = self.codex_write(
                     f'named-{case}', mode='attributes work',
                     **{key: value.format(mark=mark) for key, value in settings.items()})
                 self.assertFalse(mark.exists())
@@ -4480,7 +4486,7 @@ class BridgeTests(unittest.TestCase):
         self.git(self.owner, 'config', 'includeIf.onbranch:codex/.path', str(included))
         (self.owner / '.git' / 'info').mkdir(exist_ok=True)
         (self.owner / '.git' / 'info' / 'attributes').write_text('* filter=mark\n')
-        result, folder, out, summary = self.codex_write('branch-filter')
+        result, folder, _, summary = self.codex_write('branch-filter')
         # Read before any git of these tests runs there, since that git
         # would run the filter itself.
         self.assertFalse(mark.exists())
@@ -4512,8 +4518,8 @@ class BridgeTests(unittest.TestCase):
         self.git(self.owner, 'config', 'includeIf.onbranch:codex/.path', str(included))
         (self.owner / '.git' / 'info').mkdir(exist_ok=True)
         (self.owner / '.git' / 'info' / 'attributes').write_text('* filter=mark\n')
-        result, _folder, out, summary = self.codex_write('reused', '--worktree',
-                                                         str(self.worktree))
+        result, _folder, _, summary = self.codex_write('reused', '--worktree',
+                                                       str(self.worktree))
         self.assertFalse(mark.exists())
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(summary['branch'], 'codex/reused')
@@ -4750,8 +4756,10 @@ class BridgeTests(unittest.TestCase):
         # job's checks run again in its new worktree. When one refuses, the
         # worktree and branch go, so the topic can be handed off again.
         folder = self.home / 'code' / 'brickson-codex-undo'
-        hook_checks = lambda: [json.loads(line) for line in self.log.read_text().splitlines()
-                               if 'agent-bridge hook check' in line]
+
+        def hook_checks():
+            return [json.loads(line) for line in self.log.read_text().splitlines()
+                    if 'agent-bridge hook check' in line]
 
         def undone(result, words):
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
@@ -5250,7 +5258,7 @@ class BridgeTests(unittest.TestCase):
             env={**os.environ, **self.env, 'STUB_MODE': 'sleep', 'STUB_SLEEP': '90',
                  'STUB_RELEASE': str(release)})
         self.addCleanup(lambda: first.poll() is None and first.kill())
-        folder = Path(first.stdout.readline().strip()[len('Job folder: '):])
+        folder = self.reported_folder(first.stdout.readline())
         self.wait_for_job_call()
         again = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'busy',
                             '--worktree', str(self.worktree), env={'STUB_MODE': 'work'})

@@ -259,33 +259,30 @@ final class SpeechService {
     }
 
     /// The sentence every Settings voice sample speaks.
-    static let previewSample = "This is how I will sound."
+    static let previewSample = String(localized: "This is how I will sound.")
 
-    /// Plays the voice sample for a Settings control without recording
-    /// last-spoken, so Again never replays it. As with phrase tiles, a held
-    /// look re-firing the same control while its sample still plays is
-    /// absorbed rather than restarting it. A voice row's sample plays in
-    /// that row's voice, whichever voice is chosen, except while the voice
-    /// list is being read (`resolveVoiceIdentifier`).
-    func preview(from control: VoicePreviewControl) {
-        guard !absorbsRepeat(of: .preview(control)) else {
+    /// Hear a row's voice without changing the person's voice or speed.
+    func previewVoice(id: String?) {
+        playSample(from: .voice(id: id))
+    }
+
+    /// Set a fixed speed and play the sample in the chosen voice.
+    func chooseSpeed(_ choice: SpeedChoice) {
+        playSample(from: .speed(choice))
+    }
+
+    /// Check for a held activation before writing the preference or
+    /// restarting speech. Samples never replace the phrase for Again.
+    private func playSample(from control: VoicePreviewControl) {
+        let source = UtteranceSource.preview(control)
+        guard !absorbsRepeat(of: source) else {
             logger.info("Absorbed repeat activation of the voice sample still playing")
             return
         }
-        _ = synthesize(Self.previewSample, source: .preview(control))
-    }
-
-    /// Slower and Faster: steps the rate, then plays the sample at it. A held
-    /// look re-firing the same button while its sample still plays changes
-    /// nothing; otherwise one long look would walk the rate to the end of its
-    /// range. The cost is that a quick second tap waits for the sample to end.
-    func stepRate(_ step: (Float) -> Float, from control: VoicePreviewControl) {
-        guard !absorbsRepeat(of: .preview(control)) else {
-            logger.info("Absorbed repeat activation of a rate button whose sample is still playing")
-            return
+        if case .speed(let choice) = control {
+            speechRate = choice.rate(normal: AVSpeechUtteranceDefaultSpeechRate)
         }
-        speechRate = step(speechRate)
-        _ = synthesize(Self.previewSample, source: .preview(control))
+        _ = synthesize(Self.previewSample, source: source)
     }
 
     func repeatLast() {

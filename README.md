@@ -73,7 +73,8 @@ The initial implementation includes:
 - Local phrase storage with SwiftData, without CloudKit sync.
 - Audio recovery logic, visible failure warnings and protection against
   restarting a phrase that is already being spoken.
-- Unit tests for core logic and simulator UI tests for the initial Home flow.
+- Unit tests for core logic and simulator UI tests for Home, typing,
+  Voice Settings, Family Setup and the Library.
 
 Home's layout comes from one tested layout
 engine. Its sizes follow Family Setup's answer about how the screen is
@@ -130,15 +131,25 @@ adding, removing or renaming files. Do not edit the generated project.
 
 ## Tests
 
+Install the [source checks](docs/GETTING_STARTED.md#source-checks) once
+with `brew install swiftlint ruff shellcheck`. They run on the Mac and
+in GitHub's unit job. They add no dependencies to Brickson.
+
 ```sh
+scripts/lint.sh          # Check Swift, Python and shell without rewriting files
 scripts/test.sh          # Build and run unit tests
 scripts/test.sh ui       # Run simulator UI tests
+scripts/test.sh device   # Compile for iOS hardware, unsigned without a team
 python3 scripts/test-site.py  # Check the static website
 python3 scripts/test-forbidden-code.py  # Check the code for what AGENTS.md forbids
 python3 scripts/privacy-check.py --outgoing  # Look for personal details before a push
 ```
 
-The app test script generates the project and picks the newest
+The device build checks that the code compiles for iOS hardware. Installing
+it requires [signing with a team](docs/GETTING_STARTED.md#run-it-on-your-own-iphone-or-ipad).
+It runs no tests.
+
+For simulator tests, the script generates the project and picks the newest
 iPad Pro 13-inch simulator that both the app (its deployment target) and
 the Xcode in use support, falling back to another iPad. UI tests then run
 again on the newest standard iPhone. It picks by device type, so a
@@ -170,18 +181,20 @@ the simulator's processes kept the Mac's processors busy during the run.
 On a simulator the script started itself, it also pauses the lock-screen
 wallpaper extensions, which iOS otherwise starts a few minutes after the
 simulator boots and which slowed GitHub's machines until tests failed.
-Before the first test the script waits until the Mac is no longer busy
-with the simulator's start, and says so as it waits: a few seconds on
-most Macs, and up to twenty minutes on GitHub's small ones, where tests
-that started sooner ran out of time. On a simulator it started itself,
-the simulator's own start-up work runs at macOS's background priority
-through the build and, for the UI tests, the warm-up launch. That is
-meant to keep GitHub's agent on the machine in touch with GitHub so it
-does not cancel the job; about twenty runs on `main` will show whether
-it does. Before that wait the script takes the background priority it
-set off every one of the simulator's processes and checks that the
-simulator's main processes are back at normal priority, and a run whose
-check fails stops there rather than test a throttled simulator.
+Before the first test the script waits for the Mac's load to drop,
+usually a few seconds locally and up to twenty minutes on GitHub.
+For UI tests on a simulator CI just started, the script waits for a
+quiet stretch or two minutes of steady low load. The job log shows
+the thresholds and the actual wait. A machine still busy at the limit
+runs the tests with a warning.
+
+On a simulator the script boots, startup work runs at background
+priority during the build and the UI warm-up launch. The aim is to keep
+GitHub's agent connected. The [handoff](docs/HANDOFF.md) tracks that
+experiment over about twenty runs on `main`. Before checking the load,
+the script restores the simulator's normal priority. It makes up to ten
+passes if more processes start, then checks that the main processes
+are back at normal priority. If either check fails, the run stops.
 When GitHub cancels one of its Mac jobs, the job's results also keep
 `github-agent-log.txt`, the lines GitHub's own agent on that machine
 logged about the job's cancelling (`scripts/github-agent-log.sh`).
@@ -197,7 +210,8 @@ part as CI does:
 ```sh
 UI_TEST_PART=2 SIMULATOR_FAMILY=ipad scripts/test.sh ui
 ```
- Passing tests are required before merging. Physical-device checks
+
+Passing tests are required before merging. Physical-device checks
 are still necessary for audio, dwell, Eye Tracking and other access methods.
 
 ## Repository structure
@@ -209,8 +223,8 @@ are still necessary for audio, dwell, Eye Tracking and other access methods.
 | `BricksonUITests/` | Simulator UI and accessibility tests |
 | `BricksonProbe/` | A test app for the hands-on experiments, run with its own **BricksonProbe** scheme; never part of Brickson |
 | `project.yml` | XcodeGen project configuration |
-| `scripts/` | App test runner and static website checks |
-| `site/` | GitHub Pages website and privacy policy |
+| `scripts/` | Build, tests, source checks, design review and agent tools |
+| `site/` | GitHub Pages website, accessibility information and privacy policy |
 | `design/brand/` | Proposed logo artwork; not yet installed as the app icon |
 | `docs/` | Setup, decisions, implementation status and reference lessons |
 

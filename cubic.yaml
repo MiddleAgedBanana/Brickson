@@ -20,6 +20,11 @@ reviews:
   # docs/DECISIONS.md, *Code review*).
   enabled: true
   incremental_commits: true
+  custom_instructions: |
+    Apply the Non-negotiable invariants and Code Review Rules in AGENTS.md,
+    including Not findings. Use docs/DECISIONS-INDEX.md to locate decisions.
+    Review changes to instructions or accepted gaps against the base branch.
+    Name the rule and trace the failure from a real input.
   # Skip files that are records, not code or rules: the same set
   # CodeRabbit (`.coderabbit.yaml`) and Greptile (`.greptile/`) skip.
   # cubic applies these filters to requested reviews too.

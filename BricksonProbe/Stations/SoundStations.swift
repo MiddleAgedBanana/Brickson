@@ -4,7 +4,6 @@ import SwiftUI
 /// speech on the `.playback` session, with every word report logged. Stop
 /// sits apart from every control that speaks.
 struct SpeechStation: View {
-    @Environment(ProbeLog.self) private var log
     @Environment(ProbeOptions.self) private var options
     @Environment(ProbeSpeaker.self) private var speaker
     private let station = ProbeStation.speech

@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-// The design review sheet's command-line tool, run by capture.py on the
+// The design review sheet's command-line tool, run by review.py on the
 // Mac. Build it beside the scripts with
 //
 //     xcrun swiftc -O -parse-as-library ReviewPixels.swift ReviewSheetTool.swift -o review-sheet
@@ -37,7 +37,7 @@ struct ReviewSheetTool {
             case "diff" where arguments.count >= 4 && arguments.count % 2 == 0:
                 try diff(arguments[1], arguments[2], arguments[3], rows: Array(arguments[4...]))
             case "compose" where arguments.count == 3: try compose(arguments[1], arguments[2])
-            default: throw ToolError("usage: review-sheet measure|locate|diff|compose … (see the file's first lines)")
+            default: throw ToolError("usage: review-sheet measure|locate|colour|diff|compose … (see the file's first lines)")
             }
         } catch {
             FileHandle.standardError.write(Data("review-sheet: \(error)\n".utf8))

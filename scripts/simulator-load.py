@@ -5,7 +5,7 @@ which of them use the machine's processors.
     simulator-load.py start --udid <udid> --out <file> --parent <pid>
                             [--pause-posters] [--background]
                             [--claim-file <file> [--started-file <file>]]
-    simulator-load.py settle --out <file> [--limit <seconds>]
+    simulator-load.py settle --out <file> [--cold-ui] [--limit <seconds>]
     simulator-load.py restore --udid <udid> --out <file> [--pid <pid>]
     simulator-load.py stop --pid <pid> --out <file>
 
@@ -20,11 +20,10 @@ itself, and the --started-file once the simulator has finished starting
 (below). Files, not a command: on GitHub's machines a program started
 during the simulator's start took up to eleven minutes to begin, while
 the watcher, already running, kept its lines five to nine seconds apart.
-`settle` waits, before the tests, until the Mac is no longer busy with
-the simulator's start (see "Waiting for the Mac to settle" below), and
-`restore` then returns the simulator's processes to normal priority and
+`restore` returns the simulator's processes to normal priority and
 checks that they are there (see "The simulator's start in the
-background" below).
+background" below). Then `settle` waits for the Mac's load to drop
+before the tests (see "Waiting for the Mac to settle" below).
 
 Every five seconds the watcher reads the Mac's process list, finds the
 processes the simulator runs (everything started under that device's
@@ -83,10 +82,13 @@ was under 250, and stalled 50 times above it; tests that started with
 the load under 150 failed once in 10,504 runs, and those that started
 above 350 about eight times in a thousand
 (docs/log/2026-11-19-ui-tests-wait-for-a-settled-mac.md). So `settle`
-reads the load every five seconds and returns once three readings in a
-row are under 50 for each of the Mac's processors (150 on GitHub's), or
-after --limit seconds (twenty minutes unless given), saying which in the
-log and in the record. It only waits: it never fails a run, and a Mac
+reads the load every five seconds. Normally three readings in a row
+under 50 per processor suffice. On a simulator CI has just booted for
+UI tests, that short dip can precede a second burst during the first
+launch. With --cold-ui wait for three readings under 30 per processor
+or 25 under 50 (two minutes), whichever comes first. See docs/DECISIONS.md,
+"Tests", 2026-12-12. Both paths stop after --limit seconds (twenty
+minutes unless given). The wait never fails a run, and a Mac
 that does not settle is tested anyway, with a warning. The load is the
 one-minute average of tasks running or waiting for a processor
 (os.getloadavg), the "load" of each of the record's lines. It leaves out
@@ -177,6 +179,9 @@ STOPPED = "Stopped."
 # module's description.
 SETTLED_LOAD = 50.0
 SETTLED_READINGS = 3
+# A quiet Mac can still start a cold UI run after just ten seconds.
+COLD_UI_QUIET_LOAD = 30.0
+COLD_UI_STEADY_READINGS = 25
 SETTLE_LIMIT = 20 * 60.0
 SETTLE_SAYS = 60.0
 
@@ -190,9 +195,10 @@ BACKGROUND_PRIORITY = 4
 # What `restore` reads back after returning the simulator's processes:
 # none of them is ever in the background band on its own.
 NEVER_IN_BACKGROUND = (LAUNCHD_SIM, "SpringBoard", "backboardd")
-# `restore` goes over the simulator's processes until a pass finds none it
-# had not returned, at most this many times.
-RESTORE_PASSES = 5
+# Two hosted jobs still had new children on the fifth pass. Allow another
+# five passes for a finite burst, without sleeping or ever starting tests
+# before a reading finds no more processes to return.
+RESTORE_PASSES = 10
 # GitHub's agent, by the kernel's names for its two programs (at most 16
 # characters): the listener holds the job's session, the worker runs the
 # steps.
@@ -972,12 +978,23 @@ def settle(arguments, load=one_minute_load, processors=os.cpu_count, clock=time.
     run either way."""
     count = processors() or 1
     wanted = SETTLED_LOAD * count
+    quiet = COLD_UI_QUIET_LOAD * count
+    if arguments.cold_ui:
+        required = COLD_UI_STEADY_READINGS
+        target = (f"under {quiet:.0f} for {SETTLED_READINGS} readings or "
+                  f"under {wanted:.0f} for {required} readings")
+        condition = target
+    else:
+        required = SETTLED_READINGS
+        target = f"under {wanted:.0f}"
+        condition = f"{target} ({SETTLED_LOAD:.0f} for each of its {count} processors)"
 
     def note(line):
         add_to_record(arguments.out, line)
 
     began = said = clock()
-    under, first = 0, True
+    under = quiet_readings = 0
+    first = True
     while True:
         try:
             reading = load()
@@ -991,25 +1008,25 @@ def settle(arguments, load=one_minute_load, processors=os.cpu_count, clock=time.
         if first:
             first = False
             print(f"Waiting for the Mac to settle before the tests: its load is {reading:.0f}, and "
-                  f"they start once it has stayed under {wanted:.0f} ({SETTLED_LOAD:.0f} for each "
-                  f"of its {count} processors), or after {spell(arguments.limit)}.", flush=True)
-            note(f"waiting for the Mac to settle before the tests: load {reading:.1f}, "
-                 f"wanted under {wanted:.0f}")
+                  f"they start once it has stayed {condition}, or after {spell(arguments.limit)}.",
+                  flush=True)
+            note(f"waiting for the Mac to settle before the tests: load {reading:.1f}, wanted {target}")
         under = under + 1 if reading < wanted else 0
-        if under >= SETTLED_READINGS:
-            print(f"The Mac settled after {spell(waited)}: load {reading:.0f}.", flush=True)
-            note(f"the Mac settled after {waited:.0f} s: load {reading:.1f}")
-            break
+        quiet_readings = quiet_readings + 1 if reading < quiet else 0
         if waited >= arguments.limit:
             print(f"warning: the Mac had not settled after {spell(waited)} (load {reading:.0f}, "
-                  f"wanted under {wanted:.0f}); the tests run anyway.", file=sys.stderr)
+                  f"wanted {target}); the tests run anyway.", file=sys.stderr)
             note(f"the Mac had not settled after {waited:.0f} s: load {reading:.1f}; "
                  "the tests run anyway")
+            break
+        if under >= required or (arguments.cold_ui and quiet_readings >= SETTLED_READINGS):
+            print(f"The Mac settled after {spell(waited)}: load {reading:.0f}.", flush=True)
+            note(f"the Mac settled after {waited:.0f} s: load {reading:.1f}")
             break
         if now - said >= SETTLE_SAYS:
             said = now
             print(f"  still settling after {spell(waited)}: load {reading:.0f}", flush=True)
-        sleep(INTERVAL)
+        sleep(min(INTERVAL, arguments.limit - waited))
     return 0
 
 
@@ -1108,7 +1125,8 @@ def restore(arguments, system=None, wait=WAIT, is_alive=alive, kill=os.kill):
         if root is None:
             problems.append(f"the simulator {arguments.udid}'s launchd_sim was not found")
         elif not converged:
-            problems.append(f"after {passes} passes new processes were still appearing")
+            problems.append(f"after {passes} passes new processes were still appearing "
+                            f"({len(waiting)} still to return)")
         readings = []
         if root is not None:
             table = system.table()
@@ -1169,6 +1187,8 @@ def parse(arguments=None):
     restoring.add_argument("--processes", help=argparse.SUPPRESS)
     settling = commands.add_parser("settle")
     settling.add_argument("--out", required=True)
+    settling.add_argument("--cold-ui", action="store_true",
+                          help="check the load before the first UI test on a simulator CI booted")
     settling.add_argument("--limit", type=float, default=SETTLE_LIMIT)
     return parser.parse_args(arguments)
 

@@ -582,6 +582,7 @@ class GitTests(unittest.TestCase):
         git(self.repo, 'checkout', '-q', '-b', f'claude/{NICK.lower()}-notes')
         self.commit('b.md', 'fine\n')
         status, out, _ = self.run_here('--outgoing')
+        self.assertEqual(status, 1)
         self.assertIn('the current branch: ' + privacy.KIND_PRIVATE + privacy.IN_NAME, out)
         self.assertSilent(out)
         git(self.repo, 'checkout', '-q', 'feature')
@@ -591,8 +592,10 @@ class GitTests(unittest.TestCase):
                         '-c', 'user.email=' + ADDRESS, '-c', 'commit.gpgsign=false',
                         'commit', '-q', '-m', 'c'], check=True)
         status, out, _ = self.run_here('--outgoing')
+        self.assertEqual(status, 1)
         self.assertRegex(out, r'commit [0-9a-f]{12} author: ' + privacy.KIND_EMAIL)
         self.assertRegex(out, r'commit [0-9a-f]{12} committer: ' + privacy.KIND_EMAIL)
+        self.assertSilent(out)
 
     def test_an_empty_file_s_name_and_a_binary_file_in_a_commit_are_read(self):
         self.commit(f'{NICK}.txt', '')

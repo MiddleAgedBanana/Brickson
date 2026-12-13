@@ -326,7 +326,7 @@ struct SpeechServiceTests {
     /// shows nothing. Fails if a sample leaves "Stopped — Again".
     @Test func aCutOffVoiceSampleShowsNothing() {
         let harness = AudioHarness()
-        harness.speech.preview(from: .previewVoice)
+        harness.speech.previewVoice(id: nil)
 
         harness.notifications.interruptionBegan()
 
@@ -392,7 +392,7 @@ struct SpeechServiceTests {
         let harness = AudioHarness(voices: [chosen, other])
         harness.speech.selectedVoiceID = "chosen"
 
-        harness.speech.preview(from: .voice(id: "other"))
+        harness.speech.previewVoice(id: "other")
 
         #expect(harness.synthesizer.requests.last?.voiceIdentifier == "other")
         #expect(harness.synthesizer.requests.last?.text == SpeechService.previewSample)
@@ -407,20 +407,20 @@ struct SpeechServiceTests {
         let harness = AudioHarness(voices: [chosen, best])
         harness.speech.selectedVoiceID = "chosen"
 
-        harness.speech.preview(from: .voice(id: nil))
+        harness.speech.previewVoice(id: nil)
 
         #expect(harness.synthesizer.requests.last?.voiceIdentifier == "best")
     }
 
-    /// The other sample controls, and phrases, use the chosen voice.
-    @Test(arguments: [VoicePreviewControl.slower, .faster, .normalRate, .previewVoice])
-    func otherSamplesUseTheChosenVoice(control: VoicePreviewControl) {
+    /// Every speed button and the next phrase use the chosen voice.
+    @Test(arguments: SpeedChoice.allCases)
+    func speedSamplesUseTheChosenVoice(choice: SpeedChoice) {
         let chosen = VoiceDescriptor(id: "chosen", name: "Chosen", languageCode: "en-US", quality: .standard, isPersonalVoice: false)
         let best = VoiceDescriptor(id: "best", name: "Best", languageCode: "en-US", quality: .premium, isPersonalVoice: false)
         let harness = AudioHarness(voices: [chosen, best])
         harness.speech.selectedVoiceID = "chosen"
 
-        harness.speech.preview(from: control)
+        harness.speech.chooseSpeed(choice)
         harness.speech.speak("Hello.")
 
         #expect(harness.synthesizer.requests.map(\.voiceIdentifier) == ["chosen", "chosen"])
@@ -432,10 +432,14 @@ struct SpeechServiceTests {
         let harness = AudioHarness()
         harness.speech.speechRate = AVSpeechUtteranceMaximumSpeechRate
 
-        harness.speech.stepRate({ _ in AVSpeechUtteranceDefaultSpeechRate }, from: .normalRate)
-        harness.speech.stepRate({ _ in AVSpeechUtteranceMinimumSpeechRate }, from: .normalRate)
-
+        harness.speech.chooseSpeed(.normal)
         #expect(harness.speech.speechRate == AVSpeechUtteranceDefaultSpeechRate)
+
+        // A change while the sample is playing exposes a second write,
+        // even when the repeated button would normally set the same value.
+        harness.speech.speechRate = AVSpeechUtteranceMinimumSpeechRate
+        harness.speech.chooseSpeed(.normal)
+        #expect(harness.speech.speechRate == AVSpeechUtteranceMinimumSpeechRate)
         #expect(harness.synthesizer.requests.count == 1)
     }
 
@@ -576,7 +580,7 @@ struct SpeechServiceTests {
     /// heard in turn, so it is never handed to the synthesizer, and Home
     /// names Again at once. Fails if it is handed over regardless, where it
     /// could begin minutes after it was chosen.
-    @Test func aPhraseHeldUpPastTheLimitIsNeverHandedToTheSynthesizer() async {
+    @Test func aPhraseHeldUpPastTheLimitIsNeverHandedToTheSynthesizer() {
         let harness = AudioHarness()
         let clock = harness.clock
         harness.audioSession.onActivate = { clock.advance(by: SpeechService.latestStart) }
@@ -612,7 +616,7 @@ struct SpeechServiceTests {
     /// A voice that sends no start report shows its start with its first
     /// word, so a first word reported past the limit stops the phrase too.
     /// Fails if only the start report is checked against the limit.
-    @Test func aFirstWordReportedPastTheLimitStopsThePhraseToo() async {
+    @Test func aFirstWordReportedPastTheLimitStopsThePhraseToo() {
         let harness = AudioHarness()
         harness.speech.speak("Yes, please.")
         harness.clock.advance(by: SpeechService.latestStart)
@@ -704,7 +708,7 @@ struct SpeechServiceTests {
     /// Fails if a sample leaves "Stopped — Again", or keeps "Speaking".
     @Test func aVoiceSampleThatNeverBeginsOnlyClearsTheIndicator() async {
         let harness = AudioHarness()
-        harness.speech.preview(from: .previewVoice)
+        harness.speech.previewVoice(id: nil)
         #expect(await waitUntil { harness.speechSleeper.isAnyoneSleeping })
 
         harness.clock.advance(by: SpokenUtteranceTracker<UtteranceToken>.startLimit)
@@ -1287,8 +1291,8 @@ struct SpeechServiceTests {
         harness.speech.selectedVoiceID = "own"
 
         harness.speech.speak("Hello.")
-        harness.speech.preview(from: .voice(id: "own"))
-        harness.speech.preview(from: .voice(id: nil))
+        harness.speech.previewVoice(id: "own")
+        harness.speech.previewVoice(id: nil)
 
         #expect(harness.synthesizer.requests.map(\.voiceIdentifier) == ["system", "system", "system"])
         #expect(harness.speech.availableVoices == [systemVoice])

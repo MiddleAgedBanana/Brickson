@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "indentation": { "spaces": 4 },
+  "lineLength": 120,
+  "indentConditionalCompilationBlocks": false,
+  "respectsExistingLineBreaks": true,
+  "reflowMultilineStringLiterals": "never",
+  "spacesBeforeEndOfLineComments": 1
+}

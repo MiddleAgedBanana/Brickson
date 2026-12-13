@@ -1354,6 +1354,9 @@ owner's decision under invariant 9, as caregiver alerts do.
 
 ## All the time
 
+- Run `scripts/lint.sh` on the Mac and in the unit job. Keep the Swift,
+  Python and shell checks in step with the maintained sources. Test the
+  reviewer settings and the design review calculations with the unit suite.
 - The test infrastructure list in
   [`tests-ci-audit.md`](recon/2026-10-15/tests-ci-audit.md), section 4.2 of
   the synthesis.

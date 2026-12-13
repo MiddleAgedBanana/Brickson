@@ -1,6 +1,10 @@
 """Checks review.py's own logic without a simulator: python3 -I test_review.py"""
+from contextlib import redirect_stdout
 import importlib.util
+from io import StringIO
 import os
+from pathlib import Path
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -123,6 +127,21 @@ class Sheets(unittest.TestCase):
                                               "fill": "#FFFFFF", "edge": "#000000", "page": "#FFFFFF"})
         self.assertTrue(fails)
         self.assertIn("4.4986:1 under 4.5", lines[0])
+
+    def test_a_near_miss_stays_below_target_even_at_four_decimals(self):
+        for target in (3.0, 4.5):
+            ratio = target - 0.000001
+            with self.subTest(target=target):
+                self.assertLess(float(review.shown(ratio, target)), target)
+
+    def test_keyboard_table_reports_the_lowest_letter_without_rounding_it_up(self):
+        def key(label, ratio):
+            return ("iphone", "Light", label, {"wordsOnFill": ratio, "words": "#76767F", "fill": "#FFFFFF"})
+
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(StringIO()):
+            review.write_readme(folder, [], [], [key("space", 1), key("A", 5), key("B", 4.4986)])
+            report = Path(folder, "README.generated.md").read_text()
+        self.assertIn("| iphone | Light | 2 | 4.4986:1, `#76767F` on `#FFFFFF` | B |", report)
 
     def test_a_crop_stays_inside_its_capture(self):
         crop = review.crop({"x": 2, "y": 2, "width": 50, "height": 20}, 3, (300, 300))

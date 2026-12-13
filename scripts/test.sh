@@ -74,13 +74,16 @@ fi
 # "Personal details stay out of the repository"), the bridge to Codex
 # and agy still runs them safely, and the code holds nothing AGENTS.md
 # forbids that a script can find (docs/DECISIONS.md, "A check for code
-# the app must never contain"). None needs a simulator.
+# the app must never contain"). Check the design report and repository
+# tooling here too. None of these checks needs a simulator.
 if [ "$mode" = unit ]; then
     /usr/bin/python3 scripts/test-docs.py
     /usr/bin/python3 scripts/test-hooks.py
     /usr/bin/python3 scripts/test-privacy.py
     /usr/bin/python3 scripts/test-agent-bridge.py
     /usr/bin/python3 scripts/test-forbidden-code.py
+    /usr/bin/python3 -I scripts/design-review/test_review.py
+    /usr/bin/python3 -I scripts/test-tooling.py
 fi
 
 if ! command -v xcodegen >/dev/null 2>&1; then
@@ -388,10 +391,9 @@ with open(sys.argv[1], "rb") as file:
 # hour and more. UI tests that started inside that time are the ones whose
 # waits ran out: in a week of CI no test step stalled once the Mac had
 # settled (docs/log/2026-11-19-ui-tests-wait-for-a-settled-mac.md). So the
-# UI tests start only once the Mac's load has stayed under 50 for each of
-# its processors, or after twenty minutes, whichever comes first
-# (scripts/simulator-load.py says how it is measured). On a Mac with more
-# processors the wait is a few seconds. This only waits: no test is
+# UI tests wait for sustained low load, for at most twenty minutes.
+# A simulator CI booted needs a quieter or longer stretch before the
+# first UI launch (scripts/simulator-load.py). This only waits: no test is
 # retried, skipped or given more time, a Mac that does not settle is tested
 # anyway, and so is one whose wait could not run, with a warning. The unit
 # tests wait too since 2026-11-22: the simulator's start-up work is held in
@@ -399,7 +401,12 @@ with open(sys.argv[1], "rb") as file:
 # priority the rest of it would meet the unit tests (docs/DECISIONS.md,
 # "Tests", 2026-11-22).
 settle() {
-    /usr/bin/python3 -I scripts/simulator-load.py settle --out "$watcher_record" ||
+    local options=()
+    if [ "$mode" = ui ] && [ "${CI:-}" = true ] && [ -n "$owned_simulator" ]; then
+        options=(--cold-ui)
+    fi
+    /usr/bin/python3 -I scripts/simulator-load.py settle --out "$watcher_record" \
+        "${options[@]+"${options[@]}"}" ||
         echo "warning: could not wait for the Mac to settle; the tests run anyway." >&2
 }
 

@@ -71,7 +71,7 @@ nonisolated enum VoiceList {
         let offered = personal + system
         let selectionIsOffered = offered.contains { $0.id == selectedID }
 
-        var rows = [VoiceRow(
+        let automatic = VoiceRow(
             voiceID: nil,
             name: String(localized: "Automatic"),
             detail: String(localized: "Your Personal Voice when it is allowed, otherwise the best voice on this device"),
@@ -79,28 +79,23 @@ nonisolated enum VoiceList {
             isSelected: !selectionIsOffered,
             hearLabel: String(localized: "Hear Automatic"),
             useLabel: String(localized: "Use Automatic")
-        )]
+        )
 
         // Names that would otherwise repeat get their quality, then their
         // language, then a number, until each one is unique.
-        var taken: Set<String> = [rows[0].name.lowercased()]
+        var rows = [automatic]
+        var taken: Set<String> = [automatic.name.lowercased()]
         for voice in offered {
             let quality = qualityName(voice)
             let languageName = describeLanguage(voice.languageCode)
-            let candidates = [
-                voice.name,
-                "\(voice.name), \(quality)",
-                "\(voice.name), \(quality), \(languageName)",
-            ]
-            var label = candidates.first { !taken.contains($0.lowercased()) }
+            let qualified = "\(voice.name), \(quality)"
+            let full = "\(qualified), \(languageName)"
+            var unique = [voice.name, qualified].first { !taken.contains($0.lowercased()) } ?? full
             var number = 2
-            while label == nil {
-                let numbered = "\(candidates[2]) \(number)"
-                if !taken.contains(numbered.lowercased()) { label = numbered }
+            while !taken.insert(unique.lowercased()).inserted {
+                unique = "\(full) \(number)"
                 number += 1
             }
-            let unique = label!
-            taken.insert(unique.lowercased())
 
             rows.append(VoiceRow(
                 voiceID: voice.id,

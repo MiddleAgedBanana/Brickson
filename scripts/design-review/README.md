@@ -193,4 +193,7 @@ the capture, converted to sRGB: the fill is the commonest colour more than
 stands out most from it, the edge the commonest colour of the outermost
 1.5 points that is not the screen, and the screen the commonest colour 3
 to 8 points outside. Ratios are WCAG 2's, as `PaletteTests` computes them.
-`test_review.py` checks the script's own logic: `python3 -I test_review.py`.
+If rounding a ratio to two decimals would make a failure look like a
+pass, the sheet and keyboard table show more digits. The unit job checks
+the reporting logic without capturing images. To run those checks alone
+from the repository root, use `python3 -I scripts/design-review/test_review.py`.

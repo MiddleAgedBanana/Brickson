@@ -67,13 +67,16 @@ or into iTerm2 or Warp if you use one of those.
 
    It ends with **All unit tests passed.** when everything passes. Anything
    else, including a list of failures, means something needs fixing. The
-   script starts the simulator first and leaves it running in the
-   background afterwards; `xcrun simctl shutdown all` stops it.
+   script shuts down only the simulators it started. It leaves a simulator
+   that was already running alone, so other work can continue.
 
-7. **The UI tests** (optional) launch the real app on a simulator and press
-   its buttons, so they take a few minutes. Choose the **Brickson-UI**
-   scheme and press ⌘U, or run `scripts/test.sh ui`, which ends with
-   **All UI tests passed.** GitHub runs them on every pull request too.
+7. **The UI tests** launch the real app and press its buttons. Choose
+   the **Brickson-UI** scheme and press ⌘U for the selected simulator.
+   From Terminal, `scripts/test.sh ui` runs the full suite on iPad and
+   then iPhone. Allow an hour or more. A successful run ends with
+   **All UI tests passed.** GitHub runs both families in parallel on
+   every pull request. If “Speaking” stays on screen, see
+   [If speech stalls in the simulator](#if-speech-stalls-in-the-simulator).
 
 8. **Before you push to this repository**, turn on the privacy check
    once, in the project folder:
@@ -128,6 +131,112 @@ Apple account signs the app (its *team*).
 > from Xcode. For someone who depends on Brickson to communicate, that
 > could take their voice away without warning. Use a paid membership
 > (installs last a year) or, later, the App Store or TestFlight.
+
+## Source checks
+
+The app has no package dependencies. To run the same source checks as the
+unit job on GitHub, install the command-line tools once on your Mac.
+
+```sh
+brew install swiftlint ruff shellcheck
+scripts/lint.sh
+```
+
+Success ends with **All source checks passed.** The command checks that
+Xcode can read the formatter settings. It checks Swift
+in the app, probe, tests and tools, Python in the scripts and Claude hook,
+and the shell scripts and Git hook. It leaves files unchanged. The normal
+app build and simulator tests still run without these tools.
+
+Xcode's [swift-format](https://github.com/swiftlang/swift-format) uses
+SwiftSyntax. The project keeps both out of the app. The formatter and
+[Ruff](https://docs.astral.sh/ruff/formatter/) can preview formatting on
+one file. For example, these commands print the proposed changes without
+writing them.
+
+```sh
+xcrun swift-format format Brickson/Settings/VoiceList.swift
+ruff format --diff scripts/test-tooling.py
+```
+
+Formatting is optional. Keep edits focused on the code you're changing.
+Use `python3 -I scripts/test-tooling.py` to check the review settings and
+the lint runner without installing any of the tools.
+
+### Checking for unused Swift code
+
+For an occasional cleanup, [Periphery](https://github.com/peripheryapp/periphery)
+can read Xcode's record of which Swift declarations the app and tests
+use. Run both `scripts/test.sh` and `scripts/test.sh ui` in the same
+worktree first. With both builds finished and Xcode closed, use the
+default build folder like this.
+
+```sh
+brew install periphery
+periphery scan --project Brickson.xcodeproj --schemes Brickson Brickson-UI \
+  --skip-build --index-store-path build/DerivedData/Index.noindex/DataStore \
+  --disable-update-check
+```
+
+Check each result against the source and tests. An old index can include
+files that have moved. A stored property may keep an observer alive, and
+Swift can use fields in generated equality or encoding code. The report
+also misses callers outside the built targets, such as standalone tools.
+
+## Codex, Claude Code and Antigravity
+
+Start each tool at the repository root. Codex and Antigravity read
+[`AGENTS.md`](../AGENTS.md) directly. Claude Code loads the same file
+through [`CLAUDE.md`](../CLAUDE.md). Keep the instructions there so all
+three see the same rules.
+
+Codex needs no repository-specific `.codex/config.toml` to work here.
+If you use [local environments](https://developers.openai.com/codex/app/local-environments/)
+in the desktop app, `xcodegen generate` prepares a new Mac worktree.
+For shortcuts, use `scripts/lint.sh` for source checks and
+`scripts/test.sh` for a build and unit tests. Keep personal hooks,
+account settings and simulator IDs on your Mac.
+
+## Testing a pushed branch
+
+To test a remote branch on the owner's Mac, use its own detached worktree.
+Replace `<branch>` and `<topic>` with the pushed branch and a unique short
+name. Leave the main checkout and its work alone.
+
+```sh
+cd ~/code/brickson
+git fetch origin <branch>
+git worktree add --detach ~/code/brickson-<topic> origin/<branch>
+cd ~/code/brickson-<topic>
+xcodegen generate
+```
+
+After another push, fetch that branch again and run
+`git checkout --detach origin/<branch>` inside the detached worktree.
+Return any String Catalog diff to the original session to commit there.
+After merge, remove just this worktree with
+`git -C ~/code/brickson worktree remove ~/code/brickson-<topic>`.
+
+For MobileBuildMCP use the worktree's full `Brickson.xcodeproj` path,
+scheme `Brickson`, a simulator ID from `list_sims`, `derivedDataPath`
+under the worktree's `build/` and `persist: false`. Run `build_sim`
+with `buildForTesting: true`, then `test_sim` with its `testProductsPath`.
+If the 60-second wait expires, inspect the result bundle with
+`xcrun xcresulttool get test-results summary --path <bundle>`.
+Check that tests actually ran. Run the Python checks separately.
+
+## If speech stalls in the simulator
+
+Keep the failed result bundle. Read the app and simulator logs at the
+time of the tap. If the audio queue failed to start, check the
+[simulator's sound output](https://developer.apple.com/documentation/xcode/configuring-the-environment-of-a-simulated-device)
+in Device Hub under **Device → Sound → Sound Output**. The **System**
+choice uses the Mac's current output. Check whether that output works
+outside the simulator too.
+
+Record any change of output alongside the result. Keep the original
+time limit and every accessibility finding. Even a passing simulator
+run cannot show whether someone heard the phrase on a real device.
 
 ## Why there is no .xcodeproj file in the repository
 

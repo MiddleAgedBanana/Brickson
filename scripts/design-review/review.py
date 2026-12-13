@@ -89,6 +89,8 @@ EXPECTED = (
 TEXT_SIZES = {"large": "large", "AX5": "accessibility-extra-extra-extra-large"}
 LAUNCH = ["--fresh-test-storage", "--uikit-animations=off", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
 HOME = LAUNCH + ["--home-profile=touch", "--attention-tone=silent"]
+WORD_TARGET = 4.5
+EDGE_TARGET = 3.0
 
 
 def settings_for(name):
@@ -121,7 +123,9 @@ def setting_commands(udid, settings):
     """The commands that put the simulator in `settings`: Apple's
     devicectl for what it offers, the accessibility defaults for Bold Text
     and Differentiate Without Colour, which it does not."""
-    on = lambda value: "on" if value else "off"
+    def on(value):
+        return "on" if value else "off"
+
     return [
         ["xcrun", "devicectl", "device", "settings", "appearance", "--device", udid,
          "--mode", settings["mode"], "--increase-contrast", on(settings["contrast"]),
@@ -172,17 +176,20 @@ def verdicts(kind, reading):
         return []
     pairs = []
     if kind in ("fill", "ink"):
-        pairs.append(("words", reading["wordsOnFill"], 4.5))
+        pairs.append(("words", reading["wordsOnFill"], WORD_TARGET))
     if kind in ("fill", "shape"):
-        pairs.append(("edge", reading["edgeOnPage"], 3.0))
+        pairs.append(("edge", reading["edgeOnPage"], EDGE_TARGET))
     return pairs
 
 
 def shown(ratio, target):
-    """A ratio as the sheet prints it: two decimals, or four where two
-    would round a pair that misses its target up to the target."""
-    text = f"{ratio:.2f}"
-    return f"{ratio:.4f}" if ratio < target and float(text) >= target else text
+    """Keep a failing reading below its target, even when rounding to four
+    decimals would still make it look like a pass."""
+    for places in (2, 4):
+        text = f"{ratio:.{places}f}"
+        if ratio >= target or float(text) < target:
+            return text
+    return str(ratio)
 
 
 def caption(kind, reading):
@@ -299,7 +306,7 @@ def capture_sheet(sim, name, settings):
         run("axe", "gesture", "scroll-up", "--distance", "0.3", "--udid", sim.udid)
     # A specimen taller than the screen never shows whole: it is measured
     # where most of it shows, and marked so.
-    for identifier, (shown, png, clipped) in partial.items():
+    for identifier, (_, png, clipped) in partial.items():
         if identifier not in specimens and not identifier.endswith(".pressed"):
             measured = sim.measure(png, [dict(name=identifier, **clipped)])[identifier]
             specimens[identifier] = {"image": png, "frame": measured["frame"], "reading": measured.get("reading"), "clipped": True}
@@ -584,18 +591,21 @@ def inactive_sheet(sim, name, png, settings, specimens, covered_top, covered_bot
             break
     if not readout_matches(readout, settings, active=False):
         sys.exit(f"{name}: the readout is {readout!r}, not an inactive window in this appearance; nothing kept")
+
+    def locate(px, py, colour):
+        return json.loads(run(TOOL, "locate", png, str(sim.scale), f"{px:.1f}", f"{py:.1f}", colour))
+
     offset = None
     for identifier, (x, y, inside) in found.items():
         # The colour the inactive window shows there, whatever the palette.
         colour = json.loads(run(TOOL, "colour", png, str(sim.scale), f"{x:.1f}", f"{y:.1f}"))["colour"]
-        locate = lambda px, py: json.loads(run(TOOL, "locate", png, str(sim.scale), f"{px:.1f}", f"{py:.1f}", colour))
         try:
-            rough = locate(x, y)
+            rough = locate(x, y, colour)
             # Again through the middle of its side and clear of its round
             # corners, where the first point may have been near one.
-            middle = rough["top"] + (y - rough["top"]) if y - rough["top"] > CORNER_CLEARANCE else rough["top"] + inside["height"] / 2
-            left = locate(rough["left"] + 2, middle)["left"]
-            top = locate(left + CORNER_CLEARANCE, middle)["top"]
+            middle = y if y - rough["top"] > CORNER_CLEARANCE else rough["top"] + inside["height"] / 2
+            left = locate(rough["left"] + 2, middle, colour)["left"]
+            top = locate(left + CORNER_CLEARANCE, middle, colour)["top"]
         except subprocess.CalledProcessError:
             continue  # the point fell on its words, not its fill
         # Where the window put the sheet: the fill's edge on the screen, less
@@ -828,7 +838,7 @@ def write_readme(outdir, pictures, failures, keys=()):
         by_capture.setdefault((family, appearance), []).append((reading["wordsOnFill"], label, reading))
     for (family, appearance), found in by_capture.items():
         ratio, label, reading = min(found, key=lambda item: item[0])
-        lines.append(f"| {family} | {appearance} | {len(found)} | {ratio:.2f}:1, `{reading['words']}` on `{reading['fill']}` | {label} |")
+        lines.append(f"| {family} | {appearance} | {len(found)} | {shown(ratio, WORD_TARGET)}:1, `{reading['words']}` on `{reading['fill']}` | {label} |")
     with open(os.path.join(outdir, "README.generated.md"), "w") as handle:
         handle.write("\n".join(lines) + "\n")
     print(f"{len(pictures)} pictures, {len(failures)} pairs under target")

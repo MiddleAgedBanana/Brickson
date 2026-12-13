@@ -1,4 +1,4 @@
-/* Local assets and system fonts only. PaletteTests in scripts/test-site.py
+/* Local assets and system fonts only. WebsitePaletteTests in scripts/test-site.py
    measures these opaque pairs; reduced transparency changes none of them. */
 :root {
   color-scheme: light dark;
@@ -131,15 +131,9 @@ nav a:hover { text-decoration: underline; }
   .hero-art { display: none; }
 }
 
-/* The founder note uses the existing measured palette and natural text flow. */
-.story { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 3rem; border-top: 1px solid var(--border); padding-block: 3rem; }
-.story-eyebrow { color: var(--muted); font-size: 1rem; margin-bottom: .8rem; }
-.story-copy { max-width: 40rem; }
+/* The accessibility and founder notes use the same responsive layout. */
+.note { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 3rem; border-top: 1px solid var(--border); padding-block: 3rem; }
+.note-eyebrow { color: var(--muted); font-size: 1rem; margin-bottom: .8rem; }
+.note-copy { max-width: 40rem; }
 .story-signature { color: var(--muted); font-size: 1rem; margin-top: 1.5rem; margin-bottom: 0; }
-@media (max-width: 65.625rem) { .story { grid-template-columns: minmax(0, 1fr); gap: .5rem; } }
-
-/* The accessibility note shares the founder note's layout and measured palette. */
-.access { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 3rem; border-top: 1px solid var(--border); padding-block: 3rem; }
-.access-eyebrow { color: var(--muted); font-size: 1rem; margin-bottom: .8rem; }
-.access-copy { max-width: 40rem; }
-@media (max-width: 65.625rem) { .access { grid-template-columns: minmax(0, 1fr); gap: .5rem; } }
+@media (max-width: 65.625rem) { .note { grid-template-columns: minmax(0, 1fr); gap: .5rem; } }

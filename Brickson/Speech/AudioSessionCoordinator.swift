@@ -97,6 +97,8 @@ final class AudioSessionCoordinator {
 
     private let session: any AudioSessionControlling
     private let audioSafety: AudioSafetyMonitor
+    // Keep the notification observers alive after AppAudio's factory returns.
+    // Speech and Get Attention both retain this coordinator.
     private let events: AudioSessionEvents
     private var holderObservers: [@MainActor () -> Void] = []
     private let logger = Logger(subsystem: AppLog.subsystem, category: "audio-session")

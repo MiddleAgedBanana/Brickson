@@ -6,8 +6,6 @@ import Testing
 /// each rule it follows is pinned before any real screen relies on it. Each
 /// test names the change to the engine that would make it fail.
 struct ChainEngineTests {
-    private static let square = CGSize(width: 40, height: 40)
-
     private static func frame(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat = 40, _ height: CGFloat = 40) -> CGRect {
         CGRect(x: x, y: y, width: width, height: height)
     }

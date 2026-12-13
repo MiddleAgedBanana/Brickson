@@ -3,7 +3,7 @@ import Foundation
 /// What a speech request is compared on when deciding whether a lingering
 /// dwell re-fired it: a phrase by its words, a Settings voice sample by the
 /// control that asked for it. Every sample control speaks the same sentence,
-/// so comparing samples by text would swallow Faster right after Slower, or
+/// so comparing samples by text would swallow a new speed choice, or
 /// a second voice right after the first — exactly when someone needs to hear
 /// what changed.
 nonisolated enum UtteranceSource: Equatable, Sendable {
@@ -13,19 +13,11 @@ nonisolated enum UtteranceSource: Equatable, Sendable {
 
 /// The Settings controls that play the voice sample.
 nonisolated enum VoicePreviewControl: Equatable, Sendable {
-    case slower
-    case faster
-    /// Back to the system's normal speaking rate, placed apart from Slower
-    /// and Faster.
-    case normalRate
-    case previewVoice
     /// A row in the voice list; nil is Automatic. Its sample plays in that
     /// voice, so a voice can be heard before it is chosen.
     case voice(id: String?)
-    /// One of Voice Settings' fixed speeds (`SpeedChoice`), as a percent of
-    /// normal. Each speed is its own control, so choosing another speed
-    /// while a sample plays always takes effect.
-    case speed(percent: Int)
+    /// A different speed always takes effect while the previous sample plays.
+    case speed(SpeedChoice)
 }
 
 /// How the synthesizer's "finished" report for an utterance is read.

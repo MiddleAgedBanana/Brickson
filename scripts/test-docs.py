@@ -28,7 +28,8 @@ here, which is how reviewers were twice sent to sections that did not exist.
 It also checks the start of AGENTS.md. Codex reads only its first 32 KiB by
 default, so the sections listed in CODEX_MUST_READ must open the file, in
 that order, after an introduction that names project_doc_max_bytes, and
-end within that limit; and the whole file must fit within it too.
+end within that limit. The whole file must also fit in Antigravity's
+shorter first read.
 
 It also checks docs/DECISIONS-INDEX.md, which AGENTS.md sends every agent
 to before it decides anything: each ## and ### decision in
@@ -1324,6 +1325,10 @@ class CodexCutTests(unittest.TestCase):
 
     def test_agents_md_fits_whole_within_codexs_default_limit(self):
         self.assertEqual(whole_file_problems((ROOT / 'AGENTS.md').read_bytes()), [])
+
+    def test_the_whole_briefing_also_fits_in_antigravity(self):
+        self.assertLessEqual(len((ROOT / 'AGENTS.md').read_bytes()), AGENTS_FIRST_READ,
+                             'Keep every rule visible to Antigravity, including Gotchas.')
 
 
 class DocumentTests(unittest.TestCase):

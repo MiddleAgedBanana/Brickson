@@ -2,7 +2,11 @@
   "files": [
     {
       "path": "AGENTS.md",
-      "description": "The rules for every agent and reviewer of this repository: the non-negotiable invariants, the Code Review Rules, and what is not a finding."
+      "description": "The shared rules for agents and reviewers, including the invariants and what counts as a finding."
+    },
+    {
+      "path": "docs/DECISIONS-INDEX.md",
+      "description": "Find the exact title of a decision here, then check the full entry in docs/DECISIONS.md."
     }
   ]
 }

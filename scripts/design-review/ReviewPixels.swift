@@ -94,11 +94,6 @@ nonisolated struct ReviewRect: Codable, Equatable, Sendable {
     var y: Double
     var width: Double
     var height: Double
-
-    /// The same rectangle moved by `dx`, `dy` points.
-    func offsetBy(dx: Double, dy: Double) -> ReviewRect {
-        ReviewRect(x: x + dx, y: y + dy, width: width, height: height)
-    }
 }
 
 /// What one specimen measures in one capture.
@@ -280,11 +275,4 @@ nonisolated enum ReviewMeasure {
         while bitmap.colour(x: x, y: top - 1) == colour { top -= 1 }
         return (left, top)
     }
-}
-
-/// The rule the sheet's README applies: words at 4.5:1, a control's edge
-/// at 3:1 (AGENTS.md, invariant 6).
-nonisolated enum ReviewTargets {
-    static let words = 4.5
-    static let edge = 3.0
 }

@@ -415,7 +415,7 @@ class GuardTests(unittest.TestCase):
         for on, off in [('--get', '--no-get'), ('--head', '--no-head')]:
             self.assertDenied(f'curl -q {on} {off} -d ' + shlex.quote('{"event":"APPROVE"}') + ' ' + url)
             self.assertAllowed(f'curl -q {off} {on} -d ' + shlex.quote('{"event":"APPROVE"}') + ' ' + url)
-        self.assertDenied(f'curl -q -GI --no-head --no-get -d ' + shlex.quote('{"event":"APPROVE"}') + ' ' + url)
+        self.assertDenied('curl -q -GI --no-head --no-get -d ' + shlex.quote('{"event":"APPROVE"}') + ' ' + url)
 
     def test_httpie_redirected_input_is_checked(self):
         url = 'https://api.github.com/repos/o/r/pulls/12/reviews'
@@ -472,7 +472,7 @@ class GuardTests(unittest.TestCase):
             self.assertDenied(f'curl -q {options} {merge}')
         for options in ['-sX GET', '-sXGET', '-sSI', '-sH -XPUT', '-so -sXPUT']:
             self.assertAllowed(f'curl -q {options} {merge}')
-        self.assertDenied(f'curl -q -sd ' + shlex.quote('{"event":"APPROVE"}') + ' ' + review)
+        self.assertDenied('curl -q -sd ' + shlex.quote('{"event":"APPROVE"}') + ' ' + review)
         self.assertDenied(f'curl -q -sF event=APPROVE {review}')
         self.assertAllowed(f'curl -q -sF event=COMMENT {review}')
         self.assertDenied('curl -q -sK config.txt')
@@ -480,7 +480,8 @@ class GuardTests(unittest.TestCase):
     def test_cdpath_does_not_guess_a_relative_repository(self):
         with tempfile.TemporaryDirectory(dir=self.repo) as folder:
             root = Path(folder)
-            local = root / 'local'; other = root / 'other'
+            local = root / 'local'
+            other = root / 'other'
             for base, branch in [(local, 'claude/topic'), (other, 'main')]:
                 (base / 'repo').mkdir(parents=True)
                 init_repository(str(base / 'repo'), branch)
@@ -3244,7 +3245,7 @@ class PrivacyGuardTests(unittest.TestCase):
                 f'echo {name} > {request}; curl -q -X POST {api} -d @{request}',
                 # A redirection after a subshell or a group writes its target.
                 f"(printf 'Summary\\n'; cat bad.md) > {body} && gh pr create -t t --body-file {body}",
-                f'(cat bad.md) >> message.txt && git add notes.md && git commit -F message.txt']:
+                '(cat bad.md) >> message.txt && git add notes.md && git commit -F message.txt']:
             with self.subTest(command=command):
                 self.assertIn('in the next', self.assertDenied(command))
         # Written in an earlier command, it is read; writing another file is fine.
