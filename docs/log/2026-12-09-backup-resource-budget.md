@@ -674,6 +674,21 @@ every phrase's category each time Settings opens
 open takes about 140 ms with either library, building Settings and
 fitting its words.
 
+The rest of the flows, median (worst) of five at the default and the
+largest text size: Add's stall 73 and 135; a full category on Home 90 to
+93 and 135 to 145; that category's Settings screen 79 and 81; opening
+the phrase editor 89 and 84; opening the Move question 137 and 130;
+choosing a place 5 and 5; going back 40 and 36; typing 134 and 134; and
+Save 0. All pass. The software keyboard's first appearance, 318 and 344,
+is UIKit's, a device check as before (docs/DEVICE-CHECKS.md, A3). The
+hang Save's tap lands in when XCTest's hardware keyboard detaches had a
+median of 259 and 249, at the line; with hardware keys, attaching and
+detaching took 261 and 256 and Save's own stall 9 and 9. How much of
+that detach is Brickson's is being measured: on `32c88d8` it was 131 of
+353 samples, mostly Home's sort, which `b3c82a1` took out. The Move
+question's places measured 150 points at the default size, up from 138
+without the words' room, and 730 at the largest.
+
 ### CI on `39e5f37`
 
 On the iPhone, Apple's contrast check failed the Move question again,
@@ -692,6 +707,13 @@ queries for each place's icon took 86 seconds, past Settings'
 90-second idle reset, which went back to Settings' first screen in the
 middle of the audit, so the next scroll found no question. The icon
 check now reads every place and its icon from one snapshot.
+
+The unit tests ran out of their job's 60 minutes before they finished,
+with no test failed. The same layout tests, unchanged here, took about
+40 percent longer than on `main` (`HomeLayoutEngineTests` 483 seconds
+against 346, `LateStageProfileTests` 282 against 199), and the
+simulator took 14 minutes from starting to running the tests, against
+7 on `main`. The next push runs them again.
 
 So the words' room of `39e5f37` was not what the audit needed: the
 audit's failure came from the flags, not the rows. The room stays for
