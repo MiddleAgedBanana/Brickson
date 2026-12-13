@@ -6693,6 +6693,80 @@ above replaced "held back" with "off". It also answered the old check's
 "hold Yes and lift: does it speak once?" with "not at all", from a press
 of 0.2 s.
 
+## Colour emoji in a person's words
+
+*2026-12-13. Proposed, and it waits for the owner's decision, because it adds
+an exception to how invariant 6 is checked (`AGENTS.md`, Code Review
+Rules; [`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
+
+**Decision.** A UI test whose screen shows a person's own words with
+colour emoji says so (`colourEmojiShowing:`), and its accessibility
+audit then runs Apple's contrast check on its own first. There a
+contrast finding is excused only on a control whose words are the
+person's own (a Home phrase tile, a Library phrase row or a place of the
+Move question; `ColourEmojiContrast.showsAPersonsWords`) and hold a
+colour emoji (`ColourEmojiContrast.drawsInColour`). Apple reports such a
+finding on the control's words, an element with no identifier and the
+control's frame, so the finding is matched by its frame, to within half
+a point on every edge, to the buttons on screen as the audit starts
+(`ColourEmojiContrast.excusedControl`). A finding on no element, on any
+other control, or on words with no colour emoji fails the test. Every
+other kind of check then runs on the same screen with no exception.
+
+- **Why.** The Move question of a full category failed Apple's
+  contrast check on CI's iPhone. A run on the Mac traced the finding to
+  one place, a phrase of about 140 flag emoji: the check failed whenever
+  that row was on screen and passed on the same layout with plain words
+  and on the places of family emoji. The flag's red, measured from CI's capture, is
+  1.58:1 on the Settings row's fill, 1.52:1 on Home's phrase tiles and
+  1.55:1 on Emergency's fill, under the 3:1 a control's graphics need.
+- **Why no fill can fix it.** An emoji is a picture the system draws
+  in its own colours. One fill gives 3:1 against a black square only
+  with a relative luminance of at least 0.10, against a white square
+  only at 0.30 or less, and against this red only at 0.04 or less or
+  0.76 or more. No colour meets all three, and a person's words can
+  hold all three.
+- **Why an exception fits.** WCAG's own guidance on non-text contrast
+  (1.4.11) names flags as essential: "Flags may not be identifiable if
+  the colors are changed to have sufficient contrast." The words are
+  the person's own, which nothing may rewrite (invariant 7), so the app
+  cannot strip or recolour their emoji. Every fill and every pair of
+  the app's own colours stays pinned in `PaletteTests`.
+- **Why so narrow.** In the audit's full run this finding names no
+  element, because the run's own Dynamic Type sweep rebuilds the rows;
+  the contrast check alone names the row's words and frame. Excusing
+  every contrast finding, or one on no element, would hide a failure of
+  the app's own colours.
+- **Why no rule that it is used.** Apple's check reads how much of a
+  row its colours fill. On CI on 2026-12-13 it failed the flags place
+  on the iPhone, a row 370 points wide whose flags fill several lines,
+  and passed the same place on the iPad, 1,000 points wide. A rule that
+  every declared audit excuse something would fail one of them, so the
+  exception stays narrow instead, and the test shows a row of colour
+  emoji passing on its own (below).
+- **Where it applies.** Only the Move question test with the flags
+  place declares it. The same test then shows the place of family emoji
+  and fails if its contrast passed only by the exception, so the
+  exception is not what lets every row of colour emoji through. The Move
+  question is also audited in full, with no exception, on the starter
+  library, whose places are plain words, in light and dark
+  (`auditTheScreens`).
+- **Not findings.** This entry is the record *Not findings* means by
+  "a gap the base branch already records as accepted"; `AGENTS.md`
+  itself does not change.
+
+Rejected: *moving the test's screen* so the flags row is off it, which
+`AGENTS.md` forbids and which leaves the finding true of the screen;
+*another fill*, which no colour makes work and which would change every
+row's look; *an expected failure on the whole audit*, which would hide
+every other finding there; *removing or recolouring emoji*, which
+rewrites the person's words; *excusing every contrast finding, or one on
+no element*, which would hide the app's own colours failing.
+
+*Before:* every contrast finding failed its test, and no audited screen
+showed colour emoji until the Move question of a full category was
+audited.
+
 ## Tests
 
 *2026-10-10. Default.*

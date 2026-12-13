@@ -166,6 +166,16 @@ extension XCTestCase {
     /// `types` narrows the audit to some kinds of issue, for a screen the
     /// audit service cannot finish in time all at once.
     ///
+    /// `colourEmojiShowing` declares that a person's words on the screen
+    /// hold colour emoji, whose own colours no fill can bring to 3:1
+    /// (`ColourEmojiContrast`; docs/DECISIONS.md, "Colour emoji in a
+    /// person's words"). The contrast check then runs alone first and
+    /// excuses only a finding on a control whose words are the person's
+    /// own and hold a colour emoji, matched by its frame to the buttons on
+    /// screen as the audit starts. Every other kind then runs with no
+    /// exception. Returns the controls it excused, so a test can show
+    /// that a row of colour emoji passed on its own.
+    ///
     /// The audit is only evidence about a still screen. It reads a
     /// screenshot and the accessibility tree a moment apart, so text that
     /// leaves the screen in between is reported as "Potentially
@@ -173,19 +183,49 @@ extension XCTestCase {
     /// CI when the voice finished just as the audit began (issue #30). So
     /// it first waits for speech to finish (`waitForSpeechToFinish`).
     @MainActor
+    @discardableResult
     func assertPassesAccessibilityAudit(
         _ app: XCUIApplication,
         context: String,
         types: XCUIAccessibilityAuditType = .all,
+        colourEmojiShowing: Bool = false,
         file: StaticString = #filePath,
         line: UInt = #line
+    ) throws -> [String] {
+        guard colourEmojiShowing, types.contains(.contrast) else {
+            try runAudit(app, context: context, types: types, excusing: nil, file: file, line: line)
+            return []
+        }
+        let onScreen = try screenControls(in: app, window: app.windows.firstMatch.frame)
+        let excused = ExcusedColourEmoji(onScreen: onScreen.map { (name: $0.name, frame: $0.frame) })
+        try runAudit(app, context: "\(context), contrast", types: .contrast, excusing: excused, file: file, line: line)
+        let others = types.subtracting(.contrast)
+        if !others.isEmpty {
+            try runAudit(app, context: context, types: others, excusing: nil, file: file, line: line)
+        }
+        return excused.controls
+    }
+
+    /// One run of Apple's audit for `assertPassesAccessibilityAudit`,
+    /// failing on every issue but the phrase-label guess and, with
+    /// `excusing`, the colour emoji it allows.
+    @MainActor
+    private func runAudit(
+        _ app: XCUIApplication,
+        context: String,
+        types: XCUIAccessibilityAuditType,
+        excusing: ExcusedColourEmoji?,
+        file: StaticString,
+        line: UInt
     ) throws {
         try AccessibilityAuditRunner.perform(settle: {
             waitForSpeechToFinish(in: app, context: context, file: file, line: line)
         }) {
+            excusing?.startAttempt()
             try app.performAccessibilityAudit(for: types) { issue in
                 MainActor.assumeIsolated {
                     if isPhraseLabelGuess(issue) { return true }
+                    if let excusing, excusing.allows(issue) { return true }
                     // Some findings identify no element. Keep the screen
                     // and tree at reporting time, not only before the audit
                     // changes Dynamic Type, and retain Apple's native issue.
@@ -290,6 +330,37 @@ private func isPhraseLabelGuess(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
     let isPhrase = identifier == "phraseTile" || (!rowPlace.isEmpty && rowPlace.allSatisfy(\.isASCII) && rowPlace.allSatisfy(\.isNumber))
     guard isPhrase else { return false }
     return !element.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+}
+
+/// The contrast findings an audit that declares colour emoji excuses
+/// (`ColourEmojiContrast`), and the controls they were on.
+@MainActor
+private final class ExcusedColourEmoji {
+    private let onScreen: [(name: String, frame: CGRect)]
+    private(set) var controls: [String] = []
+
+    /// `onScreen`: the buttons on screen as the audit starts.
+    init(onScreen: [(name: String, frame: CGRect)]) {
+        self.onScreen = onScreen
+    }
+
+    /// Forgets what an attempt the audit service did not finish excused,
+    /// so only the attempt that answers counts.
+    func startAttempt() {
+        controls.removeAll()
+    }
+
+    /// True for a contrast finding on a control whose words are a
+    /// person's own and hold a colour emoji; false for anything else,
+    /// including a finding on no element.
+    func allows(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
+        guard issue.auditType == .contrast, let element = issue.element,
+              let control = ColourEmojiContrast.excusedControl(
+                  label: element.label, frame: element.frame, among: onScreen
+              ) else { return false }
+        controls.append(control)
+        return true
+    }
 }
 
 /// The buttons on screen, as `attachCapture` records them.

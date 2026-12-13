@@ -15,5 +15,11 @@ Lines moved out of docs/DECISIONS-INDEX.md to keep it short enough to read befor
 - "Versioned storage": Chose a versioned SwiftData schema and migration plan from 1.0 over an unversioned model.
 - "No iCloud sync in 1.0": Chose on-device only over sync, so a sync conflict never reaches someone mid-sentence.
 
+## Speech and audio
+- "Background audio": Chose the .playback session and one coordinator, so speech goes on when the device locks.
+
 ## Devices and windows
 - "Orientations": iPhone portrait only for now; iPad all four, as multitasking needs.
+
+## Reviews and GitHub
+- "Reviews, updates and GitHub settings": The settings live on GitHub; this records what they are meant to be.

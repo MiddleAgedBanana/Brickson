@@ -420,9 +420,11 @@ final class LibraryTests: XCTestCase {
     /// near the screen; every place, its own words short or as long as a
     /// phrase can be, must be one height; places far down must be reached
     /// by scrolling, every held drag moving the places only with the
-    /// finger, at that height and passing Apple's audit; and a move must
-    /// leave every row where it was (docs/DECISIONS.md, "Large libraries
-    /// stay responsive"). Before that decision the question built all 500
+    /// finger, at that height and passing Apple's audit, whose contrast
+    /// check excuses only the colour emoji in a place's words
+    /// (docs/DECISIONS.md, "Colour emoji in a person's words"); and a move
+    /// must leave every row where it was (docs/DECISIONS.md, "Large
+    /// libraries stay responsive"). Before that decision the question built all 500
     /// of its places at once and held the screen for most of a second in
     /// the Mac's simulator.
     @MainActor
@@ -452,7 +454,26 @@ final class LibraryTests: XCTestCase {
         try showWhole("\(LibraryChains.movePlacePrefix)8", in: app, window: window)
         _ = try expectBuiltPlacesOfOneHeight(height, in: app, window: window, "with its tallest places showing")
         try expectIconsClearTheirCorner(in: app, corner: wayBack.frame.height / 2)
-        try auditWhereItStands(app, window: window, height: height, "the Move question of a full category")
+        // The place of flag emoji is on screen, and no fill gives a flag's
+        // red 3:1 (docs/DECISIONS.md, "Colour emoji in a person's words");
+        // the question's words alone pass in `auditTheScreens`.
+        try auditWhereItStands(
+            app, window: window, height: height, "the Move question of a full category", colourEmojiShowing: true
+        )
+
+        // The words of family emoji pass Apple's contrast check on their
+        // own, so the exception is not what lets a row of colour emoji
+        // through.
+        let family = "\(LibraryChains.movePlacePrefix)10"
+        try showWhole(family, in: app, window: window)
+        XCTAssertTrue(
+            app.buttons[family].label.contains(where: ColourEmojiContrast.drawsInColour),
+            "\(family) shows no colour emoji to check"
+        )
+        let excused = try assertPassesAccessibilityAudit(
+            app, context: "the Move question's family emoji", types: .contrast, colourEmojiShowing: true
+        )
+        XCTAssertFalse(excused.contains(family), "Apple's contrast check passed \(family) only by the exception")
 
         // A move redraws the places in their new order in the same rows.
         let far = "\(LibraryChains.movePlacePrefix)12"
@@ -554,8 +575,9 @@ final class LibraryTests: XCTestCase {
     // MARK: Audits
 
     /// Apple's audit on the Library's screens in light: the Library, a
-    /// category, the phrase editor, Delete Phrase's question, Change
-    /// Picture and the Restore question. Fails on any issue it reports.
+    /// category, the phrase editor, Move Phrase's and Delete Phrase's
+    /// questions, Change Picture and the Restore question. Fails on any
+    /// issue it reports.
     @MainActor
     func testTheLibrarysScreensPassTheAuditInLight() throws {
         continueAfterFailure = true
@@ -563,7 +585,8 @@ final class LibraryTests: XCTestCase {
         try auditTheScreens(in: app, appearance: "light", all: true)
     }
 
-    /// The Library, the phrase editor and Delete Phrase's question in dark.
+    /// The Library, the phrase editor and Move Phrase's and Delete Phrase's
+    /// questions in dark.
     @MainActor
     func testTheLibrarysScreensPassTheAuditInDark() throws {
         continueAfterFailure = true
@@ -587,6 +610,11 @@ final class LibraryTests: XCTestCase {
         open("libraryPhrase0", leaving: "libraryAddPhrase", in: app)
         waitToAppear(app.navigationBars["Edit Phrase"], "the phrase's row did not open its editor")
         try audit(app, "Edit Phrase, \(appearance)")
+        app.buttons["libraryMovePhrase"].tap()
+        waitToAppear(app.buttons["libraryWayBack"], "Move Phrase did not ask")
+        try audit(app, "Move Phrase, \(appearance)")
+        app.buttons["libraryWayBack"].tap()
+        waitToAppear(app.navigationBars["Edit Phrase"], "Leave It Here did not go back")
         app.buttons["libraryDeletePhrase"].tap()
         waitToAppear(app.buttons["libraryDeleteForGood"], "Delete Phrase did not ask")
         try audit(app, "Delete Phrase, \(appearance)")
@@ -625,10 +653,12 @@ final class LibraryTests: XCTestCase {
     /// and has left the list scrolled elsewhere, so it runs last; after
     /// it every row built is one height again, `height`. Each kind runs
     /// even after another fails, so one run reports them all; every
-    /// finding stays a failure.
+    /// finding stays a failure. `colourEmojiShowing` declares colour
+    /// emoji in a person's words on the screen
+    /// (`assertPassesAccessibilityAudit`).
     @MainActor
     private func auditWhereItStands(
-        _ app: XCUIApplication, window: CGRect, height: CGFloat, _ context: String,
+        _ app: XCUIApplication, window: CGRect, height: CGFloat, _ context: String, colourEmojiShowing: Bool = false,
         file: StaticString = #filePath, line: UInt = #line
     ) throws {
         let held = try placesShowingWhole(in: app, window: window)
@@ -639,7 +669,9 @@ final class LibraryTests: XCTestCase {
         for kind in kinds {
             let kindContext = "\(named), audit kind \(kind.rawValue)"
             do {
-                try assertPassesAccessibilityAudit(app, context: kindContext, types: kind, file: file, line: line)
+                try assertPassesAccessibilityAudit(
+                    app, context: kindContext, types: kind, colourEmojiShowing: colourEmojiShowing, file: file, line: line
+                )
             } catch {
                 XCTFail("Apple's audit stopped (\(kindContext)): \(error)", file: file, line: line)
             }

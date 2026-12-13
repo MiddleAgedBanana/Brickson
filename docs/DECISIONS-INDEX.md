@@ -29,7 +29,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "The screen stays awake": The screen stays on while Brickson is open (invariant 12).
 
 ## Speech and audio
-- "Background audio": Chose the .playback session and one coordinator, so speech goes on when the device locks.
 - "Get Attention": A start-only looping tone with a separate Stop, ducked under speech, not silenced.
 - "A phrase the system cuts off": An early finish counts as cut off only with an interruption within 3 s.
 - "A phrase that does not start": Chose a 15 s start limit over a watchdog, because an unheard phrase showed Speaking.
@@ -119,6 +118,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Colour tokens in four appearances": Chose asset-catalog colour sets over code colours, whose provider runs off the main thread.
 - "Concentric corners": One CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks; Settings rows: one-line row's corner, words clear of it.
 - "Show Borders and the Large Content Viewer on Home": A 2pt inner border under Show Borders and in dark mode; no Large Content Viewer on Home but Settings' gear, since a slow press then said nothing.
+- "Colour emoji in a person's words": Owner's call. Contrast audits excuse colour emoji only on a control of a person's words, by frame; no fill gives them 3:1.
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 
 ## Tests and checks
@@ -132,7 +132,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Avery's decision of 2026-11-08": Avery's name, their brother's first name, Avery's emails and session links may be public; other family and private details stay out.
 
 ## Reviews and GitHub
-- "Reviews, updates and GitHub settings": The settings live on GitHub; this records what they are meant to be.
 - "Code review": Several reviewers, each set in its file; Greptile on open; cubic on open and each push; CodeRabbit on request, once an hour; Copilot once per code pull request, none for the rest of a month its credits ran out.
 - "Dependencies": No packages; actions pinned by commit in a lockfile; grouped monthly Dependabot after a 7-day wait.
 - "Code scanning": Chose CodeQL default setup for actions and Python over a Swift scan, which needs a Mac runner.

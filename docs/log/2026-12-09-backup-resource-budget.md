@@ -48,6 +48,9 @@ longer name words from the file, so their reserved space is a fixed list.
 Every Settings row keeps a one-line row's corner however tall it grows,
 and its words keep room inside that corner, so no row's words or icon
 fall off its fill.
+Apple's contrast check passes over colour emoji in a person's own
+words, and nowhere else, because no fill gives every emoji 3:1
+(docs/DECISIONS.md, "Colour emoji in a person's words").
 
 ## Commits
 
@@ -157,12 +160,13 @@ fall off its fill.
   `275f067` (*CI on `275f067`*), `b135a64` says plainly where a
   person's words are shown shortened (*Where a person's words are shown
   shortened*), `b43c45d` puts the crossing back at XCUITest's fast
-  swipe (*The crossing's speed*), and the commit that adds this line
-  records the Mac's round trip at the largest text size (*Lists that
+  swipe (*The crossing's speed*), `888697b` records the Mac's round trip at the largest text size (*Lists that
   move only with the finger*), its pictures against `main` (*Settings'
   rows: one corner again*), its walk through Home's long grid (*Home's
   long categories in place*) and its run of the crossing at that speed
-  (*The crossing's speed*).
+  (*The crossing's speed*). The commit that adds this line carries out
+  the owner's decision on colour emoji (*The owner's decision on colour
+  emoji*).
 
 ## Verified
 
@@ -1394,6 +1398,43 @@ say how its contrast check picks the colours it compares, so why the
 same place at the same size fails on one machine and passes on another
 is not known.
 
+### The owner's decision on colour emoji
+
+This proposes, for the owner to decide, that Apple's contrast check may
+pass over colour emoji in a person's own words, and nowhere else
+(docs/DECISIONS.md, "Colour emoji in a person's words"). A test whose screen shows them says
+so, and its audit runs the contrast check alone first. There a finding
+is passed over only on a phrase tile, a Library phrase row or a place of
+the Move question whose words hold a colour emoji. Any other finding, or
+one on no element, still fails. The audit's other checks then run on the
+same screen with no exception.
+
+CI on `eb83f74` showed what the rule has to match. Apple reported the
+flags place on the iPhone on its words, an element with no identifier
+and the place's own frame, so the finding is matched by frame, to within
+half a point on every edge, to the buttons on screen as the audit
+starts. The same run passed the same place on the iPad, 1,000 points
+wide against the iPhone's 370, and the Mac's iPad later named it (*The
+crossing's speed*), so a rule that every declared audit excuse
+something would fail on some runs; it is not kept. Instead the Move
+question's test then shows the place of family emoji and fails if Apple's
+check passed it only by the exception.
+
+The rule is one plain type, `ColourEmojiContrast`, in the UI tests'
+folder and compiled into the unit tests (`ColourEmojiContrastTests`).
+It was written test first with a Linux Swift toolchain: its tests failed
+against a stand-in, then passed, and each of these changes to it failed
+at least one of them: every emoji-capable character counted as colour;
+no variation-selector case; any text after a control's prefix; any
+digits rather than 0 to 9; any control matched; words with no colour
+emoji matched; a finding with no frame matched; only the frame's corner
+compared; any one edge allowed a point. The Move question is now also
+audited in full on the starter library, whose places are plain words, in
+light and dark (`auditTheScreens`). To make room for its index line, the
+lines of "Background audio" and "Reviews, updates and GitHub settings",
+two of the earliest decisions, moved to the archive (docs/DECISIONS.md,
+"When the index reaches its limit").
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1428,7 +1469,9 @@ category's crossing (*Lists that move only with the finger*) first ran
 in the app on CI's run of `275f067` (*CI on `275f067`*). `53ae5e0`'s
 longer drags first ran in the app on the Mac after their push, and
 `243c0c4`'s faster swipes failed at the first swipe (*The crossing's
-speed*). Two quick-choice flows were not run in the app: a New
+speed*). The colour-emoji exception, the family place's check and the
+Move question's full audit are checked only by CI; the rule under them
+ran on Linux, not on a Mac. Two quick-choice flows were not run in the app: a New
 Category screen opened again while the first one's save is under way,
 and "Leave … Here" chosen while a move waits to save. A save answers too
 quickly to act during one by hand, so the rules they rest on are pinned
