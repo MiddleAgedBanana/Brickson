@@ -121,10 +121,11 @@ stay on their fill (docs/DECISIONS.md, "Concentric corners").
   Mac*). `b3c82a1`, `e4de3e0`, `823a997` and `f55b337` answer its
   timings of `32c88d8` (*The Mac's timings of `32c88d8`*), and what
   CI's iPhone audit and CodeRabbit found on `32c88d8` (*CI and the
-  review of `32c88d8`*). The commit that adds this line answers CI's
-  iPad audit, which the corner alone did not, with the words' room,
-  and moves the device-only items of the Mac's third block to the
-  device checks (*The Mac's third block on `32c88d8`*).
+  review of `32c88d8`*). `39e5f37` answers CI's iPad audit, which the
+  corner alone did not, with the words' room, and moves the device-only
+  items of the Mac's third block to the device checks (*The Mac's third
+  block on `32c88d8`*). The commit that adds this line answers
+  CodeRabbit's review of `39e5f37` (*The review of `39e5f37`*).
 
 ## Verified
 
@@ -584,11 +585,10 @@ string on Apple's platforms, which only CI runs.
   `LibraryEditorWordsTests.saveDimsWhileItSaves` fails when Save ignores
   a save under way. A new category's line, and a restore's, could
   appear after a later change had cleared the lines, or over the line
-  of a backup chosen since: a late line is now said only where no line
-  was set or cleared since its save answered (`LibraryModel.sayLate`),
-  and `LibraryModelTests.aLineSaidLateNeverReplacesALaterOne` fails
-  when the check is left out or a line's change goes uncounted, both
-  checked by changing the code on Linux.
+  of a backup chosen since: `823a997` said a late line only where no
+  line was set or cleared since its save answered. That rule missed
+  what happened while the save was still saving, and *The review of
+  `39e5f37`* says what replaced it.
 
 ### The Mac's third block on `32c88d8`
 
@@ -626,6 +626,32 @@ keyboard, and no hang followed: the 340 to 378 ms hang of the third
 block comes from XCTest's hardware key events. On a device a hardware
 keyboard's disconnect does the same, so it is a step of *A3. Hangs*,
 and its app part is the sort `b3c82a1` takes out.
+
+### The review of `39e5f37`
+
+CodeRabbit found the late-line rule of `823a997` too narrow. A backup
+chosen while a restore saved says why it cannot be opened, and the
+restore's answer cleared that line, or its refusal covered it; and
+where a later change's answer came first, an earlier change still said
+its line after it. Each change now takes a turn as it joins the queue,
+a line a screen says itself takes the next turn, and a change's line,
+saved or refused, is said only where no newer line stands in its place
+(`LibraryModel.say`; docs/DECISIONS.md, "Large libraries stay
+responsive"). `LibraryModelTests.aChangesLineNeverReplacesANewerOne`,
+`aLineSaidWhileAChangeSavesOutlivesIt` (saved and refused),
+`aChangeTakesItsTurnAsItIsAsked` (a line said while the change waits in
+the queue) and the reverse-order case of
+`anEarlierStepNeverReplacesALaterOne` pin it. On Linux each of six
+changes to the rule fails at least one of them: clearing a line
+whatever its turn, taking the turn as the save answers, letting a newer
+line in any place block, no floor for a change that saved, a floor
+raised by every answer, and a reset that leaves the floor. The tests
+that hold a read now let it go even when they stop early, so one that
+times out cannot leave the shared queue's worker waiting, which
+CodeRabbit also found. On Linux the library model's tests pass except
+`stepsRunAwayFromTheMainThread`, whose first line checks that the test
+runs on the main thread, which Linux's test runner does not use; CI
+runs it.
 
 ### Earlier verification
 

@@ -159,7 +159,7 @@ private struct LibraryPhraseEditorContent: View {
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
-            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory).outcome
             switch outcome {
             case .saved(let plan):
                 let stored = LibraryText.trimmed(typed)
@@ -346,10 +346,9 @@ private struct LibraryNameEditorContent: View {
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
-            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
-            switch outcome {
+            let answered = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            switch answered.outcome {
             case .saved(let plan):
-                let said = library.linesSaid
                 let before = Set(plan.before.categories.map(\.id))
                 let savedID = categoryID ?? plan.after.categories.first { !before.contains($0.id) }?.id
                 // Compared with every phrase of every category, away from
@@ -361,10 +360,10 @@ private struct LibraryNameEditorContent: View {
                 words.isSaving = false
                 if categoryID == nil {
                     guard let added = savedID else { return }
-                    library.sayLate(
+                    library.say(
                         LibraryRules.savedLine(String(localized: "Added “\(name)”. Add its phrases here."), sharesAName: sharesAName),
                         at: .category(added),
-                        since: said
+                        in: answered.turn
                     )
                     // Only from the screen that asked: if the family went
                     // Back and opened Add a Category again meanwhile, that

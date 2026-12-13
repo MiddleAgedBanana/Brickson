@@ -2384,17 +2384,26 @@ now bounded and the library's saves run off the main thread:
   away from the main thread (`OffTheMainThread`) while the control that
   saved stays dim (an editor's Save from the moment it is chosen,
   `LibraryEditorWords.isSaving`; Restore's choices with "Saving…"), and
-  its line appears with the answer, unless a line was set or cleared
-  since its save answered: a later change's, a backup chosen since, or
-  Settings' reset (`LibraryModel.sayLate`). The late line then stays
-  unsaid, as it would have been had it been ready as its save answered.
-  Chosen *over keeping each refusal in the model until the library
-  changes*, which would need every change to clear it, for no gain once
-  the check is cheap, *over working out the shared names inside every
-  plan*, which would slow every save in the queue, *over leaving Save on
-  while it saves*, which showed nothing for a repeat that did nothing,
-  and *over one number for each kind of line*, since a later change
-  clears them all.
+  its line appears with the answer. A change's line is as new as the
+  change: each change takes a turn as it joins the queue
+  (`LibraryModel.perform`, `apply`), a line a screen says itself takes
+  the next turn as it is said, and a change's line, saved or refused,
+  is said only where no newer line stands in its place
+  (`LibraryModel.say`). A change that saves clears the older backup and
+  category lines, and no change asked before it, or before Settings'
+  reset, says a line after it. So a backup chosen while a restore saves
+  keeps its own line under Restore, and a line that waited for its
+  words never covers a newer one or brings back one a later change
+  cleared. Chosen *over keeping each refusal in the model until the
+  library changes*, which would need every change to clear it, for no
+  gain once the check is cheap, *over working out the shared names
+  inside every plan*, which would slow every save in the queue, *over
+  leaving Save on while it saves*, which showed nothing for a repeat
+  that did nothing, *over counting the lines said since a save
+  answered*, which let a restore clear or cover the line of a backup
+  chosen while it saved (CodeRabbit found it), and *over a count for
+  each place*, which would keep an earlier change's line said while a
+  later change saved.
 - **Home reads its phrases once each time it draws, and never for the
   window alone.** Home groups its phrases by category in one pass
   (`CategorySelection.Grouped`): every category's count and the shown

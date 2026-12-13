@@ -23,6 +23,13 @@ final class LibraryModel {
         case refused(String)
     }
 
+    /// What happened to a change, and its turn: when it was asked for,
+    /// which is how new its line is (`say`).
+    nonisolated struct Answered: Sendable {
+        let outcome: Outcome
+        let turn: Turn
+    }
+
     /// The library as last read or written; nil until it is first read,
     /// and nil again when a read finds the store cannot be read, so Export
     /// cannot share, and Restore cannot plan against, a library read
@@ -37,22 +44,22 @@ final class LibraryModel {
     /// The Library's line at its top: what the last delete of a category
     /// did.
     var libraryResult: String? {
-        didSet { linesSaid += 1 }
+        didSet { if libraryResult != oldValue { stamp(.library) } }
     }
     /// The line under Restore from a Backup: why a chosen file could not
     /// be restored.
     var backupResult: String? {
-        didSet { linesSaid += 1 }
+        didSet { if backupResult != oldValue { stamp(.backup) } }
     }
     /// Each category screen's line at its top: what the last delete of a
     /// phrase did.
     var categoryResults: [UUID: String] = [:] {
-        didSet { linesSaid += 1 }
+        didSet {
+            for id in Set(oldValue.keys).union(categoryResults.keys) where categoryResults[id] != oldValue[id] {
+                stamp(.category(id))
+            }
+        }
     }
-    /// Counts each time one of the lines above is set or cleared, so a
-    /// line worked out after its save answered is said only where nothing
-    /// has been said since (`sayLate`).
-    @ObservationIgnored private(set) var linesSaid = 0
     /// The backup chosen for the Restore question, with what each choice
     /// would do.
     var restore: RestoreChoices?
@@ -77,6 +84,17 @@ final class LibraryModel {
 
     /// Every read and save, one at a time, in the order asked.
     private let store = LibraryStoreQueue.shared
+    /// The turns taken so far (`nextTurn`).
+    @ObservationIgnored private var turnsTaken = 0
+    /// The turn of each place's line, where one was said or cleared
+    /// there since `cleared`.
+    @ObservationIgnored private var lineTurns: [LinePlace: Turn] = [:]
+    /// Every line older than this is gone: the turn of the latest change
+    /// kept, or of Settings' reset.
+    @ObservationIgnored private var cleared = Turn(number: 0)
+    /// The turn of the change whose lines the model is setting or
+    /// clearing, so they are as new as that change and no newer.
+    @ObservationIgnored private var speakingFor: Turn?
     /// The library as last read or written, which every visit to Settings
     /// shares in the app.
     private let kept: Kept
@@ -133,32 +151,49 @@ final class LibraryModel {
     /// - Parameter restBoard: the category Home's rest board shows
     ///   (`SetupRecord.restBoardCategory`), read as the change is made,
     ///   because Home shows it whatever it holds (`LibraryEdit.plan`).
+    ///
+    /// The change takes its turn as it joins the queue, so changes' turns
+    /// follow the order they are stored in, and its line is said in that
+    /// turn (`say`).
     @discardableResult
     func perform(
         _ edit: LibraryEdit,
         in container: ModelContainer,
         restBoard: UUID?,
         read: @escaping LibraryStoreQueue.Read = LibraryEditor.read
-    ) async -> Outcome {
-        finish(await store.perform(edit, in: container, starter: starter, restBoard: restBoard, using: read))
+    ) async -> Answered {
+        let turn = nextTurn()
+        let outcome = finish(await store.perform(edit, in: container, starter: starter, restBoard: restBoard, using: read), turn: turn)
+        return Answered(outcome: outcome, turn: turn)
     }
 
-    /// Writes a plan made earlier, such as a restore's, or nothing at all.
+    /// Writes a plan made earlier, such as a restore's, or nothing at all,
+    /// taking its turn as `perform` does.
     @discardableResult
-    func apply(_ plan: LibraryPlan, in container: ModelContainer) async -> Outcome {
-        finish(await store.apply(plan, to: container))
+    func apply(_ plan: LibraryPlan, in container: ModelContainer) async -> Answered {
+        let turn = nextTurn()
+        let outcome = finish(await store.apply(plan, to: container), turn: turn)
+        return Answered(outcome: outcome, turn: turn)
     }
 
-    /// Keeps what a change did. Internal so tests can hand it answers in
-    /// any order; the app's answers come only from the queue.
-    func finish(_ answer: LibraryStoreQueue.Answer) -> Outcome {
+    /// Keeps what a change asked for in `turn` did. Internal so tests can
+    /// hand it answers in any order; the app's answers come only from the
+    /// queue.
+    func finish(_ answer: LibraryStoreQueue.Answer, turn: Turn) -> Outcome {
         if keep(answer.stored), case .saved = answer.outcome {
-            // A line says what the last change did, so a later one must
-            // not leave it saying something no longer true. An answer from
-            // an earlier step than the library kept leaves the lines too:
-            // they may already speak of a later change.
-            categoryResults = [:]
-            backupResult = nil
+            // A line says what the last change did, so a change must not
+            // leave an older line saying something no longer true. A line
+            // said since the change was asked, such as why a backup chosen
+            // while it saved cannot be opened, is newer and stays. An
+            // answer from an earlier step than the library kept leaves
+            // the lines too: they may already speak of a later change.
+            speaking(for: turn) {
+                if lineTurn(at: .backup) < turn {
+                    backupResult = nil
+                }
+                categoryResults = categoryResults.filter { turn < lineTurn(at: .category($0.key)) }
+            }
+            cleared = max(cleared, turn)
         }
         return answer.outcome
     }
@@ -170,34 +205,80 @@ final class LibraryModel {
         kept.keep(stored)
     }
 
-    // MARK: Lines said late
+    // MARK: Lines and their turns
 
-    /// Where a line worked out after its save answered goes.
-    enum LateLine {
+    /// When something was asked for or said, in the order of everything
+    /// asked for and said in this visit to Settings. A change takes its
+    /// turn as it joins the store's queue (`perform`, `apply`); a line a
+    /// screen sets itself, such as why a chosen backup cannot be opened,
+    /// takes the next turn as it is said.
+    nonisolated struct Turn: Comparable, Sendable {
+        fileprivate let number: Int
+
+        static func < (lhs: Turn, rhs: Turn) -> Bool {
+            lhs.number < rhs.number
+        }
+    }
+
+    /// Where a line is said.
+    nonisolated enum LinePlace: Hashable, Sendable {
+        /// At the top of the Library.
+        case library
         /// Under Restore from a Backup.
         case backup
         /// At the top of a category's screen.
         case category(UUID)
     }
 
-    /// Says `line` at `place`, unless a line was set or cleared since
-    /// `mark` (`linesSaid` as its save answered), and says whether it did.
-    /// Whether a save's words share a name is worked out after the save,
-    /// away from the main thread (`OffTheMainThread`), and the line waits
-    /// for it; meanwhile a later change can clear the lines (`finish`), or
-    /// a backup chosen since can say why it cannot be opened. The late
-    /// line then stays unsaid, as it would have been had it been ready as
-    /// its save answered, so it never replaces a later line or brings
-    /// back one a later change cleared (docs/DECISIONS.md, "Large
-    /// libraries stay responsive").
+    /// The next turn. A change takes one as it joins the queue; tests take
+    /// them to hand `finish` answers in the order they were asked.
+    func nextTurn() -> Turn {
+        turnsTaken += 1
+        return Turn(number: turnsTaken)
+    }
+
+    /// Says `line` at `place` for the change asked for in `turn`, unless a
+    /// newer line stands there, and says whether it did. A change's line
+    /// is as new as the change: it says what the library was as the change
+    /// was stored. Whether a save's words share a name is worked out after
+    /// it answers, away from the main thread (`OffTheMainThread`), and its
+    /// line waits for that; a restore's save can take a while. Meanwhile a
+    /// later change clears the older lines as it answers (`finish`), a
+    /// backup chosen since says why it cannot be opened, or Settings
+    /// resets. The change's line then stays unsaid, as it would have been
+    /// had it been ready as its save answered, so it never replaces a
+    /// newer line or brings back one a later change cleared
+    /// (docs/DECISIONS.md, "Large libraries stay responsive").
     @discardableResult
-    func sayLate(_ line: String, at place: LateLine, since mark: Int) -> Bool {
-        guard linesSaid == mark else { return false }
-        switch place {
-        case .backup: backupResult = line
-        case .category(let id): categoryResults[id] = line
+    func say(_ line: String, at place: LinePlace, in turn: Turn) -> Bool {
+        guard lineTurn(at: place) <= turn else { return false }
+        speaking(for: turn) {
+            switch place {
+            case .library: libraryResult = line
+            case .backup: backupResult = line
+            case .category(let id): categoryResults[id] = line
+            }
         }
         return true
+    }
+
+    /// How new the line at `place` is: the turn it was said or cleared in,
+    /// or the latest clearing of every line, whichever is newer.
+    private func lineTurn(at place: LinePlace) -> Turn {
+        max(cleared, lineTurns[place] ?? cleared)
+    }
+
+    /// The line at `place` was set or cleared: in the turn of the change
+    /// the model speaks for, or in a turn of its own.
+    private func stamp(_ place: LinePlace) {
+        lineTurns[place] = speakingFor ?? nextTurn()
+    }
+
+    /// Sets or clears lines for the change asked for in `turn`.
+    private func speaking(for turn: Turn, _ body: () -> Void) {
+        speakingFor = turn
+        body()
+        speakingFor = nil
     }
 
     // MARK: The New Category screen
@@ -226,6 +307,9 @@ final class LibraryModel {
         libraryResult = nil
         backupResult = nil
         categoryResults = [:]
+        // Newer than every change asked for before it, so none of their
+        // lines is said after it.
+        cleared = nextTurn()
         restore = nil
         recovery = nil
         askedFrom = nil

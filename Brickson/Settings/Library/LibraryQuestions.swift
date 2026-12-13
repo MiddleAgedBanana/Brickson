@@ -158,18 +158,15 @@ private struct LibraryDeleteContent: View {
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
-            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            let answered = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
             isSaving = false
-            switch outcome {
+            switch answered.outcome {
             case .saved:
                 isDone = true
                 result = line
                 // The screen above says it too, once Done returns there.
-                if let categoryID {
-                    library.categoryResults[categoryID] = line
-                } else {
-                    library.libraryResult = line
-                }
+                let place: LibraryModel.LinePlace = categoryID.map { .category($0) } ?? .library
+                library.say(line, at: place, in: answered.turn)
             case .refused(let reason):
                 result = reason
             }
@@ -334,7 +331,7 @@ private struct LibraryMoveContent: View {
         // and the last choice stands.
         saving += 1
         Task.immediate {
-            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory).outcome
             saving -= 1
             switch outcome {
             case .saved(let plan):
@@ -493,7 +490,7 @@ private struct LibraryPictureContent: View {
         Task.immediate {
             let outcome = await library.perform(
                 .changeCategorySymbol(categoryID, symbolName: symbol), in: modelContext.container, restBoard: setup.record.restBoardCategory
-            )
+            ).outcome
             saving -= 1
             switch outcome {
             case .saved:
@@ -759,13 +756,14 @@ private struct LibraryRestoreContent: View {
             // as it was, so both dim now. `LibraryEditor.apply` makes the
             // final before-snapshot check before its one save. The save
             // runs away from the main actor; the family may leave while it
-            // does, and the Library's line under Restore says what it did.
+            // does, and the Library's line under Restore says what it did,
+            // unless a newer line was said there meanwhile, such as why a
+            // backup chosen since cannot be opened (`LibraryModel.say`).
             isDone = true
             result = Self.saving
-            let outcome = await library.apply(plan, in: modelContext.container)
-            switch outcome {
+            let answered = await library.apply(plan, in: modelContext.container)
+            switch answered.outcome {
             case .saved(let saved):
-                let said = library.linesSaid
                 let words = switch choice {
                 case .add: LibraryRestoreWords.added(saved.changes)
                 case .replace: LibraryRestoreWords.replaced
@@ -774,11 +772,11 @@ private struct LibraryRestoreContent: View {
                 let line = await LibraryRestoreWords.line(words, after: saved)
                 planRequestID = nil
                 result = line
-                library.sayLate(line, at: .backup, since: said)
+                library.say(line, at: .backup, in: answered.turn)
             case .refused(let reason):
                 planRequestID = nil
                 result = reason
-                library.backupResult = reason
+                library.say(reason, at: .backup, in: answered.turn)
             }
         }
     }
@@ -830,20 +828,19 @@ private struct LibraryRestoreContent: View {
                 return
             }
             result = Self.saving
-            let outcome = await library.apply(plan, in: modelContext.container)
-            switch outcome {
+            let answered = await library.apply(plan, in: modelContext.container)
+            switch answered.outcome {
             case .saved(let saved):
-                let said = library.linesSaid
                 // "Saving…" stays until the line is ready.
                 let line = await LibraryRestoreWords.line(LibraryRestoreWords.added(saved.changes), after: saved)
                 planRequestID = nil
                 hasRecovered = true
                 result = line
-                library.sayLate(line, at: .backup, since: said)
+                library.say(line, at: .backup, in: answered.turn)
             case .refused(let reason):
                 planRequestID = nil
                 result = reason
-                library.backupResult = reason
+                library.say(reason, at: .backup, in: answered.turn)
             }
         }
     }
