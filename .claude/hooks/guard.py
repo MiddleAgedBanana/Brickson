@@ -484,12 +484,13 @@ CODE_RUNNERS = re.compile(r'(?:[gmn]?awk|php[0-9.]*|lua(?:jit)?[0-9.]*|g?make'
 # edits, which the guard cannot read (macOS's own sed has neither).
 # sed_runs_shell looks for them as GNU sed's own parser reads a script
 # (sed/compile.c), one character at a time, so that no script takes long.
-# Every tagged release from 4.1 to the current source reads a script that
-# holds only tabs, new lines and printable ASCII characters the same way,
-# but for a \c in a regular expression (sed_regex_end), a [ inside a
-# bracket expression (sed_bracket_end) and the flags of builds with Perl's
+# Every release the GNU sed repository tags from 4.1.5 to 4.10, and its
+# current source, finds the commands of a script that holds only tabs,
+# new lines and printable ASCII characters at the same places, but for a
+# \c in a regular expression (sed_regex_end), a [ inside a bracket
+# expression (sed_bracket_end) and the flags of builds with Perl's
 # regular expressions (SED_ADDRESS, SED_S_FLAGS); where they differ, the
-# guard counts the script as running a command.
+# guard counts a script as running a command if any of them runs one.
 SED = re.compile(r'g?sed')
 # A character whose meaning in a script the locale decides (GNU sed reads
 # blanks and spaces, which end a label or come before a command, by the
