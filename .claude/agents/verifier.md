@@ -39,10 +39,12 @@ python3 scripts/test-privacy.py   # the privacy check still finds what it must
 python3 scripts/privacy-check.py --outgoing  # personal details in what the branch would push
 python3 scripts/test-site.py      # website contrast and links
 python3 scripts/test-runner.py    # scripts/test.sh reports failures
+python3 -I scripts/design-review/test_review.py  # contrast reports
+python3 -I scripts/test-tooling.py  # lint runner and review settings
 ```
 
 Run every other `scripts/test-*.py` that exists too. On a Mac, also run
-`CI=true scripts/test.sh unit` and, when the change touches anything a
+`scripts/lint.sh`, `CI=true scripts/test.sh unit` and, when the change touches anything a
 person sees, `CI=true scripts/test.sh ui`. `CI=true` makes a stale String
 Catalog fail with its difference instead of rewriting the tracked file. Never run `xcrun simctl shutdown all`:
 it stops every agent's simulators.

@@ -1,0 +1,43 @@
+# Run on maintained Swift sources, including the simulator probe and the
+# standalone tools. Recorded experiments in docs/evidence stay as captured.
+included:
+  - Brickson
+  - BricksonProbe
+  - BricksonTests
+  - BricksonUITests
+  - scripts
+
+# Fail on likely mistakes. Formatting is a separate, opt-in editor action.
+only_rules:
+  - async_without_await
+  - blanket_disable_command
+  - class_delegate_protocol
+  - compiler_protocol_init
+  - discarded_notification_center_observer
+  - discouraged_direct_init
+  - duplicate_conditions
+  - duplicate_enum_cases
+  - duplicate_imports
+  - duplicated_key_in_dictionary_literal
+  - empty_xctest_method
+  - force_cast
+  - force_try
+  - incompatible_concurrency_annotation
+  - invalid_swiftlint_command
+  - invisible_character
+  - notification_center_detachment
+  - private_swiftui_state
+  - private_unit_test
+  - redundant_sendable
+  - self_in_property_initialization
+  - superfluous_disable_command
+  - unhandled_throwing_task
+  - unneeded_escaping
+  - unneeded_override
+  - unowned_variable_capture
+  - unused_closure_parameter
+  - unused_control_flow_label
+  - unused_enumerated
+  - unused_optional_binding
+  - unused_setter_value
+  - weak_delegate

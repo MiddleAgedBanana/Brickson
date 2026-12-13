@@ -190,9 +190,10 @@ BACKGROUND_PRIORITY = 4
 # What `restore` reads back after returning the simulator's processes:
 # none of them is ever in the background band on its own.
 NEVER_IN_BACKGROUND = (LAUNCHD_SIM, "SpringBoard", "backboardd")
-# `restore` goes over the simulator's processes until a pass finds none it
-# had not returned, at most this many times.
-RESTORE_PASSES = 5
+# Two hosted jobs still had new children on the fifth pass. Allow another
+# five passes for a finite burst, without sleeping or ever starting tests
+# before a reading finds no more processes to return.
+RESTORE_PASSES = 10
 # GitHub's agent, by the kernel's names for its two programs (at most 16
 # characters): the listener holds the job's session, the worker runs the
 # steps.
@@ -1108,7 +1109,8 @@ def restore(arguments, system=None, wait=WAIT, is_alive=alive, kill=os.kill):
         if root is None:
             problems.append(f"the simulator {arguments.udid}'s launchd_sim was not found")
         elif not converged:
-            problems.append(f"after {passes} passes new processes were still appearing")
+            problems.append(f"after {passes} passes new processes were still appearing "
+                            f"({len(waiting)} still to return)")
         readings = []
         if root is not None:
             table = system.table()

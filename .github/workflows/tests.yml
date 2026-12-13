@@ -136,10 +136,12 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
           xcrun simctl list runtimes available
-      - name: Install XcodeGen
+      - name: Install XcodeGen and source checks
         run: |
-          brew install xcodegen
-          brew list --versions xcodegen
+          brew install xcodegen swiftlint ruff shellcheck
+          brew list --versions xcodegen swiftlint ruff shellcheck
+      - name: Check Swift, Python and shell sources
+        run: scripts/lint.sh
       - name: Check website contrast and links
         run: python3 scripts/test-site.py
       - name: Check the test script

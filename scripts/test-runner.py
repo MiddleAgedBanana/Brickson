@@ -209,14 +209,26 @@ def lines(path):
     return path.read_text().splitlines() if path.exists() else []
 
 
+# In the order required before a unit build. Each stub logs its own name
+# and can fail independently, including the design tool's nested suite.
+PREFLIGHTS = {
+    "docs": "test-docs.py",
+    "hooks": "test-hooks.py",
+    "privacy": "test-privacy.py",
+    "agent-bridge": "test-agent-bridge.py",
+    "forbidden-code": "test-forbidden-code.py",
+    "design-review": "design-review/test_review.py",
+    "tooling": "test-tooling.py",
+}
+
+
 def run_script(build_body, mode="ui", destination="id=fixture-simulator",
                target="26.0", sdk="27.1", devices=None, team="",
                test_summary=summary(3), family=None, arguments=(),
                coverage=COVERAGE, strings=True, synced_catalog=None,
                sync_status=0, on_ci=True, boot_status=0, part=None,
                bootstatus_status=0, shutdown_status=0, shutdown_leaves="",
-               docs_status=0, hooks_status=0,
-               privacy_status=0, bridge_status=0, forbidden_status=0, wait_scale=None):
+               failing_preflight=None, preflight_status=0, wait_scale=None):
     with tempfile.TemporaryDirectory() as directory:
         # Exercise the exact checked-in runner and selector in an isolated
         # checkout. Preflights are dependencies, like the mocked Apple tools:
@@ -234,10 +246,11 @@ def run_script(build_body, mode="ui", destination="id=fixture-simulator",
             copy.parent.mkdir(parents=True, exist_ok=True)
             copy.write_bytes(path.read_bytes())
         (fixture_scripts / "simulator-load.py").write_text(FAKE_SIMULATOR_LOAD)
-        for name, status in (("docs", docs_status), ("hooks", hooks_status),
-                             ("privacy", privacy_status), ("agent-bridge", bridge_status),
-                             ("forbidden-code", forbidden_status)):
-            (fixture_scripts / f"test-{name}.py").write_text(
+        for name, relative in PREFLIGHTS.items():
+            status = preflight_status if name == failing_preflight else 0
+            stub = fixture_scripts / relative
+            stub.parent.mkdir(exist_ok=True)
+            stub.write_text(
                 "import os, sys\nfrom pathlib import Path\n"
                 'with Path(os.environ["RUNNER_EVENTS"]).open("a") as log:\n'
                 f"    log.write({name!r} + '\\n')\n"
@@ -302,9 +315,7 @@ def run_script(build_body, mode="ui", destination="id=fixture-simulator",
         result = subprocess.run(["/bin/bash", str(fixture_scripts / "test.sh"), mode, *arguments],
                                 env=environment, capture_output=True, text=True)
         result.events = lines(Path(directory, "events"))
-        result.preflights = [event for event in result.events
-                             if event in ("docs", "hooks", "privacy", "agent-bridge",
-                                          "forbidden-code")]
+        result.preflights = [event for event in result.events if event in PREFLIGHTS]
         result.calls = lines(Path(directory, "invocations"))
         result.invocations = len(result.calls)
         result.simctl = lines(Path(directory, "simctl"))
@@ -351,30 +362,17 @@ class PreflightTests(unittest.TestCase):
     def test_unit_preflights_run_in_order_before_building(self):
         result = run_script("exit 0", mode="unit")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.events, ["docs", "hooks", "privacy", "agent-bridge",
-                                         "forbidden-code", "build-for-testing",
-                                         "test-without-building"])
+        self.assertEqual(result.events, [*PREFLIGHTS, "build-for-testing", "test-without-building"])
         self.assertEqual([name for name, _ in actions(result)],
                          ["build-for-testing", "test-without-building"])
 
     def test_each_preflight_failure_stops_before_the_build(self):
-        for (docs_status, hooks_status, privacy_status, bridge_status, forbidden_status,
-             expected) in [
-                (37, 0, 0, 0, 0, ["docs"]), (0, 42, 0, 0, 0, ["docs", "hooks"]),
-                (0, 0, 43, 0, 0, ["docs", "hooks", "privacy"]),
-                (0, 0, 0, 44, 0, ["docs", "hooks", "privacy", "agent-bridge"]),
-                (0, 0, 0, 0, 45, ["docs", "hooks", "privacy", "agent-bridge",
-                                  "forbidden-code"])]:
-            with self.subTest(docs=docs_status, hooks=hooks_status, privacy=privacy_status,
-                              bridge=bridge_status, forbidden=forbidden_status):
-                result = run_script("exit 0", mode="unit", docs_status=docs_status,
-                                    hooks_status=hooks_status, privacy_status=privacy_status,
-                                    bridge_status=bridge_status,
-                                    forbidden_status=forbidden_status)
-                self.assertEqual(result.returncode,
-                                 docs_status or hooks_status or privacy_status or bridge_status
-                                 or forbidden_status)
-                self.assertEqual(result.events, expected)
+        for index, name in enumerate(PREFLIGHTS):
+            with self.subTest(preflight=name):
+                status = 37 + index
+                result = run_script("exit 0", mode="unit", failing_preflight=name, preflight_status=status)
+                self.assertEqual(result.returncode, status)
+                self.assertEqual(result.events, list(PREFLIGHTS)[:index + 1])
                 self.assertEqual(result.calls, [])
                 self.assertNotIn("All unit tests passed.", result.stdout)
 
@@ -2190,6 +2188,36 @@ class SimulatorLoadTests(unittest.TestCase):
         self.assertEqual(system.lowered(), set())
         self.assertIn("returned the simulator's 7 processes to normal priority in 2 passes", printed)
 
+    # A busy Mac can still be starting services during the fifth pass.
+    # Refusing a finite burst or starting tests with its last child still
+    # in the background both fail this test.
+    def test_restore_handles_a_burst_at_the_old_limit_and_at_the_new_limit(self):
+        for waves in (5, 9):
+            with self.subTest(waves=waves):
+                self.restore_during_burst(waves)
+
+    def restore_during_burst(self, waves):
+        self.times({})
+        system = self.module.ProcessFile(str(self.processes))
+        returning = system.set_background
+        children = []
+
+        def set_background(pid, background):
+            returning(pid, background)
+            last = children[-1][0] if children else 123
+            if not background and pid == last and len(children) < waves:
+                born = 600 + len(children)
+                children.append((born, 100, "S", f"{RUNTIME_ROOT}/usr/libexec/chronod", None))
+                self.times({}, extra=children)
+                returning(born, True)
+
+        system.set_background = set_background
+        status, printed, errors = self.restore(system)
+        self.assertEqual(status, 0, errors)
+        self.assertEqual(len(children), waves)
+        self.assertEqual(system.lowered(), set())
+        self.assertIn(f"normal priority in {waves + 1} passes", printed)
+
     # A simulator that may still be in the background reported as back
     # at normal priority, quietly, or without saying why, fails this
     # test: for each way the return cannot be confirmed, `restore` fails
@@ -2212,8 +2240,8 @@ class SimulatorLoadTests(unittest.TestCase):
                               "normal priority: ", errors)
                 self.assertIn(expected, errors)
                 self.assertIn(expected, self.record.read_text())
-        # New processes still appearing after five passes: a sixth reading
-        # would be needed to confirm none was left.
+        # Even a healthy reading of the three main processes cannot
+        # excuse another child that has yet to be returned.
         self.times({})
         appearing = itertools.count(600)
         returning = never_still.set_background
@@ -2226,7 +2254,9 @@ class SimulatorLoadTests(unittest.TestCase):
         never_still.set_background = set_background
         status, _, errors = self.restore(never_still)
         self.assertEqual(status, 1)
-        self.assertIn("after 5 passes new processes were still appearing", errors)
+        message = "after 10 passes new processes were still appearing (1 still to return)"
+        self.assertIn(message, errors)
+        self.assertIn(message, self.record.read_text())
 
     # `restore` returning processes while the watcher may still lower new
     # ones, or a watcher that never answers left running (it could lower a
@@ -2241,8 +2271,8 @@ class SimulatorLoadTests(unittest.TestCase):
             if number == signal.SIGUSR1:
                 self.module.add_to_record(str(self.record), self.module.STOPPED_LOWERING + " (it had put 0 there)")
 
-        status, printed, errors = self.restore(system, pid=4242, kill=answering,
-                                               is_alive=lambda pid: True)
+        status, _, errors = self.restore(system, pid=4242, kill=answering,
+                                         is_alive=lambda pid: True)
         self.assertEqual((status, signals), (0, [(4242, signal.SIGUSR1)]), errors)
         record = self.record.read_text()
         self.assertLess(record.index("stopped putting"), record.index("returned the simulator's"))
@@ -2250,7 +2280,7 @@ class SimulatorLoadTests(unittest.TestCase):
         # run again, and killed only if it does not.
         signals.clear()
         self.record.write_text("Watching simulator PAD, from 00:00:00\n")
-        status, printed, errors = self.restore(
+        status, _, errors = self.restore(
             system, pid=4242, kill=lambda pid, number: signals.append((pid, number)),
             is_alive=lambda pid: True, wait=0.2)
         self.assertEqual((status, signals), (0, [(4242, signal.SIGUSR1), (4242, signal.SIGTERM),
@@ -2268,8 +2298,8 @@ class SimulatorLoadTests(unittest.TestCase):
                 with open(self.record, "a") as record:
                     record.write("Stopped.\n")
 
-        status, printed, errors = self.restore(system, pid=4242, kill=stopping,
-                                               is_alive=lambda pid: True, wait=0.2)
+        status, _, errors = self.restore(system, pid=4242, kill=stopping,
+                                         is_alive=lambda pid: True, wait=0.2)
         self.assertEqual((status, signals), (0, [(4242, signal.SIGUSR1), (4242, signal.SIGTERM)]), errors)
 
     # A watcher still starting when `restore` runs (`start` leaves one to
@@ -2280,8 +2310,8 @@ class SimulatorLoadTests(unittest.TestCase):
         self.record.write_text("")
         system = self.module.ProcessFile(str(self.processes))
         signals = []
-        status, printed, errors = self.restore(system, pid=4242, wait=0.2, is_alive=lambda pid: True,
-                                               kill=lambda pid, number: signals.append((pid, number)))
+        status, _, errors = self.restore(system, pid=4242, wait=0.2, is_alive=lambda pid: True,
+                                         kill=lambda pid, number: signals.append((pid, number)))
         self.assertEqual((status, signals), (0, [(4242, signal.SIGKILL)]), errors)
         self.assertIn("the simulator watcher (4242) had not begun within 0 s, so it was stopped; it "
                       "had paused and lowered nothing", self.record.read_text())
@@ -2436,7 +2466,7 @@ class SettleTests(unittest.TestCase):
     # A load the Mac cannot give (os.getloadavg raises OSError) ending the
     # run, holding the tests, or passing without a word, fails this test.
     def test_a_load_that_cannot_be_read_neither_holds_nor_stops_the_tests(self):
-        status, printed, warnings = self.settle([400, OSError("unobtainable")])
+        status, _, warnings = self.settle([400, OSError("unobtainable")])
         self.assertEqual((status, self.now), (0, 5.0))
         self.assertIn("warning: the Mac's load could not be read (unobtainable), so the tests "
                       "start without waiting for it to settle.", warnings)
