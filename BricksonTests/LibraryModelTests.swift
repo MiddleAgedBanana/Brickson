@@ -572,6 +572,54 @@ struct LibraryModelTests {
         #expect(model.snapshot == shown)
     }
 
+    /// Delete for Good names what it deleted as the delete's turn found it,
+    /// read from the plan its save answers with
+    /// (`LibraryDeleteWords.line`): a rename asked just before it is still
+    /// waiting in the queue as the delete is asked, so the screen still
+    /// shows the old name, and the rename saves first. The rename is held
+    /// inside its read. Fails if a saved delete's plan is not the library
+    /// its turn found, or if the line names the category as the screen
+    /// last read it.
+    @Test func aDeleteNamesTheCategoryAsItsTurnFoundIt() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.libraryOfFour)
+        let model = LibraryModel()
+        await model.load(container)
+        let needs = LibraryItem.category(LibraryFixtures.needsID)
+        let read = try #require(model.snapshot)
+        let shown = try #require(LibraryDeleteWords.line(deleting: needs, in: read))
+        #expect(shown.words == LibraryDeleteWords.deleted(category: "Needs"))
+
+        let held = HeldRead()
+        // Lets the queue's worker go even if the test stops early.
+        defer { held.release() }
+        let rename = Task.immediate {
+            await model.perform(
+                .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil,
+                read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in try held.read(container) }
+            )
+        }
+        try await held.waitUntilHolding()
+        let delete = Task.immediate {
+            await model.perform(.deleteCategory(LibraryFixtures.needsID), in: container, restBoard: nil)
+        }
+        held.release()
+        _ = await rename.value
+        let outcome = await delete.value.outcome
+        guard case .saved(let plan) = outcome else {
+            Issue.record("the delete was refused: \(outcome)")
+            return
+        }
+        let line = try #require(LibraryDeleteWords.line(deleting: needs, in: plan.before))
+        #expect(line.words == LibraryDeleteWords.deleted(category: "Wants"))
+        #expect(line.place == .library)
+        // A phrase's line is said on its category's screen.
+        let phrase = try #require(LibraryDeleteWords.line(deleting: .phrase(LibraryFixtures.id(102)), in: plan.before))
+        #expect(phrase.words == LibraryDeleteWords.deletedPhrase)
+        #expect(phrase.place == .category(LibraryFixtures.basicsID))
+        #expect(LibraryDeleteWords.line(deleting: needs, in: plan.after) == nil)
+    }
+
     /// A new category's save can answer after the family went Back and
     /// opened Add a Category again; only the screen that asked opens the
     /// category it added, so the later screen keeps its own words. Fails

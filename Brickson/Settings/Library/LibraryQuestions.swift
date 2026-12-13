@@ -9,21 +9,6 @@ import SwiftUI
 // screens"). Nothing changes until a choice is made, and each choice
 // changes the library in one save, or not at all.
 
-/// Words for what a delete did, shown on its question and on the screen
-/// above what was deleted. A phrase's are the same for every phrase: the
-/// question above them names it, and the category's screen reserves one
-/// sentence for them, not one for each of its phrases (docs/DECISIONS.md,
-/// "Large libraries stay responsive").
-enum LibraryDeleteWords {
-    static var deletedPhrase: String {
-        String(localized: "Deleted the phrase.")
-    }
-
-    static func deleted(category name: String) -> String {
-        String(localized: "Deleted “\(name)” and every phrase in it.")
-    }
-}
-
 // MARK: - Delete
 
 /// Delete Phrase or Delete Category: what goes and what keeps a copy, Keep
@@ -105,13 +90,10 @@ private struct LibraryDeleteContent: View {
         }
     }
 
-    /// What the line says once the item is deleted, while it is still there
-    /// to name.
+    /// What the line will say once the item is deleted, as the library was
+    /// last read, so the line has room for it.
     private var deletedLine: String? {
-        switch item {
-        case .phrase(let id): library.phrase(id).map { _ in LibraryDeleteWords.deletedPhrase }
-        case .category(let id): library.category(id).map { LibraryDeleteWords.deleted(category: $0.name) }
-        }
+        library.snapshot.flatMap { LibraryDeleteWords.line(deleting: item, in: $0)?.words }
     }
 
     private var change: LibraryEdit {
@@ -147,13 +129,6 @@ private struct LibraryDeleteContent: View {
     private func deleteForGood() {
         activity?.recordActivity()
         guard !isDone, !isSaving else { return }
-        // The words, read before they are gone.
-        let line = deletedLine
-        let categoryID: UUID?
-        switch item {
-        case .phrase(let id): categoryID = library.phrase(id)?.category.id
-        case .category: categoryID = nil
-        }
         isSaving = true
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
@@ -161,15 +136,17 @@ private struct LibraryDeleteContent: View {
             let answered = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
             isSaving = false
             switch answered.outcome {
-            case .saved:
+            case .saved(let plan):
                 isDone = true
-                result = line
-                // The screen above says it too, once Done returns there.
-                // No words only where the item had left the screen's
-                // library before Delete for Good was chosen: nothing to name.
+                // The words name the item as the delete's turn found it,
+                // read from the library its plan was made from, which
+                // holds it: a rename asked just before may have saved
+                // after the screen last read the library. The screen
+                // above says them too, once Done returns there.
+                let line = LibraryDeleteWords.line(deleting: item, in: plan.before)
+                result = line?.words
                 if let line {
-                    let place: LibraryModel.LinePlace = categoryID.map { .category($0) } ?? .library
-                    library.say(line, at: place, in: answered.turn)
+                    library.say(line.words, at: line.place, in: answered.turn)
                 }
             case .refused(let reason):
                 result = reason

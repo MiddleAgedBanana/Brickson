@@ -131,9 +131,9 @@ Settings' rows look as they do on `main`.
   `fadcc91`*), `9358db6` takes the corner, the room and their checks
   out again, so Settings' rows look as they do on `main` (*Settings'
   rows as on `main`*), `6ed1dc5` records the Mac's last block on
-  `39e5f37` (*The Mac's timings of `39e5f37`*), and the commit that adds
-  this line answers two of CodeRabbit's findings on `fadcc91` (*The
-  review of `fadcc91`*).
+  `39e5f37` (*The Mac's timings of `39e5f37`*), `bd7d1b1` answers two of
+  CodeRabbit's findings on `fadcc91`, and the commit that adds this line
+  the third (*The review of `fadcc91`*).
 
 ## Verified
 
@@ -383,7 +383,9 @@ What makes each new test fail:
 - `LibraryModelTests`: an earlier step's answer replacing a later one's
   library or clearing lines newer than its change, a save leaving the
   older lines because a later read or refused change answered first, a
-  save that changed nothing clearing any line, the queue numbering steps out of the
+  save that changed nothing clearing any line, a delete naming a
+  category as the screen last read it rather than as its turn found it,
+  the queue numbering steps out of the
   order they ran, `load` reading again while a read is under way or a
   library is kept, or never trying a failed read again, a save that
   leaves earlier result lines, a refused save showing the planned library
@@ -762,9 +764,9 @@ which is `nil` when the item has left the screen's library, to
 `LibraryModel.say`, which takes words (`b3b130f`). The library's model
 and its tests build and run with Swift on Linux, but its SwiftUI screens
 do not, so this push was the first build of that screen. The question
-now says its line only when it has one. Delete for Good is dimmed
-whenever the item is not in the screen's library (its refusal), so the
-words are there whenever it can be chosen.
+now says its line only when it has one, and its words come from the
+library its own plan was made from, which holds the item whenever the
+delete saved (*The review of `fadcc91`*).
 
 ### Settings' rows as on `main`
 
@@ -816,6 +818,17 @@ Beside the build error (*CI on `fadcc91`*), CodeRabbit found:
   change takes its turn as it joins the queue; they now hand it over in
   its own, earlier turn, and still check that it clears no line said
   since.
+- Delete for Good named a category from the library as the screen last
+  read it, before the delete joined the queue, so a rename asked just
+  before it and still saving would leave the line naming the old name.
+  The words now come from the library the delete's plan was made from
+  (`LibraryDeleteWords.line`, moved to a file of its own so it builds
+  without SwiftUI), which is the library its turn found, and a phrase's
+  line goes to the category that held it there.
+  `aDeleteNamesTheCategoryAsItsTurnFoundIt` holds a rename in the queue,
+  asks the delete while the screen still shows the old name, and checks
+  that the line names the new one. The screen's own use of it builds
+  only on CI.
 
 `aSavedChangeClearsTheOlderLinesWhicheverAnswerCameFirst`, with a later
 read and with a later refused change, and
