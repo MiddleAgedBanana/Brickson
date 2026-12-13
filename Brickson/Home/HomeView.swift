@@ -71,7 +71,7 @@ struct HomeView: View {
     @Query private var categories: [PhraseCategory]
     /// Every phrase. The grid and the rows' room are read from these, not
     /// through the categories, so a phrase whose words or place change in
-    /// the Library shows changed (`CategorySelection.phrases(of:in:)`).
+    /// the Library shows changed (`CategorySelection.Grouped`).
     @Query private var phrases: [Phrase]
     @State private var selectedCategoryID: UUID?
     /// Whether Home is typing. Type turns it on; Phrases, Emergency and
@@ -96,7 +96,8 @@ struct HomeView: View {
         let board = homeRequest.restBoard.flatMap { chosen in
             ordered.first { $0.uuid == chosen.category && !$0.isEmergency }
         }
-        let counts = CategorySelection.phraseCounts(phrases)
+        let grouped = CategorySelection.Grouped(phrases)
+        let counts = grouped.counts
         let selected = CategorySelection.resolve(
             ordered,
             selectedID: selectedCategoryID,
@@ -107,6 +108,12 @@ struct HomeView: View {
             .filter { board == nil || $0 === board || $0 === emergency }
             .map { counts[$0.uuid] ?? 0 }.max() ?? 0
         let text = HomeLayout.Text.measured(at: dynamicTypeSize, boldText: legibilityWeight == .bold)
+        // Read here, not where the grid is placed: the window's room can
+        // change without the library changing (the keyboard, even while
+        // Settings covers Home), and the grid then keeps these very
+        // values, with nothing sorted or compared again (docs/DECISIONS.md,
+        // "Large libraries stay responsive").
+        let shown = grouped.phrases(of: selected?.uuid)
 
         GeometryReader { proxy in
             // The sizes Family Setup's choices ask for, as large as this
@@ -172,7 +179,7 @@ struct HomeView: View {
                             HStack(spacing: 0) {
                                 Spacer(minLength: 0).frame(width: layout.grid.frame.minX - layout.content.minX)
                                 PhraseGrid(
-                                    phrases: CategorySelection.phrases(of: selected?.uuid, in: phrases),
+                                    phrases: shown,
                                     isEmergency: selected?.isEmergency == true,
                                     isTyping: isTyping,
                                     layout: layout.grid,

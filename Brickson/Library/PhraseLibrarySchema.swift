@@ -106,11 +106,8 @@ nonisolated extension PhraseCategory {
     /// between launches is a control someone reaches for and misses
     /// (invariant 8).
     static func orderedForDisplay(_ categories: [PhraseCategory]) -> [PhraseCategory] {
-        categories.sorted { lhs, rhs in
-            if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
-            if lhs.name != rhs.name { return lhs.name < rhs.name }
-            return lhs.uuid.uuidString < rhs.uuid.uuidString
-        }
+        DisplayOrder.sorted(categories) { DisplayOrder.Key(place: $0.sortOrder, words: $0.name, id: $0.uuid) }
+            .map { $0.item }
     }
 
     /// This category's phrases in their fixed on-screen order, with the same
@@ -125,10 +122,12 @@ nonisolated extension Phrase {
     /// words, then by the stable `uuid`, as `PhraseCategory.orderedForDisplay`
     /// orders categories (invariant 8).
     static func orderedForDisplay(_ phrases: [Phrase]) -> [Phrase] {
-        phrases.sorted { lhs, rhs in
-            if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
-            if lhs.text != rhs.text { return lhs.text < rhs.text }
-            return lhs.uuid.uuidString < rhs.uuid.uuidString
-        }
+        inDisplayOrder(phrases).map { $0.item }
+    }
+
+    /// `orderedForDisplay`, each phrase beside its words and `uuid` as the
+    /// order read them, so a caller that needs them reads none again.
+    static func inDisplayOrder(_ phrases: [Phrase]) -> [(item: Phrase, key: DisplayOrder.Key)] {
+        DisplayOrder.sorted(phrases) { DisplayOrder.Key(place: $0.sortOrder, words: $0.text, id: $0.uuid) }
     }
 }
