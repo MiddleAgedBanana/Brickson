@@ -942,12 +942,10 @@ final class LibraryTests: XCTestCase {
 
     /// Scrolls a question until the control `name` shows whole between a
     /// gutter under the navigation bar and one above the screen's foot,
-    /// building a long list's rows on the way. Each drag is slow and held
-    /// at its end, so the list never coasts past the control, and starts
-    /// in the leading gutter beside the rows, so no drag chooses one and
-    /// none starts on the scroll indicator along the trailing edge. Each
-    /// drag must move the question's controls only with the finger
-    /// (`heldDrag`).
+    /// building a long list's rows on the way. Each drag aims the control
+    /// at the middle of that band, or goes as far as a held drag may while
+    /// the control is not built yet, so every drag is long, and each must
+    /// move the question's controls only with the finger (`heldDrag`).
     @MainActor
     private func showWhole(_ name: String, in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
         let control = app.buttons[name]
@@ -955,20 +953,18 @@ final class LibraryTests: XCTestCase {
         let top = app.navigationBars.firstMatch.frame.maxY + Self.gutter
         for _ in 0..<40 {
             let bottom = list.frame.maxY - Self.gutter
-            let reach = (bottom - top) * 0.6
+            let reach = Self.longestHeldDrag(between: top, and: bottom)
             var distance = reach
             if control.exists {
                 let frame = control.frame
                 if frame.minY >= top && frame.maxY <= bottom { return }
-                // A little past the edge, since a drag's first points do
-                // not scroll, and never shorter than `leastShowingDrag`.
-                let overshoot = frame.minY < top ? top - frame.minY : frame.maxY - bottom
-                let past = max(overshoot + Self.gutter, Self.leastShowingDrag)
-                distance = frame.minY < top ? -min(past, reach) : min(past, reach)
+                // Positive while the control lies below the middle: the
+                // finger moves up and takes the control with it.
+                let towardTheMiddle = frame.midY - (top + bottom) / 2
+                let length = min(max(abs(towardTheMiddle), Self.leastHeldDrag), reach)
+                distance = towardTheMiddle < 0 ? -length : length
             }
-            try heldDrag(
-                in: list, from: distance > 0 ? bottom - 8 : top + 8, by: distance, "showing \(name)", file: file, line: line
-            ) {
+            try heldDrag(in: list, between: top, and: bottom, by: distance, "showing \(name)", file: file, line: line) {
                 try screenControls(in: app, window: window).filter {
                     $0.name.hasPrefix(LibraryChains.movePlacePrefix) || $0.name == "libraryWayBack"
                 }
@@ -977,28 +973,43 @@ final class LibraryTests: XCTestCase {
         XCTFail("\(name) never showed whole between \(top) and the screen's foot", file: file, line: line)
     }
 
-    /// One slow drag in `list`'s leading gutter, where Settings puts no
-    /// control (`Self.gutter`), from the height `y` by `distance` points
-    /// (positive: the finger moves up, toward the list's foot), held at its
-    /// end so the list cannot coast. Every control `read` finds both
-    /// before and after it must have moved by the same distance, at least
-    /// a point in the finger's direction and no further than the finger
+    /// One slow drag down the middle of `list`'s width, `distance` points
+    /// long (positive: the finger moves up, toward the list's foot), held
+    /// at its end so the list cannot coast. The finger starts a fifth of
+    /// the band from `top` to `bottom` in from the end it leaves and stays
+    /// inside the band: as far as it can be from the screen's edges, where
+    /// the system's own gestures can take a touch first (the scroll
+    /// indicator along the trailing edge took hold of one in this test,
+    /// docs/log/2026-12-09-backup-resource-budget.md). It starts on
+    /// whatever row lies there, as any drag on these screens must, since
+    /// every row answers out to the window's edge; a drag that moves the
+    /// list chooses nothing. Every control `read` finds both before and
+    /// after the drag must have moved by the same distance, at least a
+    /// point in the finger's direction and no further than the finger
     /// went, and kept its height: a list that does not follow the finger,
     /// one that jumps, or a row that changes height as it is built or
     /// while it shows, fails here, named. How close to the finger's
     /// distance the list comes is not checked, since a drag's first few
     /// points go to the system deciding it is a drag, and how many on a
     /// busy machine is not measured; each drag prints `HELD-DRAG` with
-    /// both distances for the log (docs/log/). The drag starts clear of
-    /// the scroll indicator, along the trailing edge, so it drags the
-    /// list itself.
+    /// both distances for the log (docs/log/).
     @MainActor
     private func heldDrag(
-        in list: XCUIElement, from y: CGFloat, by distance: CGFloat, _ context: String,
+        in list: XCUIElement, between top: CGFloat, and bottom: CGFloat, by distance: CGFloat, _ context: String,
         file: StaticString = #filePath, line: UInt = #line, reading read: () throws -> [ScreenControl]
     ) throws {
+        let longest = Self.longestHeldDrag(between: top, and: bottom)
+        guard abs(distance) >= Self.leastHeldDrag && abs(distance) <= longest else {
+            XCTFail(
+                "a held drag of \(distance) points is not between \(Self.leastHeldDrag) and \(longest) points long (\(context))",
+                file: file, line: line
+            )
+            return
+        }
+        let inset = (bottom - top) * Self.heldDragInset
+        let y = distance > 0 ? bottom - inset : top + inset
         let start = list.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: Self.gutter / 2, dy: y - list.frame.minY)
+            CGVector(dx: list.frame.width / 2, dy: y - list.frame.minY)
         )
         let before = try read()
         start.press(
@@ -1082,8 +1093,8 @@ final class LibraryTests: XCTestCase {
         let distance = showing.height * 0.4
         for drag in 1...2 {
             try heldDrag(
-                in: list, from: barBottom + Self.gutter + 8, by: -distance, "drag \(drag) back from Basics' foot",
-                file: file, line: line
+                in: list, between: barBottom + Self.gutter, and: list.frame.maxY - Self.gutter, by: -distance,
+                "drag \(drag) back from Basics' foot", file: file, line: line
             ) {
                 try categoryRows(in: app, window: window).filter { $0.name != "libraryAddPhrase" }
             }
@@ -1475,11 +1486,22 @@ final class LibraryTests: XCTestCase {
     /// (`SettingsMetrics.gutter`, in the app).
     private static let gutter: CGFloat = 16
 
-    /// The shortest drag `showWhole` makes. A drag's first points go to the
-    /// system deciding it is a drag, about 10 on the Mac's simulators (a
-    /// 26-point drag moved the list 16 points), and perhaps more on a busy
-    /// machine; a drag too short to move the list at all fails `heldDrag`.
-    private static let leastShowingDrag: CGFloat = 48
+    /// The shortest drag `heldDrag` makes. On CI's busy iPad simulator a
+    /// drag's touches reached the app late and bunched together: drags of
+    /// 29 points moved the list not at all eleven times and then flicked
+    /// it 124 points, while drags of 77 points and more moved it with the
+    /// finger (docs/log/2026-12-09-backup-resource-budget.md).
+    private static let leastHeldDrag: CGFloat = 100
+
+    /// How far in from the end it leaves a held drag starts, as a share of
+    /// the band it moves in.
+    private static let heldDragInset: CGFloat = 0.2
+
+    /// The longest held drag between `top` and `bottom`: one that starts
+    /// `heldDragInset` in from one end and stops as far from the other.
+    private static func longestHeldDrag(between top: CGFloat, and bottom: CGFloat) -> CGFloat {
+        (bottom - top) * (1 - 2 * heldDragInset)
+    }
 
     /// The frame of the scrolling screen that holds the control `name`:
     /// the Settings screen showing, from its top under the safety bar to

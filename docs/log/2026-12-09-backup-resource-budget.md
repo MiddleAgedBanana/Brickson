@@ -149,8 +149,10 @@ fall off its fill.
   point and says what each moved, `cf748f3` records the Mac's walk at
   the largest text size (*Lists that move only with the finger*),
   `7a086bb` records where a place answers a tap (*Where a place answers
-  a tap*), and the commit that adds this line records what made
-  `35bebea`'s list jump (*Lists that move only with the finger*).
+  a tap*), `fc32b98` records what made `35bebea`'s list jump (*Lists
+  that move only with the finger*), and the commit that adds this line
+  makes every held drag at least 100 points long and starts it in the
+  middle of the list (*CI on `275f067`*).
 
 ## Verified
 
@@ -1103,25 +1105,41 @@ included, and the nine presses on `eb83f74` simply never took hold of
 it. docs/HANDOFF.md, *Known gaps*, records what that means for a
 pointer or dwell press on a long list.
 
-The test's drags now start in the leading gutter, which holds no
-control and no indicator, and each held drag reads the controls before
-and after it: every one must have moved by the same distance, at least
-a point in the finger's direction and no further than the finger went,
+The test's drags then started in the leading gutter, 8 points from
+the window's edge, taken to hold no control and no indicator. It holds
+no indicator, but it is part of a place (*Where a place answers a
+tap*), and on CI's iPad short drags there did not hold up (*CI on
+`275f067`*). Each held drag now runs down the middle of the list's
+width, starting a fifth of the band it moves in from the end the
+finger leaves and staying inside the band, as far as it can be from
+the screen's edges, where the system's own gestures can take a touch
+first: the scroll indicator along the trailing edge, the way back
+along the leading edge, the Home indicator at the foot. It starts on
+whatever row lies there, as any drag on these screens must, and a drag
+that moves the list chooses nothing: none of the Mac's hundreds of
+drags across Basics opened a phrase. Each drag is at least 100 points
+long, and `showWhole` aims each at bringing the control to the middle
+of the band rather than just inside its edge, so every drag it makes
+is long; a drag asked for shorter than that, or longer than the band
+allows, fails as written. Each held drag reads the controls before and
+after it: every one must have moved by the same distance, at least a
+point in the finger's direction and no further than the finger went,
 and kept its height (`heldDrag`). That fails a jump whatever its cause
-and names the rows, and starting in the gutter keeps the test's own
-press off the indicator that made `35bebea`'s list jump. How close to the finger's distance the list comes
-is not checked: a drag's first points go to the system deciding it is
-a drag, about 10 on the Mac's simulators, and how many on a busy CI
-machine is not measured. Each drag prints `HELD-DRAG` with both
-distances for this log instead, and `showWhole` never drags less than
-48 points, so every drag it makes is long enough to move the list.
-Each part of the check fails on a change it guards against, reasoned
-from the code and not run: a drag of 8 points, too short to start a
-drag, leaves the rows where they were, short of the point the check
-asks for (the check before this one let such a drag through, so a
-drag that moved nothing passed); rows that jump past the finger fail
-the most distance, rows that move apart fail the same distance, and a
-row whose height changes once built fails the height.
+and names the rows, and starting away from the edges keeps the test's
+own press off the indicator that made `35bebea`'s list jump. How close
+to the finger's distance the list comes is not checked: a drag's first
+points go to the system deciding it is a drag, about 10 on the Mac's
+simulators and about 13 in one drag on CI's iPad, and how many on a
+busier machine is not measured. Each drag prints `HELD-DRAG` with both distances for this
+log instead. Each part of the check fails on a change it guards
+against, reasoned from the code and not run: a drag of 8 points, too
+short to start a drag, leaves the rows where they were, short of the
+point the check asks for (the check before `d90c917` let such a drag
+through, so a drag that moved nothing passed, as eleven did on CI's
+iPad); a drag asked for under 100 points fails before it is made; rows
+that jump past the finger fail the most distance, rows that move apart
+fail the same distance, and a row whose height changes once built
+fails the height.
 
 A category's screen is the one lazy list whose rows are as tall as
 their own words, so the stack's guess for the rows not yet built is an
@@ -1182,6 +1200,37 @@ answer the same way. That is how a standard button filling a list row
 answers, so nothing changes here, but it leaves the Move question no
 space where a resting pointer does nothing: docs/HANDOFF.md, *Known
 gaps*, records it for the question's design.
+
+### CI on `275f067`
+
+On the iPad, part 2 failed in the Move question's test before its
+audit, in `showWhole`, while bringing place 8 whole into view: a
+29-point held drag moved the places 124 points (place 17 from 2,429 to
+2,305). The result bundle's activity log and recording show why. Every
+drag was pressed in the leading gutter, 8 points from the window's
+edge. The app was idle before every press (XCUITest's wait for it took
+3 milliseconds), but making each 29-point drag took XCUITest 2.8 to
+3.8 seconds, for a gesture of well under one, and the recording shows
+the touches arriving late and bunched together. The 77-point drag
+before them moved the list within 0.17 seconds. Each of the next
+eleven 29-point drags moved nothing and only flashed the scroll
+indicator, which the check on `275f067` let through. In the twelfth
+nothing moved for 2.4 seconds; then the list set off at about 575
+points a second and slowed smoothly to a stop 124 points on, the way a
+list coasts after a flick, though the drag asked for a hold. The list
+followed the touches it was given: a short drag on a machine this busy
+is not a held drag. Drags of 77, 448 and 653 points in the same run
+moved the list no further than the finger. So every held drag is now at
+least 100 points long, `showWhole` aims each at the middle of the band,
+and each starts in the middle of the list's width (*Lists that move
+only with the finger*).
+
+On the iPad, part 1 failed one test,
+`testQuickControlsComeFirstInEveryStateAtDefaultText`: "Timed out while
+launching application via Xcode", before the app showed anything, the
+slow-launch failure `docs/log/2026-11-08-copilot-right-after-opening.md`
+records. `275f067` changes no app code, and the same app passed that
+part on `eb83f74`.
 
 ### Earlier verification
 

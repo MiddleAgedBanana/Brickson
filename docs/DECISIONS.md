@@ -2482,9 +2482,10 @@ now bounded and the library's saves run off the main thread:
   iPad, while at rest the two are the same, so it moves nothing. A
   category's phrase rows are as tall as their own words, a preview of
   at most 120 characters (`PhrasePreview`), and keep that height while
-  they show. The UI tests pin it: each slow, held drag starts in the
-  leading gutter, where there is no control and no scroll indicator,
-  and must move every row it reads by the same distance, at least a
+  they show. The UI tests pin it: each slow, held drag, at least 100
+  points long, starts in the middle of the list's width, away from the
+  screen's edges and their system gestures, and must move every row it
+  reads by the same distance, at least a
   point in the finger's direction and no further than the finger went,
   and leave each its height (`heldDrag`), through the Move
   question and back up from the foot of a 500-phrase category, whose
