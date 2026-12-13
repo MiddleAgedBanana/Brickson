@@ -1271,6 +1271,29 @@ class GitHistoryTests(unittest.TestCase):
         tip = git(self.remote, 'rev-parse', 'main').strip()
         self.assertEqual(privacy.advertised_exclusions(self.repo, str(self.remote)), ['^' + tip])
 
+    def test_a_bare_connection_setting_reaches_the_lookup_as_true(self):
+        # Git reads a bare key as true and an empty value as false: passed on
+        # empty, a bare `sslVerify` would turn certificate checks off.
+        with (self.repo / '.git/config').open('a') as config:
+            config.write('[http]\n\tsslVerify\n')
+        lookups = []
+        run = subprocess.run
+
+        def record(command, **options):
+            if 'ls-remote' in command:
+                lookups.append({key: value for key, value in options['env'].items()
+                                if key != 'GIT_DIR'})
+            return run(command, **options)
+
+        with mock.patch.object(privacy.subprocess, 'run', record):
+            self.assertIsNotNone(privacy.exact_remote_advertisement(self.repo,
+                                                                    str(self.remote)))
+        self.assertEqual(len(lookups), 1)
+        # Ask Git itself how the lookup's settings read, outside any repository.
+        read = subprocess.run(['git', 'config', '--type=bool', '--get', 'http.sslverify'],
+                              cwd=self.folder, capture_output=True, text=True, env=lookups[0])
+        self.assertEqual((read.returncode, read.stdout), (0, 'true\n'), read.stderr)
+
     def test_the_lookup_does_not_prompt_on_a_terminal(self):
         from http.server import BaseHTTPRequestHandler, HTTPServer
         import pty
@@ -1315,6 +1338,23 @@ sys.exit(lookup(sys.argv[2], sys.argv[3]) is not None)
                     process.kill()
                     process.wait(timeout=5)
 
+    def test_a_lookup_past_ten_seconds_excludes_nothing(self):
+        limits = []
+        run = subprocess.run
+
+        def stall(command, **options):
+            if 'ls-remote' in command:
+                limits.append(options.get('timeout'))
+                raise subprocess.TimeoutExpired(command, options.get('timeout'))
+            return run(command, **options)
+
+        err = io.StringIO()
+        with mock.patch.object(privacy.subprocess, 'run', stall), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(privacy.advertised_exclusions(self.repo, str(self.remote)), [])
+        self.assertEqual(limits, [10])
+        self.assertIn('could not verify', err.getvalue())
+
     def test_a_real_push_never_resolves_the_hook_location_a_second_time(self):
         advertised = self.folder / 'advertised.git'
         subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(advertised)],
@@ -1345,6 +1385,20 @@ sys.exit(lookup(sys.argv[2], sys.argv[3]) is not None)
                                  capture_output=True, text=True, env={**os.environ, **self.environ})
         self.assertEqual(allowed.returncode, 0, allowed.stderr)
         self.assertEqual(git(self.remote, 'rev-parse', 'refs/heads/clean').strip(), clean)
+
+    def test_a_push_url_is_asked_and_never_the_fetch_url(self):
+        # Git hands the hook the push URL. Only the fetch URL's repository
+        # holds the protected commit, so asking it would skip the commit.
+        fetched = self.folder / 'fetched.git'
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(fetched)],
+                       check=True)
+        git(self.repo, 'checkout', '-q', '-b', 'notes', 'main')
+        self.commit('protected.txt', f'Thanks {NAME}\n')
+        git(self.repo, 'push', '-q', str(fetched), 'notes')
+        git(self.repo, 'remote', 'set-url', 'origin', str(fetched))
+        git(self.repo, 'remote', 'set-url', '--push', 'origin', str(self.remote))
+        self.install_push_hook()
+        self.assert_private_push_refused('notes')
 
     def test_outgoing_reads_the_index_and_untracked_links(self):
         (self.repo / 'a.txt').write_text(f'Thanks {NAME}\n')

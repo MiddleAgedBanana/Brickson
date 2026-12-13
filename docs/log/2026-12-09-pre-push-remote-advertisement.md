@@ -34,6 +34,11 @@ docs/DECISIONS.md, "Personal details stay out of the repository".
   that reads and writes at the push address reach one repository does
   not fail closed, so it is the owner's to accept in the security
   review, not ours to call harmless.
+- A tests-only push pins three behaviours that no test failed without:
+  a bare connection setting such as `http.sslVerify` reaches the
+  lookup as true (passed on empty, Git would read it as false and stop
+  checking certificates), the lookup's ten-second limit, and a push URL
+  that differs from the fetch URL.
 
 ## Verified
 
@@ -66,6 +71,15 @@ first bridge run under heavy load reported a job-start timeout, failed
 process-list reads and later failures in the same temporary checkout.
 All 190 bridge tests passed in a full rerun with no changes to code,
 test limits or environment settings.
+
+For the tests-only push, in a cloud session on Linux: each new test
+failed against a control copy that broke its behaviour (a bare setting
+passed on empty, no time limit, the remote's fetch URL asked instead of
+the push URL), and the older valueless-setting test still passed with
+the bare setting passed on empty. A connection command that never
+answered ended the lookup after ten seconds, the push was refused with
+the warning, and the command was still running afterwards, as
+docs/HANDOFF.md, *Known gaps*, records.
 
 ## Not verified
 
