@@ -2669,13 +2669,14 @@ def workflow_jobs(text):
 
 def job_steps(lines):
     """A job's steps, in order: each step's name or action, its condition,
-    its `with` and `env` values, and its script. Reads the layout tests.yml
-    uses."""
+    whether its failure is let through (`continue-on-error`), its `with`
+    and `env` values, and its script. Reads the layout tests.yml uses."""
     steps, step, block, script_indent = [], None, None, None
     for line in lines:
         start = re.match(r"      - (.*)$", line)
         if start:
-            step = {"name": None, "uses": None, "if": None, "with": {}, "env": {}, "run": []}
+            step = {"name": None, "uses": None, "if": None, "continue-on-error": None,
+                    "with": {}, "env": {}, "run": []}
             steps.append(step)
             line, block, script_indent = "        " + start.group(1), None, None
         if step is None:
@@ -2694,7 +2695,7 @@ def job_steps(lines):
                     script_indent = 10
                 else:
                     step["run"].append(value)
-            elif key in ("name", "uses", "if"):
+            elif key in ("name", "uses", "if", "continue-on-error"):
                 step[key] = value
             continue
         nested = re.match(r"          ([\w-]+): *(.*)$", line)
@@ -2805,7 +2806,8 @@ def suites_no_required_job_runs(workflow, script, suites):
     every pull request. A job is required when the `main` ruleset names
     it ("Unit tests", "UI tests") or one of those waits for it; a step
     counts only when neither it nor its job has a condition that could
-    skip it (`unconditional`), and only when the workflow runs on pull
+    skip it (`unconditional`) or lets a failure through
+    (`continue-on-error`), and only when the workflow runs on pull
     requests. `scripts/test.sh checks` counts for each suite its checks
     mode runs with the failure recorded for that file (docs/DECISIONS.md,
     "Tests", 2026-12-13)."""
@@ -2823,9 +2825,14 @@ def suites_no_required_job_runs(workflow, script, suites):
         needs = field(jobs[job], "needs")
         if needs:
             required |= {name.strip() for name in needs.strip("[]").split(",") if name.strip()}
+    def failing_fails(value):
+        return value is None or value.strip() == "false"
+
     commands = [step["run"] for job in sorted(required & set(jobs))
                 if unconditional(field(jobs[job], "if"))
-                for step in job_steps(jobs[job]) if unconditional(step["if"])]
+                and failing_fails(field(jobs[job], "continue-on-error"))
+                for step in job_steps(jobs[job])
+                if unconditional(step["if"]) and failing_fails(step["continue-on-error"])]
     block = re.search(r'(?ms)^if \[ "\$mode" = checks \]; then\n(.*?)^fi$', script)
     in_checks = set(re.findall(
         r"(?m)^    /usr/bin/python3 scripts/(test-[\w-]+\.py) \|\| failed\+=\(scripts/\1\)$",
@@ -3144,6 +3151,7 @@ class WorkflowTests(unittest.TestCase):
                          "No required job runs these on every pull request.")
 
     # Counting a step a condition skips, a job with such a condition, a
+    # step or job whose failure is let through (`continue-on-error`), a
     # job nothing requires, the checks mode in a job nothing requires, a
     # checks line that does not record its own failure, or a workflow
     # that does not run on pull requests fails this test.
@@ -3201,6 +3209,14 @@ class WorkflowTests(unittest.TestCase):
                 "needs: [checks]", "needs: [unit]"), script, ["test-docs.py"]),
             "a checks step skipped on pull requests": (workflow.replace(
                 checks, "        if: ${{ github.event_name != 'pull_request' }}\n" + checks),
+                script, ["test-docs.py"]),
+            "a step whose failure is let through": (workflow.replace(
+                site, site + "        continue-on-error: true\n"), script, ["test-site.py"]),
+            "a job whose failure is let through": (workflow.replace(
+                "    name: Unit tests\n", "    name: Unit tests\n    continue-on-error: true\n"),
+                script, ["test-site.py"]),
+            "a checks step whose failure is let through": (workflow.replace(
+                checks, checks + "        continue-on-error: ${{ github.event_name == 'pull_request' }}\n"),
                 script, ["test-docs.py"]),
             "a checks line that swallows its failure": (workflow, script.replace(
                 "|| failed+=(scripts/test-docs.py)", "|| true"), ["test-docs.py"]),
