@@ -326,6 +326,10 @@ PRIVACY_SECONDS = 6
 # the command, a marker word stands where its <<DELIMITER was, so that only
 # that command reads it.
 HERE_DOCUMENTS = []
+# Whether the command holds a glob that could name a config folder alone at
+# the start of a relative word (.*, as a regular expression writes it): the
+# folders its parts run in decide whether it is refused (reaches_list).
+ALONE_GLOB = {'found': False}
 HERE_MARK = ''
 # An unquoted $(...) is kept whole inside its word while the command is
 # split into words, as a quoted one is: split at its parentheses, it would
@@ -467,6 +471,83 @@ WRITE_REDIRECTIONS = {'>', '>>', '<>', '>|', '>&', '&>', '&>>'}
 # Programs that write the files they are given.
 FILE_WRITERS = {'tee', 'cp', 'mv', 'install', 'ln', 'rsync', 'ditto'}
 INTERPRETERS = re.compile(r'(?:python[0-9.]*|node|ruby|perl|osascript)')
+# Programs that run code they are given, beyond the interpreters whose
+# inline code the guard reads (INTERPRETERS): awk, php, lua, make (a recipe
+# runs in a shell), tclsh, swift and the like. Their code is not parsed:
+# their words and their here-document are judged by their text
+# (code_moves_folder). A shell's code is checked as commands
+# (shell_script_index).
+CODE_RUNNERS = re.compile(r'(?:[gmn]?awk|php[0-9.]*|lua(?:jit)?[0-9.]*|g?make'
+                          r'|tclsh[0-9.]*|wish[0-9.]*|swift|Rscript|julia|deno|bun)')
+# sed runs a shell command only as GNU sed does, with its e command or the
+# s command's e flag, and that command may be built from the text it
+# edits, which the guard cannot read (macOS's own sed has neither).
+# sed_runs_shell looks for them as GNU sed's own parser reads a script
+# (sed/compile.c), one character at a time, so that no script takes long.
+# Every release the GNU sed repository tags from 4.1.5 to 4.10, and its
+# current source, finds the commands of a script that holds only tabs,
+# new lines and printable ASCII characters at the same places, but for a
+# \c in a regular expression (sed_regex_end), a [ inside a bracket
+# expression (sed_bracket_end) and the flags of builds with Perl's
+# regular expressions (SED_ADDRESS, SED_S_FLAGS); where they differ, the
+# guard counts a script as running a command if any of them runs one.
+SED = re.compile(r'g?sed')
+# A character whose meaning in a script the locale decides (GNU sed reads
+# blanks and spaces, which end a label or come before a command, by the
+# locale's rules, and a character outside ASCII as one or more), so that a
+# script holding one counts as running a command: any but a tab, a new
+# line and printable ASCII.
+SED_LOCALE_CHARACTER = re.compile(r'[^\t\n -~]')
+# What may stand before a command, read loosely, so that more counts as an
+# address than sed takes, never less: line numbers, $, steps, ranges, the
+# I and M flags of a regular expression (and S and X, where a release
+# before 4.6 was built with Perl's regular expressions), a ! and blanks. A
+# regular expression itself is read as sed reads it (sed_regex_end).
+SED_ADDRESS = frozenset('0123456789$~+,!IMSX \t\n\r\f\v')
+# The flags an s command may have before its e flag, with blanks between
+# them (mark_subst_opts); w takes the rest of the line as its file's name.
+# s, S, x and X are flags too where a release before 4.6 was built with
+# Perl's regular expressions.
+SED_S_FLAGS = frozenset('iImMpg0123456789 \tsSxX')
+# The characters sed_runs_shell reads, over every place a command may
+# begin, before it counts a script as running a command instead: ten for
+# each of the script's characters and SED_READ_STEPS more, so that one
+# made to be slow to read (many such places, each before a long regular
+# expression) is refused in time, and no script is refused for its length.
+SED_READ_STEPS = 100000
+# sed's options that load no code: its flags, -i and -l with their values
+# (macOS's -l takes none), and -e and --expression, which give it a script
+# (sed_script). Any other option, -f and --file among them, may load code.
+SED_FLAGS = set('nrsuzEab')
+SED_LONG = {'--quiet', '--silent', '--regexp-extended', '--separate', '--unbuffered',
+            '--null-data', '--zero-terminated', '--posix', '--debug', '--sandbox', '--binary',
+            '--follow-symlinks', '--in-place', '--line-length', '--expression'}
+# awk's options that load no code, before its program: -F and -v with
+# their values, attached or next, and --field-separator and --assign. Any
+# other, -f and the options that include a file among them, may load code.
+AWK_VALUE_OPTIONS = ('-F', '-v', '--field-separator', '--assign')
+# The option, or word, with which each script runner takes its code from
+# the command line, each from that program's own documentation; one left
+# out only makes the guard refuse more.
+INLINE_FLAGS = {'php': {'-r'}, 'lua': {'-e'}, 'luajit': {'-e'}, 'Rscript': {'-e'},
+                'julia': {'-e', '--eval', '-E', '--print'}, 'deno': {'eval'},
+                'bun': {'-e', '--eval'}}
+# Of those, the ones whose own documentation says they hand every word
+# after their inline code to that code (php's $argv, julia's ARGS,
+# Rscript's args). Any other may run the first such word as a script's
+# file, as lua and luajit do, or its documentation does not say (bun's,
+# deno eval's), so its inline code counts as the code only with no word
+# after it.
+WORDS_TO_INLINE_CODE = {'php', 'julia', 'Rscript'}
+# The folders the system, its developer tools and package installers put
+# programs in (Codex runs its own rg from Homebrew's Caskroom): a program
+# run by its path from anywhere else (./tool, build/tool, ~/bin/tool, a
+# temporary folder) is code the guard cannot read (runs_unseen_code).
+INSTALLED_PROGRAMS = ('/bin/', '/sbin/', '/usr/', '/opt/homebrew/', '/System/', '/Library/',
+                      '/Applications/')
+# Of those, the ones that run their first operand as a script file.
+SCRIPT_RUNNERS = re.compile(r'(?:php[0-9.]*|lua(?:jit)?[0-9.]*|tclsh[0-9.]*|wish[0-9.]*'
+                            r'|swift|Rscript|julia|deno|bun)')
 # The long options git commit takes, so that an abbreviation of one, which
 # git accepts as the whole option, is refused (--mess is --message).
 COMMIT_LONG = COMMIT_VALUE_LONG | {
@@ -701,11 +782,14 @@ def shell_backticks(text):
 
 
 def protect_substitutions(command):
-    """Stand a marker in for each unquoted, closed $(...), and return the
-    command and what the markers stand for. The lexer would split one at
-    its parentheses, leaving its command an empty value and cutting the
-    words after it off from that command; kept whole, it stays in its word
-    as a double-quoted one does, and nested() reads its command."""
+    """Stand a marker in for each closed $(...) outside single quotes, and
+    return the command and what the markers stand for. The lexer would
+    split an unquoted one at its parentheses, leaving its command an empty
+    value and cutting the words after it off from that command; kept
+    whole, it stays in its word, and nested() reads its command. In double
+    quotes the shell reads the command inside afresh, so its own quotes
+    ("$(grep "a b" f)") do not end the outer ones, as the lexer would
+    have them."""
     output, saved, index, quote = [], [], 0, None
     while index < len(command):
         char = command[index]
@@ -713,18 +797,18 @@ def protect_substitutions(command):
             output.append(command[index:index + 2])
             index += 2
             continue
-        if quote:
-            if char == quote:
-                quote = None
-        elif char in ('"', "'"):
-            quote = char
-        elif command.startswith('$(', index):
+        if quote != "'" and command.startswith('$(', index):
             end = substitution_end(command, index + 2)
             if end is not None:
                 saved.append(command[index:end])
                 output.append(f'{SUBSTITUTION_MARK}{len(saved) - 1}{SUBSTITUTION_MARK}')
                 index = end
                 continue
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in ('"', "'"):
+            quote = char
         output.append(char)
         index += 1
     return ''.join(output), saved
@@ -2605,7 +2689,20 @@ def inspectable_here_documents(command):
                 body.append(candidate)
             bodies.append((unmarked(''.join(body)), quoted,
                            descriptor is None or int(descriptor[1]) == 0))
-        parts = list(segments(header))
+        # The line can close a quoted word opened lines before it
+        # (python3 -c "...", then <<'EOF'): it is read with the lines its
+        # quote opened on, whose commands are then checked with it. Read
+        # alone, it ended the guard in a Python error.
+        parts, alone = None, True
+        for start in range(len(output), -1, -1):
+            try:
+                parts = list(segments(''.join(output[start:]) + header))
+                alone = start == len(output)
+                break
+            except ValueError:
+                continue
+        if parts is None:
+            deny(UNKNOWN)
         shell_parts = [words for words, _ in parts
                        if (unwrapped := strip_wrappers(words)[0])
                        and os.path.basename(unwrapped[0]) in SHELLS]
@@ -2616,7 +2713,9 @@ def inspectable_here_documents(command):
                     and any(github_api_host(word) for word in unwrapped[1:])):
                 deny('Use HTTPie --raw or a bounded regular input file instead of a here-document.')
         if shell_parts:
-            if len(parts) != 1 or len(bodies) != 1:
+            # A shell given the here-document is rewritten as the line's
+            # command with -c, which a line read with others cannot be.
+            if len(parts) != 1 or len(bodies) != 1 or not alone:
                 deny(UNKNOWN)
             body, quoted, _ = bodies[0]
             if not quoted:
@@ -3317,6 +3416,391 @@ def inline_code_text(args, stdin=None):
     return HERE_DOCUMENTS[stdin]['text']
 
 
+# Words with which code moves a program, or one it starts, to another
+# folder: chdir in each language the guard knows as an interpreter
+# (os.chdir, os.fchdir, Dir.chdir, process.chdir, Perl's chdir, and a
+# child's --chdir), a shell's cd or pushd in a command the code runs, and
+# the folder a call gives a child process or a glob (cwd=, cwd:,
+# root_dir=, dir_fd=, Ruby's base:), but not a variable of that name
+# (cwd = os.getcwd()); and words with which code names the home folder
+# (expanduser, Path.home, Dir.home, homedir, and HOME as a word of its
+# own, which is how code names the HOME variable wherever it writes the
+# name out: os.environ['HOME'], process.env.HOME, Ruby's ENV, awk's
+# ENVIRON, PHP's $_SERVER, Perl's $ENV{HOME}, Tcl's $env(HOME), and
+# $HOME or ${HOME} for expandvars or a shell the code starts, even after
+# a backslash, which awk, Perl and Ruby drop before the shell reads it).
+# Of the HOME variable, only HOME written out as it is, in capitals and as
+# a word of its own, is seen: not a name the code builds from pieces or
+# spells another way, or a variable whose name only ends in HOME
+# (JAVA_HOME); nor is a tilde in code, or the home folder found in a way
+# not listed here. So the app's Home, HOMEWORK and a CD are text.
+MOVES_FOLDER = re.compile(
+    r'\bf?chdir\b|\b(?:cd|pushd)\b|expanduser|\b(?:Path|Dir)\.home\b|homedir\b|\bHOME\b'
+    r'|[(,{]\s*[\'"]?(?:cwd|root_dir|dir_fd|base)[\'"]?\s*[=:]')
+
+
+def program_name(word):
+    """The name a command's program is known by where a glob alone is
+    judged (code_moves_folder, runs_unseen_code): the last part of its
+    path, without a version an installer puts on the name (digits and
+    dots, after a hyphen or not, and a build letter: perl5.34, lua-5.5,
+    luajit-2.1.1795877850, python3.14t, python3m). So INTERPRETERS,
+    CODE_RUNNERS and the tables keyed by a runner's name know each program
+    by every such name; a name with more after the version
+    (python3.14-config) is another program's. Taking a name for a known
+    program's only adds checks: a program run by its path from outside the
+    installed programs' folders counts as unseen code first
+    (runs_from_outside), whatever its name."""
+    return re.sub(r'-?[0-9][0-9.]*[a-z]?$', '', os.path.basename(word))
+
+
+def code_moves_folder(unwrapped, cwd=None, stdin=None):
+    """Whether a command runs code, on its command line or in its
+    here-document (as written, where the shell builds it), that may move
+    it, or a program it starts, to another folder (MOVES_FOLDER), where a
+    glob alone (glob_alone) matches names the guard cannot place: an
+    interpreter's inline code, or any word or here-document of a program
+    that runs code it is given (CODE_RUNNERS), each known by program_name.
+    Code the guard is not shown (a script's file, a pipe, the text a sed
+    script's shell command is built from) is runs_unseen_code's."""
+    if not unwrapped:
+        return False
+    program = program_name(unwrapped[0])
+    if CODE_RUNNERS.fullmatch(program):
+        document = HERE_DOCUMENTS[stdin]['text'] if stdin is not None else ''
+        return bool(MOVES_FOLDER.search('\n'.join([*unwrapped[1:], document])))
+    if not INTERPRETERS.fullmatch(program) or not inline_code(unwrapped[1:], cwd):
+        return False
+    code = inline_code_text(unwrapped[1:], stdin)
+    if code is None and stdin is not None:
+        code = HERE_DOCUMENTS[stdin]['text']
+    return bool(code and MOVES_FOLDER.search(code))
+
+
+def word_is_glob_alone(word):
+    """Whether one word a program is given is a glob alone (glob_alone)
+    by itself: 'ran .* tests' is not, '.*' and '.c*' are."""
+    parts = [part for part in word.casefold().split('/') if part not in ('', '.')]
+    return (len(parts) == 1 and not word.startswith('/') and parts[0].startswith('.')
+            and fnmatch.fnmatchcase('.config', parts[0]) and bool(re.search(r'[*?[]', parts[0])))
+
+
+def runs_unseen_code(unwrapped, cwd=None, stdin=None):
+    """How a command runs code the guard cannot read, which can take a glob
+    it is handed to any folder: 'pipe' for an interpreter or a script
+    runner that reads its code from a pipe or an input file, or a sed
+    script that runs a shell command or comes with an option the guard
+    does not know, where the glob may be anywhere in the command; 'file'
+    for an interpreter given a script file or a module (-m), a code runner
+    given its code in a file or an option the guard does not know (awk -f,
+    a php or lua script, a makefile, a word after lua's inline code), or a
+    program run by its path from outside
+    the folders installed programs live in (INSTALLED_PROGRAMS), which a
+    glob reaches as a word it is given, whatever its name says it is;
+    None for code the guard reads, or no code. A shell's code is refused
+    or checked elsewhere (shell_reads_external_program)."""
+    if not unwrapped:
+        return None
+    unseen = program_runs_unseen_code(unwrapped, cwd, stdin)
+    if unseen != 'pipe' and runs_from_outside(unwrapped[0], cwd):
+        return 'file'
+    return unseen
+
+
+def program_runs_unseen_code(unwrapped, cwd=None, stdin=None):
+    """runs_unseen_code's answer for the program a command names, known by
+    program_name, as though it were the installed program of that name."""
+    program, args = program_name(unwrapped[0]), unwrapped[1:]
+    if INTERPRETERS.fullmatch(program):
+        if not inline_code(args, cwd):
+            return 'file'
+        if inline_code_text(args, stdin) is None and stdin is None:
+            return 'pipe'
+        return None
+    if SED.fullmatch(program):
+        # A shell command, built from text the guard cannot read, or an
+        # option the guard does not know, which may give sed such a script.
+        script, unknown_option = sed_script(args)
+        if unknown_option or any(sed_runs_shell(word) for word in script):
+            return 'pipe'
+        return None
+    if CODE_RUNNERS.fullmatch(program):
+        if re.fullmatch(r'g?make', program):
+            return 'file'  # a makefile, or a recipe judged by its text above
+        if SCRIPT_RUNNERS.fullmatch(program):
+            # Its code is on the command line only where its first word is
+            # the program's own inline-code option (INLINE_FLAGS), no
+            # option follows it, and any word after that code is one the
+            # program hands to it (WORDS_TO_INLINE_CODE); with no words and
+            # no here-document, it reads its code from a pipe; anything
+            # else may be a script's file or an option that loads one.
+            if not args:
+                return 'pipe' if stdin is None else None
+            if (args[0] in INLINE_FLAGS.get(program, ())
+                    and len(args) > 1 and not any(arg.startswith('-') for arg in args[1:])
+                    and (len(args) == 2 or program in WORDS_TO_INLINE_CODE)):
+                return None
+            return 'file'
+        return 'file' if awk_loads_code(args) else None
+    return None
+
+
+def runs_from_outside(word, cwd=None):
+    """Whether a command's program is run by its path from outside the
+    folders installed programs live in (INSTALLED_PROGRAMS): a script, or
+    one built in the command, whose code the guard cannot read, unless it
+    is one of the system's or an installer's own."""
+    if '/' not in word:
+        return False
+    path = os.path.expanduser(word)
+    if not os.path.isabs(path):
+        if cwd is None:
+            return True
+        path = os.path.join(cwd, path)
+    return not os.path.normpath(path).startswith(INSTALLED_PROGRAMS)
+
+
+def sed_script(args):
+    """How sed is given its script, as GNU sed reads it, the only sed that
+    runs commands: (the words of its script, whether an option is one the
+    guard does not know). The words are the values of -e and --expression,
+    or else the first word that is not an option. An option that is not
+    one of SED_FLAGS or SED_LONG (-f, --file, an abbreviation, one the
+    guard does not know) may give it a script the guard cannot read."""
+    given, operands, unknown = [], [], False
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        index += 1
+        if arg == '--':
+            operands.extend(args[index:])
+            break
+        if not arg.startswith('-') or arg == '-':
+            operands.append(arg)
+            continue
+        if arg.startswith('--'):
+            name, has_value, value = arg.partition('=')
+            if name not in SED_LONG:
+                unknown = True
+            elif name in ('--expression', '--line-length') and not has_value:
+                if index < len(args):
+                    if name == '--expression':
+                        given.append(args[index])
+                    index += 1
+            elif name == '--expression':
+                given.append(value)
+            continue
+        for position, letter in enumerate(arg[1:], 2):
+            rest = arg[position:]
+            if letter in SED_FLAGS:
+                continue
+            if letter in 'iI':
+                pass  # the rest of the word is its suffix
+            elif letter == 'e':
+                if rest:
+                    given.append(rest)
+                elif index < len(args):
+                    given.append(args[index])
+                    index += 1
+            elif letter == 'l':
+                if not rest and index < len(args) and args[index].isdigit():
+                    index += 1
+            else:
+                unknown = True
+            break
+    return given or operands[:1], unknown
+
+
+class SedUnreadable(Exception):
+    """A sed script sed_runs_shell cannot read as every GNU sed reads it,
+    or not in time (SED_READ_STEPS)."""
+
+
+def sed_step(steps):
+    """Count one character sed_runs_shell reads, against its allowance
+    (SED_READ_STEPS)."""
+    steps[0] -= 1
+    if steps[0] < 0:
+        raise SedUnreadable
+
+
+def sed_runs_shell(script):
+    """Whether GNU sed may run a shell command for one word of its script
+    (GNU sed reads each -e word on its own, carrying only the text of an
+    a, i or c command into the next): an e command, or an s command with
+    its e flag. A command begins the script, follows a ;, a new line, a {
+    or a }, or follows a label (sed_command_runs); every such place is
+    tried, so that text that only looks like a command there counts too.
+    A script it cannot read so counts as running one, and so does one that
+    holds a character GNU sed reads by the locale's rules
+    (SED_LOCALE_CHARACTER: as a blank or a space, or as more than one
+    character)."""
+    if SED_LOCALE_CHARACTER.search(script):
+        return True
+    steps = [SED_READ_STEPS + 10 * len(script)]
+    starts = [0] + [index + 1 for index, char in enumerate(script) if char in ';\n{}']
+    try:
+        return any(sed_command_runs(script, start, steps) for start in starts)
+    except SedUnreadable:
+        return True
+
+
+def sed_command_runs(script, index, steps):
+    """Whether the command that may begin at index, after its address
+    (SED_ADDRESS, and regular expressions as /re/ or as \\cREc in any
+    delimiter c, compile_address), is an e command, or an s command whose
+    flags, read as mark_subst_opts reads them, hold e. A b, t, T, : or v
+    command's label ends at a blank, as read_label reads it, and the next
+    command may follow there with no ; between, so it is read on."""
+    length = len(script)
+    while True:
+        while index < length:
+            sed_step(steps)
+            char = script[index]
+            if char in SED_ADDRESS:
+                index += 1
+                continue
+            if char == '/':
+                delimiter, index = '/', index + 1
+            elif char == '\\' and index + 1 < length:
+                delimiter, index = script[index + 1], index + 2
+            else:
+                break
+            index = sed_regex_end(script, index, delimiter, True, steps)
+            if index is None:
+                return False
+        if index == length:
+            return False
+        command, index = script[index], index + 1
+        if command == 'e':
+            return True
+        if command in 'btT:v':
+            while index < length and script[index] in ' \t':
+                sed_step(steps)
+                index += 1
+            while index < length and script[index] not in ' \t\n;}#':
+                sed_step(steps)
+                index += 1
+            continue
+        if command != 's' or index == length:
+            return False
+        delimiter = script[index]
+        index = sed_regex_end(script, index + 1, delimiter, True, steps)
+        if index is not None:
+            index = sed_regex_end(script, index, delimiter, False, steps)
+        while index is not None and index < length:
+            sed_step(steps)
+            if script[index] == 'e':
+                return True
+            if script[index] not in SED_S_FLAGS:
+                break
+            index += 1
+        return False
+
+
+def sed_regex_end(script, index, delimiter, regex, steps):
+    """Where GNU sed's match_slash ends a regular expression (regex) or an
+    s command's replacement that begins at index: just after its closing
+    delimiter, or None where a new line or the end of the script comes
+    first, which sed refuses. A backslash takes the character after it,
+    the delimiter or a new line too, unless the delimiter is a backslash,
+    which then ends it. In a regular expression a bracket expression runs
+    to its own closing ] whatever it holds (sed_bracket_end), and a \\c,
+    after which GNU sed's versions do not all take the same characters,
+    makes the script unreadable."""
+    length = len(script)
+    while index < length:
+        sed_step(steps)
+        char = script[index]
+        index += 1
+        if char == '\n':
+            return None
+        if char == delimiter:
+            return index
+        if char == '\\':
+            if index == length:
+                return None
+            if regex and script[index] == 'c':
+                raise SedUnreadable
+            index += 1
+        elif char == '[' and regex:
+            index = sed_bracket_end(script, index, steps)
+            if index is None:
+                return None
+    return None
+
+
+def sed_bracket_end(script, index, steps):
+    """Where GNU sed's snarf_char_class ends a bracket expression whose [
+    is just before index: just after its closing ], or None where a new
+    line or the end of the script comes first. A ^ and then a ] right
+    after the [ are its own characters; inside it, [: [. and [= begin a
+    class that only the same character before a ] closes, and a backslash
+    or the delimiter is an ordinary character. A [ that comes inside such a
+    class, or just after a [, makes the script unreadable: releases before
+    4.2.1 read it as part of the class's opening or closing, so they end
+    the bracket expression somewhere else."""
+    length = len(script)
+    if script.startswith('^', index):
+        index += 1
+    if script.startswith(']', index):
+        index += 1
+    state, class_delimiter = 0, None
+    while index < length:
+        sed_step(steps)
+        char = script[index]
+        index += 1
+        if char == '\n':
+            return None
+        if char in '.:=':
+            if state == 1:
+                state, class_delimiter = 2, char
+                continue
+            if state == 2 and char == class_delimiter:
+                state = 3
+                continue
+        elif char == '[':
+            if state != 0:
+                raise SedUnreadable
+            state = 1
+            continue
+        elif char == ']':
+            if state in (0, 1):
+                return index
+            if state == 3:
+                state = 0
+        # 1 (just after a [) falls back to 0, and 3 (after a class's own
+        # closing character) to 2, on any other character.
+        state &= ~1
+    return None
+
+
+def awk_loads_code(args):
+    """Whether awk may load code from somewhere other than its command
+    line: an option before its program that is not one of
+    AWK_VALUE_OPTIONS, -f and the options that include a file among them."""
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        index += 1
+        if arg == '--' or not arg.startswith('-') or arg == '-':
+            return False
+        if arg in AWK_VALUE_OPTIONS:
+            index += 1
+        elif not re.fullmatch(r'-[Fv].+|--(?:field-separator|assign)=.*', arg):
+            return True
+    return False
+
+
+def hands_glob_to_unseen_code(unwrapped, cwd=None, stdin=None):
+    """Whether a command that holds a glob alone hands it to code the guard
+    cannot read (runs_unseen_code): as a word of its own, or anywhere in
+    the command when the code itself comes through a pipe."""
+    unseen = runs_unseen_code(unwrapped, cwd, stdin)
+    return unseen == 'pipe' or (unseen == 'file'
+                                and any(word_is_glob_alone(word) for word in unwrapped[1:]))
+
+
 def note_writes(git_state, words, raw_words, unwrapped, shell_cwd, cwd, stdin=None):
     """Remember the files a command writes, as (directory, path), with None
     for a path the guard cannot name: the shell's > and >> targets, the
@@ -3640,14 +4124,19 @@ def prints_environment(words, unwrapped):
     return program == 'set' and not args
 
 
+def list_texts(command):
+    """A command as written and with its braces expanded."""
+    expanded = re.sub(r'\S+', lambda match: ' '.join(
+        brace_expansions(match[0]) if len(match[0]) <= 1024 else (match[0],)), command)
+    return tuple(dict.fromkeys([command, expanded]))
+
+
 def names_list(command):
     """Whether a command names the private list, its folder or a config
     folder that holds it, as written or with its braces expanded
     (cat ~/.config/{,}b*/*)."""
-    expanded = re.sub(r'\S+', lambda match: ' '.join(
-        brace_expansions(match[0]) if len(match[0]) <= 1024 else (match[0],)), command)
     return any(LIST_REFERENCE.search(text) or names_list_glob(text) or names_config_folder(text)
-               for text in dict.fromkeys([command, expanded]))
+               for text in list_texts(command))
 
 
 def names_list_glob(command):
@@ -4071,7 +4560,13 @@ def reaches_list(words, folders, environment=None, raw_words=None, logical=False
     stand in. A piece with a newline names no path the guard looks for. A
     recursive read of a folder that holds a config folder (grep -r . ~)
     is not refused. A logical cd's words are placed as path_reaches_list
-    says (logical)."""
+    says (logical). Where the command holds a glob alone (glob_alone), a
+    folder near a config folder, or one the guard cannot tell, is one it
+    may reach a config folder from; so is a word that names a folder near
+    one or above one (near_config_folder), which a program may match the
+    glob in (find ~ -name '.*')."""
+    if ALONE_GLOB['found'] and not all(far_from_config(folder) for folder in folders):
+        return True
     places = list_places()
     environment = dict(environment or {})
     hooks = {key: value for key, value in environment.items()
@@ -4085,6 +4580,8 @@ def reaches_list(words, folders, environment=None, raw_words=None, logical=False
                 if path is None and hooks != environment:
                     path = placed(text, folder, hooks)
                 if path and path_reaches_list(path, places, logical):
+                    return True
+                if ALONE_GLOB['found'] and path and near_config_folder(path, above=True):
                     return True
     return False
 
@@ -4109,25 +4606,76 @@ def word_texts(word, raw=None):
     return tuple(text for text in dict.fromkeys(texts) if text and '\n' not in text)
 
 
-def names_config_folder(command):
-    """Whether a word names a config folder itself, which a recursive or
-    wildcard read would reach the list's file through without naming it
-    (grep -r . ~/.config), or is a glob that could name the list's folder
-    or file through one (~/.c*/b*/*), in any case. Read deny rules do not
-    cover such a read, so the guard refuses it."""
+@functools.lru_cache(maxsize=4096)
+def near_config_folder(folder, above=False):
+    """Whether a folder holds a config folder the list may be in, is one,
+    or is in one: as written and as its real path, in the case the Mac's
+    file system ignores. Where the guard cannot tell (no folder), it is.
+    With above, a folder that holds one deeper down counts too, as a
+    program that searches it reaches it (find / -name '.*')."""
+    try:
+        forms = {os.path.normpath(folder).casefold(), os.path.realpath(folder).casefold()}
+    except (TypeError, ValueError, UnicodeError, OSError):
+        return True
+    for config, _, _ in list_places():
+        for form in forms:
+            if (form in (config, os.path.dirname(config))
+                    or form.startswith(config.rstrip(os.sep) + os.sep)
+                    or (above and config.startswith(form.rstrip(os.sep) + os.sep))):
+                return True
+    return False
+
+
+def far_from_config(folder):
+    """Whether a folder is known and not near a config folder."""
+    return isinstance(folder, str) and not near_config_folder(folder)
+
+
+def config_folder_parts(command):
+    """Each part of a word of the command that names a config folder or is
+    a glob that could, in any case: with the word, the part's place in it
+    and the parts after it."""
     for word in re.findall(r'[^\s;&|()<>`]+', command):
         word = re.sub(r'\$\{?XDG_CONFIG_HOME\}?', '/.config',
                       word.replace('"', '').replace("'", '')).casefold()
         parts = [part for part in word.split('/') if part not in ('', '.')]
         for index, part in enumerate(parts):
             # A shell glob matches a leading dot only when it writes one.
-            if not (part.startswith('.') and fnmatch.fnmatchcase('.config', part)):
-                continue
-            rest = parts[index + 1:]
-            if not rest or (len(rest) <= 2 and fnmatch.fnmatchcase('brickson', rest[0])
-                            and (len(rest) == 1
-                                 or fnmatch.fnmatchcase('private-words.txt', rest[1]))):
-                return True
+            if part.startswith('.') and fnmatch.fnmatchcase('.config', part):
+                yield word, index, part, parts[index + 1:]
+
+
+def glob_alone(word, index, part, rest):
+    """Whether a config folder part is a glob alone at the start of a
+    relative word (.*, as a regular expression writes it), which matches
+    only the names in the folder the command runs in."""
+    return (not rest and index == 0 and not word.startswith('/')
+            and bool(re.search(r'[*?[]', part)))
+
+
+def holds_glob_alone(command):
+    """Whether the command, as written or with its braces expanded, holds
+    a glob alone that could name a config folder (glob_alone)."""
+    return any(glob_alone(*found) for text in list_texts(command)
+               for found in config_folder_parts(text))
+
+
+def names_config_folder(command):
+    """Whether a word names a config folder itself, which a recursive or
+    wildcard read would reach the list's file through without naming it
+    (grep -r . ~/.config), or is a glob that could name the list's folder
+    or file through one (~/.c*/b*/*), in any case. Read deny rules do not
+    cover such a read, so the guard refuses it. A glob alone (glob_alone)
+    is not judged by its text: it matches the names of the folder a part
+    of the command runs in, and reaches_list refuses it wherever that
+    folder is near a config folder (near_config_folder), or unknown."""
+    for word, index, part, rest in config_folder_parts(command):
+        if glob_alone(word, index, part, rest):
+            continue
+        if not rest or (len(rest) <= 2 and fnmatch.fnmatchcase('brickson', rest[0])
+                        and (len(rest) == 1
+                             or fnmatch.fnmatchcase('private-words.txt', rest[1]))):
+            return True
     return False
 
 
@@ -4435,6 +4983,14 @@ def check_command(command, cwd, depth=0, environment=None, git_state=None):
                 without_redirections(unwrapped)[1:])[0]
             if reaches_list(words, dict.fromkeys(folders), inherited, raw_words, logical):
                 deny(LIST_READ)
+            # A glob alone is judged by its text where code may move what
+            # matches it to a folder the guard cannot place, or where it is
+            # handed to code the guard cannot read.
+            if ALONE_GLOB['found']:
+                document = stdin_document(parts, given, part_index)
+                if (code_moves_folder(unwrapped, command_cwd, document)
+                        or hands_glob_to_unseen_code(unwrapped, command_cwd, document)):
+                    deny(LIST_READ)
             unread = unread_variable(unwrapped, words)
             if unread:
                 deny(UNREAD_VARIABLE.format(name=unread))
@@ -4929,6 +5485,7 @@ def main():
         command = str(arguments.get('command', ''))
         if names_list(command):
             deny(LIST_READ)
+        ALONE_GLOB['found'] = holds_glob_alone(command)
         if PROCESS_ENVIRONMENT.search(command):
             deny(ENVIRONMENT_DUMP)
         state = {'branch_changed': False}
