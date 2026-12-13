@@ -456,9 +456,12 @@ final class LibraryTests: XCTestCase {
         try expectIconsClearTheirCorner(in: app, corner: wayBack.frame.height / 2)
         // The place of flag emoji is on screen, and no fill gives a flag's
         // red 3:1 (docs/DECISIONS.md, "Colour emoji in a person's words");
-        // the question's words alone pass in `auditTheScreens`.
+        // the question's words alone pass in `auditTheScreens`. A place is
+        // under the navigation bar, which fades it (docs/DECISIONS.md,
+        // "Words under the navigation bar").
         try auditWhereItStands(
-            app, window: window, height: height, "the Move question of a full category", colourEmojiShowing: true
+            app, window: window, height: height, "the Move question of a full category", colourEmojiShowing: true,
+            listUnderTheBar: true
         )
 
         // The words of family emoji pass Apple's contrast check on their
@@ -471,7 +474,8 @@ final class LibraryTests: XCTestCase {
             "\(family) shows no colour emoji to check"
         )
         let excused = try assertPassesAccessibilityAudit(
-            app, context: "the Move question's family emoji", types: .contrast, colourEmojiShowing: true
+            app, context: "the Move question's family emoji", types: .contrast, colourEmojiShowing: true,
+            listUnderTheBar: true
         )
         XCTAssertFalse(excused.contains(family), "Apple's contrast check passed \(family) only by the exception")
 
@@ -653,13 +657,14 @@ final class LibraryTests: XCTestCase {
     /// and has left the list scrolled elsewhere, so it runs last; after
     /// it every row built is one height again, `height`. Each kind runs
     /// even after another fails, so one run reports them all; every
-    /// finding stays a failure. `colourEmojiShowing` declares colour
-    /// emoji in a person's words on the screen
+    /// finding stays a failure. `colourEmojiShowing` and
+    /// `listUnderTheBar` declare colour emoji in a person's words and the
+    /// list scrolled under the navigation bar
     /// (`assertPassesAccessibilityAudit`).
     @MainActor
     private func auditWhereItStands(
         _ app: XCUIApplication, window: CGRect, height: CGFloat, _ context: String, colourEmojiShowing: Bool = false,
-        file: StaticString = #filePath, line: UInt = #line
+        listUnderTheBar: Bool = false, file: StaticString = #filePath, line: UInt = #line
     ) throws {
         let held = try placesShowingWhole(in: app, window: window)
         XCTAssertFalse(held.isEmpty, "no place shows whole for the audit (\(context))", file: file, line: line)
@@ -670,7 +675,8 @@ final class LibraryTests: XCTestCase {
             let kindContext = "\(named), audit kind \(kind.rawValue)"
             do {
                 try assertPassesAccessibilityAudit(
-                    app, context: kindContext, types: kind, colourEmojiShowing: colourEmojiShowing, file: file, line: line
+                    app, context: kindContext, types: kind, colourEmojiShowing: colourEmojiShowing,
+                    listUnderTheBar: listUnderTheBar, file: file, line: line
                 )
             } catch {
                 XCTFail("Apple's audit stopped (\(kindContext)): \(error)", file: file, line: line)

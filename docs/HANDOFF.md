@@ -801,6 +801,12 @@ release in docs/ROADMAP.md when no thread has it yet.
   over them only on a control that shows a person's own words, if the
   owner agrees (docs/DECISIONS.md, "Colour emoji in a person's words").
   *(waits for the owner's decision)*
+- Apple's contrast check reads a person's words under the navigation
+  bar, which the system fades as a list scrolls beneath it, as failing;
+  an engineer at Apple reproduced it, with no fix to apply. The check
+  passes over them only on a control of a person's words that starts
+  under the bar, if the owner agrees (docs/DECISIONS.md, "Words under
+  the navigation bar"). *(waits for the owner's decision)*
 - On windows under 345pt with Bold Text, the message beside Phrases and
   Type is too narrow for "understand.", which can break there; since
   typing came to Home (2026-10-24) this is Home's (docs/DECISIONS.md,

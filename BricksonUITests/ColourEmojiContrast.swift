@@ -51,7 +51,9 @@ nonisolated enum ColourEmojiContrast {
         return scalars.contains("\u{FE0F}") && scalars.contains(where: \.properties.isEmoji)
     }
 
-    private static func sameFrame(_ one: CGRect, _ other: CGRect) -> Bool {
+    /// Whether two frames are one control's: within half a point on
+    /// every edge.
+    static func sameFrame(_ one: CGRect, _ other: CGRect) -> Bool {
         abs(one.minX - other.minX) <= 0.5 && abs(one.minY - other.minY) <= 0.5
             && abs(one.maxX - other.maxX) <= 0.5 && abs(one.maxY - other.maxY) <= 0.5
     }

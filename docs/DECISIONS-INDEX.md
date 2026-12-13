@@ -6,7 +6,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Waiting on the owner": Only the owner settles name, bundle id, price, pronunciation and EU trader status.
 - "Brickson's code is all rights reserved": Chose all rights reserved over an open-source licence, so the owner controls reuse.
 - "Decided by default on 2026-10-21": Choices the owner left to the project, each reversible and recorded with its reason.
-- "App identity": One identity block in project.yml, because the bundle id is public and fixed after the first upload.
 - "Brand name and founder story": Chose the name Brickson and a short founder note over a longer backstory.
 - "Price not decided": No price is stated anywhere until the owner decides.
 - "App Store category": Chose Utilities over Medical, which asks for a regulated-device declaration.
@@ -119,6 +118,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Concentric corners": One CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks; Settings rows: one-line row's corner, words clear of it.
 - "Show Borders and the Large Content Viewer on Home": A 2pt inner border under Show Borders and in dark mode; no Large Content Viewer on Home but Settings' gear, since a slow press then said nothing.
 - "Colour emoji in a person's words": Owner's call. Contrast audits excuse colour emoji only on a control of a person's words, by frame; no fill gives them 3:1.
+- "Words under the navigation bar": Owner's call. Contrast audits excuse a person's words starting under the bar, which fades them.
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 
 ## Tests and checks

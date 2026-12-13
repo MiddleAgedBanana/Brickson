@@ -6767,6 +6767,53 @@ no element*, which would hide the app's own colours failing.
 showed colour emoji until the Move question of a full category was
 audited.
 
+## Words under the navigation bar
+
+*2026-12-13. Proposed, and it waits for the owner's decision, because it adds
+an exception to how invariant 6 is checked (`AGENTS.md`, Code Review
+Rules; [`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
+
+**Decision.** A UI test whose audit runs with a list scrolled under the
+navigation bar says so (`listUnderTheBar:`), and its audit then runs
+Apple's contrast check on its own first. There a contrast finding is
+also excused on a control whose words are the person's own
+(`ColourEmojiContrast.showsAPersonsWords`) and whose top is above the
+bar's foot, matched by its frame to the buttons on screen as the audit
+starts (`BarCoveredContrast.excusedControl`). A finding on the bar's own
+controls, on a control whole below the bar, on any other control, or on
+no element fails the test.
+
+- **Why.** On CI's iPad on 2026-12-13 the Move question's first place,
+  "Leave “Maybe.” Here", was the one contrast finding: it started above
+  the bar's foot, its words under the bar, where the system's scroll
+  edge effect fades what passes beneath. Every other place, the same
+  fill and the same words' colour, passed whole below the bar. An
+  engineer at Apple reproduced the same finding on rows under a
+  navigation bar (and behind a bottom search field), none between them,
+  and asked for a bug report; there is no fix to apply
+  ([Apple Developer Forums](https://developer.apple.com/forums/thread/854036)).
+- **Why the test cannot avoid it.** On the iPad the list shows 64
+  points under the bar and the places stand 16 points apart, so a
+  scrolled list always has a place under it; only the list's top has none, and the places
+  the test must audit are far below it.
+- **Why so narrow.** The bar's own Back button and title are still
+  judged, and so is every place whole below the bar, which has the
+  excused place's colours. Excusing every finding near the top would
+  hide the bar's own contrast.
+- **Where it applies.** Only the Move question test declares it, where
+  it audits the places far down the list.
+
+Rejected: *a hard scroll edge effect* or *hiding the effect*, which
+change what every person sees to suit a test; *auditing only the
+list's top*, which never reaches the places the test is for;
+*moving the screen until no place is under the bar*, which no position
+allows; *an expected failure on the audit*, which would hide every other
+finding there.
+
+*Before:* every contrast finding failed its test, and the Move
+question's audit far down the list failed on the iPad on the place
+under the bar.
+
 ## Tests
 
 *2026-10-10. Default.*

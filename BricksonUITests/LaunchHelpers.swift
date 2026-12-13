@@ -176,6 +176,13 @@ extension XCTestCase {
     /// exception. Returns the controls it excused, so a test can show
     /// that a row of colour emoji passed on its own.
     ///
+    /// `listUnderTheBar` declares that the screen's list is scrolled under
+    /// the navigation bar, whose scroll edge effect fades the words passing
+    /// under it (`BarCoveredContrast`; docs/DECISIONS.md, "Words under the
+    /// navigation bar"). The contrast check then runs alone first in the
+    /// same way and also excuses a finding on a control whose words are
+    /// the person's own and that starts above the bar's foot.
+    ///
     /// The audit is only evidence about a still screen. It reads a
     /// screenshot and the accessibility tree a moment apart, so text that
     /// leaves the screen in between is reported as "Potentially
@@ -189,15 +196,21 @@ extension XCTestCase {
         context: String,
         types: XCUIAccessibilityAuditType = .all,
         colourEmojiShowing: Bool = false,
+        listUnderTheBar: Bool = false,
         file: StaticString = #filePath,
         line: UInt = #line
     ) throws -> [String] {
-        guard colourEmojiShowing, types.contains(.contrast) else {
+        guard colourEmojiShowing || listUnderTheBar, types.contains(.contrast) else {
             try runAudit(app, context: context, types: types, excusing: nil, file: file, line: line)
             return []
         }
         let onScreen = try screenControls(in: app, window: app.windows.firstMatch.frame)
-        let excused = ExcusedColourEmoji(onScreen: onScreen.map { (name: $0.name, frame: $0.frame) })
+        let bar = app.navigationBars.firstMatch
+        let excused = ContrastExcusal(
+            onScreen: onScreen.map { (name: $0.name, frame: $0.frame) },
+            colourEmoji: colourEmojiShowing,
+            barBottom: listUnderTheBar && bar.exists ? bar.frame.maxY : nil
+        )
         try runAudit(app, context: "\(context), contrast", types: .contrast, excusing: excused, file: file, line: line)
         let others = types.subtracting(.contrast)
         if !others.isEmpty {
@@ -208,13 +221,13 @@ extension XCTestCase {
 
     /// One run of Apple's audit for `assertPassesAccessibilityAudit`,
     /// failing on every issue but the phrase-label guess and, with
-    /// `excusing`, the colour emoji it allows.
+    /// `excusing`, the findings it allows.
     @MainActor
     private func runAudit(
         _ app: XCUIApplication,
         context: String,
         types: XCUIAccessibilityAuditType,
-        excusing: ExcusedColourEmoji?,
+        excusing: ContrastExcusal?,
         file: StaticString,
         line: UInt
     ) throws {
@@ -332,16 +345,24 @@ private func isPhraseLabelGuess(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
     return !element.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 }
 
-/// The contrast findings an audit that declares colour emoji excuses
-/// (`ColourEmojiContrast`), and the controls they were on.
+/// The contrast findings an audit that declares colour emoji
+/// (`ColourEmojiContrast`) or a list under the navigation bar
+/// (`BarCoveredContrast`) excuses, and the controls they were on.
 @MainActor
-private final class ExcusedColourEmoji {
+private final class ContrastExcusal {
     private let onScreen: [(name: String, frame: CGRect)]
+    private let colourEmoji: Bool
+    private let barBottom: CGFloat?
     private(set) var controls: [String] = []
 
     /// `onScreen`: the buttons on screen as the audit starts.
-    init(onScreen: [(name: String, frame: CGRect)]) {
+    /// `colourEmoji`: whether colour emoji in a person's words are
+    /// declared. `barBottom`: the navigation bar's foot, where a list is
+    /// declared scrolled under it.
+    init(onScreen: [(name: String, frame: CGRect)], colourEmoji: Bool, barBottom: CGFloat?) {
         self.onScreen = onScreen
+        self.colourEmoji = colourEmoji
+        self.barBottom = barBottom
     }
 
     /// Forgets what an attempt the audit service did not finish excused,
@@ -351,13 +372,16 @@ private final class ExcusedColourEmoji {
     }
 
     /// True for a contrast finding on a control whose words are a
-    /// person's own and hold a colour emoji; false for anything else,
-    /// including a finding on no element.
+    /// person's own and either hold a colour emoji, where declared, or
+    /// start under the navigation bar, where declared; false for anything
+    /// else, including a finding on no element.
     func allows(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-        guard issue.auditType == .contrast, let element = issue.element,
-              let control = ColourEmojiContrast.excusedControl(
-                  label: element.label, frame: element.frame, among: onScreen
-              ) else { return false }
+        guard issue.auditType == .contrast, let element = issue.element else { return false }
+        let emoji = colourEmoji
+            ? ColourEmojiContrast.excusedControl(label: element.label, frame: element.frame, among: onScreen) : nil
+        guard let control = emoji
+            ?? BarCoveredContrast.excusedControl(frame: element.frame, among: onScreen, barBottom: barBottom)
+        else { return false }
         controls.append(control)
         return true
     }

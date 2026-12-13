@@ -159,6 +159,7 @@ targets:
       # frameworks first"); the chain engine and its screens also score
       # the layout's own frames here. Never add them to the app.
       - path: BricksonUITests/AccessibilityAuditRunner.swift
+      - path: BricksonUITests/BarCoveredContrast.swift
       - path: BricksonUITests/ColourEmojiContrast.swift
       - path: BricksonUITests/SnapshotControlGeometry.swift
       - path: BricksonUITests/RenderedWords.swift

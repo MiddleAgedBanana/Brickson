@@ -7,6 +7,9 @@ Lines moved out of docs/DECISIONS-INDEX.md to keep it short enough to read befor
 - "Home's stand-in layout": History; see "The layout engine".
 - "Where the grid still scrolls": History; see "The layout engine".
 
+## Owner and identity
+- "App identity": One identity block in project.yml, because the bundle id is public and fixed after the first upload.
+
 ## Build and platform
 - "Generated Xcode project": Chose XcodeGen from project.yml over a committed project, for reviewable settings and no merge conflicts.
 - "No outside packages": Apple's frameworks only, never third-party packages or SDKs.

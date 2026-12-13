@@ -160,13 +160,15 @@ words, and nowhere else, because no fill gives every emoji 3:1
   `275f067` (*CI on `275f067`*), `b135a64` says plainly where a
   person's words are shown shortened (*Where a person's words are shown
   shortened*), `b43c45d` puts the crossing back at XCUITest's fast
-  swipe (*The crossing's speed*), `888697b` records the Mac's round trip at the largest text size (*Lists that
-  move only with the finger*), its pictures against `main` (*Settings'
-  rows: one corner again*), its walk through Home's long grid (*Home's
-  long categories in place*) and its run of the crossing at that speed
-  (*The crossing's speed*). The commit that adds this line carries out
-  the owner's decision on colour emoji (*The owner's decision on colour
-  emoji*).
+  swipe (*The crossing's speed*), and `888697b` records the Mac's round
+  trip at the largest text size (*Lists that move only with the
+  finger*), its pictures against `main` (*Settings' rows: one corner
+  again*), its walk through Home's long grid (*Home's long categories
+  in place*) and its run of the crossing at that speed (*The crossing's
+  speed*). `635da8c` proposes the exception for colour emoji (*The
+  owner's decision on colour emoji*), and the commit that adds this line
+  the one for words under the bar (*The owner's decision on words under
+  the bar*), each for the owner to decide.
 
 ## Verified
 
@@ -1435,6 +1437,34 @@ lines of "Background audio" and "Reviews, updates and GitHub settings",
 two of the earliest decisions, moved to the archive (docs/DECISIONS.md,
 "When the index reaches its limit").
 
+### The owner's decision on words under the bar
+
+This proposes, for the owner to decide, that Apple's contrast check may
+also pass over a person's words under the navigation bar
+(docs/DECISIONS.md, "Words under the navigation bar"). CI's iPad on `eb83f74` reported the
+Move question's first place, which started 118 points above the bar's
+foot with its words under the bar, and passed every place whole below
+it. The list shows 64 points under the bar there and the places stand 16
+points apart, so no scrolled position keeps every place clear of it.
+The Mac's iPhone later reported a place under the bar as well (*The
+crossing's speed*), so the rule names no device. An audit that declares its list under the bar passes over a contrast
+finding only on a control of a person's words whose top is above the
+bar's foot, matched by frame like the colour emoji; the bar's own
+controls and every place below it are still judged.
+
+The rule is `BarCoveredContrast`, beside `ColourEmojiContrast`, with
+its tests in `BarCoveredContrastTests`, written test first on Linux:
+they failed against a stand-in, then passed, and each of these changes
+failed at least one of them: any control excused; any frame matched; a
+place whose top is at the bar's foot excused; one up to 30 points
+below it excused; no bar check; a bar assumed where none was declared.
+Both rules' tests hold each finding as each device reported it: the
+flags place as CI's iPhone and the Mac's iPad did, and a place under
+the bar as CI's iPad and the Mac's iPhone did; a rule that matched only
+one width fails them.
+To make room for its index line, the line of "App identity", one of the
+earliest decisions, moved to the archive.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1469,14 +1499,14 @@ category's crossing (*Lists that move only with the finger*) first ran
 in the app on CI's run of `275f067` (*CI on `275f067`*). `53ae5e0`'s
 longer drags first ran in the app on the Mac after their push, and
 `243c0c4`'s faster swipes failed at the first swipe (*The crossing's
-speed*). The colour-emoji exception, the family place's check and the
-Move question's full audit are checked only by CI; the rule under them
-ran on Linux, not on a Mac. Two quick-choice flows were not run in the app: a New
-Category screen opened again while the first one's save is under way,
-and "Leave … Here" chosen while a move waits to save. A save answers too
-quickly to act during one by hand, so the rules they rest on are pinned
-by `LibraryModelTests` and `LibraryMovePlaceTests`, and the screens only
-call them.
+speed*). The colour-emoji exception, the family place's check, the
+bar's exception and the Move question's full audit are checked only by
+CI; the rule under them ran on Linux, not on a Mac. Two quick-choice
+flows were not run in the app: a New Category screen opened again while
+the first one's save is under way, and "Leave … Here" chosen while a
+move waits to save. A save answers too quickly to act during one by
+hand, so the rules they rest on are pinned by `LibraryModelTests` and
+`LibraryMovePlaceTests`, and the screens only call them.
 
 ## Follow-ups
 
