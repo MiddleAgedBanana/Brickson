@@ -6,28 +6,36 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-11: `main` is at `331f9d7` after #142
-([bridge shutdown and guard checks](log/2026-12-08-bridge-stops.md)).
-Before that, pull request #141 (`6e74340`),
-which records the owner's choice to remove SonarQube Cloud and Graphify
+**State as of 2026-12-13: `main` is at `1998fa4`, pull request #146,
+which runs the guard of the bridge's Codex jobs from a clean copy no
+job can write to
+([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)),
+merged 2026-12-13, after #142 (`331f9d7`), which closes the gaps #140
+left in how the bridge stops a job
+([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)),
+merged 2026-12-09, and #141, which records the owner's choice to
+remove SonarQube Cloud and Graphify
 ([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)),
-merged 2026-12-08, after #140, rebuilding the agent bridge and proving
-it with real Codex and agy jobs
+#140, rebuilding the agent bridge and proving it with real Codex and
+agy jobs
 ([`log/2026-12-07-bridge-every-time.md`](log/2026-12-07-bridge-every-time.md)),
 and #139, following held-look chains through setup's later steps
 ([`log/2026-12-07-later-setup-steps.md`](log/2026-12-07-later-setup-steps.md)),
-both the same day, and #138, Dependabot's update of the dependency review
-action, on 2026-12-02.** Before those, #135 (the design review sheet's
+all three on 2026-12-08, and #138, Dependabot's update of the dependency
+review action, on 2026-12-02.** Before those, #135 (the design review sheet's
 README), #134 (`docs/DECISIONS-INDEX.md`, one line per decision), #133
 (Settings resets only after use), #120, #132, #115 and #136 (when agents
 ask each reviewer,
 [`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md))
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
-bridge), #122 to #124 and #127 to #131 from 2026-11-20.
-Open pull requests include #137 (spoken word), #143 (agent integration),
-#144 (backup restore) and #145 (pre-push privacy). The owner expects
-#145 before #143. When combining the two, keep Python's isolated mode
-and both pre-push arguments in the hook and its tests.
+bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
+requests: #137, which marks the word being spoken in Home's message;
+and #143, #144, #145 and #147, from Codex (reviewed commits before an
+agent's work is brought in, bounded backup restores, the push
+destination check, and a cleanup of speech and layout code, source
+checks and reviewer settings). The owner expects #145 before #143.
+When combining the two, keep Python's isolated mode and both pre-push
+arguments in the hook and its tests.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -1020,13 +1028,17 @@ release in docs/ROADMAP.md when no thread has it yet.
   cause and needs its own look. *(the next thread on CI)*
 - `CornerShapesTests.aConcentricShapeTakesItsContainersCurveLessTheRoom()`
   failed twice in a row on 2026-11-19, on pull request #127, which
-  changes documents only: it measured a 26-point corner where the rule
-  gives 30, after the renderer timed out ("image provider ... timed out
-  while waiting for phase 6"). The same app and test code passed it on
-  that branch's previous push and on #130's run the same evening. 26 is
+  changes documents only, and again on 2026-12-11 on #146, which
+  changes no app or test code
+  ([record](log/2026-12-11-guard-clean-copy.md), *The second review
+  round*): each time it measured a 26-point corner
+  where the rule gives 30, after the renderer timed out ("image
+  provider ... timed out"). The same app and test code passed it on
+  #127's previous push, on #130's run the same evening and on #146's
+  next push. 26 is
   what the test's own note says measuring along the diagonal would give.
-  Cause unknown; a second try did not clear it. *(the next thread on
-  corners or CI)*
+  Cause unknown; on #127 a second try did not clear it. *(the next
+  thread on corners or CI)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound
@@ -1348,6 +1360,16 @@ release in docs/ROADMAP.md when no thread has it yet.
   fires. `SettingsPairLabel` draws the icons above Hear and Use at a fixed
   20 points, so they do not grow with the person's text size.
   *(the new design)*
+- agy runs a command without its guard when its hook is missing or
+  fails: measured on agy 1.5.29, a hook that exits with an error,
+  cannot be found, runs past its timeout or answers with something that
+  is not JSON lets the command run (agy 1.5.3 refused instead, measured
+  on 2026-11-08). The adapter turns every failure of the guard it can
+  catch into a refusal, but an agy write job may write agy's hook
+  folder, so the bridge refuses agy write jobs until the hook sits where
+  no job can write it (docs/AGENT-BRIDGE.md, "agy write jobs are
+  paused"). An agy session started by hand in agy's folder can write its
+  hook folder too. *(the agent bridge's next pull request)*
 
 ## Next steps, in order
 
@@ -1412,7 +1434,16 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    date, because Mac sessions run its copy of the guard (AGENTS.md,
    *Guardrails for agents*): `git -C ~/code/brickson pull --ff-only`
    while it is on `main` with nothing uncommitted. Success: it ends
-   with "Fast-forward" or "Already up to date".
+   with "Fast-forward" or "Already up to date". And whenever
+   `scripts/agent-hooks/brickson_guard_adapter.py` changes (#146 changed
+   it), install it again as
+   [docs/AGENT-BRIDGE.md](AGENT-BRIDGE.md), "Installing the guard
+   adapter", says: until you do, the bridge refuses every Codex job, and
+   every agy job, and says why. A Codex session you start outside every
+   Brickson folder works there as before; if it ever says to run
+   `python3 ~/code/brickson/scripts/agent-bridge.py status`, run that in
+   Terminal (the bridge has no copy of the guard kept for it); that
+   command works once you have pulled `main` there after #146 merged.
 6. You can delete the `xcode-skills` folder in `~/code/brickson`: its
    skills are installed where agents load them.
 7. The privacy check is on main (pull request #86, merged 2026-11-08),
@@ -1633,11 +1664,42 @@ switched on the same day, [`log/2026-10-30-sizes-switched-on.md`](log/2026-10-30
 App Review build (owner, 2026-10-30); the phone on its side waits until
 that build has gone to App Review. The earlier order is in
 [`log/2026-10-21-phone-layout.md`](log/2026-10-21-phone-layout.md).
-The agent bridge's next pull request takes the guard that Codex's hook
-and `status` run from a clean copy no job can write to, and refuses a
-Codex job that changes the guard's code, the owner's choice of
-2026-12-08 ([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md),
-*Follow-ups*).
+Since #146, a Codex job the bridge gives runs the guard from a clean
+copy no job can write to, and a write job that changes the guard's code,
+or any file that runs outside the sandbox, is not committed
+([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)).
+Codex jobs need the adapter from that pull request installed (step 5).
+The agent bridge's next pull request covers every Codex session started
+in a Brickson folder, and agy's hook, once #143 and #145 have merged.
+It also closes three gaps Codex's reviews of #146 found. First, a
+command from a Codex session started outside Brickson that moves into a
+Brickson folder itself (a `cd` inside the command) will be checked:
+today the adapter checks only a command whose folder, as Codex gives
+it, is a Brickson folder, as the adapter installed before #146 did
+(docs/DECISIONS.md, "The guard from a clean copy"). The adapter will
+also know a checkout the bridge registered by that registration alone, so a
+command from a Codex session started outside Brickson, run in a job's
+worktree whose guard file the job has removed, is still checked (today
+it is not, on `main` as with #146); and the bridge will read the hook
+folders without following a link anywhere in their path. The adapter
+will also refuse a clean copy reached through a link, and a call whose
+input is not an object (Copilot's review of #146; the bridge already
+removes such a copy after a job). agy's hook will move where no agy
+job can write it, each agy job will keep a log of its own that ends
+the job `guard-changed` when the hook failed, and agy write jobs,
+paused since #146 (docs/AGENT-BRIDGE.md, "agy write jobs are paused"),
+will run again. That pull request changes the adapter, so the owner
+copies it into place once more, with the same commands (step 5).
+Until then, a Codex session the owner starts by hand in a Brickson
+folder still runs the guard code of that folder, and agy's hook that of
+agy's folder, so if the agent there changes that code, its later
+commands are judged by its own change (one started outside every
+Brickson folder runs the bridge's copy of `main`'s guard for a command
+whose folder, as Codex gives it, is a Brickson folder) (docs/DECISIONS.md, "The guard
+from a clean copy"; for an agy job the bridge puts the code back
+afterwards). After that, the stages in
+[`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one
+pull request each.
 
 ## Checks that need a real device
 
@@ -1933,19 +1995,29 @@ settings, date) and summarise it here.
   removed), however the job ended, even after a stop once agy has
   exited, and a write job
   whose commits change that code leaves the folder unclean, so the next
-  agy job is refused until a thread has dealt with them. A Codex job's
-  change to that code is neither caught nor put back: Codex's sandbox
-  keeps `.git`, `.agents` and `.codex` read-only but not `.claude/`, and
-  Codex's hook runs the guard code of the checkout a job works in outside
-  that sandbox, so a write job's edit there would run unguarded on its
-  next call and could be committed with its work (Codex's documentation;
-  not shown with a real job). The bridge itself runs that code only where
-  Codex's hook would, and in `status`, which asks the guard of the
-  checkout it is run from with no job (docs/DECISIONS.md, "The agent
-  bridge"). The owner has chosen to close this (2026-12-08): the hook
-  and `status` are to take the guard from a clean copy no job can write
-  to, and a Codex job that changes that code is to be refused, in a pull
-  request of its own (Codex's security review, on #140).
+  agy job is refused until a thread has dealt with them. Since #146, the
+  bridge refuses agy write jobs until agy's hook sits where no job can
+  write it, since agy runs a command when its hook fails
+  ([AGENT-BRIDGE.md](AGENT-BRIDGE.md), "agy write jobs are paused"), and
+  a write job whose commits change a file that runs outside the sandbox
+  and put it back is held like one that leaves it changed. Since #146, a
+  Codex job runs the guard from a clean copy of `origin/main`'s, never
+  the guard of the branch or files it works in,
+  kept read-only outside every checkout and registered for the job's
+  checkout, so Codex's hook runs that copy whatever the job does to the
+  checkout's own guard code (Codex's sandbox keeps `.git`, `.agents` and
+  `.codex` read-only but not `.claude/`); `status` asks the guard
+  through such a copy too. After a write job the bridge puts back the
+  checkout's guard code, as it does for agy (after a read job or a
+  review it leaves it, and the bytecode caches beside it, as they are,
+  since a change there may be a thread's own, and that checkout keeps
+  running the copy until a thread has read the change), and a job that
+  changed it,
+  or any file that runs outside the sandbox, ends `guard-changed`, with
+  nothing of a write job committed (Codex's security review, on
+  #140; docs/DECISIONS.md, "The guard from a clean copy";
+  [record](log/2026-12-11-guard-clean-copy.md)). A Codex session started
+  by hand is not covered yet (*Next steps, in order*).
   Codex keeps a
   worktree's git folder read-only in its sandbox on purpose, so a Codex
   write job leaves its work uncommitted and the bridge commits it, in one
@@ -1957,7 +2029,8 @@ settings, date) and summarise it here.
   repository-location variables; the bridge's own git and its privacy
   check also run with every git filter the settings define turned off,
   as hooks and `core.fsmonitor` already were (the settings git uses to
-  reach a remote are not turned off); and a job that leaves git
+  reach a remote are not turned off), and, since #146, with git's
+  replacement objects off; and a job that leaves git
   unreadable still ends with `summary.json` and `done`, saying what
   could not be read
   ([record](log/2026-11-12-bridge-commits-and-guard-code.md)).
@@ -2029,7 +2102,19 @@ settings, date) and summarise it here.
   alone. It also refuses a commit or a post that holds a
   personal detail, a push from a checkout whose pushes skip the privacy
   hook or whose branch has none, and a command or file tool that names
-  the private list or the config folder that holds it.
+  the private list or the config folder that holds it. A regular
+  expression's `.*` counts as a glob of that folder only where the
+  command runs near a config folder or reaches one, or in a folder the
+  guard cannot tell, where code in the command moves a program to
+  another folder or names the home folder, where the command hands it
+  to code the guard cannot read (a script or a program run from its
+  file, a program run by its path from outside the folders installed
+  programs live in whatever its name, code read from a pipe, a sed
+  script that runs a shell command,
+  or code an option of sed, awk or a script runner may load, which
+  counts for any option the guard does not know), or where a word hands
+  a program the home folder, a folder above it or a config folder (the
+  owner's call, 2026-12-11; [record](log/2026-12-11-guard-clean-copy.md)).
   The privacy check (`scripts/privacy-check.py`) runs in git's pre-push
   hook, in the guard, by hand and in CI's "Privacy check" job, which
   "Unit tests" waits for (docs/DECISIONS.md,

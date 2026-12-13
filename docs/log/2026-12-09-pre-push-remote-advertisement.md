@@ -39,6 +39,10 @@ docs/DECISIONS.md, "Personal details stay out of the repository".
   lookup as true (passed on empty, Git would read it as false and stop
   checking certificates), the lookup's ten-second limit, and a push URL
   that differs from the fetch URL.
+- A merge commit brings in `main` at `1998fa4` (#146). Only the opening
+  of docs/HANDOFF.md needed a hand; git merged docs/DECISIONS.md and
+  `scripts/test-hooks.py`, which #146 also changes, on its own, in
+  separate places.
 
 ## Verified
 

@@ -849,6 +849,38 @@ class GuardTests(unittest.TestCase):
         self.assertDenied("echo '\n# literal text\n'; git add -A")
         self.assertAllowed("cat <<EOF\n\\$(git add -A)\nEOF")
 
+    def test_a_here_document_after_a_quoted_word_that_spans_lines_is_read(self):
+        # A here-document can start on the line that closes a quoted word
+        # opened lines before it (python3 -c "...", then python3 - <<'EOF').
+        # The guard reads that line with the lines its quote opened on. Read
+        # alone, the line ended the guard in a Python error, which blocked
+        # the command with a traceback in place of a reason.
+        self.assertAllowed('python3 -c "\nprint(1)\n"; python3 - x.txt <<\'EOF\'\n'
+                           'print("a b")\nEOF')
+        self.assertDenied('echo "\nx"; bash <<\'EOF\'\ngit add -A\nEOF')
+        self.assertDenied('python3 -c "\nprint(1)\n"; cat <<\'EOF\'\nx\nEOF\ngit add -A')
+        # A shell given such a here-document is read as the line's command
+        # run with -c and the document as its script, which a line read with
+        # the lines before it cannot be rewritten as: it stays refused.
+        for command in ['bash -s "\nx" <<\'EOF\'\ngit add -A\nEOF',
+                        'bash -c "\necho x\n" <<\'EOF\'\ngit status\nEOF']:
+            with self.subTest(command=command):
+                output = guard_output('Bash', {'command': command}, self.repo)
+                self.assertEqual(output and output['permissionDecision'], 'deny')
+                self.assertIn('cannot inspect', output['permissionDecisionReason'])
+
+    def test_a_quoted_substitution_whose_command_quotes_a_word_is_read(self):
+        # Inside "$(...)" the shell reads the command afresh, so its own
+        # quotes ("a b") do not end the outer ones. The guard reads it the
+        # same way: it neither refuses such a command as one it cannot read
+        # nor misses what the command inside runs.
+        self.assertAllowed('echo "left: $(ps -A | grep "a b" | wc -l)"')
+        self.assertAllowed('echo "$(git log -1 --format="%h %s")"')
+        output = guard_output('Bash', {'command': 'echo "$(git add -A && echo "a b")"'},
+                              self.repo)
+        self.assertEqual(output and output['permissionDecision'], 'deny')
+        self.assertIn('Stage only your own changes', output['permissionDecisionReason'])
+
     def test_here_document_substitutions_keep_outer_repository_context(self):
         with tempfile.TemporaryDirectory(dir=self.repo) as folder:
             init_repository(folder, 'main')
@@ -2938,6 +2970,365 @@ class PrivacyGuardTests(unittest.TestCase):
                         'cd "$HOME/.config/gh" && cat ../gh/hosts.yml',
                         'cd ~/.config/gh && cat ../*/hosts.yml', 'cd ~/.config/gh && grep -r x .',
                         f'cd {config}/gh && cat hosts.yml', 'cd .. && ls']:
+            with self.subTest(command=command):
+                self.assertAllowed(command)
+
+    def test_a_pattern_that_only_looks_like_a_dot_folder_glob_is_not_the_list(self):
+        # A regular expression's .* or .*? (in grep, sed or Python), or such
+        # a pattern in a here-document's text, names no folder: a glob at
+        # the start of a word matches in the folder the command runs in,
+        # which the guard places as it places any relative read (here, the
+        # repository, which holds no config folder).
+        loose = ["grep -n 'ran .* tests in' log.txt",
+                 "sed -e 's/<details>.*//' notes.txt",
+                 "python3 -c \"import re; print(re.sub(r'<p>.*?</p>', '', 'x'))\"",
+                 "python3 - <<'EOF'\nimport re\nprint(re.sub(r'<b>.*?</b>', '', 'x'))\nEOF",
+                 "cat >> notes.md <<'EOF'\nA `.*?` regex, and **bold**.**\nEOF",
+                 'ls .*']
+        for command in loose:
+            with self.subTest(command=command):
+                self.assertAllowed(command)
+        # Where such a glob reaches a config folder, it is still refused:
+        # under the home folder or another folder, also in a program's own
+        # text, or placed there by a cd.
+        for command in ['grep -r x ~/.*', 'cat ~/.*', 'ls $HOME/.c*', 'cd ~ && grep -r x .*',
+                        "python3 -c \"import glob, os; print(glob.glob(os.path.expanduser('~/.*')))\"",
+                        "python3 -c \"import glob, os; print(glob.glob(os.environ['HOME'] + '/.c*'))\"",
+                        'cd ~ && cat .c*', 'cd "$HOME" && grep -r x .??????',
+                        "cd ~ && python3 -c \"import glob; print(glob.glob('.*'))\"",
+                        "cd ~ && python3 - <<'EOF'\nimport glob\nprint(glob.glob('.c*'))\nEOF",
+                        "cd ~ && grep -n 'ran .* tests in' log.txt",
+                        "cd ~ && python3 -c \"import re; print(re.sub(r'<p>.*?</p>', '', 'x'))\" .*"]:
+            with self.subTest(command=command):
+                self.assertIn('--status', self.assertDenied(command))
+        # Run in a folder that holds a config folder, is one or is in one,
+        # the text alone decides as before: a program there may glob it.
+        home = self.folder / 'home'
+        (home / '.config' / 'gh').mkdir(parents=True)
+        environment = {**self.env, 'HOME': str(home)}
+        for folder in [home, home / '.config', home / '.config' / 'gh']:
+            for command in loose:
+                with self.subTest(folder=folder.name, command=command):
+                    output = guard_output('Bash', {'command': command}, folder, environment)
+                    self.assertEqual(output and output['permissionDecision'], 'deny')
+                    self.assertIn('--status', output['permissionDecisionReason'])
+
+    def test_a_dot_folder_glob_a_program_takes_to_another_folder_is_judged_by_its_text(self):
+        # A glob alone is placed in the folder the command runs in, but a
+        # program can match it somewhere else: code an interpreter runs
+        # that moves it, or a program it starts, to another folder (chdir,
+        # cwd=, a shell's cd) or names the home folder (expanduser, HOME),
+        # or a word that hands a program the home folder, a folder above
+        # it or a config folder to search. There the glob is judged
+        # by its text, as before the guard placed it (docs/DECISIONS.md,
+        # "Personal details stay out of the repository").
+        config = self.folder / 'config'  # this test's XDG_CONFIG_HOME
+        for command in [
+                "python3 -c \"import os, glob; os.chdir(os.path.expanduser('~')); print(glob.glob('.*'))\"",
+                "python3 - <<'EOF'\nimport glob, os\nos.chdir(os.environ['HOME'])\nprint(glob.glob('.c*'))\nEOF",
+                "python3 -c \"import glob, os, sys; os.fchdir(3); print(glob.glob(sys.argv[1]))\" '.*'",
+                "python3 -c \"import subprocess, sys; subprocess.run(['ls', '-d', sys.argv[1]], cwd='/')\" '.*'",
+                "python3 -c \"import subprocess, sys; subprocess.run(['env', '--chdir=/', 'ls', '-d', sys.argv[1]])\" '.*'",
+                "python3 - <<EOF\nimport glob, os\nos.chdir('$HOME')\nprint(glob.glob('.*'))\nEOF",
+                "python3 -c \"import glob, sys; print(glob.glob(sys.argv[1], root_dir='/'))\" '.*'",
+                "python3 -c \"import glob, os, sys; print(glob.glob(sys.argv[1], dir_fd=os.open('/', os.O_RDONLY)))\" '.*'",
+                "node -e \"require('child_process').execFileSync('ls', ['-d', process.argv[1]], {cwd: '/', stdio: 'inherit'})\" '.*'",
+                "node -e \"require('child_process').execFileSync('ls', ['-d', process.argv[1]], {'cwd': '/', stdio: 'inherit'})\" '.*'",
+                "ruby -e 'puts Dir.glob(ARGV[0], base: \"/\")' '.*'",
+                "python3 -c \"import os, sys; os.system('cd / && ls -d ' + sys.argv[1])\" '.*'",
+                "python3 -c \"import subprocess, sys; subprocess.run('pushd / && ls -d ' + sys.argv[1], shell=True, executable='/bin/bash')\" '.*'",
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.path.expanduser('~')), sys.argv[1]))\" '.*'",
+                "python3 -c \"import pathlib, sys; print(list(pathlib.Path.home().glob(sys.argv[1])))\" '.*'",
+                "ruby -e 'Dir.entries(Dir.home).each { |name| puts name if File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
+                "node -e \"console.log(require('fs').readdirSync(require('os').homedir()).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.environ['HOME']), sys.argv[1]))\" '.*'",
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.getenv('HOME')), sys.argv[1]))\" '.*'",
+                # HOME read by its name, in each language's ways (Copilot,
+                # cubic and the verifier, on this pull request).
+                "python3 -c \"import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.environ.get('HOME')), sys.argv[1]))\" '.*'",
+                "node -e \"console.log(require('fs').readdirSync(process.env['HOME']).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "python3 -c 'import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.path.expandvars(\"$HOME\")), sys.argv[1]))' '.*'",
+                "python3 -c 'import fnmatch, os, sys; print(fnmatch.filter(os.listdir(os.path.expandvars(\"${HOME}\")), sys.argv[1]))' '.*'",
+                "node -e \"console.log(require('fs').readdirSync(process.env?.HOME).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "node -e 'console.log(require(\"fs\").readdirSync(process.env[`HOME`]).filter(name => require(\"path\").matchesGlob(name, process.argv[1])))' '.*'",
+                # $HOME in a shell the code starts, also after a backslash,
+                # which awk, Perl and Ruby drop before the shell reads it.
+                "python3 -c 'import os, sys; os.system(\"ls -d $HOME/\" + sys.argv[1])' '.*'",
+                "ruby -e 'system(\"ls -d \\$HOME/\" + ARGV[0])' '.*'",
+                "awk 'BEGIN { system(\"ls -d \\$HOME/\" ARGV[1]) }' '.*'",
+                "node -e \"console.log(require('fs').readdirSync(process.env.HOME).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "ruby -e 'puts Dir.entries(ENV.fetch(\"HOME\")).select { |name| File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
+                "perl -e 'print join(\"\\n\", glob($ENV{\"HOME\"} . \"/\" . $ARGV[0]))' '.*'",
+                "php -r 'print_r(glob($_SERVER[\"HOME\"] . \"/\" . $argv[1]));' '.*'",
+                # HOME as a word of its own, however the code around it is
+                # spelled (the verifier, on this pull request).
+                "perl -e 'print join(\"\\n\", glob($ENV {HOME} . \"/\" . $ARGV[0]))' '.*'",
+                "perl -e 'print join(\"\\n\", glob($ENV{q(HOME)} . \"/\" . $ARGV[0]))' '.*'",
+                "ruby -e 'puts Dir.glob(File.join(ENV[%q(HOME)], ARGV[0]))' '.*'",
+                "node -e \"const {HOME} = process.env; console.log(require('fs').readdirSync(HOME).filter(name => require('path').matchesGlob(name, process.argv[1])))\" '.*'",
+                "tclsh <<'EOF'\nputs [glob -nocomplain -directory $env(HOME) .* ]\nEOF",
+                # Other programs that run code they are given: their words
+                # and here-documents are judged by their text.
+                "awk 'BEGIN { system(\"cd ~ && ls -d .*\") }'",
+                "awk 'BEGIN { system(\"ls -d \" ENVIRON[\"HOME\"] \"/\" ARGV[1]) }' '.*'",
+                "php -r 'chdir(getenv(\"HOME\")); print_r(glob(\".*\"));'",
+                "lua -e 'os.execute(\"cd ~ && ls -d .*\")'",
+                "make -f - <<'EOF'\nall:\n\tcd ~ && ls -d .*\nEOF",
+                "gsed -n '1e cd ~ && ls -d .*' README.md",
+                "sed -n '1e cd ~ && ls -d .*' README.md",
+                "sed 's|.*|cd ~ \\&\\& ls -d .*|e' README.md",
+                # Other ways a sed script writes that command.
+                "gsed -n '1!e cd ~ && ls -d .*' README.md",
+                "gsed -n '/x/I e cd ~ && ls -d .*' README.md",
+                "gsed -n '/x/Me cd ~ && ls -d .*' README.md",
+                "gsed --expression='e cd ~ && ls -d .*' README.md",
+                "gsed 's|a\\|b|cd ~ \\&\\& ls -d .*|e' README.md",
+                "gsed -n '\\%x%e cd ~ && ls -d .*' README.md",
+                "gsed -nes/a/b/e README.md '.*'",
+                "gsed -n 'p;e cd ~ && ls -d .*' README.md",
+                "gsed -n '1{e cd ~ && ls -d .*\n}' README.md",
+                "gsed -n -l 5 '1e cd ~ && ls -d .*' README.md",
+                "gsed --expression 'e cd ~ && ls -d .*' README.md",
+                "gsed -e p -e 'e cd ~ && ls -d .*' README.md",
+                "gsed --expression=p --expression 'e cd ~ && ls -d .*' README.md",
+                "gsed --expr='e cd ~ && ls -d .*' README.md",
+                "gsed -n '1ecd ~ && ls -d .*' README.md",
+                # An address or s command with escaped characters, read as
+                # GNU sed reads them: a backslash escapes the character
+                # after it, the delimiter too.
+                "gsed -n '/a\\/b\\.c/e cd ~ && ls -d .*' README.md",
+                "gsed -n '\\%a\\%b%e cd ~ && ls -d .*' README.md",
+                "gsed 's|a\\|b\\.c|cd ~ \\&\\& ls -d .*|e' README.md",
+                # However many escaped characters an address holds, the
+                # script is read in time (Greptile, on this pull request).
+                "gsed -n '/" + "\\." * 64 + "x/p;1e cd ~ && ls -d .*' README.md",
+                # As GNU sed's own parser reads a script (sed/compile.c): a
+                # bracket expression holds the delimiter, and a backslash,
+                # as ordinary characters (snarf_char_class); the delimiter
+                # may be a backslash (match_slash); the s command's flags
+                # may have blanks between them (mark_subst_opts).
+                "gsed -n '/[/]/e' notes.txt '.*'",
+                "gsed -n '/[\\//]/e' notes.txt '.*'",
+                "gsed -n '/[]/]/e' notes.txt '.*'",
+                "gsed -n '/[^]/]/e' notes.txt '.*'",
+                "gsed -n '/[[:alpha:]/]/e' notes.txt '.*'",
+                "gsed -n '/[[.-.]/]/e' notes.txt '.*'",
+                "gsed -n 's/[/]/x/e' notes.txt '.*'",
+                "gsed -n 's/x/y/ e' notes.txt '.*'",
+                "gsed -n 's/x/y/g e' notes.txt '.*'",
+                "gsed -n 's/x/y/2 p\te' notes.txt '.*'",
+                "gsed -n 's\\x\\y\\e' notes.txt '.*'",
+                "gsed -n '\\\\x\\e' notes.txt '.*'",
+                # A \c, after which GNU sed's versions do not all take the
+                # same characters, and a script made to be slow to read.
+                "gsed -n '/\\c/x/e' notes.txt '.*'",
+                "gsed -n '" + ";/[" * 2000 + "p' notes.txt '.*'",
+                # A b, t, T or : command's label ends at a blank, and the
+                # next command may follow it there (read_label); a script
+                # holding a character outside ASCII, which GNU sed reads by
+                # the locale's rules (as a blank, here, in UTF-8).
+                "gsed -n 'b x e' notes.txt '.*'",
+                "gsed -n ':x e' notes.txt '.*'",
+                "gsed -n 't x\te' notes.txt '.*'",
+                "gsed -n 'T x  1e' notes.txt '.*'",
+                "gsed -n 'b x　e' notes.txt '.*'",
+                # A control character other than a tab or a new line, which
+                # a locale may count as a blank or a space; a label holding
+                # one still ends at a blank. Where a release before 4.6 was
+                # built with Perl's regular expressions, s, S, x and X are
+                # s flags and S and X address flags.
+                "gsed -n ':x\r e' notes.txt '.*'",
+                "gsed -n 'b x\x0be' notes.txt '.*'",
+                "gsed -n 's/a/b/xe' notes.txt '.*'",
+                "gsed -n '/a/Se' notes.txt '.*'",
+                # A [ just after another inside a bracket expression, or
+                # inside a class, which releases before 4.2.1 read as a
+                # step of the class's opening or closing.
+                "gsed -n 's/[[[]/x/[]]/y/e' notes.txt '.*'",
+                "gsed -n 's/[[.[.]]/x/.]]/y/e' notes.txt '.*'",
+                "gsed -n 's/[[:[:]]x//e' notes.txt '.*'",
+                # A v command's label, a tab before a label, a [ in an s
+                # command's replacement, where it is an ordinary character,
+                # and a form feed, which a locale may count as a blank.
+                "gsed -n 'v 4.2 e' notes.txt '.*'",
+                "gsed -n 'b\tx e' notes.txt '.*'",
+                "gsed -n 's/x/[/e' notes.txt '.*'",
+                "gsed -n 'b x\fe' notes.txt '.*'",
+                # Code the guard cannot read, handed a glob alone as a word
+                # of its own, or given its code through a pipe (Codex and
+                # cubic, on this pull request).
+                "python3 list_names.py '.*'",
+                "python3 -m tools.names .c*",
+                "ruby names.rb -g '.*'",
+                "awk -f names.awk '.*'",
+                "gawk -E names.awk '.*'",
+                "gawk -i names.awk '.*'",
+                "gawk -l names '.*'",
+                "gawk --exec=names.awk '.*'",
+                "sed --file=names.sed '.*'",
+                "awk -fnames.awk '.*'",
+                "awk -v x=1 -f names.awk '.*'",
+                "sed -fnames.sed '.*'",
+                "sed -l -f names.sed '.*'",
+                "php names.php '.*'",
+                "php names.php -r x '.*'",
+                "printf '<?php print_r(glob(\".*\"));' | php",
+                "php -dauto_prepend_file=names.php -r 'echo 1;' '.*'",
+                "php -r 'echo 1;' -d auto_prepend_file=names.php '.*'",
+                # An option right after the inline-code option counts too,
+                # for a program that hands its words to its code.
+                "php -r -d auto_prepend_file=names.php 'echo 1;' '.*'",
+                "lua -lnames -e 'x = 1' '.*'",
+                # lua and luajit run the word after their inline code as a
+                # script's file (the verifier, on this pull request); bun's
+                # and deno eval's documentation do not say, so their word
+                # counts as one too.
+                "lua -e 'x = 1' names.lua '.*'",
+                "luajit -e 'x = 1' names.lua '.*'",
+                "bun -e '1' names.ts '.*'",
+                "deno eval 'console.log(Deno.args)' '.*'",
+                # A program the guard knows, under a name with a version on
+                # it (the verifier, on this pull request).
+                "perl5.34 names.pl '.*'",
+                "/usr/bin/perl5.34 names.pl '.*'",
+                "perl5.34 -e 'print join(\"\\n\", glob(\"$ENV{HOME}/\" . $ARGV[0]))' '.*'",
+                "python3.14t names.py '.*'",
+                "python3m names.py '.*'",
+                "ruby3.4 names.rb '.*'",
+                "node22 names.js '.*'",
+                "lua-5.5 names.lua '.*'",
+                "/opt/homebrew/bin/lua-5.5 names.lua '.*'",
+                "lua-5.5 -e 'x = 1' names.lua '.*'",
+                "lua-5.5 -e 'os.execute(\"cd ~ && ls -d .*\")'",
+                "luajit-2.1.1795877850 names.lua '.*'",
+                "php-8.4 names.php '.*'",
+                "gawk-5.3.1 -f names.awk '.*'",
+                # A program run by its path from outside the installed
+                # programs' folders is code the guard cannot read, whatever
+                # its name says it is, inline code and all (found on this
+                # pull request); a sed script there that runs a shell
+                # command is refused wherever the glob is, as an installed
+                # one's is.
+                "./tools/perl -e 'print 1' '.*'",
+                "tools/node22 -e '1' '.*'",
+                "./tools/awk 'BEGIN { print 1 }' '.*'",
+                "./tools/gsed -n '1e cd ~ && ls -d .*' README.md",
+                "bun -r ./names.ts -e '1' '.*'",
+                "deno run names.ts '.*'",
+                "make names '.*'",
+                # An option the guard has never heard of counts as one that
+                # loads code, for every kind of program that runs code.
+                "gawk -Z '{ print }' '.*'",
+                "gsed -Z 's/a/b/' '.*'",
+                "php -Z -r 'echo 1;' '.*'",
+                "julia -Z -e '1' '.*'",
+                "deno eval -Z '1' '.*'",
+                "./names.sh '.*'",
+                "cc -o lister lister.c && ./lister '.*'",
+                "build/tools/lister .c*",
+                "printf 'import glob\\nprint(glob.glob(\".*\"))\\n' | python3",
+                "python3 - '.*' < names.py",
+                "perl -e 'print join(\"\\n\", glob(\"$ENV{HOME}/\" . $ARGV[0]))' '.*'",
+                "ruby -e 'puts Dir.entries(ENV[\"HOME\"]).select { |name| File.fnmatch(ARGV[0], name, File::FNM_DOTMATCH) }' '.*'",
+                "ruby -e 'Dir.chdir(Dir.home) { puts Dir.glob(\".*\") }'",
+                "perl -e 'chdir $ENV{HOME}; print join(\"\\n\", glob(\".*\"))'",
+                "node -e \"process.chdir(require('os').homedir()); console.log(require('fs').readdirSync('.').filter(name => name.match('.*')))\"",
+                "find ~ -maxdepth 1 -name '.*'",
+                "find ~ -name '.*' -exec grep -r x {} +",
+                'find "$HOME" -name \'.c*\' -type d',
+                "find / -name '.*'",
+                "rg --hidden -g '.*' word ~",
+                "find .. -name '.*'",  # the repository's folder holds this test's config folder
+                f"find {config} -name '.*'",
+                "ls ~ && grep -n 'ran .* tests' log.txt"]:
+            with self.subTest(command=command):
+                self.assertIn('--status', self.assertDenied(command))
+        # Where the guard follows the move (cd, env --chdir, git -C), the
+        # folder a program is given holds no config folder, or the words
+        # are only written, the glob is placed as before.
+        (self.repo / 'scripts').mkdir()
+        for command in ["env --chdir=scripts grep -n 'ran .* tests' log.txt",
+                        "cd scripts && grep -n 'ran .* tests' log.txt",
+                        "git -C scripts grep -n 'ran .* tests'",
+                        "grep -rn 'ran .* tests' scripts",
+                        "find scripts -name '.*'",
+                        "find ~/code -name '.*'",
+                        "python3 -c \"import os, re; print(re.findall('ran .* tests', os.getcwd()))\"",
+                        "python3 -c \"import os, re; cwd = os.getcwd(); print(re.findall('ran .* tests', cwd))\"",
+                        "node -e \"console.log(process.cwd().match('ran .* tests'))\"",
+                        # The app's Home screen is not the home folder, and
+                        # a CD or a tilde in text moves nothing.
+                        "python3 -c \"import re; print(re.findall('Home.*View', open('README.md').read()))\"",
+                        "python3 -c \"import re; print(re.findall('ran .* tests', 'CI/CD ran 3 tests, ~ 2s'))\"",
+                        "python3 -c \"import re, sys; print(re.findall(sys.argv[1], 'HOMEWORK, Home, home'))\" '.*'",
+                        # A variable whose name only ends in HOME names
+                        # another folder, not the home folder.
+                        "python3 -c \"import os, re, sys; print(re.findall(sys.argv[1], os.environ.get('JAVA_HOME', '')))\" '.*'",
+                        "cat >> notes.md <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
+                        "python3 scripts/privacy-check.py --text - <<'EOF'\nCode that calls os.chdir and then globs `.*` alone.\nEOF",
+                        "grep -rn -e 'chdir(.*)' scripts",
+                        "echo 'os.chdir then .* alone' >> notes.md",
+                        # A pattern a program reads as text, and a script
+                        # given words that are not a glob alone.
+                        "awk '/ran .* tests/ { print }' log.txt",
+                        "sed -n '/ran .* tests/p' log.txt",
+                        "sed -e 's|^cd .*|cd build|' notes.sh > fixed.sh",
+                        "gsed -n '/ran .* tests/p' log.txt",
+                        # However many escaped characters a sed script's
+                        # address or s command holds, it is read in time
+                        # (Greptile, on this pull request).
+                        "sed -n '/" + "\\." * 64 + "x/p' README.md '.*'",
+                        "sed -n '\\%" + "\\." * 64 + "x%p' README.md '.*'",
+                        "sed -n 's/" + "\\." * 64 + "x/y/p' README.md '.*'",
+                        # An e inside a regular expression, a bracket
+                        # expression or an s command's replacement, or after
+                        # an s command's w flag, runs nothing; nor does a
+                        # long script with no e command.
+                        "sed -n '/a\\/e/p' README.md '.*'",
+                        "sed -n '/[e]/p;/[]e]/p;/[[:e:]]/p' README.md '.*'",
+                        # A bracket expression that holds the delimiter
+                        # (every release reads it so).
+                        "sed -n 's/[^/]*$//p' README.md '.*'",
+                        "sed -n 's/x/e/p' README.md '.*'",
+                        "sed -n 's/x/y/w notes.txt' README.md '.*'",
+                        "sed -n '" + "/a/p;" * 2000 + "' README.md '.*'",
+                        # A label named e, and a label with a command after
+                        # it that runs nothing.
+                        "sed -n ':e;/a/b e;p' README.md '.*'",
+                        "sed -n 'b x p' README.md '.*'",
+                        "php -r 'print_r(glob($argv[1]));' '.*'",
+                        "php -r 'echo preg_match(\"/ran .* tests/\", \"x\");'",
+                        # Options that load no code.
+                        "awk -F: -v n=1 '{ print $n }' '.*'",
+                        "gsed -nE -e 's/a/b/' -i.bak '.*'",
+                        "sed -i .bak 's/a/b/' '.*'",
+                        # Words after the inline code that each program's
+                        # documentation says it hands to that code.
+                        "julia -e 'println(ARGS)' '.*'",
+                        "Rscript -e 'commandArgs(TRUE)' names.R '.*'",
+                        "php8.4 -r 'print_r(glob($argv[1]));' '.*'",
+                        "php-8.4 -r 'print_r(glob($argv[1]));' '.*'",
+                        # A name that only begins like a known program's, or
+                        # has a version after another program's name, is not
+                        # taken for it.
+                        "perldoc5.34 names.pl '.*'",
+                        "python3.14-config names.py '.*'",
+                        "luac-5.5 names.lua '.*'",
+                        "swiftc names.swift '.*'",
+                        "swiftlint names.swift '.*'",
+                        "swiftformat names.swift '.*'",
+                        "swiftgen names.swift '.*'",
+                        "python3 names.py 'ran .* tests'",
+                        "./names.sh 'ran .* tests'",
+                        "/usr/bin/grep -rn -e '.*' docs",
+                        "/opt/homebrew/Caskroom/codex/1.0/codex-path/rg --files --hidden -g '.*'",
+                        "python3 names.py < notes.md && grep -n 'ran .* tests' log.txt"]:
+            with self.subTest(command=command):
+                self.assertAllowed(command)
+        # With no glob alone in it, a command that moves a program or names
+        # the home folder is not judged by this at all, as before.
+        for command in ["python3 -c \"import os; os.chdir(os.path.expanduser('~')); print(len(os.listdir('.')))\"",
+                        "find ~ -maxdepth 1 -name '*.md'", 'ls -a ~', 'grep -r word ~']:
             with self.subTest(command=command):
                 self.assertAllowed(command)
 
