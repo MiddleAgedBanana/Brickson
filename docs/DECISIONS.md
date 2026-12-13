@@ -2233,8 +2233,9 @@ now bounded and the library's saves run off the main thread:
   writer refuses such a category, so Export says why and what to do, as
   it does for an overlong phrase, and a file holding one opens in
   recovery, which adds its parts of at most 64 phrases while each fits
-  and refuses the rest with the reason, never adding part of a part. With four everyday categories and Emergency, a
-  library holds at most 2,500 phrases.
+  and refuses the rest with the reason, never adding part of a part. With
+  four everyday categories and Emergency, a library holds at most 2,500
+  phrases, plus whatever a category already held past 500.
   - *Why a count for each category.* What froze is the number of rows
     one screen lays out, and Home's grid, a category's screen and the
     Move question each show one category. A count is one rule a family
@@ -2268,17 +2269,20 @@ now bounded and the library's saves run off the main thread:
   the result line no longer reserves one hidden sentence for each phrase.
   The Move question measures each row once.
 - **The library's store work runs off the main thread.** One serial
-  queue (`LibraryStoreQueue`, an actor) reads, plans and saves in the
-  order the family acts, with a fresh context each time that is dropped
-  on a failure (docs/LESSONS.md, "Never roll back a cascade delete").
-  Screens wait for its answer without holding the main thread: a Delete
-  or Save cannot run twice while it saves, words typed during a save
-  stay in the field, and Restore's and recovery's choices stay dim with
-  "Saving…" until the save ends. Only the newest answer is kept, so a
-  slow read never replaces a later save. Settings reads the library as
-  it opens, and the Library screen reads it on the main thread only when
-  nothing has been read yet, so it never opens empty. Home sees each save
-  through its query, as before. Export's check (a full encode) runs in
+  queue (`LibraryStoreQueue.shared`, an actor, the same for every visit
+  to Settings) reads, plans and saves in the order the family acts, with
+  a fresh context each time that is dropped on a failure (docs/LESSONS.md,
+  "Never roll back a cascade delete"). Screens wait for its answer
+  without holding the main thread: a Delete or Save cannot run twice
+  while it saves, words typed during a save stay in the field, and
+  Restore's and recovery's choices stay dim with "Saving…" until the
+  save ends. The queue numbers its steps as they run and the Library
+  keeps only a later step's answer, so a slow read never replaces a
+  later save. Settings reads the library as it opens, and Phrases and
+  Categories opens the Library once that read has answered
+  (`LibraryModel.load`), so the screen never opens empty and nothing
+  reads the store on the main thread; a slow read only delays that
+  screen. Home sees each save through its query, as before. Export's check (a full encode) runs in
   the queue once for each answer, not on every redraw. Chosen *over a
   `ModelActor`*, which keeps one context for its life and so cannot drop
   a failed save, and *over synchronous saves*, which take a third to

@@ -46,17 +46,11 @@ private struct LibraryContent: View {
     @State private var askedFrom: CGRect?
 
     var body: some View {
+        // Family Setup opens this screen once the library is read
+        // (`LibraryModel.load`), so its rows are in place from the first
+        // frame, and every change made here answers with the library as
+        // stored after it, so nothing is read again as it shows.
         LibraryResultLine(text: library.libraryResult, alternatives: deletedLines)
-            .onAppear {
-                // The first time, read here, so the screen opens with its
-                // rows in place; Settings has usually read it already.
-                if library.snapshot == nil, library.readFailure == nil {
-                    library.readNow(modelContext.container)
-                }
-            }
-            .task {
-                await library.refresh(modelContext.container)
-            }
         warnings
 
         ForEach(categoryRows, id: \.category.id) { row in

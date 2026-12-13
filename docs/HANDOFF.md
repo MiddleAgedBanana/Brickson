@@ -151,10 +151,13 @@ and restores one from the file picker, adding to the library or
 replacing it where that removes nothing the person wrote. Every v1 export
 up to 8 MiB opens in one step, including Replace on an untouched starter
 library. Only files outside the writer's limits need part-by-part recovery.
-A category holds at most 500 phrases, and a character at most 32 Unicode
-scalars. Past 64 phrases, Home and a category's screen lay out only the
-rows they show; Settings shows a 120-character preview of each phrase;
-the library's reads and saves run on one queue away from the main thread
+A category holds at most 500 phrases (one saved with more by an earlier
+build keeps every phrase and may only shrink), and a character at most
+32 Unicode scalars. Past 64 phrases, Home and a category's screen lay
+out only the rows they show; Settings shows a 120-character preview of
+each phrase; the Library's reads and saves run on one queue away from
+the main thread, and the Library opens once its read has answered. Home
+still fetches every phrase on the main thread after a save
 (docs/DECISIONS.md, "Large libraries stay responsive").
 Category names have a shared 256-scalar limit. An overlong phrase stays
 in the original file in its own refused part. A move keeps the words of

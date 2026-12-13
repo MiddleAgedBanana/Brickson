@@ -65,29 +65,41 @@ final class LibraryModel {
     let starter: LibrarySnapshot? = try? StarterLibrary.bundled()
 
     /// Every read and save, one at a time, in the order asked.
-    private let store = LibraryStoreQueue()
-    /// Each read and change is numbered as it is asked, and an answer only
-    /// replaces the library if none asked after it has answered first, so a
-    /// read that finishes late never brings back a library a later read
-    /// or change replaced.
-    @ObservationIgnored private var asked = 0
-    @ObservationIgnored private var answered = 0
+    private let store = LibraryStoreQueue.shared
+    /// The queue's step whose library is kept. An answer from an earlier
+    /// step changes nothing, so a read that answers late never brings back
+    /// a library a later read or change replaced.
+    @ObservationIgnored private var keptStep = 0
+    /// The read `load` started and has not finished, so a screen that needs
+    /// the library waits for it rather than asking the store again.
+    @ObservationIgnored private var reading: Task<Void, Never>?
 
-    /// Reads the library on the main thread, for a screen that opens with
-    /// no library to show yet, so it opens with its rows in place. Settings
-    /// starts a `refresh` as it opens, so this is rarely needed. `read`
-    /// exists so tests can make the read fail; the app never passes it.
-    func readNow(_ container: ModelContainer, read: LibraryStoreQueue.Read = LibraryEditor.read) {
-        asked += 1
-        keep(LibraryStoreQueue.Stored(reading: container, using: read), asked: asked)
+    /// The library has been read and no read is under way, so a screen
+    /// that needs it can open now.
+    var isRead: Bool {
+        reading == nil && snapshot != nil
+    }
+
+    /// Makes sure the library has been read, away from the main thread:
+    /// waits for the read already under way, or reads it where nothing is
+    /// kept (none was read yet, or the last read failed). A library kept
+    /// is current, because every change made here answers with the library
+    /// as stored after it. `read` exists so tests can make the read fail;
+    /// the app never passes it.
+    func load(_ container: ModelContainer, read: @escaping LibraryStoreQueue.Read = LibraryEditor.read) async {
+        if reading == nil, snapshot == nil {
+            reading = Task {
+                await refresh(container, read: read)
+                reading = nil
+            }
+        }
+        await reading?.value
     }
 
     /// Reads the library afresh, or keeps no library and says why it could
-    /// not be read. `read` is as for `readNow`.
+    /// not be read. `read` is as for `load`.
     func refresh(_ container: ModelContainer, read: LibraryStoreQueue.Read = LibraryEditor.read) async {
-        asked += 1
-        let number = asked
-        keep(await store.read(container, using: read), asked: number)
+        keep(await store.read(container, using: read))
     }
 
     /// Plans `edit` against the library as stored now and writes it in one
@@ -104,34 +116,35 @@ final class LibraryModel {
         restBoard: UUID?,
         read: LibraryStoreQueue.Read = LibraryEditor.read
     ) async -> Outcome {
-        asked += 1
-        let number = asked
-        let answer = await store.perform(edit, in: container, starter: starter, restBoard: restBoard, using: read)
-        return finish(answer, asked: number)
+        finish(await store.perform(edit, in: container, starter: starter, restBoard: restBoard, using: read))
     }
 
     /// Writes a plan made earlier, such as a restore's, or nothing at all.
     @discardableResult
     func apply(_ plan: LibraryPlan, in container: ModelContainer) async -> Outcome {
-        asked += 1
-        let number = asked
-        return finish(await store.apply(plan, to: container), asked: number)
+        finish(await store.apply(plan, to: container))
     }
 
-    private func finish(_ answer: LibraryStoreQueue.Answer, asked number: Int) -> Outcome {
-        if case .saved = answer.outcome {
+    /// Keeps what a change did. Internal so tests can hand it answers in
+    /// any order; the app's answers come only from the queue.
+    func finish(_ answer: LibraryStoreQueue.Answer) -> Outcome {
+        if keep(answer.stored), case .saved = answer.outcome {
             // A line says what the last change did, so a later one must
-            // not leave it saying something no longer true.
+            // not leave it saying something no longer true. An answer from
+            // an earlier step than the library kept leaves the lines too:
+            // they may already speak of a later change.
             categoryResults = [:]
             backupResult = nil
         }
-        keep(answer.stored, asked: number)
         return answer.outcome
     }
 
-    private func keep(_ stored: LibraryStoreQueue.Stored, asked number: Int) {
-        guard number > answered else { return }
-        answered = number
+    /// Keeps `stored` unless a later step's library is kept already, and
+    /// says whether it did.
+    @discardableResult
+    private func keep(_ stored: LibraryStoreQueue.Stored) -> Bool {
+        guard stored.step > keptStep else { return false }
+        keptStep = stored.step
         switch stored.library {
         case .success(let library):
             snapshot = library
@@ -141,6 +154,7 @@ final class LibraryModel {
             readFailure = error.message
         }
         exportRefusal = stored.exportRefusal
+        return true
     }
 
     /// Settings went back to its first screen: nothing a Library screen

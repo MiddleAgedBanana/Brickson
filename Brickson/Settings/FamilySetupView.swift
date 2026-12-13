@@ -26,6 +26,8 @@ struct FamilySetupView: View {
     /// The check-in card was showing while this screen was open. Its place
     /// is then kept until the screen closes, so answering it moves nothing.
     @State private var checkInWasShown = false
+    /// Phrases and Categories was chosen and waits for the library's read.
+    @State private var isOpeningLibrary = false
 
     var body: some View {
         SettingsScreen(title: "Family Setup") {
@@ -52,16 +54,14 @@ struct FamilySetupView: View {
             CheckInCard(keepsItsPlace: checkInWasShown, path: $path)
             SetupIssueText()
 
-            // Reads the library before its screen opens, so the screen's
-            // rows are there from its first frame.
             Button {
                 activity?.recordActivity()
-                library?.refresh(modelContext.container)
-                path.append(.library)
+                openLibrary()
             } label: {
                 SettingsRowLabel(title: "Phrases and Categories", systemImage: "square.grid.2x2.fill")
             }
             .settingsRowStyle()
+            .holdsSettingsIdleReset(isOpeningLibrary)
             .accessibilityIdentifier("library")
 
             VoiceSettingsRow(path: $path)
@@ -113,6 +113,31 @@ struct FamilySetupView: View {
     private var placement: SettingsLeadInLayout.Placement {
         guard let row = landing?.rootRow else { return .atTheTop }
         return .inPlaceOf(row)
+    }
+
+    /// Opens the Library once its library is read, so its screen shows its
+    /// rows from its first frame. The read runs away from the main thread
+    /// and Settings starts it as it opens (`LibraryModel.load`), so it has
+    /// almost always answered by now; if not, the screen opens when it
+    /// does, and nothing holds the main thread meanwhile (docs/DECISIONS.md,
+    /// "Large libraries stay responsive"). A second activation while it
+    /// waits does nothing, and if the family went elsewhere meanwhile, the
+    /// Library does not open over where they went.
+    private func openLibrary() {
+        guard let library, !library.isRead else {
+            path.append(.library)
+            return
+        }
+        guard !isOpeningLibrary else { return }
+        isOpeningLibrary = true
+        let container = modelContext.container
+        let from = path
+        Task {
+            await library.load(container)
+            isOpeningLibrary = false
+            guard path == from else { return }
+            path.append(.library)
+        }
     }
 
     /// Set Up Step by Step's way into the steps: after the check-in card

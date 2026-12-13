@@ -59,8 +59,13 @@ longer name words from the file, so their reserved space is a fixed list.
   limit and makes legacy long phrases movable.
 - `eafc9c9` keeps large libraries responsive and answers the open review
   comments; `5ee45c3` tests a save the queue refuses.
-- The commit that adds this line gives each of the Move question's places
-  the whole phrase for VoiceOver and Voice Control.
+- `619ec6e` gives each of the Move question's places the whole phrase
+  for VoiceOver and Voice Control.
+- The commit that adds this line reads the library only away from the
+  main thread (Phrases and Categories opens the Library once the read
+  has answered), numbers the queue's steps so the Library keeps only a
+  later step's answer, and fixes the Family Setup row, which still
+  called the read the old way and stopped `eafc9c9` from building.
 
 ## Verified
 
@@ -165,10 +170,13 @@ CI is its build and test run, and its results are in PR #144. Before the
 push, a Linux Swift 6.4 toolchain built the pure-Swift parts with the
 app's concurrency settings (the main actor by default, strict checking)
 and ran their tests, with SwiftData replaced by an in-memory stand-in for
-the queue's tests. Two rules were taken out to check their tests:
+the queue's tests. Rules were taken out to check their tests:
 `RestoreResultLineTests` failed when one refusal's result line named the
-category again, and `LibraryMovePlaceTests` failed when a place's
-accessibility label used the preview.
+category again, `LibraryMovePlaceTests` failed when a place's
+accessibility label used the preview, and `LibraryModelTests` failed
+when the model kept every answer, cleared the lines for an earlier
+step's answer, read again while a read was under way, or read whenever
+asked.
 
 The measurements this answers, moved here word for word from
 docs/HANDOFF.md's Known gaps, where this change ends both entries:
@@ -241,7 +249,10 @@ What makes each new test fail:
   question two places VoiceOver and Voice Control cannot tell apart,
   short words read differently from how they show, or places that leave
   Home's order.
-- `LibraryModelTests`: a slow read replacing a later save, a save that
+- `LibraryModelTests`: an earlier step's answer replacing a later one's
+  library or clearing its lines, the queue numbering steps out of the
+  order they ran, `load` reading again while a read is under way or a
+  library is kept, or never trying a failed read again, a save that
   leaves earlier result lines, a refused save showing the planned library
   rather than the stored one, or Export's check not following a change.
 - `LaunchOptionsTests.theLargestSampleFillsEveryCategoryInOneStep`: the
@@ -277,10 +288,12 @@ the changes. No assertions were relaxed.
 ## Not verified
 
 Physical-device performance and hands-on assistive technology checks remain
-outstanding. See PR #144 for results on the final commit. The responsive
-large library was not run on a Mac or a device before the push: the Mac
-timings above are still to take, and nothing in it was heard with a
-real voice.
+outstanding. See PR #144 for results on the final commit. The tables under
+*Restore timing on a Mac* and *Home timing on the same Mac* were measured
+before the responsive large library; that change was not run on a Mac or
+a device before the push. The timings listed at the end of *A responsive
+large library* are still to take, and nothing in it was heard with a real
+voice.
 
 ## Follow-ups
 

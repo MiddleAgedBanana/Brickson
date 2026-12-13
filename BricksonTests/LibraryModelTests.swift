@@ -1,4 +1,5 @@
 import SwiftData
+import Synchronization
 import Testing
 @testable import Brickson
 
@@ -102,26 +103,90 @@ struct LibraryModelTests {
         #expect(model.backupResult == "A restore's line.")
     }
 
-    /// A read asked before another but answered after it never brings back
-    /// the older library. Fails if `LibraryModel` keeps every answer as it
-    /// comes, whatever was asked since.
-    @Test func aLateReadNeverReplacesANewerOne() async throws {
+    /// The queue's answers can only come back in the order its steps ran,
+    /// and the model keeps the latest: an answer from an earlier step
+    /// brings back neither its library nor blank lines over a later
+    /// change's. Fails if `LibraryModel` keeps every answer as it comes,
+    /// or clears the lines for an answer it does not keep.
+    @Test func anEarlierStepNeverReplacesALaterOne() throws {
+        let model = LibraryModel()
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let later = LibraryStoreQueue.Answer(stored: .init(plan.after, step: 2), outcome: .saved(plan))
+        #expect(model.finish(later) == .saved(plan))
+        model.categoryResults[LibraryFixtures.needsID] = "The later change's line."
+        model.backupResult = "The later restore's line."
+
+        let earlier = LibraryStoreQueue.Answer(stored: .init(LibraryFixtures.library, step: 1), outcome: .saved(plan))
+        #expect(model.finish(earlier) == .saved(plan))
+        #expect(model.snapshot == plan.after)
+        #expect(model.categoryResults[LibraryFixtures.needsID] == "The later change's line.")
+        #expect(model.backupResult == "The later restore's line.")
+    }
+
+    /// The queue numbers its steps in the order they run, which is what
+    /// the model compares. Fails if a step is not numbered, or a later
+    /// one gets a lower number.
+    @Test func theQueueNumbersStepsInTheOrderTheyRun() async throws {
         let container = try PhraseLibraryStore.makeInMemoryContainer()
         try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
-        let model = LibraryModel()
-        let stale = LibrarySnapshot(categories: [LibraryFixtures.emergency])
-        let late = Task {
-            await model.refresh(container, read: { (_: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
-                stale
-            })
+        let queue = LibraryStoreQueue()
+        let read = await queue.read(container)
+        let saved = await queue.perform(
+            .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, starter: nil, restBoard: nil
+        )
+        let refused = await queue.perform(
+            .renameCategory(LibraryFixtures.id(9_999), name: "Gone"), in: container, starter: nil, restBoard: nil
+        )
+        let readAgain = await queue.read(container)
+        guard case .saved = saved.outcome, case .refused = refused.outcome else {
+            Issue.record("Expected one saved change and one refused change.")
+            return
         }
-        // The refresh is asked and waits on the queue; its answer can only
-        // reach the main actor after this test next waits.
-        await Task.yield()
-        model.readNow(container)
+        #expect(read.step > 0)
+        #expect(read.step < saved.stored.step)
+        #expect(saved.stored.step < refused.stored.step)
+        #expect(refused.stored.step < readAgain.step)
+    }
+
+    /// Family Setup opens the Library once its library is read, waiting for
+    /// the read Settings started rather than reading again; a library kept
+    /// is current and not read again, and one that could not be read is
+    /// tried again. Fails if `load` reads whenever it is asked, never
+    /// waits for the read under way, or never tries a failed read again.
+    @Test func loadingWaitsForTheReadUnderWay() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let reads = ReadCount()
+        let counted: LibraryStoreQueue.Read = { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+            reads.count.withLock { $0 += 1 }
+            return try LibraryEditor.read(container)
+        }
+        let model = LibraryModel()
+        #expect(!model.isRead)
+        // Both are asked before either read can answer: the main actor runs
+        // the second while the first waits on the queue.
+        let first = Task { await model.load(container, read: counted) }
+        let second = Task { await model.load(container, read: counted) }
+        await first.value
+        await second.value
+        #expect(reads.count.withLock { $0 } == 1)
         #expect(model.snapshot == LibraryFixtures.library)
-        await late.value
-        #expect(model.snapshot == LibraryFixtures.library)
+        #expect(model.isRead)
+
+        await model.load(container, read: counted)
+        #expect(reads.count.withLock { $0 } == 1)
+
+        let failed = LibraryModel()
+        await failed.load(container, read: { (_: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+            throw .libraryUnreadable
+        })
+        #expect(!failed.isRead)
+        #expect(failed.readFailure == LibraryEditError.libraryUnreadable.message)
+        await failed.load(container, read: counted)
+        #expect(reads.count.withLock { $0 } == 2)
+        #expect(failed.isRead)
+        #expect(failed.readFailure == nil)
     }
 
     /// Export is dimmed with its reason exactly when a backup could not be
@@ -146,4 +211,9 @@ struct LibraryModelTests {
         }
         #expect(model.exportRefusal == nil)
     }
+}
+
+/// Counts reads made on the queue's thread, for the test above.
+private nonisolated final class ReadCount: Sendable {
+    let count = Mutex(0)
 }

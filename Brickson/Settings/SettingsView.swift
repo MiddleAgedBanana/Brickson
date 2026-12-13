@@ -108,7 +108,7 @@ struct SettingsView: View {
             // Read the library away from the main thread as Settings opens,
             // so the Library opens with its rows without waiting on it
             // (docs/DECISIONS.md, "Large libraries stay responsive").
-            await library.refresh(modelContext.container)
+            await library.load(modelContext.container)
         }
         .onChange(of: scenePhase) { _, phase in
             // Time in another app or with the screen off never counts.
