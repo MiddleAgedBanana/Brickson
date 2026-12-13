@@ -653,6 +653,23 @@ CodeRabbit also found. On Linux the library model's tests pass except
 runs on the main thread, which Linux's test runner does not use; CI
 runs it.
 
+### The Mac's timings of `39e5f37`
+
+The 11-inch iPad Pro simulator, three opens of Settings in one launch,
+median (worst) of five, in ms. With the starter library: 140 (176), 36
+and 34 at the default text size, and 136 (152), 37 and 35 at the
+largest. With the largest library: 144 (180), 45 and 42 at the default
+size, against 191, 85 and 83 on `32c88d8`, and 173 (354), 47 and 45 at
+the largest. Every median passes. The one 354 ms open used as much of
+the main thread as the others, about 145 ms, but from 250 ms on the
+simulator gave the app only 1 to 18 ms of every 25, with no lock or
+wait in the app, so that set is being run again. Home's part of a
+later open fell from 49 of 85 samples to about 10 of 44: one pass over
+every phrase's category each time Settings opens
+(`CategorySelection.Grouped`), about 10 ms with 2,500 phrases. A first
+open takes about 140 ms with either library, building Settings and
+fitting its words.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
