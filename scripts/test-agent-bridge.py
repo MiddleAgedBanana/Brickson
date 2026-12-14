@@ -9124,6 +9124,116 @@ class IntegrationTests(BridgeFixture):
         # The same comparison after `cherry-pick --continue`.
         self.check_continued_result_mismatch('--cherry-pick')
 
+    # The five below came from CodeRabbit's review of the merge of main
+    # after #145 and #148, each written to fail before its fix.
+
+    def test_a_conflict_names_its_files_and_the_way_on(self):
+        # Git names a conflict's files on stdout, which a failed git's
+        # message left out: the owner saw "failed" and nothing else.
+        _, out, _ = self.agy_write_job('conflict-merge', 'integrationchange')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-am', 'Owner')
+        review, _ = self.review_agy_job(out)
+        stopped = self.bridge('integrate', review, '--merge')
+        self.assertEqual(stopped.returncode, 2, stopped.stderr)
+        self.assertIn('docs/old.md', stopped.stderr)
+        self.assertIn(f'integrate {review} --continue', stopped.stderr)
+        self.assertEqual(self.bridge('integrate', review, '--abort').returncode, 0)
+        _, out, summary = self.agy_write_job('conflict-pick', 'integrationchange-laterpick')
+        review, _ = self.review_agy_job(out)
+        tip = summary['integration']['tip']
+        first = self.git_out(self.worktree, 'rev-parse', tip + '^').decode().strip()
+        stopped = self.bridge('integrate', review, '--cherry-pick', first, tip)
+        self.assertEqual(stopped.returncode, 2, stopped.stderr)
+        self.assertIn('docs/old.md', stopped.stderr)
+        self.assertIn(f'integrate {review} --continue', stopped.stderr)
+
+    def test_a_detached_head_is_refused_before_review_and_integration(self):
+        # A detached HEAD has no branch to receive the work: review took an
+        # empty branch name, and a merge then landed on no branch.
+        _, out, _ = self.agy_write_job('detached')
+        self.git(self.worktree, 'switch', '--detach')
+        refused = self.bridge('review', str(out))
+        self.assertEqual(refused.returncode, 2, refused.stdout)
+        self.assertIn('detached', refused.stderr)
+        self.assertNotIn('Review ID', refused.stdout)
+        self.assertEqual(self.review_refs(), [])
+        # A record that names no branch is refused too.
+        self.git(self.worktree, 'switch', 'claude/thread')
+        review, _ = self.review_agy_job(out)
+        path = self.home / '.cache/brickson-agent-bridge/reviews' / f'{review}.json'
+        record = json.loads(path.read_text())
+        record['branch'] = ''
+        path.write_text(json.dumps(record))
+        self.git(self.worktree, 'switch', '--detach')
+        base = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        refused = self.bridge('integrate', review, '--merge')
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn('detached', refused.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), base)
+
+    def test_a_stop_during_abort_leaves_a_review_only_abort_can_finish(self):
+        # Killed after Git cleared the merge but before the record said
+        # aborted, --continue used to merge the reviewed tip again.
+        _, out, _ = self.agy_write_job('abort-killed', 'integrationchange')
+        (self.worktree / 'docs/old.md').write_text('owner\n')
+        self.git(self.worktree, 'commit', '-am', 'Owner')
+        base = self.git_out(self.worktree, 'rev-parse', 'HEAD')
+        review, _ = self.review_agy_job(out)
+        self.assertEqual(self.bridge('integrate', review, '--merge').returncode, 2)
+        wrapper = self.bin / 'git'
+        wrapper.write_text('#!/bin/sh\n'
+                           f'"{shutil.which("git")}" "$@" || exit $?\n'
+                           'case " $* " in *" merge --abort "*) kill -KILL "$PPID";; esac\n')
+        wrapper.chmod(0o755)
+        stopped = self.bridge('integrate', review, '--abort')
+        wrapper.unlink()
+        self.assertEqual(stopped.returncode, -signal.SIGKILL, stopped.stderr)
+        git_dir = Path(self.git_out(self.worktree, 'rev-parse', '--absolute-git-dir').decode().strip())
+        self.assertFalse((git_dir / 'MERGE_HEAD').exists())
+        resumed = self.bridge('integrate', review, '--continue')
+        self.assertEqual(resumed.returncode, 2, resumed.stderr)
+        self.assertIn(f'integrate {review} --abort', resumed.stderr)
+        self.assertFalse((git_dir / 'MERGE_HEAD').exists())
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), base)
+        aborted = self.bridge('integrate', review, '--abort')
+        self.assertEqual(aborted.returncode, 0, aborted.stderr)
+        self.assertEqual(self.git_out(self.worktree, 'rev-parse', 'HEAD'), base)
+        self.assertEqual(self.git_out(self.worktree, 'status', '--porcelain'), b'')
+        self.assertEqual(self.review_refs(), [])
+
+    def test_a_review_folder_that_cannot_be_made_stops_plainly(self):
+        # A file where the reviews folder goes raised a traceback after the
+        # review had printed its ID.
+        _, out, _ = self.agy_write_job('occupied-reviews')
+        cache = self.home / '.cache/brickson-agent-bridge'
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / 'reviews').write_text('not a folder\n')
+        result = self.bridge('review', str(out))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertIn(str(cache / 'reviews'), result.stderr)
+        self.assertIn('run review again', result.stderr)
+        self.assertEqual(self.review_refs(), [])
+
+    def test_review_marks_main_commits_apart_from_the_job(self):
+        # Commits on main when the job started that the destination lacks
+        # come in with a merge; the list says which are the agent's own.
+        (self.owner / 'docs/main-only.md').write_text('main\n')
+        self.git(self.owner, 'add', 'docs/main-only.md')
+        self.git(self.owner, 'commit', '-m', 'Main only')
+        self.git(self.owner, 'push', 'origin', 'main')
+        main_commit = self.git_out(self.owner, 'rev-parse', 'HEAD').decode().strip()
+        _, out, summary = self.agy_write_job('labels')
+        start, tip = summary['integration']['start'], summary['integration']['tip']
+        job = self.git_out(self.agy_folder, 'rev-list', f'{start}..{tip}').decode().split()
+        self.assertTrue(job)
+        _, shown = self.review_agy_job(out)
+        self.assertIn(f'Job start: {start}', shown.stdout)
+        self.assertRegex(shown.stdout, rf'(?m)^{main_commit} main$')
+        for commit in job:
+            self.assertRegex(shown.stdout, rf'(?m)^{commit} job$')
+
 
 class GuardAdapterTests(unittest.TestCase):
     """The guard's adapter, scripts/agent-hooks/brickson_guard_adapter.py,

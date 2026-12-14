@@ -8648,6 +8648,18 @@ it.
   whole or not at all. A finished or aborted review never authorizes
   another merge, pick or reset; `--continue` on it only removes the ref
   or record its cleanup left behind.
+  Refuse a detached HEAD at review, and a record that names no branch
+  at integration, because the work would land on no branch. Mark each
+  listed commit as the job's own or main's, because a merge brings in
+  both. Name a conflict's files and the way on, because Git prints them
+  where a failed command's message leaves them out. Record an abort
+  before Git undoes anything, so a stop part way through leaves a review
+  only `--abort` finishes, never one `--continue` applies again
+  (CodeRabbit, on #143). Not done: checking protected files that the
+  checkout's index marks assume-unchanged, which Git's status leaves
+  out, because only the owner sets that flag, in their own checkout, and
+  preview refuses an incoming change to a protected file before Git
+  writes anything (CodeRabbit, on #143).
 - **One outcome word.** `summary.json`'s `outcome`, the most serious
   problem first, with `ok` true only for `finished`, and exit 0 only
   then, over the agent's exit code, because `agy -p` exits 0 after

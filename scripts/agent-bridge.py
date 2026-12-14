@@ -5195,11 +5195,15 @@ def write_review_record(review, record, create=False):
     write that fails part way (a full disk) leaves no partial record
     behind and stops plainly (CodeRabbit, on #143)."""
     folder = review_record_path(review).parent
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
+        # Made inside the handling, so a file where the folder goes stops
+        # plainly, never in a traceback (CodeRabbit, on #143).
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         folder.chmod(0o700)
     except OSError as error:
-        raise Stop(f'could not protect the integration review folder {folder}: {error}')
+        again = '; this review was not kept: fix that path, then run review again' if create else ''
+        raise Stop(f'could not make or protect the integration review folder {folder}: '
+                   f'{error}{again}')
     path = review_record_path(review)
     data = (json.dumps(record, indent=2) + '\n').encode()
     temp = folder / f'.{review}.{secrets.token_hex(8)}'
@@ -5445,6 +5449,7 @@ def review_command(args):
     hold_checkout(checkout)
     require_clean(checkout)
     base, branch = integration_position(checkout)
+    require_branch(branch)
     require_preview(checkout, base)
     review = secrets.token_hex(16)
     ref = review_ref(review)
@@ -5464,6 +5469,15 @@ def review_command(args):
         if not kept:
             git(checkout, 'update-ref', '--no-deref', '-d', ref)
     return 0
+
+
+def require_branch(branch):
+    """Integration lands on the branch that was checked out at review. A
+    detached HEAD has none, so the work would land on no branch
+    (CodeRabbit, on #143)."""
+    if not branch:
+        raise Stop('HEAD is detached: check out the branch the work should land on, '
+                   'then run review again')
 
 
 def require_preview(checkout, base):
@@ -5496,8 +5510,14 @@ def display_review(checkout, review, folder, summary_bytes, integration, base, b
     record = {'version': 1, 'job': str(folder.resolve()), 'start': start,
               'summary_sha256': digest(summary_bytes), 'checkout': str(checkout),
               'base': base, 'branch': branch, 'tip': tip, 'commits': commits}
-    sections = [f'Review ID: {review}\nBase: {base}\nFetched tip: {tip}\n'
-                f'Reviewed commits (oldest first):\n' + '\n'.join(commits)]
+    # A merge brings in what was on main when the job started and this
+    # branch lacks, as well as the agent's own commits; the list says which
+    # is which (CodeRabbit, on #143). Commits only on this branch are not
+    # incoming, so they are not listed.
+    listed = [f'{commit} {"job" if commit in own else "main"}' for commit in commits]
+    sections = [f'Review ID: {review}\nBase: {base}\nJob start: {start}\nFetched tip: {tip}\n'
+                'Reviewed commits, oldest first ("job": the agent\'s own; "main": on main '
+                'when the job started, not yet on this branch):\n' + '\n'.join(listed)]
     for commit in commits:
         stop_point('stopped while reading commits; run review again')
         shown = git(checkout, '--no-pager', 'show', '--diff-merges=separate',
@@ -5542,6 +5562,21 @@ def integration_position(checkout):
 def integration_git(checkout, *args):
     # These commits belong to the bridge. Never prompt for the owner's key.
     return git(checkout, '-c', 'commit.gpgsign=false', '-c', 'core.editor=true', *args)
+
+
+def integration_step(checkout, review, *args):
+    """One reviewed merge or pick. Git names a conflict's files on its
+    standard output, which a failed git's message leaves out, so a stop at
+    a conflict names them and the way on (CodeRabbit, on #143)."""
+    try:
+        return integration_git(checkout, *args)
+    except Stop as error:
+        unmerged = git(checkout, 'diff', '--name-only', '--diff-filter=U', '-z', raw=True)
+        paths = [review_text(path) for path in unmerged.split(b'\0') if path]
+        if not paths:
+            raise
+        raise Stop(f'Git stopped at a conflict in {", ".join(paths)}: resolve and stage those '
+                   f'files, then use integrate {review} --continue, or --abort') from error
 
 
 def checkpoint(checkout, review, record, kind, remaining):
@@ -5624,12 +5659,12 @@ def apply_reviewed(checkout, review, record, kind, commits):
             # merge-tree does not read the destination's strategy options.
             branch = record['branch'].removeprefix('refs/heads/')
             options = ['-c', f'branch.{branch}.mergeOptions='] if branch else []
-            integration_git(checkout, *options,
-                            'merge', '--no-edit', '--commit', '--no-squash',
-                            '--no-overwrite-ignore', commit)
+            integration_step(checkout, review, *options,
+                             'merge', '--no-edit', '--commit', '--no-squash',
+                             '--no-overwrite-ignore', commit)
             require_merged_tip(checkout, record)
         else:
-            integration_git(checkout, 'cherry-pick', commit)
+            integration_step(checkout, review, 'cherry-pick', commit)
         verify_result(checkout, tree)
         checkpoint(checkout, review, record, kind, commits[index + 1:])
     if kind == 'merge' and not commits:
@@ -5708,6 +5743,9 @@ def resume_integration(checkout, review, record, abort):
     operation = record.get('operation')
     if not isinstance(operation, dict) or operation.get('kind') not in ('merge', 'cherry-pick'):
         raise Stop(f'integration review {review} has no operation to resume')
+    if operation.get('aborting') and not abort:
+        raise Stop(f'integration review {review} was stopped while it aborted; use '
+                   f'integrate {review} --abort to finish')
     kind = operation['kind']
     remaining = operation['remaining']
     git_dir = Path(git(checkout, 'rev-parse', '--absolute-git-dir'))
@@ -5728,6 +5766,11 @@ def resume_integration(checkout, review, record, abort):
         if pending is not None:
             undo.update(record['commits'] if kind == 'merge' else remaining[:1])
         refuse_local_collisions(checkout, undo)
+        # Saved before Git undoes anything, so a stop part way through
+        # leaves a review only --abort finishes, never one --continue
+        # would apply again (CodeRabbit, on #143).
+        operation['aborting'] = True
+        write_review_record(review, record)
         if pending is not None:
             integration_git(checkout, kind, '--abort')
         require_clean(checkout)
@@ -5785,6 +5828,9 @@ def integrate_command(args):
     if record.get('operation') is not None:
         raise Stop(f'integration review {args.review} already started; resolve its conflicts and '
                    'use `--continue`')
+    if not record.get('branch'):
+        raise Stop(f'review {args.review} names no branch to land on (HEAD was detached at '
+                   'review): check out that branch, then run review again')
     require_clean(checkout)
     if integration_position(checkout) != (record['base'], record.get('branch')):
         raise Stop(f'{checkout} moved after review {args.review}; run `review JOB` again')

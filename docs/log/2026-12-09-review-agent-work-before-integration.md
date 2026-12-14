@@ -38,6 +38,19 @@ a completed review never merges, picks or resets again. An empty pick is
 recorded before Git skips it, so after a hard stop `--continue` counts
 it as dropped instead of applying it again.
 
+CodeRabbit's review of the merge of `main` found four more gaps and an
+unclear list, each fixed with a test first. A conflict's message now
+names the files Git could not merge and the `--continue` command: Git
+prints them on its standard output, which a failed command's message
+left out. Review refuses a detached HEAD, and integration a record that
+names no branch, so the work never lands on no branch. An abort is
+recorded before Git undoes anything, so a stop part way through leaves
+a review only `--abort` finishes. A file where the reviews folder goes
+stops plainly instead of in a traceback. The review list shows the
+job's start and marks each commit `job` or `main`. Its finding on
+assume-unchanged index flags was declined (docs/DECISIONS.md, "The
+agent bridge").
+
 ## Commits
 
 - `6113af1` added review and integration on top of #142.
@@ -81,6 +94,10 @@ it as dropped instead of applying it again.
   "When the index reaches its limit", shorten first). The handoff's
   state and open pull requests, and the known gap that #145's merge
   accepted, now say what is true after both merges.
+- The last commit, one push after that merge, closes what CodeRabbit's
+  review of the merge found in the bridge, unchanged since `06c4704`:
+  four bugs and the unlabelled list above, so the pull request lands
+  whole rather than with known gaps.
 
 ## Verified
 
@@ -151,6 +168,14 @@ On the merge of `main` at `51bd687`, in the same cloud session and as a
 user other than root, all eight Python suites passed on Python 3.13
 (1,075 tests), and the bridge's 292 tests passed on Python 3.9; three
 of them skip on a volume that tells capital letters apart.
+
+For the last commit, in the same session, each of its five new tests
+failed on the merge's code: a conflict stopped with an empty message,
+review accepted a detached HEAD, `--continue` merged again after a stop
+during `--abort`, a review folder that could not be made left a
+traceback, and the review list had no job start or labels. All five
+passed after the fixes. All eight Python suites then passed on Python
+3.13 (1,080 tests), and the bridge's 297 tests passed on Python 3.9.
 
 ## Not verified
 

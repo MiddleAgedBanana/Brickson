@@ -2101,9 +2101,9 @@ settings, date) and summarise it here.
   imports even after a rename,
   checks for local files at renamed destinations, and verifies the
   contents of each unsigned commit before moving on.
-  Keep the checkout on the reviewed branch.
-  After a stop or conflict use the same review ID with `--continue` or
-  `--abort`. Abort returns that branch to the recorded base.
+  Keep the checkout on the reviewed branch; review refuses a detached
+  HEAD. After a stop or conflict use the same review ID with
+  `--continue` or `--abort`; a conflict names its files. Abort returns that branch to the recorded base.
   Older jobs without the start ID need a fresh run. See the
   [guide](AGENT-BRIDGE.md#after-a-write-job) and
   [test record](log/2026-12-09-review-agent-work-before-integration.md).

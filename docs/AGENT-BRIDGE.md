@@ -421,7 +421,13 @@ job whose commits change a file that runs outside any sandbox or decides
 what does already ends `guard-changed`, and review refuses it. Path
 comparisons ignore case and check executable modes and symlinks. Changes already on main when the job
 started and changes on the destination branch are reviewed separately
-from the agent's work. Only job commits are offered for cherry-picking.
+from the agent's work: the review shows the job's start and marks each
+incoming commit `job` (the agent's own) or `main` (on main when the job
+started, not yet on your branch), which a merge brings in too. Commits
+only on your branch are not incoming, so they are not listed. Only job
+commits are offered for cherry-picking. Review refuses a detached HEAD,
+which has no branch to receive the work: check out the destination
+branch first.
 Use Python 3.9 or later with `-I` for both commands, and Git 2.40 or
 later, whose `git merge-tree --merge-base` previews each step. `review`
 checks that this Git can preview before it prints anything, so it never
@@ -468,8 +474,9 @@ the preview or your staged conflict resolution. If they differ, the commit
 may already be on your branch. Inspect it before using `--abort`.
 
 The bridge applies picks one at a time and keeps the remaining IDs in
-the review record. If integration stops for conflicts, resolve and stage
-only those files, then continue the same operation through the bridge:
+the review record. If integration stops for conflicts, it names the files
+Git could not merge. Resolve and stage only those files, then continue
+the same operation through the bridge:
 
 ```sh
 python3 -I scripts/agent-bridge.py integrate REVIEW --continue
@@ -488,8 +495,10 @@ it.
 To discard conflict resolutions and undo this integration, run
 `python3 -I scripts/agent-bridge.py integrate REVIEW --abort`. Save any
 work you want to keep first. Abort returns the recorded branch to its
-base, undoing all commits since then, even after a hard stop. Start a
-fresh job for older summaries missing the job start or tip.
+base, undoing all commits since then, even after a hard stop. The bridge
+records the abort before Git undoes anything, so if a stop comes while
+`--abort` runs, run `--abort` again: `--continue` refuses that review.
+Start a fresh job for older summaries missing the job start or tip.
 
 When integration finishes or is aborted, the bridge deletes the
 review's private ref and its record; a finished integration that
