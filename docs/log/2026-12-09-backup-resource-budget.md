@@ -1703,6 +1703,19 @@ and on the iPad at the largest it was below the screen. That refusal now
 reads Already in Your Phrases on the row itself; the other reasons stay
 as they were.
 
+### The review of `ef94888`
+
+CodeRabbit found that the test of Home's long categories read its tiles'
+frames from a snapshot and compared them with the grid's frame from a
+live query. On a windowed iPad a snapshot's frames can start from the
+window's own corner while a live query's start from the screen's, as
+`screenControls` and the phrase drag test already allow for, so a tile
+in plain sight could be left out and the test fail. Home's tile reader
+now moves each tile by the live window's corner, as `screenControls`
+does, so every frame the test compares is in the same space. On a
+full-screen simulator, as CI runs, both corners are the same and
+nothing changes.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
