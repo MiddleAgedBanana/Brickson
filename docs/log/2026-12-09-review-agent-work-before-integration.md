@@ -24,7 +24,8 @@ The bridge keeps the reviewed tip reachable, previews the result of each
 step before writing files and checks a merge actually included the tip.
 It recognises a commit made just before a hard stop by its parents and
 tree. Ignored local state can stay through conflict resolution. The
-import check also works with the system Python used by the unit job.
+import check also works with the system Python that CI's "Script checks"
+job uses.
 
 The last review left four gaps open, each fixed with a test first.
 `review` now checks that Git can preview a step (`git merge-tree
@@ -70,6 +71,16 @@ it as dropped instead of applying it again.
   ready together. The pre-push hook and its test keep this branch's
   isolated mode (`python3 -I`) and #145's second argument, the push
   address; the handoff says #145 merges first.
+- A third merge commit brings in `main` at `51bd687`, after #145
+  (`7e73c56`) and #148, which moved the Python checks out of the unit
+  job into a "Script checks" job of their own; this branch's bridge
+  tests had pushed the unit job past its 60-minute limit. No file
+  conflicted. With #148's line, `docs/DECISIONS-INDEX.md` would have
+  been four bytes over its limit, so the line for "The agent bridge"
+  now says "pre-job checks" for "checks before a job" (docs/DECISIONS.md,
+  "When the index reaches its limit", shorten first). The handoff's
+  state and open pull requests, and the known gap that #145's merge
+  accepted, now say what is true after both merges.
 
 ## Verified
 
@@ -126,7 +137,7 @@ The iPhone 18 Pro simulator reported a termination signal during
 passed on the iPad Pro 13-inch simulator with 1,110 passes, 13 expected
 failures, one skip and zero failures.
 
-On Linux in a cloud session (Git 2.43), each new test of the last push
+On Linux in a cloud session (Git 2.43), each new test of `06c4704`
 failed before its fix: review printed a review this Git could not
 integrate, a full disk left a traceback and a partial record, the
 cleanup failure named no way to finish, and `--continue` applied a
@@ -136,15 +147,19 @@ With the fixes, all 235 bridge tests passed on Python 3.13 and on
 Python 3.9, and all eight Python suites passed on Python 3.13 (1,000
 tests).
 
+On the merge of `main` at `51bd687`, in the same cloud session and as a
+user other than root, all eight Python suites passed on Python 3.13
+(1,075 tests), and the bridge's 292 tests passed on Python 3.9; three
+of them skip on a volume that tells capital letters apart.
+
 ## Not verified
 
 The fixtures exercise real Git with stand-in agents. No live agent,
 local UI or physical-device run. See the PR for CI checks on each push.
-The last push ran here on Linux only; CI's unit job runs the Python
-suites again on macOS with the system Python.
+The cloud pushes ran the Python suites here on Linux only; CI's "Script
+checks" job runs them again on macOS with the system Python.
 
 ## Follow-ups
 
-#145 merges first: this branch already holds its head (`2933ffa`), so
-#143 then merges with no conflict. If #145's head changes before it
-merges, merge it into this branch again.
+None left for this pull request: #145 and #148, which it waited on,
+merged first and are in this branch (*Commits*).

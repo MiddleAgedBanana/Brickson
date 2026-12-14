@@ -2,7 +2,7 @@
 """Check scripts/agent-bridge.py with stand-ins for `codex` and `agy`.
 
 Run with python3 scripts/test-agent-bridge.py; standard library only.
-scripts/test.sh runs it with the other Python checks, so CI runs it too.
+scripts/test.sh checks runs it with the other Python checks, and CI runs that.
 The stand-ins record how they were called (arguments, folder, whether
 stdin was closed) and answer the way the real tools did on 2026-11-08 and
 2026-12-07 (codex-cli 0.174.0, agy 1.5.25), so no test reaches OpenAI or
@@ -4531,7 +4531,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(list(outside.iterdir()), [])
 
     def test_these_tests_pass_inside_a_job(self):
-        # An agent asked to run scripts/test.sh runs this file with the
+        # An agent asked to run scripts/test.sh checks runs this file with the
         # job's no-push settings; its throwaway origins must still work.
         spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
         bridge = importlib.util.module_from_spec(spec)

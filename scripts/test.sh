@@ -8,6 +8,8 @@
 #                            Without DEVELOPMENT_TEAM in project.yml it builds
 #                            unsigned: a check that the code compiles for a
 #                            device, with nothing you can install.
+#   scripts/test.sh checks   the Python checks of the repository's scripts
+#                            and documents: no build and no simulator.
 #
 # Anything after the mode goes to xcodebuild, for example one test (a Swift
 # Testing name needs its parentheses):
@@ -68,19 +70,35 @@ if [ "$#" -gt 0 ]; then
     shift
 fi
 
-# Before the unit tests: the documents' cross-references resolve, the
+# The Python checks: the documents' cross-references resolve, the
 # Claude Code guard in .claude/hooks still blocks what AGENTS.md forbids,
 # the privacy check still finds what it must (docs/DECISIONS.md,
 # "Personal details stay out of the repository"), the bridge to Codex
 # and agy still runs them safely, and the code holds nothing AGENTS.md
 # forbids that a script can find (docs/DECISIONS.md, "A check for code
-# the app must never contain"). None needs a simulator.
-if [ "$mode" = unit ]; then
-    /usr/bin/python3 scripts/test-docs.py
-    /usr/bin/python3 scripts/test-hooks.py
-    /usr/bin/python3 scripts/test-privacy.py
-    /usr/bin/python3 scripts/test-agent-bridge.py
-    /usr/bin/python3 scripts/test-forbidden-code.py
+# the app must never contain"). None needs a build or a simulator, so CI
+# runs them in a job of their own, "Script checks", at the same time as
+# the unit tests rather than before them (docs/DECISIONS.md, "Tests",
+# 2026-12-13). They run with the Mac's own Python, as they always have.
+# Every check runs even when an earlier one fails, so one run shows every
+# failure; the run then fails and names each one that did.
+if [ "$mode" = checks ]; then
+    if [ "$#" -gt 0 ] || [ -n "${UI_TEST_PART:-}" ]; then
+        echo "scripts/test.sh checks takes no arguments: it runs every check." >&2
+        exit 2
+    fi
+    failed=()
+    /usr/bin/python3 scripts/test-docs.py || failed+=(scripts/test-docs.py)
+    /usr/bin/python3 scripts/test-hooks.py || failed+=(scripts/test-hooks.py)
+    /usr/bin/python3 scripts/test-privacy.py || failed+=(scripts/test-privacy.py)
+    /usr/bin/python3 scripts/test-agent-bridge.py || failed+=(scripts/test-agent-bridge.py)
+    /usr/bin/python3 scripts/test-forbidden-code.py || failed+=(scripts/test-forbidden-code.py)
+    if [ "${#failed[@]}" -gt 0 ]; then
+        echo "These script checks failed: ${failed[*]}" >&2
+        exit 1
+    fi
+    echo "All script checks passed."
+    exit 0
 fi
 
 if ! command -v xcodegen >/dev/null 2>&1; then
@@ -715,7 +733,7 @@ case "$mode" in
         echo "The device build succeeded."
         ;;
     *)
-        echo "Unknown mode \"$mode\". Use: scripts/test.sh [unit|ui|device] [xcodebuild arguments]" >&2
+        echo "Unknown mode \"$mode\". Use: scripts/test.sh [unit|ui|device] [xcodebuild arguments], or scripts/test.sh checks" >&2
         exit 2
         ;;
 esac

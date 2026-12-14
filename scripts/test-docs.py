@@ -2,7 +2,7 @@
 """Check that the documents' cross-references resolve.
 
 Run with python3 scripts/test-docs.py; standard library only. scripts/test.sh
-runs it before the unit tests, so CI runs it too.
+checks runs it, and CI runs that on every pull request.
 
 Two kinds of reference are checked:
 

@@ -3,7 +3,7 @@
 check over the repository.
 
 Run with python3 scripts/test-privacy.py; standard library only.
-scripts/test.sh runs it before the unit tests, so CI runs it too. Each
+scripts/test.sh checks runs it, and CI runs that too. Each
 test plants a detail the check must find, or an allowed one it must
 leave alone, so loosening a pattern, widening an allowance, skipping a
 place a detail can hide or printing what was found fails a test here.

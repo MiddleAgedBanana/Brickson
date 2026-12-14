@@ -129,7 +129,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 
 ## Tests and checks
-- "Tests": Swift Testing for unit tests, XCTest only for UI tests, which only it drives; launchedApp turns animations off.
+- "Tests": Swift Testing for unit tests, XCTest only for UI tests; launchedApp stops animations; Python checks get their own job.
 - "A check for code the app must never contain": Chose a script for rules a script can decide over reviewers remembering them.
 - "A probe app for the experiments, kept out of Brickson": Chose a separate BricksonProbe target on public API that CI builds.
 - "A design review sheet in debug builds": A debug-only sheet rendering the real Palette, so the owner picks colours from real renders.
@@ -152,6 +152,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "AGENTS.md puts first what Codex reads": Chose one rules file under 32 KiB, reasons elsewhere, over nested files cloud threads miss.
 - "A one-line index of every decision": Chose this index, which AGENTS.md sends every agent to before deciding, over loading it into every session or reading all of DECISIONS.md.
 - "When the index reaches its limit": Chose moving lines to an archive index, superseded then oldest, over raising the 15 KiB limit.
-- "The agent bridge": Chose checks before a job, per-job settings, outcomes from each agent's record, stops at set points and integrating only reviewed commits, over inherited settings, exit codes, stops where they land and unreviewed merges.
+- "The agent bridge": Chose pre-job checks, per-job settings, outcomes from each agent's record, stops at set points and integrating only reviewed commits, over inherited settings, exit codes, stops where they land and unreviewed merges.
 - "The guard from a clean copy": Chose a read-only copy of `origin/main`'s guard from the owner's own clone, which the bridge registers for each Codex job, picked by the folder Codex started in, over permission profiles or a variable, which never reach the hook; agy write jobs paused until agy's hook moves.
 - "What the job-giver may grant without asking": Owner's call: switching on, for one job, a tool already added to an app; anything new, a new sign-in, or a tool's irreversible action off the Mac asks the owner.
