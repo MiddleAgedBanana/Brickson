@@ -2,7 +2,7 @@
 """Check the Claude Code guard in .claude/hooks/guard.py.
 
 Run with python3 scripts/test-hooks.py; standard library only. scripts/test.sh
-runs it before the unit tests, so CI runs it too. Each test feeds the guard
+checks runs it, and CI runs that on every pull request. Each test feeds the guard
 a tool call the way Claude Code does and reads its decision. Removing a rule
 from the guard, or loosening one, fails a test here.
 """

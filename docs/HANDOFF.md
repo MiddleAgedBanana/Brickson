@@ -1771,7 +1771,9 @@ settings, date) and summarise it here.
 
 - The `main` ruleset matched docs/DECISIONS.md on 2026-10-15 (GitHub's
   API); its required checks are "Unit tests" and "UI tests".
-  The unit job allows 60 minutes. The UI job allowed 120 for both
+  The unit job allows 60 minutes; since 2026-12-13 the Python checks run
+  beside it in "Script checks", 60 minutes of its own, which "UI tests"
+  waits for (docs/DECISIONS.md, "Tests"). The UI job allowed 120 for both
   device families and took about 105; from 2026-11-03 each family had
   a job of its own with 90 minutes, and on 2026-11-16 those jobs ran
   past 90 minutes. Since 2026-11-16 the UI tests run in three parts per
@@ -2136,11 +2138,14 @@ settings, date) and summarise it here.
   conventions and hard limits and no history; the whole file fits inside
   Codex's 32 KiB. Keep it that way: short, concrete rules, the reasons in
   docs/DECISIONS.md. Record: [the change](log/2026-11-12-agents-md-trim.md).
-  `scripts/test.sh` runs the docs cross-reference check
+  `scripts/test.sh checks` runs the docs cross-reference check
   (`scripts/test-docs.py`), the guard's tests, the privacy check's tests
   (`scripts/test-privacy.py`), the agent bridge's tests and the check for
-  code the app must never contain (`scripts/test-forbidden-code.py`)
-  before the unit tests. That check fails the "Unit tests" job when the
+  code the app must never contain (`scripts/test-forbidden-code.py`);
+  CI runs it in the "Script checks" job, beside the unit tests, and
+  "UI tests" fails unless it passed (docs/DECISIONS.md, "Tests",
+  2026-12-13; [record](log/2026-12-13-script-checks-job.md)). That check
+  fails the run when the
   code breaks a rule of AGENTS.md a script can decide: network code, a
   device check, a package, a workflow given a write token and the rest in
   docs/DECISIONS.md, "A check for code the app must never contain"
