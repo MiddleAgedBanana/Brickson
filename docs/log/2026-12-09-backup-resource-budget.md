@@ -1716,6 +1716,39 @@ does, so every frame the test compares is in the same space. On a
 full-screen simulator, as CI runs, both corners are the same and
 nothing changes.
 
+### Against Apple's 100 ms
+
+This pull request's timing bar has been Apple's 250 ms hang line, on the
+Mac's simulator: anything over it was fixed before the merge. The
+quality bar has a stricter number for the same gate (docs/DECISIONS.md,
+"Every release passes the quality bar", Q5): no activation keeps the
+main thread busy for more than 100 ms, measured by device check A3 with
+Instruments' Hangs instrument on the oldest device at hand, once with
+the starter library and once with the largest one-step backup, which
+includes a full category's screen and its Move question. A simulator
+cannot pass that gate, since simulator evidence never passes a gate the
+owner checks, and the oldest device is expected to be slower than the
+Mac. On 2026-12-14 the Mac timed opening the Move question again, on
+the commit before this pull request's restore labels, on the 11-inch
+iPad Pro simulator with the largest backup, six runs a size, the median
+of the first five with the worst in brackets: 147 (148) ms at the
+default text size and 138 (142) at the largest; the category's screen
+86 (88) and 89 (91); choosing a place 5 and 6; going back to the editor
+43 and 38. With the other readings above (*The Mac's timings of
+`39e5f37`* and *Timing the responsive library on a Mac*), these
+activations are over 100 ms even there: opening the Move question,
+Settings' first open (with the starter library too), typing in the
+phrase editor, Home showing a full category at the largest size, and
+Add's and Replace's stalls at the largest size. They are now listed in
+docs/HANDOFF.md, *Known gaps*, and in A3's third step, and the work to
+bring them under is R0 item 14 in docs/ROADMAP.md.
+
+The Move question's opening is this pull request's own: with 8 places
+it took 34 ms, with a full category about 140, so most of its time grows
+with the category. The long-list design chosen here has to open in the
+same time at any category size, with its places kept one height
+without measuring every place.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the

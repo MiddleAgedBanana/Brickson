@@ -583,7 +583,10 @@ everything else on hardware.*
    set, a full category's screen in Settings and its Move question, and
    saves one edit (docs/DECISIONS.md, "Large libraries stay
    responsive"). Add's own save runs away from the main thread, so it
-   counts like any activation. In the same recording the owner's first
+   counts like any activation. The activations the Mac's simulator
+   already measured over 100 ms are listed in docs/HANDOFF.md, *Known
+   gaps*; measure those first, and record each one's time on the
+   device beside its simulator time. In the same recording the owner's first
    tap into the phrase editor's field after launch brings up the
    software keyboard for the first time (317 to 351 ms in the
    simulator, almost all UIKit's; docs/HANDOFF.md, *Known gaps*); then,
