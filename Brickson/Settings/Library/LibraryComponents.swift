@@ -26,24 +26,62 @@ enum LibraryMessages {
     }
 }
 
+/// What the Library's line just above Restore from a Backup can say: short
+/// words only, none longer than Add's at its largest
+/// (`LibraryBackupLineTests`), so the room it keeps above Restore stays
+/// small at every text size (docs/DECISIONS.md, "Exporting and restoring a
+/// backup"). Why a restore was refused, and the note on a shared name, are
+/// said on the question, where they were shown and announced; this line
+/// says only the outcome.
+enum LibraryBackupLines {
+    static var reading: String { String(localized: "Reading the backup…") }
+    static var checking: String { String(localized: "Checking the backup…") }
+    static var couldNotOpen: String { String(localized: "The file couldn't be opened. Nothing was changed.") }
+    /// After Add or Replace was refused on the question.
+    static var notRestored: String { String(localized: "This backup wasn't restored. Nothing was changed.") }
+    /// After Add This Part was refused on the question.
+    static var partNotAdded: String { String(localized: "This part wasn't added. Nothing was changed.") }
+
+    /// What the line says after the store refused a restore's save: its
+    /// own short reason, or else `outcome`, so no words the line has no
+    /// room kept for can move Restore.
+    static func refusedSave(_ reason: String, outcome: String) -> String {
+        LibraryMessages.failures.contains(reason) ? reason : outcome
+    }
+
+    /// Every line, numbers aside. A failed save can say only
+    /// `LibraryMessages.failures`: a replace that would need a safety copy
+    /// is refused as a plan before any save (`RestoreChoices`), so
+    /// `LibraryEditError.safetyCopyRequired` never reaches this line.
+    static var every: [String] {
+        [BackupDecodeError.tooLarge, .unreadable, .notABackup, .newerVersion, .damaged].map(\.message)
+            + [reading, checking, couldNotOpen, notRestored, partNotAdded]
+            + LibraryMessages.failures
+            + [LibraryRestoreWords.replaced, LibraryRestoreWords.largestAdded]
+    }
+}
+
 /// A line kept for what a change did, or why it could not be made, as
 /// passive words. Every version the line can show while its screen is
 /// open is laid out hidden under it, and the line keeps the tallest height
 /// it has had at the text size and width it has now, so words that come
 /// and go never move a control below them (AGENTS.md, "Controls keep
 /// their frames across every state of a screen"). A person's own words in
-/// it are never translated.
+/// it are never translated. A line just above the control it speaks of
+/// keeps its words at its foot, beside that control.
 struct LibraryResultLine: View {
     let text: String?
     let alternatives: [String]
     var identifier = "libraryResult"
+    var wordsAtFoot = false
 
     var body: some View {
         SettingsReservedParagraph(
             text: Text(verbatim: text ?? ""),
-            alternatives: alternatives.map { Text(verbatim: $0) }
+            alternatives: alternatives.map { Text(verbatim: $0) },
+            alignment: wordsAtFoot ? .bottomLeading : .topLeading
         )
-        .settingsKeepsItsTallestHeight()
+        .settingsKeepsItsTallestHeight(alignment: wordsAtFoot ? .bottom : .top)
         .accessibilityElement(children: .combine)
         .accessibilityHidden(text == nil)
         .accessibilityIdentifier(identifier)

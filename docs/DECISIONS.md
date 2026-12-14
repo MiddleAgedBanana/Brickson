@@ -1900,8 +1900,16 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   rows that ask show together, under the navigation bar; a row the
   bar covers wholly is not a start there, since a tap on it meets the
   bar (on CI, the largest text size's Change Picture did nothing when
-  tapped under the bar). Whether Snap to Item can reach a covered row
-  is a device check.
+  tapped under the bar). A look is scored only across the part of a
+  row that shows, from the bar's foot to the screen's
+  (`LibraryChains.starts(in:showing:in:)`); a look on a covered part,
+  a hidden centre included, is reported with its chains and not failed
+  on. That is provisional: whether Dwell or Snap to Item can reach a
+  row through the bar is unproven until docs/DEVICE-CHECKS.md, "B4.
+  Held looks on rows the navigation bar covers", answers, before any build
+  goes to TestFlight, for these screens and Voice Settings alike. If a
+  look can reach a covered row, placement or an equal cure becomes
+  required on both before release.
 - **Not scored:** what lies past the system's share sheet and file
   picker; where a look rests after the file picker closes on the Restore
   question, which is the system's screen; controls that show only once
@@ -2216,7 +2224,8 @@ library" and "Backup file format".*
   bytes for recovery. Each activation plans just the selected part. A request identity discards a late result
   after navigation or a newer selection, and `LibraryEditor` still compares
   the plan's before-snapshot with the store immediately before its one save.
-  A refusal shows under the row, ending "Nothing was changed."
+  A file that cannot be opened or read says why in the line kept just
+  above the row, ending "Nothing was changed."
 - **The Restore question** says what the backup holds; **Add to My
   Phrases** (`LibraryImport.merge`) and **Replace My Phrases**
   (`LibraryImport.replace`) are each planned first (`RestoreChoices`) and
@@ -2235,6 +2244,49 @@ library" and "Backup file format".*
   Recovery only adds, so it never removes or moves existing words. Each Add
   is planned again against the current library, checks the original 8 MiB
   re-export boundary, and uses the ordinary stale-plan save guard.
+- **What the Library says after a restore** sits in a line kept just
+  above Restore from a Backup, its words at the line's foot beside the
+  row, and Restore is the Library's last content. The line says what a
+  restore did ("Added. …", "Replaced. …"), why a chosen file could not be
+  opened or read, the store's own short reason where a save failed, and,
+  after a refusal on the question, only the outcome: "This backup wasn't
+  restored. Nothing was changed." or "This part wasn't added. Nothing was
+  changed." (`LibraryBackupLines`). It keeps room for those lines alone,
+  none longer than Add's at its largest (`LibraryBackupLineTests`). Why a
+  choice was refused, and the note on a name two of Home's controls now
+  share, are shown and announced on the question, where the family chose.
+  *Why:* the line sat under Restore and kept room for every refusal the
+  question can give, up to 254 characters. At the largest text on CI's
+  iPhone 17 that was 1,241 points of empty room under Restore, so the
+  Library scrolled on until Restore lay under the navigation bar: a look
+  on Restore's hidden centre (its top 101 to 107 points down, the bar's
+  foot at 241) chose Restore, then the Recover question's Back to
+  Talking, then Home's No, which speaks; and with Restore's top 32 to 41
+  points down, a look resting on the question's words reached a phrase
+  on Home through its way back and Back to Talking (`LibraryChainsTests`
+  on run 49168677474's frames, 2026-12-14; the first is unproven on a
+  device, *The Library's question screens*). Now, scrolled to its end,
+  the Library rests with Restore a gutter above the screen's foot, and no
+  look on it ends in speech or any other hazard at any scroll
+  (`noLookOnRestoreEndsInSpeechAtAnyScroll`). *Chose the short outcome
+  over:* repeating every refusal there, whose room is what let Restore
+  scroll under the bar; rewording the question's 22 refusals longer than
+  Add's line, which the editors share; scrolling the question to its
+  result after a refusal, since the app never scrolls by itself
+  (AGENTS.md, "Controls keep their frames across every state of a
+  screen") and a held look on the refused choice would then rest on the
+  next one; and redesigning where the question shows its result. *Cost,
+  the owner's call:* after leaving a refused question, the Library no
+  longer says why, and a shared name's note is said only on the
+  question, whose result at the largest text sits below its way back,
+  far from its choices (VoiceOver announces it at once). Two read
+  failures were shortened to fit: "This file couldn't be read. It may be
+  damaged or not a phrase backup." is now "This file couldn't be read.
+  It may be damaged." ("is damaged" would be untrue of a file iCloud
+  Drive could not hand over), and "This backup was made by a newer
+  version of the app. Update the app, then try again." is now "This
+  backup needs a newer version of the app.", each still ending "Nothing
+  was changed."
 - **UI tests cannot drive the file picker**, so a debug-only
   `--restore-sample-backup`, read only with test storage, opens a sample
   backup in its place: the starter library with one more neutral phrase
@@ -2417,7 +2469,7 @@ now bounded and the library's saves run off the main thread:
   no change asked before it, or before Settings' reset, says a line
   after it; one that saves nothing, such as an item left where it is,
   made no line untrue and clears none. So a backup chosen while a
-  restore saves keeps its own line under Restore, and a line that
+  restore saves keeps its own line above Restore, and a line that
   waited for its words never covers a newer one or brings back one a
   later change cleared. Chosen *over keeping each refusal in the model until the
   library changes*, which would need every change to clear it, for no
@@ -6038,7 +6090,11 @@ invariant 10). So the screen is placed from the row:
   its top showing (`SettingsOnHomeTests`). CI's run 43307160244, on
   `4729b20`, passed it on the iPad and the iPhone where the row showed
   whole; the arrival from a row that showed only in part was added
-  after that run (`192f8db`).
+  after that run (`192f8db`). A look on the part of the row hidden under
+  the navigation bar or past the screen's foot is left out; whether a
+  dwell can rest there is unproven until docs/DEVICE-CHECKS.md, "B4.
+  Held looks on rows the navigation bar covers", answers (*The Library's
+  question screens*).
 - **Not scored:** iOS's Personal Voice question, which shows only under
   `PersonalVoiceAskPolicy.fromSettings` ("Personal Voice permission is
   asked at launch, for now") and only on a device that supports Personal

@@ -149,7 +149,9 @@ Drawing it settled three points, taken into the spec below: each
 category screen keeps a result line at its top, as the Library does; a
 restore's result and refusals show in a line kept under Restore from a
 Backup, where the family is, not at the top of a Library that may be
-scrolled; and Emergency's example count is the starter library's six.
+scrolled (since moved just above it, with refusals said only on the
+question: docs/DECISIONS.md, "Exporting and restoring a backup"); and
+Emergency's example count is the starter library's six.
 
 ### Where it lives
 
@@ -265,8 +267,10 @@ a control that cannot act is dimmed in place, never removed.
    changes nothing.
 9. **Restore from a Backup.** The system file picker. The file is read
    through its security-scoped address, decoded by `BackupCodec` and
-   checked, without touching the library. Any refusal shows in the line
-   kept under Restore from a Backup, ending "Nothing was changed.". A readable
+   checked, without touching the library. A file that cannot be opened
+   says why in the line kept just above Restore from a Backup, ending
+   "Nothing was changed."; a refusal on the question says why there, and
+   the line above Restore says only the outcome. A readable
    backup opens the question screen (5): what the backup holds, what
    Add would bring in, and whether Replace can run. **Add to My Phrases**
    (`LibraryImport.merge`) only adds; **Replace My Phrases**

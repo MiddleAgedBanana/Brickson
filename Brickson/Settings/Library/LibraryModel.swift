@@ -47,10 +47,11 @@ final class LibraryModel {
     var libraryResult: String? {
         didSet { stamp(.library) }
     }
-    /// The line under Restore from a Backup: why a chosen file could not
-    /// be restored. Each time it is set or cleared it takes a turn, even
-    /// in the words it had, so the same file failing again while a change
-    /// waits says so after the change saves.
+    /// The line just above Restore from a Backup: what a restore did, or
+    /// why a chosen file could not be restored (`LibraryBackupLines`).
+    /// Each time it is set or cleared it takes a turn, even in the words
+    /// it had, so the same file failing again while a change waits says
+    /// so after the change saves.
     var backupResult: String? {
         didSet { stamp(.backup) }
     }
@@ -234,7 +235,7 @@ final class LibraryModel {
     nonisolated enum LinePlace: Hashable, Sendable {
         /// At the top of the Library.
         case library
-        /// Under Restore from a Backup.
+        /// Just above Restore from a Backup.
         case backup
         /// At the top of a category's screen.
         case category(UUID)

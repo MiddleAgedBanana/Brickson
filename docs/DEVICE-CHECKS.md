@@ -76,7 +76,7 @@ sound").
 | First session | F1 Snap to Item and Dwell measured, then F2 the three dwell hazards, then F4 Settings by a stray dwell | Owner | Two to three hours with rests |
 | Second session | F3 the floors | Owner (the testers repeat its list in the pilot) | About two hours |
 | Then, in any order | Sound (S1 to S6), Personal Voice (P1 to P5), every input method (I1 to I7), windows (W1 to W4), Apple's doors (G1 to G5), look (L1 to L4) | Owner, some with an agent | A session each |
-| Before any TestFlight build | B3, long lists with VoiceOver, Switch Control and Full Keyboard Access | Owner, with an agent for the build | Two to three hours a device |
+| Before any TestFlight build | B3, long lists with VoiceOver, Switch Control and Full Keyboard Access; B4, held looks on rows the navigation bar covers | Owner, with an agent for the build | Two to three hours a device, and an hour for B4 |
 | On the release candidate | A2 to A4, M1 to M3 | Agent and owner | A day for M3 |
 | Through TestFlight | The long sessions (I7), H1 to H6 | Owner, then the testers | Weeks |
 
@@ -1403,8 +1403,9 @@ docs/DECISIONS.md.
    adds what the iPad did not have, then dims, with Done in Cancel's
    place.
 3. **Owner:** Restore from a Backup, and choose a `.json` file that is
-   not a Brickson backup. *Passes* when the line under the row says why,
-   ending "Nothing was changed.", and the library is as it was.
+   not a Brickson backup. *Passes* when the line just above the row says
+   why, ending "Nothing was changed.", Restore from a Backup stays where
+   it was, and the library is as it was.
 4. **Owner:** open Export a Backup and leave the share sheet open for
    more than 90 seconds, then close it. Note what shows: Settings'
    first screen behind the sheet is expected (the share sheet cannot
@@ -1495,6 +1496,50 @@ with its row, but is A3's to judge. *Passes* when none of these happens
 on the iPhone or the iPad. A fail goes to a thread with its row, input
 and list; docs/DECISIONS.md names what changes then.
 
+### B4. Held looks on rows the navigation bar covers
+
+*The row on a look held where the navigation bar covers part of a row;
+docs/DECISIONS.md, "The Library's question screens" and "Voice Settings,
+reached with a held look".*
+
+The chain tests score a look only across the part of a row that shows,
+from the navigation bar's foot to the screen's. A look on a part the bar
+covers, the row's centre included, is reported with its chains and not
+failed on, since a tap there meets the bar; no simulator shows whether
+Dwell or Snap to Item can reach the row through the bar. The chain this
+answers for: Restore from a Backup with its centre under the bar, the
+Recover question's Back to Talking under the same look, then Home's No,
+which speaks. Scrolled to its end, the Library keeps Restore a gutter
+above the screen's foot, so Restore reaches under the bar only in a
+window shorter than Restore and a gutter; Voice Settings' row on a
+scrolled Family Setup is answered the same way. So **B4 passes before
+any build goes to TestFlight** (*The order*).
+
+1. **Owner:** the mounted iPhone, Eye Tracking calibrated, Snap to Item
+   on, text size AX5, as in F1, step 6. In Settings > Family Setup >
+   Phrases and Categories, scroll until the first everyday category's
+   row is about half under the navigation bar, its centre under the bar.
+   In Settings > Accessibility > Eye Tracking, turn Dwell Control off,
+   so a resting look selects without activating. Rest the look on the
+   bar over the row's hidden centre for five seconds, then on the bar
+   just above the part that shows; note what the pointer outlines each
+   time.
+2. **Owner:** the same on Family Setup, scrolled until the Voice
+   Settings row is about half under the bar.
+3. **Owner:** on the iPad, at AX5, make Brickson's window as short as
+   Stage Manager allows, open Phrases and Categories and scroll it to its
+   end. Note whether any part of Restore from a Backup lies under the
+   bar; if it does, repeat step 1 on it.
+4. **Owner:** repeat steps 1 and 2 with Head Tracking.
+
+*Passes* when, at every step, the pointer outlines a control of the
+bar, or nothing, and never the covered row. *Fails* when it outlines the
+covered row: the chain tests then score those looks, and placement, or a
+cure as good, becomes required for the Library and Voice Settings before
+release (docs/DECISIONS.md, "The Library's question screens"). Write
+down the device, iOS version, the settings as found, and what each step
+outlined.
+
 ## Coverage
 
 Every row of docs/HANDOFF.md, *Checks that need a real device*, by its
@@ -1558,6 +1603,7 @@ first words:
 | With a phrase saved as "Again", or a restored "Help", "Yes" or category named "Yes": what Voice Control does | I2 |
 | Editing phrases and categories with Voice Control | B2 |
 | Crossing a list of more than 64 rows | B3 |
+| A look held on the bar over a row it partly covers | B4 |
 
 Every gate of docs/ROADMAP.md, *The quality bar*, that the owner checks
 or answers:

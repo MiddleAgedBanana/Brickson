@@ -280,7 +280,7 @@ struct LibraryModelTests {
 
     /// A line said while a change saves is newer than the change, whether
     /// the change saves or is refused: a backup chosen while a restore
-    /// saves keeps its own line under Restore, and the restore's line,
+    /// saves keeps its own line above Restore, and the restore's line,
     /// saved or refused, is not said over it. Fails if a change's answer
     /// clears a line said since the change was asked, if its own line
     /// replaces that line, or if a change that saved keeps an older line
@@ -305,7 +305,7 @@ struct LibraryModelTests {
 
     /// A line a screen says again in the same words is said anew: the same
     /// backup failing twice, the second time while a Move waits in the
-    /// store's queue, keeps its line under Restore after the Move saves.
+    /// store's queue, keeps its line above Restore after the Move saves.
     /// Fails if a line a screen sets takes a turn only when its words
     /// change.
     @Test func aLineSaidAgainWhileAChangeWaitsOutlivesIt() throws {

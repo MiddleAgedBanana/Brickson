@@ -1067,10 +1067,13 @@
     "This backup is damaged and couldn't be read. Nothing was changed." : {
 
     },
+    "This backup needs a newer version of the app. Nothing was changed." : {
+
+    },
     "This backup needs to be recovered in smaller parts. Nothing was changed." : {
 
     },
-    "This backup was made by a newer version of the app. Update the app, then try again. Nothing was changed." : {
+    "This backup wasn't restored. Nothing was changed." : {
 
     },
     "This backup would make your phrase library too large for one backup file. Nothing was changed." : {
@@ -1082,7 +1085,7 @@
     "This category isn't in your phrases any more." : {
 
     },
-    "This file couldn't be read. It may be damaged or not a phrase backup. Nothing was changed." : {
+    "This file couldn't be read. It may be damaged. Nothing was changed." : {
 
     },
     "This file is too large to be a phrase backup. Nothing was changed." : {
@@ -1110,6 +1113,9 @@
 
     },
     "This message is not being saved. It stays on screen, but it may be lost if the app closes." : {
+
+    },
+    "This part wasn't added. Nothing was changed." : {
 
     },
     "This was changed or deleted somewhere else. Go back and try again." : {

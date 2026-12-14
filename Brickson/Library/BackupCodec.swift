@@ -187,11 +187,11 @@ nonisolated enum BackupDecodeError: Error, Equatable, Sendable {
         case .recoveryRequired:
             String(localized: "This backup needs to be recovered in smaller parts. Nothing was changed.")
         case .unreadable:
-            String(localized: "This file couldn't be read. It may be damaged or not a phrase backup. Nothing was changed.")
+            String(localized: "This file couldn't be read. It may be damaged. Nothing was changed.")
         case .notABackup:
             String(localized: "This file isn't a phrase backup. Nothing was changed.")
         case .newerVersion:
-            String(localized: "This backup was made by a newer version of the app. Update the app, then try again. Nothing was changed.")
+            String(localized: "This backup needs a newer version of the app. Nothing was changed.")
         case .damaged:
             String(localized: "This backup is damaged and couldn't be read. Nothing was changed.")
         }

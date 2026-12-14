@@ -83,6 +83,19 @@ private struct LibraryContent: View {
         .accessibilityIdentifier("libraryExport")
         LibraryResultLine(text: exportRefusal, alternatives: [exportRefusal].compactMap { $0 }, identifier: "libraryExportReason")
 
+        // What Restore did, or why it could not open a file, just above it
+        // with its words at the foot of the room kept, beside Restore.
+        // Restore is the Library's last content, so when the Library is
+        // scrolled to its end, Restore sits at the screen's foot rather
+        // than above a line's worth of empty room, and the question it
+        // opens takes its place there.
+        LibraryResultLine(
+            text: library.backupResult,
+            alternatives: LibraryBackupLines.every,
+            identifier: "libraryBackupResult",
+            wordsAtFoot: true
+        )
+
         Button {
             activity?.recordActivity()
             askedFrom = restoreRow.map { $0.offsetBy(dx: 0, dy: -(scroll?.offset ?? 0)) }
@@ -108,7 +121,6 @@ private struct LibraryContent: View {
             library.backupResult = nil
         }
         .accessibilityIdentifier("libraryRestore")
-        LibraryResultLine(text: library.backupResult, alternatives: backupLines, identifier: "libraryBackupResult")
     }
 
     // MARK: The categories
@@ -180,15 +192,6 @@ private struct LibraryContent: View {
 
     // MARK: Restore
 
-    /// Every line Restore from a Backup can show while this screen is open.
-    private var backupLines: [String] {
-        [BackupDecodeError.tooLarge, .recoveryRequired, .unreadable, .notABackup, .newerVersion, .damaged].map(\.message) + [
-            String(localized: "Reading the backup…"),
-            String(localized: "Checking the backup…"),
-            String(localized: "The file couldn't be opened. Nothing was changed."),
-        ] + LibraryRestoreWords.results + RestoreChoices.Refusal.everyResultLine + LibraryMessages.anyChange
-    }
-
     private func choose(_ picked: Result<URL, any Error>) {
         activity?.recordActivity()
         switch picked {
@@ -198,7 +201,7 @@ private struct LibraryContent: View {
             isReading = true
             library.restore = nil
             library.recovery = nil
-            library.backupResult = String(localized: "Reading the backup…")
+            library.backupResult = LibraryBackupLines.reading
             Task {
                 let read = await BackupReading.read(url)
                 await open(read, requestID: requestID)
@@ -206,7 +209,7 @@ private struct LibraryContent: View {
         case .failure:
             restoreRequestID = nil
             isReading = false
-            library.backupResult = String(localized: "The file couldn't be opened. Nothing was changed.")
+            library.backupResult = LibraryBackupLines.couldNotOpen
         }
     }
 
@@ -216,7 +219,7 @@ private struct LibraryContent: View {
         isReading = true
         library.restore = nil
         library.recovery = nil
-        library.backupResult = String(localized: "Checking the backup…")
+        library.backupResult = LibraryBackupLines.checking
         Task {
             await open(fixture.read(from: starter), requestID: requestID)
         }
@@ -245,7 +248,7 @@ private struct LibraryContent: View {
                 library.backupResult = library.readFailure
                 return
             }
-            library.backupResult = String(localized: "Checking the backup…")
+            library.backupResult = LibraryBackupLines.checking
             let choices: RestoreChoices?
             let recovery: RecoveryRestore?
             switch contents {
@@ -278,7 +281,7 @@ private struct LibraryContent: View {
             isReading = false
             library.backupResult = nil
             library.askedFrom = askedFrom
-            // Restore from a Backup is the Library's last control.
+            // Restore from a Backup is the Library's last content.
             library.askedFromLast = true
             path.append(.restoreBackup)
         case .failure(let error):

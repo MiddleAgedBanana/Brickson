@@ -517,14 +517,19 @@ enum LibraryRestoreWords {
         return bringsASharedName ? "\(words) \(LibraryRules.restoredSharedNameNote)" : words
     }
 
-    /// The lines a restore can leave, numbers aside.
+    /// Add's line with its numbers at their largest: the longest words a
+    /// restore can say without the note.
+    static var largestAdded: String {
+        added(
+            categories: LibraryRules.mostEverydayCategories + 1,
+            phrases: BackupCodec.maximumByteCount / BackupRecovery.phraseOverhead
+        )
+    }
+
+    /// The lines a restore can leave on its question, numbers aside.
     static var results: [String] {
         let note = LibraryRules.restoredSharedNameNote
-        return [
-            replaced,
-            "\(replaced) \(note)",
-            "\(added(categories: LibraryRules.mostEverydayCategories + 1, phrases: BackupCodec.maximumByteCount / BackupRecovery.phraseOverhead)) \(note)",
-        ]
+        return [replaced, "\(replaced) \(note)", "\(largestAdded) \(note)"]
     }
 }
 
@@ -736,16 +741,20 @@ private struct LibraryRestoreContent: View {
             case .failure(let refusal):
                 planRequestID = nil
                 result = refusal.resultLine
-                library.backupResult = refusal.resultLine
+                // The reason stays here, where it was shown and announced;
+                // the Library's line keeps room only for short words
+                // (`LibraryBackupLines`).
+                library.backupResult = LibraryBackupLines.notRestored
                 return
             }
             // Either way, the other choice was planned against the library
             // as it was, so both dim now. `LibraryEditor.apply` makes the
             // final before-snapshot check before its one save. The save
             // runs away from the main actor; the family may leave while it
-            // does, and the Library's line under Restore says what it did,
+            // does, and the Library's line above Restore says what it did,
             // unless a newer line was said there meanwhile, such as why a
             // backup chosen since cannot be opened (`LibraryModel.say`).
+            // The note on a shared name is said only here.
             isDone = true
             result = Self.saving
             let answered = await library.apply(plan, in: modelContext.container)
@@ -759,11 +768,11 @@ private struct LibraryRestoreContent: View {
                 let line = await LibraryRestoreWords.line(words, after: saved)
                 planRequestID = nil
                 result = line
-                library.say(line, at: .backup, in: answered.turn)
+                library.say(words, at: .backup, in: answered.turn)
             case .refused(let reason):
                 planRequestID = nil
                 result = reason
-                library.say(reason, at: .backup, in: answered.turn)
+                library.say(LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.notRestored), at: .backup, in: answered.turn)
             }
         }
     }
@@ -811,23 +820,24 @@ private struct LibraryRestoreContent: View {
             case .failure(let refusal):
                 planRequestID = nil
                 result = refusal.partResultLine
-                library.backupResult = refusal.partResultLine
+                library.backupResult = LibraryBackupLines.partNotAdded
                 return
             }
             result = Self.saving
             let answered = await library.apply(plan, in: modelContext.container)
             switch answered.outcome {
             case .saved(let saved):
+                let words = LibraryRestoreWords.added(saved.changes)
                 // "Saving…" stays until the line is ready.
-                let line = await LibraryRestoreWords.line(LibraryRestoreWords.added(saved.changes), after: saved)
+                let line = await LibraryRestoreWords.line(words, after: saved)
                 planRequestID = nil
                 hasRecovered = true
                 result = line
-                library.say(line, at: .backup, in: answered.turn)
+                library.say(words, at: .backup, in: answered.turn)
             case .refused(let reason):
                 planRequestID = nil
                 result = reason
-                library.say(reason, at: .backup, in: answered.turn)
+                library.say(LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.partNotAdded), at: .backup, in: answered.turn)
             }
         }
     }

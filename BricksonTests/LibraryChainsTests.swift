@@ -203,4 +203,165 @@ struct LibraryChainsTests {
         )
         #expect(LibraryChains.map(screens, closingOnto: "Home").unknown == ["somethingNew on \(LibraryChains.library)"])
     }
+
+    // MARK: - Looks where a row shows
+
+    /// A look is scored only where a control shows, from the navigation
+    /// bar's foot to the scroll view's (docs/DECISIONS.md, "The Library's
+    /// question screens"), on a Library scrolled so that one row lies
+    /// wholly under the bar, one shows only its lower part with its centre
+    /// under the bar, one shows whole, and the last reaches past the foot
+    /// and the window. Fails if a look on a covered part or past the foot
+    /// is scored or goes unreported, if the half-covered row loses the
+    /// looks across the part that shows, if the row that shows whole or a
+    /// control in the bar loses any look, or if a look outside the window
+    /// is kept.
+    @Test func aLookIsScoredOnlyWhereARowShows() {
+        let band = (Self.content.y - 16)...(Self.content.y + Self.visibleHeight + 16)
+        let window = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let covered = CGRect(x: 16, y: 20, width: 358, height: 64)
+        let half = CGRect(x: 16, y: 90, width: 358, height: 128)
+        let whole = Self.row(1)
+        let last = CGRect(x: 16, y: 800, width: 358, height: 80)
+        let map = LibraryChains.map(
+            LibraryChains.Screens(
+                library: Self.bar + [
+                    ("libraryCategory0", covered), ("libraryCategory1", half), (LibraryChains.addCategory, whole),
+                    (LibraryChains.restore, last),
+                ],
+                categoryRow: "libraryCategory0", category: nil
+            ),
+            closingOnto: "Home"
+        ).map
+        let every = LibraryChains.starts(in: map)
+        let (scored, unproven) = LibraryChains.starts(in: map, showing: band, in: window)
+        func looks(_ starts: [ChainStart], choosing name: String) -> [CGPoint] {
+            starts.filter { $0.chosen?.name == name }.map(\.look)
+        }
+
+        for name in [LibraryChains.back, LibraryChains.backToTalking, LibraryChains.addCategory] {
+            #expect(looks(scored, choosing: name) == looks(every, choosing: name), "\(name)")
+            #expect(looks(unproven, choosing: name) == [], "\(name)")
+        }
+        #expect(looks(scored, choosing: "libraryCategory0") == [])
+        #expect(looks(unproven, choosing: "libraryCategory0") == looks(every, choosing: "libraryCategory0"))
+
+        let shownHalf = CGRect(x: 16, y: band.lowerBound, width: 358, height: half.maxY - band.lowerBound)
+        #expect(looks(scored, choosing: "libraryCategory1") == ChainEngine.looks(across: shownHalf))
+        #expect(looks(unproven, choosing: "libraryCategory1") == looks(every, choosing: "libraryCategory1").filter { $0.y < band.lowerBound })
+        #expect(looks(unproven, choosing: "libraryCategory1").contains(CGPoint(x: half.midX, y: half.midY)))
+
+        let shownLast = CGRect(x: 16, y: last.minY, width: 358, height: band.upperBound - last.minY)
+        #expect(looks(scored, choosing: LibraryChains.restore) == ChainEngine.looks(across: shownLast))
+        #expect(looks(unproven, choosing: LibraryChains.restore) == looks(every, choosing: LibraryChains.restore).filter {
+            $0.y > band.upperBound && $0.y < window.maxY
+        })
+        #expect(looks(unproven, choosing: LibraryChains.restore).contains(CGPoint(x: last.midX, y: last.midY)))
+        #expect(!looks(unproven, choosing: LibraryChains.restore).contains { $0.y == last.maxY - 0.5 })
+
+        #expect(scored.allSatisfy { band.contains($0.look.y) || [LibraryChains.back, LibraryChains.backToTalking].contains($0.chosen?.name) })
+        #expect(unproven.allSatisfy { !band.contains($0.look.y) && window.contains($0.look) })
+    }
+
+    // MARK: - Restore at every scroll, on CI's frames
+
+    /// Home on the iPhone 17 in portrait at the largest text size, as CI
+    /// drew it with Basics showing (run 49168677474, at `ef94888`).
+    private static let homeLargestText: [(name: String, frame: CGRect)] = [
+        ("Yes", CGRect(x: 16, y: 286, width: 110, height: 79)), ("No", CGRect(x: 134, y: 286, width: 110, height: 79)),
+        ("Emergency", CGRect(x: 252, y: 286, width: 134, height: 79)),
+        ("getAttention", CGRect(x: 252, y: 373, width: 134, height: 79)), ("Again", CGRect(x: 16, y: 373, width: 228, height: 79)),
+        ("phrases", CGRect(x: 252, y: 70, width: 134, height: 99)), ("type", CGRect(x: 252, y: 177, width: 134, height: 99)),
+        ("Basics", CGRect(x: 134, y: 462, width: 122, height: 77)), ("Needs", CGRect(x: 264, y: 462, width: 122, height: 77)),
+        ("Conversation", CGRect(x: 16, y: 547, width: 122, height: 77)), ("Feelings", CGRect(x: 146, y: 547, width: 122, height: 77)),
+        ("settings", CGRect(x: 276, y: 547, width: 110, height: 77)),
+    ] + [634, 720, 806].flatMap { y in
+        [16, 142, 268].map { x in ("phraseTile", CGRect(x: x, y: y, width: 118, height: 78)) }
+    }.dropLast()
+
+    /// Settings in the same run: the content under the navigation bar, a
+    /// gutter below the bar's foot and above the scroll view's, Back and
+    /// Back to Talking, Restore from a Backup's height, and the Recover
+    /// question's three choices.
+    private static let largestTextContent = CGRect(x: 16, y: 257, width: 370, height: 432)
+    private static let largestTextBar: [(name: String, frame: CGRect)] = [
+        (LibraryChains.backToTalking, CGRect(x: 252, y: 70, width: 134, height: 99)),
+        (LibraryChains.back, CGRect(x: 16, y: 187, width: 44, height: 44)),
+    ]
+    private static let restoreHeight: CGFloat = 209.66666666666663
+    private static let recoveryChoices: [(name: String, height: CGFloat)] = [
+        (LibraryChains.previousPart, 144.66666666666697), (LibraryChains.addPart, 144.66666666666697),
+        (LibraryChains.nextPart, 79.66666666666697),
+    ]
+
+    /// The Library with Restore's top at `top` in the window, the Recover
+    /// question placed from Restore where it showed, and Home. The rows
+    /// above Restore are left out: where one of them would be nearer a look
+    /// than Restore, that look chose it and nothing more, so leaving them
+    /// out only adds chains. The part's words run on far past the foot of
+    /// what shows (CI drew the first choice 6,053 points down).
+    private static func restore(at top: CGFloat, home: ChainMap, atRest: String) -> ChainMap {
+        let content = Self.largestTextContent
+        let restore = CGRect(x: content.minX, y: top, width: content.width, height: Self.restoreHeight)
+        let place = LibraryQuestionPlace(
+            row: restore.offsetBy(dx: -content.minX, dy: -content.minY), rowIsLast: true,
+            width: content.width, visibleHeight: content.height,
+            backHeight: { _ in Self.restoreHeight }, wordsHeight: { _ in 5_000 },
+            choicesHeight: { _ in Self.recoveryChoices.map(\.height).reduce(0, +) + 32 },
+            spacing: 16, rowHeight: 64
+        )
+        let toWindow = { (frame: CGRect) in frame.offsetBy(dx: content.minX, dy: content.minY) }
+        var choiceTop = place.choicesTop
+        var choices: [(name: String, frame: CGRect)] = []
+        for (name, height) in Self.recoveryChoices {
+            choices.append((name, toWindow(CGRect(x: 0, y: choiceTop, width: content.width, height: height))))
+            choiceTop += height + 16
+        }
+        let screens = LibraryChains.Screens(
+            library: Self.largestTextBar + [(LibraryChains.restore, restore)], categoryRow: "libraryCategory0", category: nil,
+            recovery: Self.largestTextBar + [(LibraryChains.wayBack, toWindow(place.back))] + choices,
+            words: [LibraryChains.recovery: toWindow(place.words)]
+        )
+        return home.merging(LibraryChains.map(screens, closingOnto: atRest).map)
+    }
+
+    /// Restore from a Backup on the iPhone 17 at the largest text size, at
+    /// every half point of the Library's scroll that shows at least a point
+    /// of it, with a backup that opens in parts. Restore is the Library's
+    /// last content, so the furthest it scrolls is to a gutter above the
+    /// screen's foot. Fails if Restore can then reach under the navigation
+    /// bar, if any look on it, scored or not, ends in speech, or if a
+    /// scored one ends in any hazard. With the line Restore keeps for what
+    /// it did under it, as before, the Library scrolled on until Restore's
+    /// centre lay under the bar, and a look there reached Home's No
+    /// through the Recover question's Back to Talking (docs/DECISIONS.md,
+    /// "Exporting and restoring a backup"): this fails on that layout.
+    @Test func noLookOnRestoreEndsInSpeechAtAnyScroll() {
+        let categories = ["Basics", "Needs", "Conversation", "Feelings"]
+        guard let frames = HomeChains.frames(from: Self.homeLargestText, categories: categories) else {
+            Issue.record("Home is missing a control")
+            return
+        }
+        let home = HomeChains.map(frames)
+        let atRest = HomeChains.name(of: HomeChains.atRest(categoryCount: categories.count), categories: categories)
+        let content = Self.largestTextContent
+        let band = (content.minY - 16)...(content.maxY + 16)
+        let window = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let atTheEnd = content.maxY - Self.restoreHeight
+        #expect(atTheEnd >= band.lowerBound, "Restore reaches under the bar at the Library's end: \(atTheEnd)")
+        var positions = 0
+        var findings: [String] = []
+        for top in stride(from: atTheEnd, through: band.upperBound - 1, by: 0.5) {
+            let map = Self.restore(at: top, home: home, atRest: atRest)
+            let (scored, unproven) = LibraryChains.starts(in: map, showing: band, in: window)
+            findings += ChainFinding.findings(in: map.hazards(from: scored)).map { "Restore at \(top): \($0)" }
+            let onRestore = (scored + unproven).filter { $0.chosen?.name == LibraryChains.restore }
+            if map.chains(from: onRestore).contains(where: { LibraryChains.kind(of: $0) == .closesUnderTheLook }) {
+                findings.append("Restore at \(top): a look on it ends in speech")
+            }
+            positions += 1
+        }
+        #expect(positions > 400)
+        #expect(findings == [])
+    }
 }

@@ -221,13 +221,15 @@ extension View {
     /// still push what is below down; where every version is known,
     /// reserve them all instead (`SettingsReservedParagraph`). The view
     /// fills its width, so the width measured is the room it is given,
-    /// never its words' own.
-    func settingsKeepsItsTallestHeight() -> some View {
-        modifier(SettingsTallestHeight())
+    /// never its words' own. Its content sits at the top of the height
+    /// kept, or at its foot where `alignment` says.
+    func settingsKeepsItsTallestHeight(alignment: VerticalAlignment = .top) -> some View {
+        modifier(SettingsTallestHeight(alignment: alignment))
     }
 }
 
 private struct SettingsTallestHeight: ViewModifier {
+    let alignment: VerticalAlignment
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var kept = SettingsKeptHeight<DynamicTypeSize>()
 
@@ -240,7 +242,7 @@ private struct SettingsTallestHeight: ViewModifier {
             } action: { reading in
                 kept.measured(reading)
             }
-            .frame(minHeight: kept.height(at: textSize), alignment: .top)
+            .frame(minHeight: kept.height(at: textSize), alignment: Alignment(horizontal: .center, vertical: alignment))
     }
 }
 
@@ -322,13 +324,16 @@ struct SettingsSteps: View {
 /// Every version is laid out, hidden, under the current one, so the text
 /// keeps the height of its longest version and choosing never moves the
 /// controls below it (AGENTS.md, "Controls keep their frames across every
-/// state of a screen"). Only the current words are read.
+/// state of a screen"). Only the current words are read. The words sit at
+/// the top of the space kept, or at its foot where `alignment` says, so
+/// that words just above a control stay beside it, whatever their length.
 struct SettingsReservedParagraph: View {
     let text: Text
     let alternatives: [Text]
+    var alignment: Alignment = .topLeading
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: alignment) {
             ForEach(alternatives.indices, id: \.self) { index in
                 SettingsParagraph(text: alternatives[index])
                     .hidden()

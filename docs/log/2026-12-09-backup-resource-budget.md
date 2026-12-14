@@ -1561,6 +1561,22 @@ cache again
 so their height starts again too, as the starter library's even drop
 above suggests.
 
+The Mac ran the fix (`dbacd00`) the same way on the iPhone 17
+simulator, and every frame came back exactly. With the largest backup
+the result line went from 42.3 points to 373.3 at the largest size and
+back to 42.3, and place 0 stood at 486.3 before and after, still there
+13 seconds later; with the starter library place 0 stood at 473.3
+before and after, and every row went from 78 points to 274.7 and back
+to 78, so the equal rows start again too. Voice Settings, scrolled half
+a screen, read the same before and after in every frame, the Personal
+Voice card included (the simulator has no Personal Voice, so the card
+showed its words for a device without one). On the iPad Pro 13-inch
+simulator, Move Phrase on the starter library came back to every frame
+after landscape, portrait and landscape again, at the default size and
+at `accessibility-extra-large`. There `main` kept the result line at
+its portrait height, 96 points instead of 48, and place 0 came back 90
+points lower, so a width that comes back left the same gap.
+
 The Move question's audit is strict again, and stricter than before:
 after every kind, the two that change the text size included, every
 place that showed whole must stand where it stood. Dynamic Type's check
@@ -1570,6 +1586,79 @@ text-clipping check last and compared the places only with one
 another, which would have passed over the gap; that change is taken
 back. The audit still runs with `continueAfterFailure` on and puts it
 back after, so one run reports every kind, as its comment says.
+
+### Looks only where a row shows
+
+CI's iPhone at the largest text size failed the recovery's chain check
+on `ef94888` (run 49168677474). With the Library scrolled so that
+Restore from a Backup's centre lay under the navigation bar, a look
+there chose Restore; the Recover question's Back to Talking lay under
+the same look, and Home's No under that, which speaks. The chain engine
+took its looks across a control's whole frame, the part the bar covers
+included, though a tap there meets the bar.
+`LibraryChains.starts(in:showing:in:)` now splits them. A look across
+the part of a row that shows, from the bar's foot to the scroll view's,
+is scored as before, and so is every look on the bar's own Back and
+Back to Talking; a look on a covered part, a hidden centre included, is
+reported with its chains in the UI test's attachment and not failed on.
+Whether Dwell or Snap to Item can reach a row through the bar is
+unproven: the new device check B4 answers it before any build goes to
+TestFlight, and if a look can, placement or a cure as good is required
+for the Library and Voice Settings before release (docs/DECISIONS.md,
+"The Library's question screens"). That rule is the owner's to accept.
+`aLookIsScoredOnlyWhereARowShows` pins the split on a modelled Library
+with one row wholly under the bar, one half under it, one whole and one
+past the foot. On Linux it failed when every look was scored, when the
+bar's own controls lost theirs, and when a look outside the window was
+kept as unproven.
+
+### What the Library says after a restore
+
+The line that says what a restore did moved from under Restore from a
+Backup to just above it, its words at the line's foot beside the row,
+and it now keeps room only for short words (`LibraryBackupLines`): what
+a restore did, why a file could not be opened or read, a failed save's
+own short reason, and after a refusal on the question only the outcome,
+"This backup wasn't restored. Nothing was changed." or "This part
+wasn't added. Nothing was changed." Why a choice was refused, and the
+note on a name two of Home's controls now share, stay on the question.
+Two read failures were shortened so that no line is longer than Add's
+at its largest (docs/DECISIONS.md, "Exporting and restoring a backup",
+which lists both wordings and what is lost).
+
+Why: the line under Restore kept room for every refusal the question
+can give. At the largest text on CI's iPhone 17 that was 1,241 points
+of empty room, so the Library scrolled on until Restore lay under the
+bar, which is how a look met the chain above. Restore is now the
+Library's last content, so scrolled to its end the Library rests with
+Restore a gutter above the screen's foot (on CI's frames, from 479 to
+689 points down, the bar's foot at 241), and the question it opens
+takes its place there. Why not keep every refusal on the Library: a
+refusal on the question is in sight only when the question's words
+are; at the largest text they sit below its way back and run on past
+the screen's foot, far from its choices, so that line was the place a
+family read the reason after leaving. That reason is now read on the
+question, which VoiceOver announces at once; the owner decides whether
+that cost stands.
+
+`noLookOnRestoreEndsInSpeechAtAnyScroll` replays CI's frames at every
+half point of the Library's scroll that shows Restore, 482 positions,
+with Home and the Recover question placed from Restore: no look on
+Restore, scored or not, ends in speech, and no scored look in any
+hazard. Run with Restore free to scroll under the bar, as the old line
+let it, on Linux it failed at 26 positions with a look ending in
+speech (Restore's top 101 to 107 and 205 to 211 points down, every one
+a look on a part under the bar) and at 18 with a scored look on the
+question's words reaching a phrase on Home (its top 32 to 41).
+`LibraryBackupLineTests` fails if a line longer than Add's joins the
+Library's, if a refusal or the shared-name note comes back to it, if a
+line the Library can be left with is not reserved, or if a save the
+store refused with words it has no room for is passed through. The UI
+tests check, after Add on the sample backup and after a refused part
+and an added one on the recovery backup, that the words sit at the
+line's foot a row's gap above Restore and that the room between Export
+and Restore did not change, and that Restore at the Library's end is a
+gutter above the screen's foot.
 
 ### Earlier verification
 
@@ -1615,6 +1704,12 @@ the first one's save is under way, and "Leave … Here" chosen while a
 move waits to save. A save answers too quickly to act during one by
 hand, so the rules they rest on are pinned by `LibraryModelTests` and
 `LibraryMovePlaceTests`, and the screens only call them.
+The line above Restore, its shorter words and its UI checks had not run
+in the app when they were written; the Mac runs the changed UI tests,
+and measures the line and Restore at the default and largest text on
+an iPhone and an iPad (*What the Library says after a restore*). The
+replay of Restore at every scroll uses CI's frames from the old layout,
+with Restore's place at the Library's end worked out from them.
 
 ## Follow-ups
 

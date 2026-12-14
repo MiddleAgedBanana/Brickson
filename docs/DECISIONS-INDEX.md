@@ -49,7 +49,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "The Library's question screens": Each delete, move or replace asks on its own screen, Keep where the asking row was.
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
-- "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery.
+- "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery. Its line sits above Restore, outcomes only.
 - "Large libraries stay responsive": At most 500 phrases a category (over a byte budget) and 32 scalars a character; lazy long lists (device check before TestFlight), Move rows sized by a stand-in; no whole-library check per draw; Home reads phrases once a draw (over a cache); no late line replaces a newer one; one off-main store queue in asked order (over an actor or main-thread saves), one library record per Settings visit.
 
 ## Words people read

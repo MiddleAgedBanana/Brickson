@@ -303,7 +303,8 @@ final class LibraryTests: XCTestCase {
     /// Fails if Cancel does not take Restore from a Backup's place, if the
     /// Library's last row's question does not put its choices above it, if
     /// Add to My Phrases does not bring in exactly the backup's one new
-    /// phrase, or if Home does not show it.
+    /// phrase, if what it did is not said just above Restore without
+    /// moving it, or if Home does not show the phrase.
     @MainActor
     func testASampleBackupIsAdded() throws {
         let app = launchedApp(arguments: ["--restore-sample-backup"], shortTimeouts: false)
@@ -314,6 +315,7 @@ final class LibraryTests: XCTestCase {
             app.swipeUp()
         }
         let restoreFrame = restore.frame
+        let gap = restoreGap(in: app)
         restore.tap()
         let wayBack = app.buttons["libraryWayBack"]
         waitToAppear(wayBack, "Restore from a Backup did not ask")
@@ -329,7 +331,7 @@ final class LibraryTests: XCTestCase {
         waitUntil(wayBack, "label == 'Done'", "Cancel did not read Done after the restore")
         wayBack.tap()
         waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library")
-        waitForLine("libraryBackupResult", saying: line, in: app)
+        expectLineAboveRestore(saying: line, gap: gap, in: app)
 
         closeSettings(in: app)
         app.buttons["Basics"].tap()
@@ -416,8 +418,10 @@ final class LibraryTests: XCTestCase {
     /// in it builds its rows up front or lets a row change height or place:
     /// after the largest backup, the category's screen must cross to its
     /// foot and back with its rows moving only with the finger
-    /// (`crossTheFullCategory`); Move Phrase must build only the places
-    /// near the screen; every place, its own words short or as long as a
+    /// (`crossTheFullCategory`) and keep its place far down the list while
+    /// Apple's Dynamic Type check changes the text size
+    /// (`keepTheCategorysPlaceAsTheTextSizeChanges`); Move Phrase must
+    /// build only the places near the screen; every place, its own words short or as long as a
     /// phrase can be, must be one height; places far down must be reached
     /// by scrolling, every held drag moving the places only with the
     /// finger, at that height and passing Apple's audit with the place of
@@ -437,6 +441,7 @@ final class LibraryTests: XCTestCase {
         waitToAppear(app.navigationBars["Basics"], "Basics did not open")
         let window = app.windows.firstMatch.frame
         try crossTheFullCategory(in: app, window: window)
+        try keepTheCategorysPlaceAsTheTextSizeChanges(in: app, window: window)
         open("libraryPhrase0", leaving: "libraryAddPhrase", in: app)
         waitToAppear(app.navigationBars["Edit Phrase"], "Basics' first phrase did not open its editor")
         let moveRow = app.buttons["libraryMovePhrase"]
@@ -520,11 +525,23 @@ final class LibraryTests: XCTestCase {
         let restore = app.buttons[LibraryChains.restore]
         waitToAppear(restore, "Restore is missing")
         let list = app.scrollViews.containing(.button, identifier: LibraryChains.restore).firstMatch
-        for _ in 0..<8 where !restore.isHittable {
+        // To the Library's end: Restore is its last content, so it rests a
+        // gutter above the screen's foot, with the line it keeps for what
+        // it did above it, not a reserve of empty room below it.
+        var settled = restore.frame
+        for _ in 0..<16 {
             list.swipeUp()
+            let now = restore.frame
+            if abs(now.minY - settled.minY) < 1 { break }
+            settled = now
         }
         XCTAssertTrue(restore.isHittable)
+        XCTAssertEqual(
+            restore.frame.maxY, list.frame.maxY - Self.gutter, accuracy: 1,
+            "At the Library's end, Restore at \(restore.frame) is not a gutter above the screen's foot at \(list.frame.maxY)"
+        )
         let row = restore.frame
+        let gap = restoreGap(in: app)
         let library = try read(app, window: window)
         restore.tap()
         let wayBack = app.buttons[LibraryChains.wayBack]
@@ -558,12 +575,29 @@ final class LibraryTests: XCTestCase {
         next.tap()
         waitUntil(next, "isEnabled == false", "Next did not stop at the last part")
         expectSameFrame(addPosition(), original, "The last part moved Add This Part")
+        previous.tap()
+        waitUntil(next, "isEnabled == true", "Previous did not return to the middle part")
+        expectSameFrame(addPosition(), original, "Paging back moved Add This Part")
+        next.tap()
+        waitUntil(next, "isEnabled == false", "Next did not return to the last part")
         addPart.tap()
         waitForLine("libraryQuestionResult", saying: "A phrase in this part is too long.", in: app)
         XCTAssertEqual(wayBack.label, "Cancel", "The oversized phrase changed the library")
         expectSameFrame(addPosition(), original, "Refusing a part moved Add This Part")
-        previous.tap()
-        waitUntil(next, "isEnabled == true", "Previous did not return to the middle part")
+
+        // Why the part was refused is said on the question; the Library's
+        // line says only the outcome, in the room it keeps above Restore.
+        wayBack.tap()
+        waitToAppear(app.navigationBars["Phrases and Categories"], "Cancel did not return to the Library")
+        expectLineAboveRestore(saying: "This part wasn't added. Nothing was changed.", gap: gap, in: app)
+
+        restore.tap()
+        waitToAppear(addPart, "The recovery backup did not open in parts again")
+        waitToDisappear(restore, "The recovery question did not settle again")
+        XCTAssertFalse(previous.isEnabled, "The recovery question did not open at its first part again")
+        next.tap()
+        waitUntil(previous, "isEnabled == true", "Next did not reach the middle part again")
+        expectSameFrame(addPosition(), original, "Opening the question again moved Add This Part")
         addPart.tap()
         let line = "Added. New categories: 0. New phrases: 1. Nothing was removed or moved."
         waitForLine("libraryQuestionResult", saying: line, in: app)
@@ -571,7 +605,7 @@ final class LibraryTests: XCTestCase {
         expectSameFrame(addPosition(), original, "Adding a part moved Add This Part")
         wayBack.tap()
         waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library")
-        waitForLine("libraryBackupResult", saying: line, in: app)
+        expectLineAboveRestore(saying: line, gap: gap, in: app)
         closeSettings(in: app)
         openLibrary(in: app)
         open("libraryCategory1", leaving: "libraryAddCategory", in: app)
@@ -759,6 +793,9 @@ final class LibraryTests: XCTestCase {
         let familySetup = try read(app, window: window)
         open("library", leaving: "library", in: app)
         waitToAppear(app.navigationBars["Phrases and Categories"], "the Library did not open (\(context))")
+        // Where a row shows, from the navigation bar's foot to the scroll
+        // view's: every screen read here keeps the Library's bar and foot.
+        let band = app.navigationBars.firstMatch.frame.maxY...screenFrame(holding: LibraryChains.addCategory, in: app).maxY
         let libraryScreens = recovery
             ? try checkRecovery(in: app, window: window)
             : try readEditingScreens(in: app, window: window, context: context)
@@ -782,13 +819,19 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(settings.unknown, [], "the chains do not know what these controls in Settings do (\(context))")
         XCTAssertEqual(screens.unknown, [], "the chains do not know what these controls in the Library do (\(context))")
         let map = HomeChains.map(frames).merging(settings.map).merging(screens.map)
-        let hazards = map.hazards(from: LibraryChains.starts(in: map))
+        // Looks on a row's hidden part are reported, not failed, until the
+        // device check answers whether a dwell can rest there
+        // (docs/DEVICE-CHECKS.md, B4).
+        let starts = LibraryChains.starts(in: map, showing: band, in: window)
+        let hazards = map.hazards(from: starts.scored)
         func findings(_ kind: LibraryChains.Kind) -> [String] {
             ChainFinding.findings(in: hazards.filter { LibraryChains.kind(of: $0) == kind }).map(\.description)
         }
-        let report = XCTAttachment(string: LibraryChains.Kind.allCases.map { kind in
+        let unproven = ["unproven: looks on a row's part the navigation bar covers or past the foot, band \(band)"]
+            + ChainFinding.findings(in: map.hazards(from: starts.unproven)).map(\.description)
+        let report = XCTAttachment(string: (LibraryChains.Kind.allCases.map { kind in
             ([kind.rawValue] + findings(kind)).joined(separator: "\n")
-        }.joined(separator: "\n\n"))
+        } + [unproven.joined(separator: "\n")]).joined(separator: "\n\n"))
         report.name = "library-chains-\(context)".replacingOccurrences(of: ", ", with: "-")
         report.lifetime = .keepAlways
         add(report)
@@ -828,9 +871,10 @@ final class LibraryTests: XCTestCase {
         back(to: "Feelings", in: app)
 
         // Feelings read as the family leaves it once they have scrolled to
-        // its rows that ask. A row the navigation bar covers wholly is not
-        // there to choose, since a tap on it meets the bar, nor is a row
-        // wholly past the screen's foot, which does not show.
+        // its rows that ask. A row the navigation bar covers wholly is left
+        // out, since a tap on it meets the bar (whether a dwell can reach it
+        // is unproven: docs/DEVICE-CHECKS.md, B4), and so is a row wholly
+        // past the screen's foot, which does not show.
         let shown = showTheRowsThatAsk(in: app, window: window, context: context)
         let category = try read(app, window: window).filter { control in
             [LibraryChains.backToTalking, LibraryChains.back].contains(control.name)
@@ -987,17 +1031,43 @@ final class LibraryTests: XCTestCase {
         waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library", file: file, line: line)
     }
 
-    /// Scrolls a question until the control `name` shows whole between a
-    /// gutter under the navigation bar and one above the screen's foot,
-    /// building a long list's rows on the way. Each drag aims the control
-    /// at the middle of that band, or goes as far as a held drag may while
-    /// the control is not built yet, so every drag is long, and each must
-    /// move the question's controls only with the finger (`heldDrag`).
+    /// Scrolls the Move question until the place `name` shows whole, as
+    /// the `showWhole` below does, reading its places and Leave It Here at
+    /// each drag.
     @MainActor
     private func showWhole(_ name: String, in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
+        try showWhole(
+            name, numberedAfter: LibraryChains.movePlacePrefix,
+            in: app.scrollViews.containing(.button, identifier: "libraryWayBack").firstMatch, app: app, file: file, line: line
+        ) {
+            try screenControls(in: app, window: window).filter {
+                $0.name.hasPrefix(LibraryChains.movePlacePrefix) || $0.name == "libraryWayBack"
+            }
+        }
+    }
+
+    /// Scrolls `list` until the control `name`, one of a long list's rows
+    /// numbered after `prefix`, shows whole between a gutter under the
+    /// navigation bar and one above the screen's foot, building the list's
+    /// rows on the way. Each drag aims the control at the middle of that
+    /// band, or, while the control is not built yet, goes as far as a held
+    /// drag may toward it: up when it is numbered before every row built,
+    /// otherwise down, which is also where the list lies when none of its
+    /// rows is built, since every screen this scrolls opens at its top,
+    /// above its list. So every drag is long, and each must move the
+    /// controls `read` finds only with the finger (`heldDrag`).
+    @MainActor
+    private func showWhole(
+        _ name: String, numberedAfter prefix: String, in list: XCUIElement, app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line, reading read: () throws -> [ScreenControl]
+    ) throws {
+        guard name.hasPrefix(prefix), let number = Int(name.dropFirst(prefix.count)) else {
+            XCTFail("\(name) is not a row numbered after \(prefix)", file: file, line: line)
+            return
+        }
         let control = app.buttons[name]
-        let list = app.scrollViews.containing(.button, identifier: "libraryWayBack").firstMatch
         let top = app.navigationBars.firstMatch.frame.maxY + Self.gutter
+        var built: [Int] = []
         for _ in 0..<40 {
             let bottom = list.frame.maxY - Self.gutter
             let reach = Self.longestHeldDrag(between: top, and: bottom)
@@ -1010,14 +1080,18 @@ final class LibraryTests: XCTestCase {
                 let towardTheMiddle = frame.midY - (top + bottom) / 2
                 let length = min(max(abs(towardTheMiddle), Self.leastHeldDrag), reach)
                 distance = towardTheMiddle < 0 ? -length : length
-            }
-            try heldDrag(in: list, between: top, and: bottom, by: distance, "showing \(name)", file: file, line: line) {
-                try screenControls(in: app, window: window).filter {
-                    $0.name.hasPrefix(LibraryChains.movePlacePrefix) || $0.name == "libraryWayBack"
+            } else {
+                built = try read().compactMap { $0.name.hasPrefix(prefix) ? Int($0.name.dropFirst(prefix.count)) : nil }
+                if let first = built.min(), number < first {
+                    distance = -reach
                 }
             }
+            try heldDrag(in: list, between: top, and: bottom, by: distance, "showing \(name)", file: file, line: line, reading: read)
         }
-        XCTFail("\(name) never showed whole between \(top) and the screen's foot", file: file, line: line)
+        XCTFail(
+            "\(name) never showed whole between \(top) and the screen's foot; rows built at the last look: \(built.sorted())",
+            file: file, line: line
+        )
     }
 
     /// One slow drag down the middle of `list`'s width, `distance` points
@@ -1167,6 +1241,53 @@ final class LibraryTests: XCTestCase {
             expectSameFrame(again.frame, row.frame, "\(row.name) is not back in its frame after Basics crossed to its foot and back", file: file, line: line)
         }
     }
+
+    /// Fails unless a full category's screen keeps its place while Apple's
+    /// Dynamic Type check takes the text through other sizes and back, as a
+    /// person who cannot read the list changes the text size: scrolled down
+    /// to `deepPhraseRow`, where the lazy stack only estimates the space
+    /// above the rows showing, every phrase row that showed whole below the
+    /// navigation bar must be back in its frame. A round trip to the largest text and
+    /// back ended 271 points higher on the Mac's iPhone simulator, and one
+    /// to the smallest 476 points lower
+    /// (docs/log/2026-12-09-backup-resource-budget.md). Leaves the screen
+    /// back at its top.
+    @MainActor
+    private func keepTheCategorysPlaceAsTheTextSizeChanges(
+        in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let list = app.scrollViews.containing(.button, identifier: "libraryRename").firstMatch
+        let read = { try self.categoryRows(in: app, window: window).filter { $0.name != "libraryAddPhrase" } }
+        try showWhole(Self.deepPhraseRow, numberedAfter: "libraryPhrase", in: list, app: app, file: file, line: line, reading: read)
+        let barBottom = app.navigationBars.firstMatch.frame.maxY
+        let rows = try settledCategoryRows(in: app, window: window, "with \(Self.deepPhraseRow) showing", file: file, line: line)
+        let shown = rows.filter { Self.isPhraseRow($0.name) && $0.frame.minY >= barBottom && $0.frame.maxY <= list.frame.maxY }
+        XCTAssertFalse(shown.isEmpty, "no phrase row shows whole in Basics' screen with \(Self.deepPhraseRow) showing: \(rows)", file: file, line: line)
+        let context = "Basics' screen with \(shown.map(\.name).joined(separator: ", ")) showing"
+        attachCapture(app, name: "library-\(context)".replacingOccurrences(of: ", ", with: "-"))
+        let continued = continueAfterFailure
+        continueAfterFailure = true
+        defer { continueAfterFailure = continued }
+        do {
+            try assertPassesAccessibilityAudit(app, context: context, types: .dynamicType, file: file, line: line)
+        } catch {
+            XCTFail("Apple's audit stopped (\(context), Dynamic Type): \(error)", file: file, line: line)
+        }
+        let after = try settledCategoryRows(in: app, window: window, "after Apple's Dynamic Type check (\(context))", file: file, line: line)
+        for row in shown {
+            guard let again = after.first(where: { $0.name == row.name }) else {
+                XCTFail("\(row.name) was gone after Apple's Dynamic Type check (\(context)): \(after)", file: file, line: line)
+                continue
+            }
+            expectSameFrame(again.frame, row.frame, "\(row.name) moved during Apple's Dynamic Type check (\(context))", file: file, line: line)
+        }
+        try showWhole("libraryPhrase0", numberedAfter: "libraryPhrase", in: list, app: app, file: file, line: line, reading: read)
+    }
+
+    /// A phrase row of Basics far enough down a full category that the
+    /// rows above it are estimated on every device (the Mac's iPhone lost
+    /// its place with the sixteenth showing), yet few drags from the top.
+    private static let deepPhraseRow = "libraryPhrase30"
 
     /// The most swipes `crossTheFullCategory` takes each way before it
     /// fails. A phone's 500 rows run to about 80,000 points at the default
@@ -1532,6 +1653,34 @@ final class LibraryTests: XCTestCase {
         ) { element.exists && element.label.contains(words) }
     }
 
+    /// The room from Export a Backup's foot to Restore from a Backup's top:
+    /// Export's own line and the line Restore keeps above itself. Taken
+    /// between the two rows, so it holds however the Library is scrolled.
+    @MainActor
+    private func restoreGap(in app: XCUIApplication) -> CGFloat {
+        app.buttons[LibraryChains.restore].frame.minY - app.buttons[LibraryChains.export].frame.maxY
+    }
+
+    /// Fails unless the Library's line above Restore from a Backup says
+    /// `words`, with them at its foot, a row's gap above Restore, and
+    /// unless Restore keeps the room above it it had when it was chosen
+    /// (`gap`, from `restoreGap`), so the words moved nothing.
+    @MainActor
+    private func expectLineAboveRestore(
+        saying words: String, gap: CGFloat, in app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        waitForLine("libraryBackupResult", saying: words, in: app, file: file, line: line)
+        let restore = app.buttons[LibraryChains.restore]
+        XCTAssertEqual(restoreGap(in: app), gap, accuracy: 1, "Saying “\(words)” moved Restore", file: file, line: line)
+        let shown = app.descendants(matching: .any).matching(identifier: "libraryBackupResult").firstMatch.staticTexts.firstMatch
+        XCTAssertEqual(
+            shown.frame.maxY, restore.frame.minY - Self.rowSpacing, accuracy: 1,
+            "“\(words)” at \(shown.frame) is not at the foot of its line, a row's gap above Restore at \(restore.frame)",
+            file: file, line: line
+        )
+    }
+
     /// Waits up to `UIWait.response` for `element` to match `format`,
     /// after a tap.
     @MainActor
@@ -1543,6 +1692,10 @@ final class LibraryTests: XCTestCase {
     /// Settings' gutter round each screen's content
     /// (`SettingsMetrics.gutter`, in the app).
     private static let gutter: CGFloat = 16
+
+    /// Settings' gap between rows (`SettingsMetrics.rowSpacing`, in the
+    /// app).
+    private static let rowSpacing: CGFloat = 16
 
     /// The shortest drag `heldDrag` makes. On CI's busy iPad simulator a
     /// drag's touches reached the app late and bunched together: drags of

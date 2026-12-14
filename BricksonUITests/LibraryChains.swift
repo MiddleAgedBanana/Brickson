@@ -250,6 +250,43 @@ nonisolated enum LibraryChains {
         map.states.keys.sorted().filter { screens.contains($0) }.flatMap { map.starts(in: $0) }
     }
 
+    /// `starts(in:)` split by where the look is (docs/DECISIONS.md, "The
+    /// Library's question screens"). `band` runs down the window from the
+    /// navigation bar's foot to the scroll view's: what shows between them
+    /// can be looked at and chosen. `scored` holds every look across the
+    /// part of a control, or of a question's words, that shows in `band`,
+    /// at least a point of it, taken as `starts(in:)` takes them across a
+    /// whole frame, so a row the bar half covers keeps a centre and edges
+    /// where it shows; and every look across Back and Back to Talking,
+    /// which sit in the bar. `unproven` holds `starts(in:)`'s looks that
+    /// lie in `window` but outside `band`: on a part hidden under the bar
+    /// or past the scroll view's foot, a hidden centre included. A tap
+    /// there meets the bar (on CI, a tap on Change Picture under the bar
+    /// did nothing), but whether a dwell or Snap to Item can reach the row
+    /// is unproven on a real device (docs/DEVICE-CHECKS.md, "B4. Held
+    /// looks on rows the navigation bar covers"): until that check
+    /// answers, the UI tests report these looks' chains and do not fail on
+    /// them. A look outside the window is in neither.
+    static func starts(in map: ChainMap, showing band: ClosedRange<CGFloat>, in window: CGRect) -> (scored: [ChainStart], unproven: [ChainStart]) {
+        let inTheBar: Set<String> = [back, backToTalking]
+        func isScored(_ start: ChainStart) -> Bool {
+            start.chosen.map { inTheBar.contains($0.name) } == true || band.contains(start.look.y)
+        }
+        // A frame wholly outside `band`, as the bar's controls are, keeps
+        // its looks; `isScored` keeps those of the bar's controls alone.
+        func looks(across frame: CGRect) -> [CGPoint] {
+            // The height as a plain number: a CGRect reads a negative one
+            // as positive.
+            let top = max(frame.minY, band.lowerBound)
+            let height = min(frame.maxY, band.upperBound) - top
+            return ChainEngine.looks(across: height >= 1 ? CGRect(x: frame.minX, y: top, width: frame.width, height: height) : frame)
+        }
+        let states = map.states.keys.sorted().filter { screens.contains($0) }
+        let scored = states.flatMap { map.starts(in: $0, lookPoints: looks(across:)) }.filter(isScored)
+        let unproven = starts(in: map).filter { !isScored($0) && window.contains($0.look) }
+        return (scored, unproven)
+    }
+
     /// The kinds of hazard a chain through the Library can end in.
     enum Kind: String, CaseIterable, Sendable {
         /// A held look deletes, moves or changes something in the

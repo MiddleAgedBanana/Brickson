@@ -126,3 +126,89 @@ struct RestoreResultLineTests {
         }
     }
 }
+
+/// The Library's line just above Restore from a Backup keeps room only for
+/// short words (`LibraryBackupLines`), so the reserve above the control
+/// stays near one Add line's height at every text size, and Restore sits
+/// close to the screen's foot when the Library is scrolled to its end.
+struct LibraryBackupLineTests {
+    /// Fails if a longer line joins the Library's: a refusal's reason, the
+    /// note on a shared name, or a read failure worded at length, such as
+    /// "This backup was made by a newer version of the app. Update the
+    /// app, then try again. Nothing was changed."
+    @Test func noLineIsLongerThanTheLargestAdd() {
+        let largest = LibraryRestoreWords.largestAdded
+        #expect(LibraryBackupLines.every.contains(largest))
+        for line in LibraryBackupLines.every {
+            #expect(line.count <= largest.count, "\(line.count) characters")
+        }
+    }
+
+    /// What a refusal or a shared name said is said only on the question,
+    /// where it was shown and announced. A damaged file is the one reason
+    /// both can give, since it can be found when the file opens or when a
+    /// part is read. Fails if another of the question's lines comes back
+    /// to the Library.
+    @Test func theQuestionsOwnWordsStayOnTheQuestion() {
+        let shared = LibraryBackupLines.every.filter(RestoreChoices.Refusal.everyResultLine.contains)
+        #expect(shared == [BackupDecodeError.damaged.message])
+        let note = LibraryRules.restoredSharedNameNote
+        #expect(!LibraryBackupLines.every.contains { $0.contains(note) })
+    }
+
+    /// Every line the Library can be left with is laid out under it before
+    /// any shows. Fails if one is dropped from `LibraryBackupLines.every`,
+    /// which would let it make the line taller and move nothing, or move
+    /// Restore, when it appears.
+    @Test func everyLineTheLibraryCanShowIsReserved() {
+        let reachable = Self.decodeErrors.filter(Self.reachesTheLibrary).map(\.message)
+            + LibraryMessages.failures
+            + [
+                LibraryBackupLines.reading,
+                LibraryBackupLines.checking,
+                LibraryBackupLines.couldNotOpen,
+                LibraryBackupLines.notRestored,
+                LibraryBackupLines.partNotAdded,
+                LibraryRestoreWords.replaced,
+                LibraryRestoreWords.largestAdded,
+            ]
+        #expect(reachable.count == 15)
+        for line in reachable {
+            #expect(LibraryBackupLines.every.contains(line), "\(line.count) characters")
+        }
+    }
+
+    /// A save the store refused keeps its own short reason on the Library;
+    /// any other, which no restore reaches today (a replace that would need
+    /// a safety copy is refused before it is saved), says only the outcome
+    /// rather than words the line has no room kept for. Fails if
+    /// `refusedSave` passes every reason through, or none.
+    @Test func aRefusedSaveSaysOnlyWhatTheLineKeepsRoomFor() {
+        for failure in LibraryMessages.failures {
+            #expect(LibraryBackupLines.refusedSave(failure, outcome: LibraryBackupLines.notRestored) == failure)
+        }
+        let unreserved = LibraryEditError.safetyCopyRequired.message
+        #expect(!LibraryBackupLines.every.contains(unreserved))
+        #expect(LibraryBackupLines.refusedSave(unreserved, outcome: LibraryBackupLines.notRestored) == LibraryBackupLines.notRestored)
+        #expect(LibraryBackupLines.refusedSave(unreserved, outcome: LibraryBackupLines.partNotAdded) == LibraryBackupLines.partNotAdded)
+    }
+
+    /// Every `BackupDecodeError`, each placed by the switch below.
+    private static let decodeErrors: [BackupDecodeError] = [
+        .tooLarge, .recoveryRequired, .categoryNameTooLong, .phraseTooLong,
+        .unreadable, .notABackup, .newerVersion, .damaged,
+    ]
+
+    /// The failures a file can bring before any question opens: only
+    /// `BackupReading` reaches the Library's line. `recoveryRequired` comes
+    /// only from `BackupCodec.decode`, which the Library never calls, and
+    /// the two that name something too long only from a recovery part,
+    /// which the question reads. A new case fails to build here until it
+    /// is placed, and is then listed above.
+    private static func reachesTheLibrary(_ error: BackupDecodeError) -> Bool {
+        switch error {
+        case .tooLarge, .unreadable, .notABackup, .newerVersion, .damaged: true
+        case .recoveryRequired, .categoryNameTooLong, .phraseTooLong: false
+        }
+    }
+}
