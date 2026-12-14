@@ -110,8 +110,9 @@ struct LibraryChainsTests {
     }
 
     /// The last Library row leads to recovery after selecting a file.
-    /// Fails if a held look can Add while reading or paging, or if moving
-    /// Add under Restore would go undetected.
+    /// Fails if a held look can Add while reading or paging, if a part
+    /// whose Add has answered is not scored with Add dimmed in place, or if
+    /// moving Add under Restore would go undetected.
     @Test func recoveryScoresTheAskingRowWordsAndEveryPart() {
         let restore = Self.row(7)
         let question = Self.question(
@@ -126,9 +127,14 @@ struct LibraryChainsTests {
         let model = LibraryChains.map(screens, closingOnto: "Home")
         #expect(model.unknown.isEmpty)
         let starts = LibraryChains.starts(in: model.map)
-        for state in LibraryChains.recoveryStates {
+        for (state, answered) in zip(LibraryChains.recoveryStates, LibraryChains.recoveryAnswered) {
             #expect(starts.contains { $0.state == state && $0.restingOn == LibraryChains.words })
             #expect(starts.contains { $0.state == state && $0.chosen?.name == LibraryChains.addPart })
+            #expect(starts.contains { $0.state == answered && $0.restingOn == LibraryChains.words })
+            let add = { (state: String) in model.map.states[state]?.first { $0.name == LibraryChains.addPart } }
+            #expect(add(state)?.effect == .changesData)
+            #expect(add(state)?.leadsTo == answered)
+            #expect(add(answered)?.effect == ChainEffect.nothing)
         }
         #expect(model.map.hazards(from: starts).isEmpty)
 

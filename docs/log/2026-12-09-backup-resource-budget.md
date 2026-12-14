@@ -1660,6 +1660,49 @@ line's foot a row's gap above Restore and that the room between Export
 and Restore did not change, and that Restore at the Library's end is a
 gutter above the screen's foot.
 
+### A choice says what came of it
+
+On the Mac's simulators (2026-12-14), after Add This Part saved a part
+and was pressed again, nothing in sight said what had happened: the
+result line, "Everything in this part is already in your phrases.", lay
+below the screen on the iPhone and the iPad, at the default and the
+largest text, and so did the first save's "Added." line. The only sign
+in sight was the brief dimming of all three choices while it planned.
+
+So each restore choice now says, in its own row, what came of it on this
+visit: Add This Part reads Part Added, Part Not Added, or Already in
+Your Phrases; Add to My Phrases reads Added to My Phrases or Already in
+Your Phrases; Replace My Phrases reads Phrases Replaced or Phrases
+Already Match. Each is a standard `Button` in its standard dimmed state,
+so VoiceOver reads the new words and that the row is dimmed, while only
+the result line announces what happened. Each row lays out every label
+it can show, hidden and left out of the accessibility tree, so it is as
+tall as its longest label at every text size and nothing moves. A save
+the store refused wrote nothing, so the choices stand as they were, to
+try again (docs/DECISIONS.md, "Exporting and restoring a backup").
+
+`RestoreChoiceRowTests` pins which label each outcome shows, that each
+row lays out every label it can show, that a refusal when pressed shows
+what the same refusal shows at open, that a failed save leaves the
+choices as they were, and that each part shows its own outcome. The UI tests check, at the
+default text in light and the largest in dark: every label's words and
+dimming; that the row is the only element reading its words, with none
+of its hidden labels in the tree; that each row keeps one height in
+every state; that the drawn words are whole (`RenderedWords`); that
+every control keeps its place, relative to the question's words, as a
+choice saves, is refused, and as the family pages away and back; and
+Apple's audit in the saved, refused and paged states.
+
+An older observation, unchanged here: a choice refused when the
+question opens for any reason other than having nothing to do keeps
+today's form, its words dimmed with the reason beside it, and that
+reason is not always in sight. On the sample backup with Add refused
+("Everything in this backup is already in your phrases."), it was in
+sight only on the iPad at the default text; on the iPhone at both sizes
+and on the iPad at the largest it was below the screen. That refusal now
+reads Already in Your Phrases on the row itself; the other reasons stay
+as they were.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the

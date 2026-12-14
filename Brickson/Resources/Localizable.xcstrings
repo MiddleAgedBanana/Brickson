@@ -124,6 +124,9 @@
     "Add to My Phrases adds what this backup has that your phrases don't. It removes and moves nothing." : {
 
     },
+    "Added to My Phrases" : {
+
+    },
     "Added “%@” to %@." : {
 
     },
@@ -140,6 +143,9 @@
 
     },
     "Alert stopped" : {
+
+    },
+    "Already in Your Phrases" : {
 
     },
     "Another button on Home answers to some of these words too, so Voice Control may ask which one is meant." : {
@@ -770,6 +776,12 @@
     "Part %lld of %lld. Category %lld of %lld. This category has no phrases." : {
 
     },
+    "Part Added" : {
+
+    },
+    "Part Not Added" : {
+
+    },
     "Paw Print" : {
 
     },
@@ -796,6 +808,12 @@
     },
     "Phrases" : {
       "comment" : "Shows the phrases instead of typing. Beside the message, above Type."
+    },
+    "Phrases Already Match" : {
+
+    },
+    "Phrases Replaced" : {
+
     },
     "Phrases and Categories" : {
 

@@ -2236,14 +2236,44 @@ library" and "Backup file format".*
   checking them, only each choice's availability is kept; its full plan is
   discarded before the other is built, and the activated choice alone is
   planned again before the save. The buttons stay dim while that work is in
-  flight. After either, both dim, the words say what happened and Cancel
-  reads Done.
+  flight. Once one saves, both stay dim, the result line says what
+  happened and Cancel reads Done; the one that saved says so in its own
+  row, **Added to My Phrases** or **Phrases Replaced**, and the other
+  keeps its words. A choice with nothing to do says, dimmed, that what it
+  would bring is there: Add, **Already in Your Phrases**; Replace,
+  **Phrases Already Match**; alike when the question opens and when it is
+  pressed. A choice refused for any other reason keeps its words, dimmed,
+  with the reason beside it when the question opens or on the result
+  line when pressed. A save the store refused wrote nothing, so both
+  stand as they opened.
 - **The Recovery question** names the file and phrase limits, says the source file stays unchanged, and gives Previous Part, Add
   This Part and Next Part as standard rows. Each part is one category with at
   most 64 phrases. An overlong phrase is isolated and refused.
   Recovery only adds, so it never removes or moves existing words. Each Add
   is planned again against the current library, checks the original 8 MiB
-  re-export boundary, and uses the ordinary stale-plan save guard.
+  re-export boundary, and uses the ordinary stale-plan save guard. Once
+  its part saves, Add This Part reads **Part Added**; refused, **Part Not
+  Added**, or Already in Your Phrases where the part has nothing to add;
+  dimmed, for that part, as the family pages away and back on that visit,
+  since the same library gives the same answer. A save the store refused
+  leaves it on, to try again.
+- **A choice says what came of it** (`RestoreChoiceRow`,
+  `RestoreQuestionOutcomes`, `RecoveryPartOutcomes`). *Why:* on the Mac's
+  simulators (2026-12-14) nothing in sight said whether Add This Part had
+  worked: its result line lay below the screen on both devices at the
+  default and the largest text, and pressing it again, as a held look
+  can, was refused out of sight. The row is a standard `Button` in its standard
+  dimmed state whose words carry the state, so VoiceOver reads the new
+  label and that it is dimmed, and only the result line announces what
+  happened. Each row lays out every label it can show, hidden, so it is as
+  tall as its longest at every text size and nothing moves as its state
+  changes (`RestoreChoiceRowLabel`; `testRestoreChoicesSayWhatCameOfThem`
+  measures the heights and reads the drawn words). A dimmed row is not its
+  opposite: a look resting on it after a save does nothing. *Chose over:*
+  scrolling to the result, since the app never scrolls by itself; a status
+  row of its own, which moves the controls under it; and dimming alone,
+  which says nothing about what happened. *Owner's call:* the six labels'
+  words.
 - **What the Library says after a restore** sits in a line kept just
   above Restore from a Backup, its words at the line's foot beside the
   row, and Restore is the Library's last content. The line says what a
