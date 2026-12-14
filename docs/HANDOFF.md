@@ -757,6 +757,21 @@ release in docs/ROADMAP.md when no thread has it yet.
   were Brickson's. Whether a device's first keyboard, or a real
   keyboard's disconnect, takes as long is the Hangs check in *Checks
   that need a real device*. *(the device check)*
+- Apple's 100 ms for an activation (docs/ROADMAP.md, *The quality bar*,
+  Q5; [DEVICE-CHECKS.md](DEVICE-CHECKS.md), A3) is not met even on the
+  Mac's simulator. On the 11-inch iPad Pro simulator, median at the
+  default and the largest text size, in ms, with the largest library
+  unless said: opening the Move question of a full category 147 and
+  138; Settings' first open 144 and 147, and 140 and 136 with only the
+  starter library; typing in the phrase editor 134 and 134; Home
+  showing a full category 90 to 93 and 135 to 145; Add's stall 73 to 78
+  and 135 to 139; Replace's 74 and 131 (2026-12-13 and 2026-12-14). A
+  category's screen, 86 and 89, and opening the phrase editor, 89 and
+  84, are just under. The gate is a device check, which no simulator
+  can pass, and the oldest device is expected to be slower, so A3 is
+  expected to fail today. The work is R0 item 14 in docs/ROADMAP.md;
+  the Move question's opening is the large-library pull request's to
+  fix, so that it no longer grows with the category. *(R0 item 14)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
