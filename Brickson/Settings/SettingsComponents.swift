@@ -424,6 +424,67 @@ struct SettingsScreen<Content: View>: View {
     }
 }
 
+/// TRIAL (d), never to merge: `SettingsScreen` as a SwiftUI `List` in the
+/// plain style, for a long list's screen. Each view of the content is a
+/// row, inset by the gutter, with no separator and the screen's colour,
+/// rows apart by the rows' gap, and no disclosure indicator, so a row
+/// looks as it does in `SettingsScreen`. The list is the content's
+/// coordinate space and keeps no scroll offset, so a row that asks reads
+/// where it shows (within a gutter of `SettingsScreen`'s reading).
+struct SettingsListScreen<Content: View>: View {
+    let title: Text
+    let content: Content
+
+    init(title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.title = Text(title)
+        self.content = content()
+    }
+
+    init(verbatimTitle: String, @ViewBuilder content: () -> Content) {
+        title = Text(verbatim: verbatimTitle)
+        self.content = content()
+    }
+
+    @Environment(\.settingsCover) private var cover
+    @State private var safeArea: HomeLayout.Insets?
+    @State private var scroll = SettingsScrollPosition()
+
+    var body: some View {
+        List {
+            content
+                .listRowInsets(EdgeInsets(top: 0, leading: SettingsMetrics.gutter, bottom: 0, trailing: SettingsMetrics.gutter))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Palette.screen)
+        }
+        .listStyle(.plain)
+        .listRowSpacing(SettingsMetrics.rowSpacing)
+        .environment(\.defaultMinListRowHeight, 0)
+        .navigationLinkIndicatorVisibility(.hidden)
+        .contentMargins(
+            .vertical,
+            EdgeInsets(top: SettingsMetrics.gutter, leading: 0, bottom: SettingsMetrics.gutter, trailing: 0),
+            for: .scrollContent
+        )
+        .scrollContentBackground(.hidden)
+        .coordinateSpace(.named(SettingsMetrics.contentSpace))
+        .environment(\.settingsScreenFrames, frames)
+        .environment(\.settingsScrollPosition, scroll)
+        .onGeometryChange(for: HomeLayout.Insets.self) { proxy in
+            let insets = proxy.safeAreaInsets
+            return HomeLayout.Insets(top: insets.top, leading: insets.leading, bottom: insets.bottom, trailing: insets.trailing)
+        } action: { safeArea = $0 }
+        .recordsSettingsScrolling()
+        .background(Palette.screen)
+        .navigationTitle(title)
+        .toolbarTitleDisplayMode(.inline)
+    }
+
+    private var frames: SettingsScreenFrames? {
+        guard let cover, let safeArea else { return nil }
+        return SettingsScreenFrames(stack: cover.stack, safeArea: safeArea, gutter: SettingsMetrics.gutter)
+    }
+}
+
 /// What Settings' cover gives every screen in it (`SettingsView`): Home's
 /// frames in the same window and at the same text size, and the frame of
 /// the navigation stack the screens are pages of, in the window.

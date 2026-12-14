@@ -20,8 +20,16 @@ struct LibraryCategoryView: View {
     @Environment(LibraryModel.self) private var library
 
     var body: some View {
-        SettingsScreen(verbatimTitle: library.category(categoryID)?.name ?? "") {
-            LibraryCategoryContent(categoryID: categoryID, path: $path)
+        // TRIAL (d): a long category is a SwiftUI `List`, whose rows the
+        // system builds as they scroll into view.
+        if (library.category(categoryID)?.phrases.count ?? 0) > LibraryRules.mostEagerRows {
+            SettingsListScreen(verbatimTitle: library.category(categoryID)?.name ?? "") {
+                LibraryCategoryContent(categoryID: categoryID, path: $path)
+            }
+        } else {
+            SettingsScreen(verbatimTitle: library.category(categoryID)?.name ?? "") {
+                LibraryCategoryContent(categoryID: categoryID, path: $path)
+            }
         }
     }
 }
@@ -44,13 +52,8 @@ private struct LibraryCategoryContent: View {
             .settingsRowStyle()
             .accessibilityIdentifier("libraryAddPhrase")
 
-            if category.phrases.count > LibraryRules.mostEagerRows {
-                LazyVStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
-                    phraseRows(category)
-                }
-            } else {
-                phraseRows(category)
-            }
+            // TRIAL (d): one row each, in the `List` of a long category.
+            phraseRows(category)
 
             // Why Home dims a category with too few phrases, or shows
             // Emergency with empty spaces, and how many more it needs
