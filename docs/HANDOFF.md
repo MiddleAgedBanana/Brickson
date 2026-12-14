@@ -772,6 +772,15 @@ release in docs/ROADMAP.md when no thread has it yet.
   expected to fail today. The work is R0 item 14 in docs/ROADMAP.md;
   the Move question's opening is the large-library pull request's to
   fix, so that it no longer grows with the category. *(R0 item 14)*
+- VoiceOver hears a Library result only when its words change
+  (`LibraryResultLine`). A picture chosen in Change Picture says Saved.
+  each time, an editor saved twice says Saved. or Added … twice, and a
+  refusal met again reads as before, so the second answer is announced
+  to no one, as a second Moved. was before the large-library pull
+  request. That pull request counts the Move question's answers
+  (`LibraryAnswer`); every other result line takes the same type next
+  (*Next steps, in order*). *(next after the large-library pull
+  request)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
@@ -1812,6 +1821,13 @@ from a clean copy"; for an agy job the bridge puts the code back
 afterwards). After that, the stages in
 [`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one
 pull request each.
+
+Next after the large-library pull request (#144), ahead of tooling:
+**every result line says each answer once.** Every `LibraryResultLine`
+takes its words as a counted `LibraryAnswer`, as the Move question's
+does, so Change Picture's Saved., an editor's second save and a
+refusal met again are each announced, with a unit test of each line's
+answers and the UI checks that already read the words (*Known gaps*).
 
 ## Checks that need a real device
 

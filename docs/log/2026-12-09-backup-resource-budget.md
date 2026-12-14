@@ -1770,7 +1770,11 @@ Library's question screens"). Each item is named once, above or below
 the pinned row, so no name reads both ways in one list. Each row keeps
 room for both its looks, hidden and left out of the accessibility tree,
 and the long list's stand-in measures every look of every place, so
-words trading sides move no row. The result line now counts its answers
+words trading sides move no row. That stand-in now measures about twice
+the labels it did, a cost the long-list design still to come has to
+pay down; every timing of the long Move question above was taken
+before it. Whether VoiceOver reads the place's new words as a second
+result is a new step of device check B2. The result line now counts its answers
 (`LibraryAnswer`): a second Moved. compared equal to the first, so
 SwiftUI saw no change and VoiceOver heard nothing.
 
