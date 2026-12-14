@@ -6,10 +6,14 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-09: `main` is at `331f9d7`, pull request #142,
-which closes the gaps #140 left in how the bridge stops a job
+**State as of 2026-12-13: `main` is at `1998fa4`, pull request #146,
+which runs the guard of the bridge's Codex jobs from a clean copy no
+job can write to
+([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)),
+merged 2026-12-13, after #142 (`331f9d7`), which closes the gaps #140
+left in how the bridge stops a job
 ([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)),
-merged 2026-12-09, after #141, which records the owner's choice to
+merged 2026-12-09, and #141, which records the owner's choice to
 remove SonarQube Cloud and Graphify
 ([`log/2026-12-08-remove-sonarqube-and-graphify.md`](log/2026-12-08-remove-sonarqube-and-graphify.md)),
 #140, rebuilding the agent bridge and proving it with real Codex and
@@ -26,11 +30,12 @@ ask each reviewer,
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
-#143, #144 and #145, from Codex (reviewed commits before an agent's work
-is brought in, bounded backup restores, and the push destination check);
-and #146, which runs the guard of the bridge's Codex jobs from a clean
-copy no job can write to
-([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)).
+and #143, #144, #145 and #147, from Codex (reviewed commits before an
+agent's work is brought in, bounded backup restores, the push
+destination check, and a cleanup of speech and layout code, source
+checks and reviewer settings). The owner expects #145 before #143.
+When combining the two, keep Python's isolated mode and both pre-push
+arguments in the hook and its tests.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -470,6 +475,23 @@ Xcode 27.1 (27A9275); PR #20 landed in `d79d836`.
 Each names who closes it: *(owner)*, the thread working on it, or the
 release in docs/ROADMAP.md when no thread has it yet.
 
+- **Privacy before a push (#145).** A stale or forged tracking ref can
+  hide an unpublished commit from `--outgoing`. Agents without the list
+  and hook rely on `--outgoing --no-list`. It checks only built-in
+  patterns and can miss even those matches in the skipped commit.
+  A clean result cannot establish that the push is safe. CI reads the
+  commits after publication. The pre-push hook checks the destination
+  separately. *(Next privacy check thread, to cover agents without the
+  hook while keeping the bridge's local checks offline.)* The hook
+  stops a push whose source is written with spaces, such as
+  `HEAD@{1 day ago}`, or whose destination has more distinct tips than
+  one command line holds, and a connection helper can keep running
+  after the lookup's ten-second limit. One limit does not fail closed
+  and is the owner's to accept in the security review of #145, whose
+  merge accepts it: the hook assumes reads and writes at the push
+  address reach one repository, as on GitHub. A server that answered
+  reads from another repository could make it skip, unscanned, commits
+  the destination lacks.
 - Home's larger sizes (2026-10-30) have not been tried by a person on
   a device: the switch and head floors are proposals, and no phone holds
   more than touch's sizes, so a gaze, head or switch answer on a phone
@@ -2098,6 +2120,9 @@ settings, date) and summarise it here.
   "Unit tests" waits for (docs/DECISIONS.md,
   "Personal details stay out of the repository";
   [`log/2026-11-07-privacy-check.md`](log/2026-11-07-privacy-check.md)).
+  The [push check](log/2026-12-09-pre-push-remote-advertisement.md)
+  asks the destination which commits to skip. If the lookup fails, it
+  warns that already-published history may be checked again.
   Its six follow-ups from #86's last review are closed: RTF formatting,
   a block in minified HTML, and a PDF line of level text no longer hide a
   list word (text a PDF rotates still can, when it is shown in pieces
