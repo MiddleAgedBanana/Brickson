@@ -1645,17 +1645,28 @@ final class LibraryTests: XCTestCase {
     }
 
     /// Home's phrase tiles the accessibility tree holds, from one snapshot,
-    /// in reading order: the rows built so far.
+    /// in reading order: the rows built so far. Their frames are in the
+    /// live window's space, as `screenControls` gives its controls, so they
+    /// compare with frames from live queries, such as the grid's, on a
+    /// windowed iPad too.
     @MainActor
     private func homeTiles(in app: XCUIApplication) throws -> [HomeTile] {
-        var pending: [any XCUIElementSnapshot] = [try app.snapshot()]
+        let window = app.windows.firstMatch.frame
+        var pending: [(any XCUIElementSnapshot, CGPoint)] = [(try app.snapshot(), .zero)]
         var tiles: [HomeTile] = []
-        while let element = pending.popLast() {
+        while let (element, inheritedOffset) = pending.popLast() {
+            // On a windowed iPad, snapshot frames can be window-local
+            // (`screenControls`).
+            var offset = inheritedOffset
+            if element.elementType == .window {
+                offset = CGPoint(x: window.minX - element.frame.minX, y: window.minY - element.frame.minY)
+            }
             if element.elementType == .button && element.identifier == "phraseTile" {
-                tiles.append(HomeTile(words: String(element.label.prefix(16)), frame: element.frame))
+                let frame = element.frame.offsetBy(dx: offset.x, dy: offset.y)
+                tiles.append(HomeTile(words: String(element.label.prefix(16)), frame: frame))
                 continue
             }
-            pending.append(contentsOf: element.children)
+            for child in element.children { pending.append((child, offset)) }
         }
         return tiles.sorted { ($0.frame.minY.rounded(), $0.frame.minX) < ($1.frame.minY.rounded(), $1.frame.minX) }
     }
