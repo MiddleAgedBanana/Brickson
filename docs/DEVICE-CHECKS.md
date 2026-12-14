@@ -1447,6 +1447,17 @@ Library's question screens" and "Four phrases in every category".*
    a neighbour, record which: Home's dimming here and while typing
    assumes it stops on a dimmed control (docs/DECISIONS.md, "Four phrases
    in every category"), and the record goes to F2's owner question.
+4. **Owner:** with VoiceOver, in a phrase's Move question, choose a
+   place below the phrase, then the same place again, then a place above
+   it. Each time, write down everything VoiceOver says after the double
+   tap. *Passes* when each choice's result is heard once, in full:
+   Moved., It's already there., Moved. If VoiceOver also reads the
+   place's new words (the place chosen now reads Leave … Here, and
+   VoiceOver's focus is on it), *passes* only where those words neither
+   cut the result off nor sound like a second result; otherwise write
+   down what was heard, in order, and it goes to a thread
+   (docs/DECISIONS.md, "The Library's question screens": a move shows
+   where it went).
 
 ### B3. Long lists with VoiceOver, Switch Control and Full Keyboard Access
 
