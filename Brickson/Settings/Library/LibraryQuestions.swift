@@ -533,11 +533,35 @@ enum LibraryRestoreWords {
     }
 }
 
+/// A restore choice's words and picture (`RestoreChoiceRow`): what it shows
+/// now, laid over every other label it can show, hidden, so its row is as
+/// tall as its tallest label at every text size, measured by SwiftUI's
+/// own layout rather than estimated, and never moves as the state changes
+/// (AGENTS.md, "Controls keep their frames across every state of a
+/// screen"). The hidden labels are left out of the accessibility tree.
+struct RestoreChoiceRowLabel: View {
+    let row: RestoreChoiceRow
+    let outcome: RestoreChoiceRow.Outcome
+
+    var body: some View {
+        let shown = row.label(outcome)
+        ZStack(alignment: .leading) {
+            ForEach(row.labels.filter { $0 != shown }, id: \.self) { label in
+                SettingsRowLabel(text: Text(label.title), systemImage: label.systemImage)
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
+            SettingsRowLabel(text: Text(shown.title), systemImage: shown.systemImage)
+        }
+    }
+}
+
 /// The Restore question for a backup the family chose: what it holds,
 /// Cancel in the place of Restore from a Backup, and Add to My Phrases and
 /// Replace My Phrases well above it, Restore being the Library's last row, each dimmed with its reason where it
-/// can't run (`RestoreChoices`). After either, both dim in place and
-/// Cancel reads Done.
+/// can't run (`RestoreChoices`). After either saves, both dim in place, the
+/// one chosen saying what it did, and Cancel reads Done
+/// (`RestoreQuestionOutcomes`).
 struct LibraryRestoreQuestion: View {
     @Binding var path: [SettingsRoute]
 
@@ -556,8 +580,8 @@ private struct LibraryRestoreContent: View {
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
     @State private var result: String?
-    /// A choice was made: both choices dim, and Cancel reads Done.
-    @State private var isDone = false
+    /// What came of Add and Replace on this visit (`RestoreQuestionOutcomes`).
+    @State private var outcomes = RestoreQuestionOutcomes()
     /// The one choice currently being planned, then saved, away from the
     /// main actor. Its identity prevents a late result from an earlier
     /// screen or backup from being applied; while it is set, the choices
@@ -565,8 +589,9 @@ private struct LibraryRestoreContent: View {
     @State private var planRequestID: UUID?
     /// The bounded part of a larger v1 backup currently offered.
     @State private var recoveryPart = 0
-    /// At least one recovery part was saved, so the way back reads Done.
-    @State private var hasRecovered = false
+    /// What came of each part's Add This Part on this visit
+    /// (`RecoveryPartOutcomes`).
+    @State private var parts = RecoveryPartOutcomes()
 
     var body: some View {
         LibraryQuestion {
@@ -612,23 +637,8 @@ private struct LibraryRestoreContent: View {
             LibraryWayBack(title: backTitle, path: $path)
         } choices: {
             if let choices = library.restore {
-                Button {
-                    restore(.add, from: choices)
-                } label: {
-                    SettingsRowLabel(title: "Add to My Phrases", systemImage: "plus.square.on.square")
-                }
-                .settingsRowStyle()
-                .disabled(isDone || planRequestID != nil || choices.add.refusal != nil)
-                .accessibilityIdentifier("libraryRestoreAdd")
-
-                Button {
-                    restore(.replace, from: choices)
-                } label: {
-                    SettingsRowLabel(title: "Replace My Phrases", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .settingsRowStyle()
-                .disabled(isDone || planRequestID != nil || choices.replace.refusal != nil)
-                .accessibilityIdentifier("libraryRestoreReplace")
+                restoreChoice(.add, from: choices, refusedAtOpen: choices.add.refusal, identifier: "libraryRestoreAdd")
+                restoreChoice(.replace, from: choices, refusedAtOpen: choices.replace.refusal, identifier: "libraryRestoreReplace")
             } else if let recovery = library.recovery {
                 Button {
                     selectRecoveryPart(recoveryPart - 1)
@@ -639,13 +649,15 @@ private struct LibraryRestoreContent: View {
                 .disabled(planRequestID != nil || recoveryPart == 0)
                 .accessibilityIdentifier("libraryRestorePreviousPart")
 
+                let part = parts.outcome(of: recoveryPart)
                 Button {
                     recover(recoveryPart, from: recovery)
                 } label: {
-                    SettingsRowLabel(title: "Add This Part", systemImage: "plus.square.on.square")
+                    RestoreChoiceRowLabel(row: .addPart, outcome: part)
                 }
                 .settingsRowStyle()
-                .disabled(planRequestID != nil)
+                .disabled(!parts.isEnabled(recoveryPart, planning: planRequestID != nil))
+                .accessibilityLabel(Text(RestoreChoiceRow.addPart.label(part).title))
                 .accessibilityIdentifier("libraryRestoreAddPart")
 
                 Button {
@@ -662,10 +674,31 @@ private struct LibraryRestoreContent: View {
     }
 
     private var backTitle: LocalizedStringKey {
-        if isDone || hasRecovered {
+        if outcomes.isDone || parts.hasSaved {
             return "Done"
         }
         return "Cancel"
+    }
+
+    /// Add to My Phrases or Replace My Phrases: dimmed with its reason
+    /// where it can't run, and showing what came of it once pressed.
+    private func restoreChoice(
+        _ choice: RestoreChoices.Choice,
+        from choices: RestoreChoices,
+        refusedAtOpen: RestoreChoices.Refusal?,
+        identifier: String
+    ) -> some View {
+        let outcome = outcomes.outcome(of: choice, refusedAtOpen: refusedAtOpen)
+        let row = RestoreChoiceRow(choice)
+        return Button {
+            restore(choice, from: choices)
+        } label: {
+            RestoreChoiceRowLabel(row: row, outcome: outcome)
+        }
+        .settingsRowStyle()
+        .disabled(!outcomes.isEnabled(choice, refusedAtOpen: refusedAtOpen, planning: planRequestID != nil))
+        .accessibilityLabel(Text(row.label(outcome).title))
+        .accessibilityIdentifier(identifier)
     }
 
     private static func summary(of backup: LibrarySnapshot) -> String {
@@ -723,14 +756,14 @@ private struct LibraryRestoreContent: View {
         from choices: RestoreChoices
     ) {
         activity?.recordActivity()
-        guard !isDone, planRequestID == nil else { return }
+        guard !outcomes.isDone, planRequestID == nil else { return }
         let requestID = UUID()
         planRequestID = requestID
         result = Self.checking
         Task {
             let planned = await choices.plan(for: choice)
             guard planRequestID == requestID,
-                  !isDone,
+                  !outcomes.isDone,
                   path.last == .restoreBackup,
                   library.restore?.id == choices.id
             else { return }
@@ -740,6 +773,9 @@ private struct LibraryRestoreContent: View {
                 plan = checked
             case .failure(let refusal):
                 planRequestID = nil
+                // The choice dims and shows what the same refusal shows
+                // when the question opens (`RestoreQuestionOutcomes`).
+                outcomes.refuse(choice, because: refusal)
                 result = refusal.resultLine
                 // The reason stays here, where it was shown and announced;
                 // the Library's line keeps room only for short words
@@ -747,15 +783,16 @@ private struct LibraryRestoreContent: View {
                 library.backupResult = LibraryBackupLines.notRestored
                 return
             }
-            // Either way, the other choice was planned against the library
-            // as it was, so both dim now. `LibraryEditor.apply` makes the
+            // Both stay dim while it saves. `LibraryEditor.apply` makes the
             // final before-snapshot check before its one save. The save
             // runs away from the main actor; the family may leave while it
             // does, and the Library's line above Restore says what it did,
             // unless a newer line was said there meanwhile, such as why a
             // backup chosen since cannot be opened (`LibraryModel.say`).
-            // The note on a shared name is said only here.
-            isDone = true
+            // The note on a shared name is said only here. Once it saves,
+            // the other choice was planned against the library as it was,
+            // so both stay dim; a save the store refused wrote nothing, so
+            // both stand as they opened.
             result = Self.saving
             let answered = await library.apply(plan, in: modelContext.container)
             switch answered.outcome {
@@ -767,10 +804,12 @@ private struct LibraryRestoreContent: View {
                 // "Saving…" stays until the line is ready.
                 let line = await LibraryRestoreWords.line(words, after: saved)
                 planRequestID = nil
+                outcomes.record(choice, saved: true)
                 result = line
                 library.say(words, at: .backup, in: answered.turn)
             case .refused(let reason):
                 planRequestID = nil
+                outcomes.record(choice, saved: false)
                 result = reason
                 library.say(LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.notRestored), at: .backup, in: answered.turn)
             }
@@ -819,6 +858,10 @@ private struct LibraryRestoreContent: View {
                 plan = checked
             case .failure(let refusal):
                 planRequestID = nil
+                // The same library gives the same answer, since recovery
+                // only adds, so the part dims and says so
+                // (`RecoveryPartOutcomes`).
+                parts.refuse(part, because: refusal)
                 result = refusal.partResultLine
                 library.backupResult = LibraryBackupLines.partNotAdded
                 return
@@ -831,11 +874,12 @@ private struct LibraryRestoreContent: View {
                 // "Saving…" stays until the line is ready.
                 let line = await LibraryRestoreWords.line(words, after: saved)
                 planRequestID = nil
-                hasRecovered = true
+                parts.record(part, saved: true)
                 result = line
                 library.say(words, at: .backup, in: answered.turn)
             case .refused(let reason):
                 planRequestID = nil
+                parts.record(part, saved: false)
                 result = reason
                 library.say(LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.partNotAdded), at: .backup, in: answered.turn)
             }

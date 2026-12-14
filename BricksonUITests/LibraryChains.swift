@@ -12,8 +12,10 @@ import Foundation
 ///   file picker. With a recovery sample the picker opens the first
 ///   part directly, so holding Restore itself is scored too.
 /// - Recovery: Previous and Next page through parts until they dim in
-///   place. Add This Part changes data. The selection stays on that part
-///   and adding it again is idempotent. Cancel and Done return to Library.
+///   place. Add This Part changes data, then dims in place on that part,
+///   saying what came of it, whether it saved or was refused; paging to
+///   another part is scored as that part not yet added, which keeps its
+///   Add This Part a hazard to meet. Cancel and Done return to Library.
 /// - A category: Back returns to the Library; Add a Phrase opens New
 ///   Phrase; each phrase's row opens its editor; Rename opens the name's
 ///   editor; Change Picture, Move Category and Delete Category open their
@@ -67,6 +69,8 @@ nonisolated enum LibraryChains {
     static let restore = "libraryRestore"
     static let recovery = "Recover first part"
     static let recoveryStates = [recovery, "Recover middle part", "Recover last part"]
+    /// Each part once its Add This Part has saved or been refused.
+    static let recoveryAnswered = recoveryStates.map { "\($0), answered" }
     static let previousPart = "libraryRestorePreviousPart"
     static let addPart = "libraryRestoreAddPart"
     static let nextPart = "libraryRestoreNextPart"
@@ -207,18 +211,22 @@ nonisolated enum LibraryChains {
             }
         }
         // A three-part file covers both ends and the case with both
-        // directions available. Follow page changes as well as Add.
+        // directions available. Follow page changes as well as Add, and
+        // each part once Add has answered, when its row keeps its frame.
         for (index, state) in recoveryStates.enumerated() {
-            states[state] = controls(screens.recovery, on: state, backTo: library) { name, frame in
-                switch name {
-                case wayBack: ChainControl(name, frame, .navigates, leadsTo: library)
-                case addPart: ChainControl(name, frame, .changesData)
-                case previousPart where index > 0:
-                    ChainControl(name, frame, .navigates, leadsTo: recoveryStates[index - 1])
-                case nextPart where index + 1 < recoveryStates.count:
-                    ChainControl(name, frame, .navigates, leadsTo: recoveryStates[index + 1])
-                case previousPart, nextPart: ChainControl(name, frame, .nothing)
-                default: nil
+            for (answered, shown) in [(false, state), (true, recoveryAnswered[index])] {
+                states[shown] = controls(screens.recovery, on: shown, backTo: library) { name, frame in
+                    switch name {
+                    case wayBack: ChainControl(name, frame, .navigates, leadsTo: library)
+                    case addPart where answered: ChainControl(name, frame, .nothing)
+                    case addPart: ChainControl(name, frame, .changesData, leadsTo: recoveryAnswered[index])
+                    case previousPart where index > 0:
+                        ChainControl(name, frame, .navigates, leadsTo: recoveryStates[index - 1])
+                    case nextPart where index + 1 < recoveryStates.count:
+                        ChainControl(name, frame, .navigates, leadsTo: recoveryStates[index + 1])
+                    case previousPart, nextPart: ChainControl(name, frame, .nothing)
+                    default: nil
+                    }
                 }
             }
         }
@@ -232,7 +240,7 @@ nonisolated enum LibraryChains {
                 resting[deleted] = [(words, frame)]
             }
         }
-        for state in recoveryStates where states[state] != nil {
+        for state in recoveryStates + recoveryAnswered where states[state] != nil {
             resting[state] = resting[recovery]
         }
         return (ChainMap(states: states, resting: resting), unknown)
@@ -241,7 +249,7 @@ nonisolated enum LibraryChains {
     /// The Library's screens in the map, as against Home's and Settings'.
     static let screens = Set([
         library, category, editor, deletePhrase, deletedPhrase, movePhrase, picture, moveCategory, deleteCategory, deletedCategory,
-    ] + recoveryStates)
+    ] + recoveryStates + recoveryAnswered)
 
     /// Where chains through the Library start in `map`: every control of
     /// its screens chosen, with the look at its centre and across it, and

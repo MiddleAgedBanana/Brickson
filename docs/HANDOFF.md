@@ -156,9 +156,12 @@ Family Setup's Phrases and Categories opens the Library (2026-11-05):
 a family adds, changes, moves and deletes phrases and categories,
 changes a category's picture, exports a backup through the share sheet
 and restores one from the file picker, adding to the library or
-replacing it where that removes nothing the person wrote; why a choice
-was refused is said on its question, and the Library's line just above
-Restore from a Backup says only short outcomes. Every v1 export
+replacing it where that removes nothing the person wrote; each choice
+says in its own row, dimmed, what came of it (Added to My Phrases,
+Phrases Replaced, Part Added, Part Not Added, Already in Your Phrases,
+Phrases Already Match), why a choice was refused is said on its
+question, and the Library's line just above Restore from a Backup says
+only short outcomes. Every v1 export
 up to 8 MiB opens in one step, including Replace on an untouched starter
 library. Only files outside the writer's limits need part-by-part recovery.
 A category holds at most 500 phrases (one saved with more by an earlier

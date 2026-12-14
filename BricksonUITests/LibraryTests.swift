@@ -328,6 +328,10 @@ final class LibraryTests: XCTestCase {
         let line = "Added. New categories: 0. New phrases: 1. Nothing was removed or moved."
         waitForLine("libraryQuestionResult", saying: line, in: app)
         waitUntil(add, "isEnabled == false", "Add to My Phrases did not dim once it had added")
+        waitUntil(add, "label == 'Added to My Phrases'", "Add to My Phrases did not say it had added")
+        let replace = app.buttons["libraryRestoreReplace"]
+        XCTAssertEqual(replace.label, "Replace My Phrases", "Replace My Phrases changed its words when Add saved")
+        XCTAssertFalse(replace.isEnabled, "Replace My Phrases did not dim once Add had saved")
         waitUntil(wayBack, "label == 'Done'", "Cancel did not read Done after the restore")
         wayBack.tap()
         waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library")
@@ -339,6 +343,86 @@ final class LibraryTests: XCTestCase {
             app.buttons.matching(NSPredicate(format: "label == %@", "Please open the window.")).firstMatch,
             "Home does not show the restored phrase"
         )
+    }
+
+    /// Fails if the Restore question's choices do not say what came of
+    /// them, or move as they do: Replace My Phrases must read Phrases
+    /// Replaced once it saves, with Add to My Phrases dimmed in its own
+    /// words; opened again on the same backup, Add must read Already in
+    /// Your Phrases and Replace Phrases Already Match, both dimmed. In
+    /// every state each choice reads only the words it shows, draws them
+    /// whole, keeps one height (its row holds its longest label), and
+    /// every control keeps its place, and the screen passes Apple's audit
+    /// (docs/DECISIONS.md, "Exporting and restoring a backup").
+    @MainActor
+    func testRestoreChoicesSayWhatCameOfThem() async throws {
+        try await checkRestoreChoiceLabels(textSize: .large, appearance: .light)
+    }
+
+    @MainActor
+    func testRestoreChoicesSayWhatCameOfThemAtTheLargestTextInDark() async throws {
+        try await checkRestoreChoiceLabels(textSize: .ax5, appearance: .dark)
+    }
+
+    @MainActor
+    private func checkRestoreChoiceLabels(textSize: UITestTextSize, appearance: UITestAppearance) async throws {
+        continueAfterFailure = true
+        let app = launchedApp(
+            textSize: textSize, appearance: appearance, arguments: ["--restore-sample-backup"], shortTimeouts: false
+        )
+        let setting = "\(textSize.name), \(appearance.rawValue)"
+        let add = app.buttons["libraryRestoreAdd"]
+        let replace = app.buttons["libraryRestoreReplace"]
+        let wayBack = app.buttons[LibraryChains.wayBack]
+        let words = app.descendants(matching: .any).matching(identifier: LibraryChains.words).firstMatch
+        let controls = [add, replace, wayBack]
+        // Relative to the question's words, so a scroll cannot mask a move.
+        func positions() -> [CGRect] {
+            let top = words.frame.minY
+            return controls.map { $0.frame.offsetBy(dx: 0, dy: -top) }
+        }
+
+        // First visit: both choices can run.
+        openLibrary(in: app)
+        openRestore(in: app)
+        waitUntil(add, "isEnabled == true", "Add to My Phrases is off for the sample backup (\(setting))")
+        var context = "the Restore question, \(setting)"
+        expectRestoreChoice(add, reads: "Add to My Phrases", enabled: true, context, in: app)
+        expectRestoreChoice(replace, reads: "Replace My Phrases", enabled: true, context, in: app)
+        let original = positions()
+        let heights = (add: add.frame.height, replace: replace.frame.height)
+        try await expectDrawnWhole([add, replace], context, in: app)
+
+        // Replace saves: it says so, Add dims in its own words, Cancel
+        // reads Done, and nothing moves.
+        replace.tap()
+        waitUntil(replace, "label == 'Phrases Replaced'", "Replace My Phrases did not say it had replaced (\(setting))")
+        waitUntil(wayBack, "label == 'Done'", "Cancel did not read Done after Replace (\(setting))")
+        context = "the Restore question after Replace, \(setting)"
+        expectRestoreChoice(replace, reads: "Phrases Replaced", enabled: false, context, in: app)
+        expectRestoreChoice(add, reads: "Add to My Phrases", enabled: false, context, in: app)
+        for (control, (now, then)) in zip(controls, zip(positions(), original)) {
+            expectSameFrame(now, then, "\(control.identifier) moved when Replace saved (\(setting))")
+        }
+        try await expectDrawnWhole([add, replace], context, in: app)
+        try audit(app, context)
+        wayBack.tap()
+        waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library (\(setting))")
+
+        // Opened again on the same backup: nothing to add, and the phrases
+        // already match. Each row as tall as it was: it keeps room for its
+        // longest label.
+        openRestore(in: app)
+        waitUntil(add, "label == 'Already in Your Phrases'", "Add to My Phrases did not say the phrases were there (\(setting))")
+        context = "the Restore question opened again, \(setting)"
+        expectRestoreChoice(add, reads: "Already in Your Phrases", enabled: false, context, in: app)
+        expectRestoreChoice(replace, reads: "Phrases Already Match", enabled: false, context, in: app)
+        XCTAssertEqual(wayBack.label, "Cancel", "Opening the question again read Done (\(setting))")
+        XCTAssertEqual(add.frame.height, heights.add, accuracy: 0.5, "Add's row changed height with its label (\(setting))")
+        XCTAssertEqual(replace.frame.height, heights.replace, accuracy: 0.5, "Replace's row changed height with its label (\(setting))")
+        print("RESTORE-ROWS \(setting): Add \(heights.add) points, Replace \(heights.replace) points, in every state")
+        try await expectDrawnWhole([add, replace], context, in: app)
+        try audit(app, context)
     }
 
     /// Fails if adding the largest backup a family can restore in one step
@@ -562,28 +646,54 @@ final class LibraryTests: XCTestCase {
         )
         attachCapture(app, name: "recovery-question")
 
-        // Relative to Cancel, so scrolling the three rows into view
-        // cannot mask a choice moving as the part or the result changes.
-        func addPosition() -> CGRect {
-            addPart.frame.offsetBy(dx: 0, dy: -wayBack.frame.minY)
+        // Every control relative to the question's words, so scrolling
+        // the rows into view cannot mask one moving as the part, the
+        // result or a part's outcome changes (AGENTS.md, "Controls keep
+        // their frames across every state of a screen").
+        let controls = [wayBack, previous, addPart, next]
+        func positions() -> [CGRect] {
+            let top = words.frame.minY
+            return controls.map { $0.frame.offsetBy(dx: 0, dy: -top) }
         }
-        let original = addPosition()
+        let original = positions()
+        func expectKept(_ message: String, file: StaticString = #filePath, line: UInt = #line) {
+            for (control, (now, then)) in zip(controls, zip(positions(), original)) {
+                expectSameFrame(now, then, "\(message): \(control.identifier)", file: file, line: line)
+            }
+        }
+        expectRestoreChoice(addPart, reads: "Add This Part", enabled: true, "at the first part", in: app)
         XCTAssertFalse(previous.isEnabled)
         next.tap()
         waitUntil(previous, "isEnabled == true", "Next did not reach the middle part")
-        expectSameFrame(addPosition(), original, "Paging moved Add This Part")
+        expectKept("Paging moved a control")
         next.tap()
         waitUntil(next, "isEnabled == false", "Next did not stop at the last part")
-        expectSameFrame(addPosition(), original, "The last part moved Add This Part")
+        expectKept("The last part moved a control")
         previous.tap()
         waitUntil(next, "isEnabled == true", "Previous did not return to the middle part")
-        expectSameFrame(addPosition(), original, "Paging back moved Add This Part")
+        expectKept("Paging back moved a control")
         next.tap()
         waitUntil(next, "isEnabled == false", "Next did not return to the last part")
         addPart.tap()
         waitForLine("libraryQuestionResult", saying: "A phrase in this part is too long.", in: app)
         XCTAssertEqual(wayBack.label, "Cancel", "The oversized phrase changed the library")
-        expectSameFrame(addPosition(), original, "Refusing a part moved Add This Part")
+        // The part it refused dims in place and says so; the same library
+        // gives the same answer, since recovery only adds.
+        waitUntil(addPart, "label == 'Part Not Added'", "Add This Part did not say its part was not added")
+        expectRestoreChoice(addPart, reads: "Part Not Added", enabled: false, "after its part was refused", in: app)
+        expectKept("Refusing a part moved a control")
+        try audit(app, "recovery, its last part refused")
+        // Paging away shows the other part's own state, and paging back
+        // the refused part's again, each in the same frames.
+        previous.tap()
+        waitUntil(addPart, "label == 'Add This Part'", "Paging away from the refused part kept its outcome")
+        expectRestoreChoice(addPart, reads: "Add This Part", enabled: true, "at the middle part, the last refused", in: app)
+        expectKept("Paging away from a refused part moved a control")
+        try audit(app, "recovery, paged away from its refused part")
+        next.tap()
+        waitUntil(addPart, "label == 'Part Not Added'", "Paging back did not show the part's refusal")
+        expectRestoreChoice(addPart, reads: "Part Not Added", enabled: false, "paged back to the refused part", in: app)
+        expectKept("Paging back to a refused part moved a control")
 
         // Why the part was refused is said on the question; the Library's
         // line says only the outcome, in the room it keeps above Restore.
@@ -597,15 +707,37 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(previous.isEnabled, "The recovery question did not open at its first part again")
         next.tap()
         waitUntil(previous, "isEnabled == true", "Next did not reach the middle part again")
-        expectSameFrame(addPosition(), original, "Opening the question again moved Add This Part")
+        expectKept("Opening the question again moved a control")
+        // A new visit starts every part afresh.
+        expectRestoreChoice(addPart, reads: "Add This Part", enabled: true, "at the middle part, opened again", in: app)
         addPart.tap()
         let line = "Added. New categories: 0. New phrases: 1. Nothing was removed or moved."
         waitForLine("libraryQuestionResult", saying: line, in: app)
         waitUntil(wayBack, "label == 'Done'", "Cancel did not read Done after adding the part")
-        expectSameFrame(addPosition(), original, "Adding a part moved Add This Part")
+        waitUntil(addPart, "label == 'Part Added'", "Add This Part did not say its part was added")
+        expectRestoreChoice(addPart, reads: "Part Added", enabled: false, "after its part was added", in: app)
+        expectKept("Adding a part moved a control")
+        try audit(app, "recovery, its middle part added")
         wayBack.tap()
         waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library")
         expectLineAboveRestore(saying: line, gap: gap, in: app)
+
+        // Added again, the same part has nothing to add: it dims and says
+        // its words are already there, and nothing changes.
+        restore.tap()
+        waitToAppear(addPart, "The recovery backup did not open in parts a third time")
+        waitToDisappear(restore, "The recovery question did not settle a third time")
+        next.tap()
+        waitUntil(previous, "isEnabled == true", "Next did not reach the middle part a third time")
+        addPart.tap()
+        waitForLine("libraryQuestionResult", saying: "Everything in this part is already in your phrases.", in: app)
+        waitUntil(addPart, "label == 'Already in Your Phrases'", "Add This Part did not say its words were already there")
+        expectRestoreChoice(addPart, reads: "Already in Your Phrases", enabled: false, "after the added part was tried again", in: app)
+        XCTAssertEqual(wayBack.label, "Cancel", "Trying the added part again changed the library")
+        expectKept("Trying the added part again moved a control")
+        wayBack.tap()
+        waitToAppear(app.navigationBars["Phrases and Categories"], "Cancel did not return to the Library")
+        expectLineAboveRestore(saying: "This part wasn't added. Nothing was changed.", gap: gap, in: app)
         closeSettings(in: app)
         openLibrary(in: app)
         open("libraryCategory1", leaving: "libraryAddCategory", in: app)
@@ -1679,6 +1811,76 @@ final class LibraryTests: XCTestCase {
             "“\(words)” at \(shown.frame) is not at the foot of its line, a row's gap above Restore at \(restore.frame)",
             file: file, line: line
         )
+    }
+
+    /// Every label each restore choice can show (`RestoreChoiceRow.labels`).
+    private static let restoreChoiceLabels: [String: [String]] = [
+        "libraryRestoreAdd": ["Add to My Phrases", "Added to My Phrases", "Already in Your Phrases"],
+        "libraryRestoreReplace": ["Replace My Phrases", "Phrases Replaced", "Phrases Already Match"],
+        LibraryChains.addPart: ["Add This Part", "Part Added", "Already in Your Phrases", "Part Not Added"],
+    ]
+
+    /// Fails unless the restore choice `choice` reads `label` and is on or
+    /// dimmed as `enabled` says, and unless it is the only element in the
+    /// tree that reads `label` and none of its other labels is there: so
+    /// VoiceOver reads the words the row shows and whether it is dimmed,
+    /// and never the labels it keeps room for (`RestoreChoiceRowLabel`).
+    @MainActor
+    private func expectRestoreChoice(
+        _ choice: XCUIElement, reads label: String, enabled: Bool, _ context: String, in app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let name = choice.identifier
+        XCTAssertEqual(choice.label, label, "\(name) does not read \(label) (\(context))", file: file, line: line)
+        XCTAssertEqual(choice.isEnabled, enabled, "\(name) is \(choice.isEnabled ? "on" : "dimmed") (\(context))", file: file, line: line)
+        func reading(_ words: String) -> Int {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words)).count
+        }
+        XCTAssertEqual(reading(label), 1, "\(label) is read more than once, or not at all (\(context))", file: file, line: line)
+        for other in Self.restoreChoiceLabels[name, default: []] where other != label {
+            XCTAssertEqual(reading(other), 0, "\(name)'s hidden label \(other) is in the accessibility tree (\(context))", file: file, line: line)
+        }
+    }
+
+    /// Fails unless each of `choices` draws every word of its label whole
+    /// (`RenderedWords`): a row's frame can be right while its words are
+    /// clipped (AGENTS.md, *Gotchas*). Each is brought on screen first.
+    @MainActor
+    private func expectDrawnWhole(
+        _ choices: [XCUIElement], _ context: String, in app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let window = app.windows.firstMatch.frame
+        for choice in choices {
+            for _ in 0..<4 where !window.contains(choice.frame) {
+                app.swipeDown()
+            }
+            let label = choice.label
+            let screenshot = choice.screenshot()
+            let attachment = XCTAttachment(screenshot: screenshot)
+            attachment.name = "\(context), \(label)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let image = try XCTUnwrap(screenshot.image.cgImage, file: file, line: line)
+            let words = try await RenderedWords.read(image)
+            XCTAssertTrue(
+                label.split(separator: " ").allSatisfy { RenderedWords.show(String($0), in: words) },
+                "\(label) is not drawn whole (\(context)); read \(words)", file: file, line: line
+            )
+        }
+    }
+
+    /// Scrolls the Library to Restore from a Backup and opens its question.
+    @MainActor
+    private func openRestore(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let restore = app.buttons[LibraryChains.restore]
+        waitToAppear(restore, "the Library has no Restore from a Backup", file: file, line: line)
+        for _ in 0..<16 where !restore.isHittable {
+            app.swipeUp()
+        }
+        restore.tap()
+        waitToAppear(app.buttons["libraryRestoreAdd"], "Restore from a Backup did not ask", file: file, line: line)
+        waitToDisappear(restore, "the Restore question did not settle", file: file, line: line)
     }
 
     /// Waits up to `UIWait.response` for `element` to match `format`,

@@ -404,3 +404,163 @@ struct RestoreChoices {
         return .success(plan)
     }
 }
+
+// MARK: - What each choice shows
+
+/// What one of the restore questions' choices shows: its own words while
+/// it can run, then, dimmed in place, what came of it on this visit
+/// (docs/DECISIONS.md, "Exporting and restoring a backup"). The words
+/// carry the state, so VoiceOver reads the new label and that the choice
+/// is dimmed, and only the question's result line announces what happened.
+nonisolated enum RestoreChoiceRow: CaseIterable, Sendable {
+    /// Add to My Phrases.
+    case add
+    /// Replace My Phrases.
+    case replace
+    /// Recovery's Add This Part.
+    case addPart
+
+    init(_ choice: RestoreChoices.Choice) {
+        switch choice {
+        case .add: self = .add
+        case .replace: self = .replace
+        }
+    }
+
+    /// Where a choice stands.
+    nonisolated enum Outcome: CaseIterable, Equatable, Sendable {
+        /// It can run, or it was refused for a reason said beside it or on
+        /// the question's result line.
+        case ready
+        /// It saved.
+        case saved
+        /// It had nothing to do: what it would bring is already there.
+        case alreadyThere
+        /// Planning refused it for any other reason.
+        case refused
+    }
+
+    /// A choice's words and picture.
+    nonisolated struct Label: Hashable, Sendable {
+        let title: String
+        let systemImage: String
+    }
+
+    /// What a refusal when the choice was planned leaves it showing.
+    static func outcome(after refusal: RestoreChoices.Refusal) -> Outcome {
+        switch refusal {
+        case .nothingToAdd, .alreadyTheSame:
+            .alreadyThere
+        case .rejected, .wouldRemoveOwnWords, .nameTooWide, .categoryNameTooLong, .symbolNameTooLong,
+             .damagedBackup, .phraseTooLong:
+            .refused
+        }
+    }
+
+    /// What the choice shows in `outcome`. Add and Replace refused for a
+    /// reason other than having nothing to do keep their own words, with
+    /// the reason beside them.
+    func label(_ outcome: Outcome) -> Label {
+        let saved = "checkmark"
+        return switch (self, outcome) {
+        case (.add, .ready), (.add, .refused):
+            Label(title: String(localized: "Add to My Phrases"), systemImage: "plus.square.on.square")
+        case (.add, .saved):
+            Label(title: String(localized: "Added to My Phrases"), systemImage: saved)
+        case (.add, .alreadyThere), (.addPart, .alreadyThere):
+            Label(title: String(localized: "Already in Your Phrases"), systemImage: saved)
+        case (.replace, .ready), (.replace, .refused):
+            Label(title: String(localized: "Replace My Phrases"), systemImage: "arrow.triangle.2.circlepath")
+        case (.replace, .saved):
+            Label(title: String(localized: "Phrases Replaced"), systemImage: saved)
+        case (.replace, .alreadyThere):
+            Label(title: String(localized: "Phrases Already Match"), systemImage: saved)
+        case (.addPart, .ready):
+            Label(title: String(localized: "Add This Part"), systemImage: "plus.square.on.square")
+        case (.addPart, .saved):
+            Label(title: String(localized: "Part Added"), systemImage: saved)
+        case (.addPart, .refused):
+            Label(title: String(localized: "Part Not Added"), systemImage: "xmark")
+        }
+    }
+
+    /// Every label the choice can show, each once: its row keeps room for
+    /// all of them, so it is as tall as its tallest at every text size and
+    /// never moves as its state changes.
+    var labels: [Label] {
+        Outcome.allCases.map(label).reduce(into: []) { labels, label in
+            if !labels.contains(label) { labels.append(label) }
+        }
+    }
+}
+
+/// What came of the Restore question's two choices on this visit. While one
+/// is planned or saved, both dim; once one saves, both stay dim and the
+/// way back reads Done. A refusal when a choice is pressed dims it as the
+/// same refusal does when the question opens. A save the store refused
+/// wrote nothing, so both stand as they opened.
+nonisolated struct RestoreQuestionOutcomes: Equatable, Sendable {
+    /// The choice that saved.
+    private(set) var saved: RestoreChoices.Choice?
+    private var refusedAdd: RestoreChoices.Refusal?
+    private var refusedReplace: RestoreChoices.Refusal?
+
+    var isDone: Bool { saved != nil }
+
+    /// What came of a save: only one that saved changes what shows.
+    mutating func record(_ choice: RestoreChoices.Choice, saved: Bool) {
+        if saved { self.saved = choice }
+    }
+
+    mutating func refuse(_ choice: RestoreChoices.Choice, because refusal: RestoreChoices.Refusal) {
+        switch choice {
+        case .add: refusedAdd = refusal
+        case .replace: refusedReplace = refusal
+        }
+    }
+
+    /// What `choice` shows, given its refusal when the question opened.
+    func outcome(of choice: RestoreChoices.Choice, refusedAtOpen: RestoreChoices.Refusal?) -> RestoreChoiceRow.Outcome {
+        if saved == choice { return .saved }
+        return refusal(of: choice, refusedAtOpen: refusedAtOpen).map(RestoreChoiceRow.outcome(after:)) ?? .ready
+    }
+
+    func isEnabled(_ choice: RestoreChoices.Choice, refusedAtOpen: RestoreChoices.Refusal?, planning: Bool) -> Bool {
+        !planning && !isDone && refusal(of: choice, refusedAtOpen: refusedAtOpen) == nil
+    }
+
+    private func refusal(of choice: RestoreChoices.Choice, refusedAtOpen: RestoreChoices.Refusal?) -> RestoreChoices.Refusal? {
+        switch choice {
+        case .add: refusedAdd ?? refusedAtOpen
+        case .replace: refusedReplace ?? refusedAtOpen
+        }
+    }
+}
+
+/// What came of each part's Add This Part on this visit, shown as the
+/// family pages away and back. A part that saved or was refused dims; the
+/// same library would give the same answer, since recovery only adds. A
+/// save the store refused wrote nothing, so the part can be tried again.
+nonisolated struct RecoveryPartOutcomes: Equatable, Sendable {
+    private var byPart: [Int: RestoreChoiceRow.Outcome] = [:]
+
+    /// At least one part saved, so the way back reads Done.
+    var hasSaved: Bool { byPart.values.contains(.saved) }
+
+    /// What came of a save: only one that saved changes what shows.
+    mutating func record(_ part: Int, saved: Bool) {
+        if saved { byPart[part] = .saved }
+    }
+
+    mutating func refuse(_ part: Int, because refusal: RestoreChoices.Refusal) {
+        byPart[part] = RestoreChoiceRow.outcome(after: refusal)
+    }
+
+    func outcome(of part: Int) -> RestoreChoiceRow.Outcome {
+        byPart[part] ?? .ready
+    }
+
+    func isEnabled(_ part: Int, planning: Bool) -> Bool {
+        !planning && outcome(of: part) == .ready
+    }
+}
