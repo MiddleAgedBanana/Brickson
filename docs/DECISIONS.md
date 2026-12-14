@@ -1877,16 +1877,44 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   Delete for Good was then met whatever row was there, on to another
   phrase's editor.
 - **A move or a picture changes and the screen stays.** Moves are absolute
-  ("Editing the library"), so a repeat on the same spot meets either the
-  same place or the item's own Leave Here row and changes nothing; a
-  picture chosen again is the one the category has. That holds only
-  while the places keep their frames, and their words trade rows after
-  a move, so every place is as tall as the tallest
+  ("Editing the library"), so a repeat on the same spot meets the item's
+  own Leave … Here row, which a move brings to the place chosen (the
+  next point), and changes nothing; a picture chosen again is the one
+  the category has. That holds only while the places keep their frames,
+  and their words trade rows after a move, so every place is as tall as
+  the tallest and keeps room for both of its looks
   (`LibraryEqualRowsLayout`; above 64 places, a stand-in measures the
   tallest, "Large libraries stay responsive"). Codex found the first version, in which a
   long phrase's place taking a short one's moved every row under it,
   and a look held where the chosen place had been could rest nearest
   another place.
+- **A move shows where it went, in the place chosen.** *2026-12-14,
+  pull request #144: an objective fix of a defect, reversible; its words
+  are listed for the owner in the pull request.* Each item above the one
+  moving is a place **Before “…”** (`arrow.up.to.line`), the item itself
+  **Leave “…” Here** (`pin.fill`), and each item below **After “…”**
+  (`arrow.down.to.line`), the last of them going to the end; there is
+  no separate At the End place. They are the places there were, one
+  fewer: Before the next item down showed the same order as the item's
+  own place (`LibraryMovePlace`). Choosing any place now redraws
+  that row as Leave … Here, with the pin, moving up or down and at every
+  text size, under the look or pointer that chose it, and the line
+  above says Moved. Before, a move down redrew the place chosen with
+  the words it had (Before “Y” stayed Before “Y”) and put the item one
+  row above it, so at the largest text size, where one place fills the
+  screen, nothing in sight changed; `main` did the same. Each item is
+  named once, above or below the pinned row, so no name reads both
+  Before and After in one list, and the arrows point the way. Each row
+  keeps room for both of its looks, laid out hidden as a restore choice
+  keeps room for its labels, so words trading sides move no row
+  (`LibraryMovePlaceRow`, `LibraryTallestPlaceRowTests`). The result
+  line now counts its answers (`LibraryAnswer`): compared by its words
+  alone, a second Moved. changed nothing SwiftUI could see, and
+  VoiceOver heard nothing of it. Chosen *over going back to the editor
+  after a move*, which would leave Delete Phrase or another control
+  nearest the look that chose the place (invariant 10), and *over
+  scrolling to the result*, which moves the list under a resting look or
+  pointer.
 - **Scored by the one chain engine** (`LibraryChains`): every control of
   every Library screen chosen, but for what the next item names, and a
   look resting across each question's words, under both nearest rules

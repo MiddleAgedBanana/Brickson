@@ -249,15 +249,18 @@ a control that cannot act is dimmed in place, never removed.
    in one save and returns to the screen above the deleted item (the
    category, or the Library), whose controls only open screens; the
    result shows in its line ("Deleted "Hello."").
-7. **Move.** The words name what moves; then each other item as **Before
-   "Thank you."**, the item itself as **Leave "Hello." Here**, and **At
-   the End** (`LibraryEdit.movePhrase`/`moveCategory`, absolute places).
+7. **Move.** The words name what moves; then each item above it as
+   **Before "Thank you."**, the item itself as **Leave "Hello." Here**,
+   and each item below it as **After "Goodbye."**, the last going to the
+   end (`LibraryEdit.movePhrase`/`moveCategory`, absolute places).
    Choosing one moves it in one save and the screen stays, the list
    redrawn in the new order in the same frames, every place as tall as
-   the tallest (`LibraryEqualRowsLayout`): the moved item's own row
-   is where it now is, so a repeat on the spot meets either its Leave
-   row or the place it already has, and changes nothing
-   (docs/DECISIONS.md, "Editing the library": moves are absolute). Moving
+   the tallest and keeping room for both its looks
+   (`LibraryEqualRowsLayout`): the place chosen now reads Leave … Here,
+   up or down, so the result shows where it was chosen, and a repeat on
+   the spot meets that row and changes nothing (docs/DECISIONS.md,
+   "Editing the library": moves are absolute; "The Library's question
+   screens": a move shows where it went). Moving
    a phrase to another category is left for later: today it means
    deleting and adding it again.
 8. **Change Picture.** The 32 pictures of `LibraryRules.symbolChoices`

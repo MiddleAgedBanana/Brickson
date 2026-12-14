@@ -157,12 +157,15 @@ private struct LibraryDeleteContent: View {
 
 // MARK: - Move
 
-/// Move Phrase or Move Category: each other item as a place before it,
-/// the item itself as Leave Here, and At the End. Places are absolute
+/// Move Phrase or Move Category: each item above the one moving as a
+/// place before it, the item itself as Leave Here, and each item below as
+/// a place after it (`LibraryMovePlace`). Places are absolute
 /// (`LibraryEdit.movePhrase`, `.moveCategory`), so choosing one again
 /// changes nothing. The screen stays after a move, the list redrawn in the
-/// new order in the same frames (`LibraryEqualRowsLayout`), and Leave It
-/// Here, in the place of the row that asked, goes back.
+/// new order in the same frames (`LibraryEqualRowsLayout`): the row chosen
+/// now reads Leave … Here, so the result shows where it was chosen, and
+/// the line above says it. Leave It Here, in the place of the row that
+/// asked, goes back.
 struct LibraryMoveQuestion: View {
     let item: LibraryItem
     @Binding var path: [SettingsRoute]
@@ -189,7 +192,9 @@ private struct LibraryMoveContent: View {
     @Environment(SetupStore.self) private var setup
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
-    @State private var result: String?
+    /// What the last choice came to. Counted, so a second move that reads
+    /// "Moved." as the first did is heard too (`LibraryAnswer`).
+    @State private var answer = LibraryAnswer()
     /// Moves being saved: Settings waits to reset until each has answered.
     /// A second move is never refused, since each is planned in its turn.
     @State private var saving = 0
@@ -202,13 +207,14 @@ private struct LibraryMoveContent: View {
         LibraryQuestion {
             SettingsParagraph(verbatim: words.shown)
                 .accessibilityLabel(Text(verbatim: words.spoken))
-            LibraryResultLine(text: result, alternatives: results, identifier: "libraryQuestionResult")
+            LibraryResultLine(answer: answer, alternatives: results, identifier: "libraryQuestionResult")
         } back: {
             LibraryWayBack(title: "Leave It Here", path: $path)
         } choices: {
             // By place, not by item, so each row keeps its frame and only
             // its words change after a move; every row is as tall as the
-            // tallest, so words that trade rows move none of them.
+            // tallest, and keeps room for every look its item's place can
+            // take, so words that trade rows move none of them.
             if places.count > LibraryRules.mostEagerRows {
                 // A long list builds only the rows that show, as a
                 // category's phrase rows do. Every row is as tall as a
@@ -322,24 +328,35 @@ private struct LibraryMoveContent: View {
             saving -= 1
             switch outcome {
             case .saved(let plan):
-                result = plan.changes.isEmpty ? String(localized: "It's already there.") : String(localized: "Moved.")
+                answer.answer(plan.changes.isEmpty ? String(localized: "It's already there.") : String(localized: "Moved."))
             case .refused(let reason):
-                result = reason
+                answer.answer(reason)
             }
         }
     }
 }
 
 /// One of the Move question's places: a row showing the place's words and
-/// answering to its whole phrase (`LibraryMovePlace`).
+/// answering to its whole phrase (`LibraryMovePlace`). It keeps room for
+/// every look its item's place can take, the others laid out hidden under
+/// it and left out of the accessibility tree, as `RestoreChoiceRowLabel`
+/// does, so a move, after which the row may read "After" where it read
+/// "Before", changes no row's height.
 struct LibraryMovePlaceRow: View {
     let place: LibraryMovePlace
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            SettingsRowLabel(text: Text(verbatim: place.label), systemImage: place.systemImage)
-                .frame(maxHeight: .infinity)
+            ZStack(alignment: .leading) {
+                ForEach(place.looks.filter { $0 != place.look }, id: \.self) { look in
+                    SettingsRowLabel(text: Text(verbatim: look.label), systemImage: look.systemImage)
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                SettingsRowLabel(text: Text(verbatim: place.label), systemImage: place.systemImage)
+            }
+            .frame(maxHeight: .infinity)
         }
         .settingsRowStyle()
         .accessibilityLabel(Text(verbatim: place.accessibilityLabel))
@@ -348,29 +365,47 @@ struct LibraryMovePlaceRow: View {
 
 /// A stand-in for the tallest of a long Move question's rows, never seen
 /// or reached: the rows' own button, look and label
-/// (`LibraryMovePlaceRow`) around every place's words at once, laid one
-/// over another, so it is exactly as tall as the tallest row would be, at
-/// the width, text size and weight the rows have
+/// (`LibraryMovePlaceRow`) around every look of every place at once, laid
+/// one over another, so it is exactly as tall as the tallest row would be,
+/// at the width, text size and weight the rows have
 /// (`LibraryTallestPlaceRowTests`). Each row then takes its height as its
 /// least, so a long list can build only the rows that show and still
 /// keep every row as tall as the tallest (`LibraryMoveContent`; docs/DECISIONS.md,
 /// "Large libraries stay responsive"). The words are set apart by
 /// picture, since each picture leaves its words a width of its own, and
-/// kept in the order of their items, which a move does not change, so a
-/// move measures nothing again.
+/// kept in the order of their items. A move changes neither which looks
+/// each item's place can take nor that order, so it measures nothing
+/// again.
 struct LibraryTallestPlaceRow: View {
     let places: [LibraryMovePlace]
 
+    /// One look of one item's place.
+    private struct Measured: Identifiable {
+        let id: UUID
+        let label: String
+    }
+
+    /// Every look of every place, set apart by picture and kept in the
+    /// order of their items.
+    private static func groups(_ places: [LibraryMovePlace]) -> [String: [Measured]] {
+        var groups: [String: [Measured]] = [:]
+        for place in places.sorted(by: { $0.item.uuidString < $1.item.uuidString }) {
+            for look in place.looks {
+                groups[look.systemImage, default: []].append(Measured(id: place.item, label: look.label))
+            }
+        }
+        return groups
+    }
+
     var body: some View {
-        let groups = Dictionary(grouping: places, by: \.systemImage)
-            .mapValues { $0.sorted { ($0.item?.uuidString ?? "") < ($1.item?.uuidString ?? "") } }
+        let groups = Self.groups(places)
         Button {} label: {
             ZStack(alignment: .topLeading) {
                 ForEach(groups.keys.sorted(), id: \.self) { systemImage in
                     SettingsRowLabelLook(systemImage: systemImage) {
                         ZStack(alignment: .topLeading) {
-                            ForEach(groups[systemImage] ?? [], id: \.item) { place in
-                                Text(verbatim: place.label)
+                            ForEach(groups[systemImage] ?? []) { look in
+                                Text(verbatim: look.label)
                             }
                         }
                     }
