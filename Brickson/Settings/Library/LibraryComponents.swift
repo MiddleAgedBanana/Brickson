@@ -68,27 +68,44 @@ enum LibraryBackupLines {
 /// and go never move a control below them (AGENTS.md, "Controls keep
 /// their frames across every state of a screen"). A person's own words in
 /// it are never translated. A line just above the control it speaks of
-/// keeps its words at its foot, beside that control.
+/// keeps its words at its foot, beside that control. VoiceOver hears the
+/// words once as they appear; a question whose answers can read alike, as
+/// two moves in a row do, counts its answers (`LibraryAnswer`), so the
+/// line says each one.
 struct LibraryResultLine: View {
-    let text: String?
+    let answer: LibraryAnswer
     let alternatives: [String]
-    var identifier = "libraryResult"
-    var wordsAtFoot = false
+    let identifier: String
+    let wordsAtFoot: Bool
+
+    /// Words that change with each answer: said as they change.
+    init(text: String?, alternatives: [String], identifier: String = "libraryResult", wordsAtFoot: Bool = false) {
+        self.init(answer: LibraryAnswer(words: text), alternatives: alternatives, identifier: identifier, wordsAtFoot: wordsAtFoot)
+    }
+
+    /// Answers counted as they come: each one said, even one that reads
+    /// as the last.
+    init(answer: LibraryAnswer, alternatives: [String], identifier: String = "libraryResult", wordsAtFoot: Bool = false) {
+        self.answer = answer
+        self.alternatives = alternatives
+        self.identifier = identifier
+        self.wordsAtFoot = wordsAtFoot
+    }
 
     var body: some View {
         SettingsReservedParagraph(
-            text: Text(verbatim: text ?? ""),
+            text: Text(verbatim: answer.words ?? ""),
             alternatives: alternatives.map { Text(verbatim: $0) },
             alignment: wordsAtFoot ? .bottomLeading : .topLeading
         )
         .settingsKeepsItsTallestHeight(alignment: wordsAtFoot ? .bottom : .top)
         .accessibilityElement(children: .combine)
-        .accessibilityHidden(text == nil)
+        .accessibilityHidden(answer.words == nil)
         .accessibilityIdentifier(identifier)
-        .onChange(of: text) { _, words in
+        .onChange(of: answer) { _, answer in
             // Said once as it appears, so a VoiceOver user hears what
             // their choice did without hunting for it.
-            if let words, !words.isEmpty {
+            if let words = answer.words, !words.isEmpty {
                 AccessibilityNotification.Announcement(words).post()
             }
         }

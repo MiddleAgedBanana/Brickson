@@ -136,6 +136,9 @@
     "Added. New categories: %lld. New phrases: %lld. Nothing was removed or moved." : {
 
     },
+    "After “%@”" : {
+
+    },
     "Again" : {
       "comment" : "Repeats the last thing spoken."
     },
@@ -173,9 +176,6 @@
 
     },
     "Assistive Access is on, so these steps are done after leaving it: triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access, and enter its passcode." : {
-
-    },
-    "At the End" : {
 
     },
     "Audio could not start. Speech and Get Attention may be silent. Try again." : {

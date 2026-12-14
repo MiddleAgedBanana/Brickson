@@ -1,39 +1,72 @@
 import Foundation
 
 /// One place the Move question offers for a phrase or a category, in
-/// Home's order: before each other item, the item's own place, then the
-/// end. A phrase's row shows its preview (`PhrasePreview`) and answers to
-/// the whole phrase, as its row in the category does, so two phrases that
-/// start alike stay two places for VoiceOver and Voice Control
-/// (docs/DECISIONS.md, "Large libraries stay responsive"). Pure, so the
-/// unit tests and any platform can check it.
+/// Home's order: before each item above the one moving, the item's own
+/// place, then after each item below it, one place for each item. Choosing
+/// a place puts the item in that place's row, so the row chosen becomes
+/// the item's own place, "Leave … Here": what a move did shows where it
+/// was chosen, at every text size, and a repeat there changes nothing
+/// (docs/DECISIONS.md, "The Library's question screens"). A phrase's row
+/// shows its preview (`PhrasePreview`) and answers to the whole phrase, as
+/// its row in the category does, so two phrases that start alike stay two
+/// places for VoiceOver and Voice Control (docs/DECISIONS.md, "Large
+/// libraries stay responsive"). Pure, so the unit tests and any platform
+/// can check it.
 nonisolated struct LibraryMovePlace: Equatable, Sendable {
-    /// The words the row shows.
-    let label: String
-    let systemImage: String
-    /// The item the row names, the same in every order: the item it goes
-    /// before, or for the item's own place the item itself; nil at the
-    /// end. A long list measures its rows by this, so a move only
-    /// reorders what was measured (`LibraryTallestPlaceRow`).
-    let item: UUID?
+    /// Which side of the item moving a place is on.
+    enum Side: Equatable, Sendable {
+        /// Above it: the item goes before the one the place names.
+        case before
+        /// The item's own place.
+        case itself
+        /// Below it: the item goes after the one the place names.
+        case after
+    }
+
+    /// One way a place's row can read: its words and picture.
+    struct Look: Hashable, Sendable {
+        let label: String
+        let systemImage: String
+    }
+
+    /// How the row reads now.
+    let look: Look
+    /// Every way the row can read in some order: before and after another
+    /// item, since a move can bring that item to either side of the one
+    /// moving, or "Leave … Here" for the item's own place. A row keeps
+    /// room for all of them, so a move, which changes only which look each
+    /// place shows, changes no row's height (`LibraryMovePlaceRow`,
+    /// `LibraryTallestPlaceRow`).
+    let looks: [Look]
+    /// The item the row names, the same in every order. A long list
+    /// measures its rows by this, so a move only reorders what was
+    /// measured (`LibraryTallestPlaceRow`).
+    let item: UUID
     /// The item it goes before; nil goes to the end. The item's own place
     /// names the item stored after it (for a category that can be
     /// Emergency, which this list leaves out), so choosing it keeps the
-    /// item where it was when the list was drawn.
+    /// item where it was when the list was drawn. A place after an item
+    /// names the next item in the list.
     let before: UUID?
-    /// The item's own place. Choosing it is a move like any other, to where
-    /// the item is shown: it changes nothing, unless a move chosen just
-    /// before it has not saved yet, which it then undoes, so the last
-    /// choice stands (docs/DECISIONS.md, "Large libraries stay responsive").
-    let isItself: Bool
+    let side: Side
     /// The phrase whose whole words the row answers to, beside the
-    /// preview it shows; nil for a category or the end.
+    /// preview it shows; nil for a category.
     private let phrase: Phrase?
 
     private struct Phrase: Equatable, Sendable {
         let text: String
         let preview: String
     }
+
+    /// The words the row shows.
+    var label: String { look.label }
+    var systemImage: String { look.systemImage }
+
+    /// The item's own place. Choosing it is a move like any other, to where
+    /// the item is shown: it changes nothing, unless a move chosen just
+    /// before it has not saved yet, which it then undoes, so the last
+    /// choice stands (docs/DECISIONS.md, "Large libraries stay responsive").
+    var isItself: Bool { side == .itself }
 
     /// The words VoiceOver and Voice Control use: the label, with a phrase
     /// whole (`HomePhraseLabel.accessibleText`). Worked out when a row
@@ -42,8 +75,7 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
     /// libraries stay responsive").
     var accessibilityLabel: String {
         guard let phrase else { return label }
-        let whole = HomePhraseLabel.accessibleText(phrase.text, visible: phrase.preview)
-        return isItself ? String(localized: "Leave “\(whole)” Here") : String(localized: "Before “\(whole)”")
+        return Self.words(side, HomePhraseLabel.accessibleText(phrase.text, visible: phrase.preview))
     }
 
     /// The places a phrase can go in its own category, or none if it is
@@ -80,23 +112,42 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
     }
 
     private static func places(moving id: UUID, among siblings: [Sibling], storedAfter follower: UUID?) -> [LibraryMovePlace] {
-        guard siblings.contains(where: { $0.id == id }) else { return [] }
-        var places = siblings.map { sibling in
-            let phrase = sibling.isPhrase ? Phrase(text: sibling.text, preview: sibling.shown) : nil
-            return sibling.id == id
-                ? LibraryMovePlace(
-                    label: String(localized: "Leave “\(sibling.shown)” Here"),
-                    systemImage: "pin.fill", item: sibling.id, before: follower, isItself: true, phrase: phrase
-                )
-                : LibraryMovePlace(
-                    label: String(localized: "Before “\(sibling.shown)”"),
-                    systemImage: "arrow.up.to.line", item: sibling.id, before: sibling.id, isItself: false, phrase: phrase
-                )
+        guard let moving = siblings.firstIndex(where: { $0.id == id }) else { return [] }
+        return siblings.indices.map { index in
+            let sibling = siblings[index]
+            let side: Side = index < moving ? .before : index == moving ? .itself : .after
+            let before: UUID? = switch side {
+            case .before: sibling.id
+            case .itself: follower
+            // The next item in the list, never the one moving, which is
+            // above; nil after the last.
+            case .after: siblings.indices.contains(index + 1) ? siblings[index + 1].id : nil
+            }
+            let looks = side == .itself
+                ? [look(.itself, sibling.shown)]
+                : [look(.before, sibling.shown), look(.after, sibling.shown)]
+            return LibraryMovePlace(
+                look: look(side, sibling.shown), looks: looks, item: sibling.id, before: before, side: side,
+                phrase: sibling.isPhrase ? Phrase(text: sibling.text, preview: sibling.shown) : nil
+            )
         }
-        places.append(LibraryMovePlace(
-            label: String(localized: "At the End"),
-            systemImage: "arrow.down.to.line", item: nil, before: nil, isItself: false, phrase: nil
-        ))
-        return places
+    }
+
+    private static func look(_ side: Side, _ shown: String) -> Look {
+        let picture = switch side {
+        case .before: "arrow.up.to.line"
+        case .itself: "pin.fill"
+        case .after: "arrow.down.to.line"
+        }
+        return Look(label: words(side, shown), systemImage: picture)
+    }
+
+    /// A place's words, naming the item as `name`.
+    private static func words(_ side: Side, _ name: String) -> String {
+        switch side {
+        case .before: String(localized: "Before “\(name)”")
+        case .itself: String(localized: "Leave “\(name)” Here")
+        case .after: String(localized: "After “\(name)”")
+        }
     }
 }

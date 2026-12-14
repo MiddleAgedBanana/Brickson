@@ -81,6 +81,12 @@ final class LibraryTests: XCTestCase {
         expectInRowsPlace(wayBack, row: moveFrame, "Leave It Here is not in Move Phrase's place", in: app)
         app.buttons["libraryMovePlace0"].tap()
         waitForLine("libraryQuestionResult", saying: "Moved.", in: app)
+        // The place chosen now reads as the phrase's own, where it was
+        // chosen.
+        XCTAssertEqual(
+            app.buttons["libraryMovePlace0"].label, "Leave “Please close the door.” Here",
+            "the place chosen does not show where the phrase went"
+        )
         wayBack.tap()
         waitToAppear(app.buttons["libraryDeletePhrase"], "Leave It Here did not go back")
 
@@ -580,6 +586,10 @@ final class LibraryTests: XCTestCase {
         let wayBackFrame = wayBack.frame
         app.buttons[far].tap()
         waitForLine("libraryQuestionResult", saying: "Moved.", in: app)
+        // A move down shows where it went in the place chosen too, which
+        // now reads as the phrase's own place.
+        let chosen = app.buttons[far].label
+        XCTAssertTrue(chosen.hasPrefix("Leave “"), "\(far) reads \(chosen) after the move, not the phrase's own place")
         let after = try builtPlaces(in: app, window: window)
         let kept = before.filter { place in after.contains { $0.name == place.name } }
         XCTAssertFalse(kept.isEmpty, "no place built before the move stayed built: \(before), then \(after)")

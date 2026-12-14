@@ -1749,6 +1749,44 @@ with the category. The long-list design chosen here has to open in the
 same time at any category size, with its places kept one height
 without measuring every place.
 
+### A move shows where it went
+
+The Move question stays after a move and redraws its places in the new
+order in the same frames, with Moved. in the line above them. Read from
+the code (2026-12-14), a move down left nothing in sight changed at the
+largest text size: the place chosen kept its words (Before “Y” stayed
+Before “Y”), and the item's own place, Leave … Here, came one row above
+it, off the screen where one place fills it. A move up put Leave … Here
+on the place chosen. `main` does the same; the long list did not
+cause it. It is the gap the restore choices had (*A choice says what
+came of it*).
+
+Places below the item now read After “…”, with a downward arrow, and
+the separate At the End place is gone, its place taken by After the
+last item. The rows are the same places in the same frames, one fewer,
+so the place chosen always becomes Leave … Here, with the pin, moving up
+or down, and a repeat there changes nothing (docs/DECISIONS.md, "The
+Library's question screens"). Each item is named once, above or below
+the pinned row, so no name reads both ways in one list. Each row keeps
+room for both its looks, hidden and left out of the accessibility tree,
+and the long list's stand-in measures every look of every place, so
+words trading sides move no row. The result line now counts its answers
+(`LibraryAnswer`): a second Moved. compared equal to the first, so
+SwiftUI saw no change and VoiceOver heard nothing.
+
+`LibraryMovePlaceTests` pins the places in both directions, that every
+place chosen leads to an order in which it is the item's own place, for
+every phrase of a category and every category, and that each item's
+room is the same in every order. On Linux, each test failed with the
+change it guards undone: After going where Before went, one look per
+row, and an answer compared by its words alone. `LibraryAnswerTests`
+pins the counted answers. `LibraryTallestPlaceRowTests` checks that a
+place is one height before and after the item moving and that the two
+looks alone differ somewhere, and the UI tests check the place chosen
+reads Leave … Here after a move up and after a move down in the full
+category. The chain model needs no change: the places keep their names
+and frames, each moves things, and a repeat on one changes nothing.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1799,6 +1837,10 @@ and measures the line and Restore at the default and largest text on
 an iPhone and an iPad (*What the Library says after a restore*). The
 replay of Restore at every scroll uses CI's frames from the old layout,
 with Restore's place at the Library's end worked out from them.
+The Move question's After places, the rows' room for both looks and the
+counted result line ran on Linux only, as pure types and unit tests,
+until the Mac's run (*A move shows where it went*); whether VoiceOver
+hears a second Moved. is a device check.
 
 ## Follow-ups
 

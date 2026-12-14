@@ -2,9 +2,11 @@ import Foundation
 import Testing
 @testable import Brickson
 
-/// The places the Move question offers (`LibraryMovePlace`): a row shows
-/// a phrase's preview and answers to the whole phrase (docs/DECISIONS.md,
-/// "Large libraries stay responsive").
+/// The places the Move question offers (`LibraryMovePlace`): one for each
+/// item, the place chosen becoming the item's own (docs/DECISIONS.md, "The
+/// Library's question screens"); a row shows a phrase's preview and
+/// answers to the whole phrase (docs/DECISIONS.md, "Large libraries stay
+/// responsive").
 struct LibraryMovePlaceTests {
     private typealias F = LibraryFixtures
 
@@ -24,15 +26,26 @@ struct LibraryMovePlaceTests {
     /// preview: VoiceOver and Voice Control would offer two places with
     /// the same name.
     @Test func phrasesThatStartAlikeStayDistinctForVoiceOver() throws {
-        let places = LibraryMovePlace.places(movingPhrase: F.id(101), in: Self.alike)
-        let morning = try #require(places.first { $0.before == F.id(110) })
-        let dinner = try #require(places.first { $0.before == F.id(111) })
-        // The rows show the same start, so only the labels tell them apart.
-        #expect(morning.label == dinner.label)
-        #expect(morning.label.hasSuffix("…”"))
-        #expect(morning.accessibilityLabel != dinner.accessibilityLabel)
-        #expect(morning.accessibilityLabel.contains(Self.start + "in the morning."))
-        #expect(dinner.accessibilityLabel.contains(Self.start + "after dinner."))
+        // Above the phrase moving, then below it.
+        for moving in [F.id(111), F.id(101)] {
+            let places = LibraryMovePlace.places(movingPhrase: moving, in: Self.alike)
+            let alike = places.filter { [F.id(110), F.id(111)].contains($0.item) && !$0.isItself }
+            let other = try #require(places.first { $0.item == F.id(102) })
+            for place in alike + [other] {
+                #expect(place.accessibilityLabel.hasPrefix(moving == F.id(111) ? "Before “" : "After “"))
+            }
+            guard alike.count == 2 else { continue }
+            let (morning, dinner) = (alike[0], alike[1])
+            // The rows show the same start, so only the labels tell them apart.
+            #expect(morning.label == dinner.label)
+            #expect(morning.label.hasSuffix("…”"))
+            #expect(morning.accessibilityLabel != dinner.accessibilityLabel)
+            #expect(morning.accessibilityLabel.contains(Self.start + "in the morning."))
+            #expect(dinner.accessibilityLabel.contains(Self.start + "after dinner."))
+        }
+        // The item's own place reads it whole too.
+        let own = try #require(LibraryMovePlace.places(movingPhrase: F.id(110), in: Self.alike).first { $0.isItself })
+        #expect(own.accessibilityLabel == "Leave “\(Self.start)in the morning.” Here")
     }
 
     /// Fails if a phrase that fits its preview reads differently to
@@ -44,17 +57,68 @@ struct LibraryMovePlaceTests {
         }
     }
 
-    /// Fails if the places stop following Home's order, lose the item's
-    /// own place, or leave out the end.
+    /// One place for each item, in Home's order: before each item above
+    /// the one moving, the item's own place, then after each item below
+    /// it (docs/DECISIONS.md, "The Library's question screens"). Fails if
+    /// the places stop following Home's order or lose the item's own
+    /// place; if a place below the item goes before the item it names, or
+    /// one more place is offered at the end, as when every place went
+    /// before its item; or if a place after a category goes before
+    /// Emergency instead of the next everyday category.
     @Test func placesFollowHomesOrder() {
         let phrases = LibraryMovePlace.places(movingPhrase: F.id(102), in: F.library)
-        #expect(phrases.map(\.before) == [F.id(101), F.id(103), F.id(103), nil])
-        #expect(phrases.map(\.isItself) == [false, true, false, false])
+        #expect(phrases.map(\.label) == ["Before “Hello.”", "Leave “Thank you.” Here", "After “Goodbye.”"])
+        #expect(phrases.map(\.systemImage) == ["arrow.up.to.line", "pin.fill", "arrow.down.to.line"])
+        #expect(phrases.map(\.item) == [F.id(101), F.id(102), F.id(103)])
+        #expect(phrases.map(\.before) == [F.id(101), F.id(103), nil])
+        #expect(phrases.map(\.isItself) == [false, true, false])
 
-        // Emergency is never a place for an everyday category.
-        let categories = LibraryMovePlace.places(movingCategory: F.needsID, in: F.library)
-        #expect(categories.map(\.before) == [F.basicsID, nil, nil])
-        #expect(categories.map(\.isItself) == [false, true, false])
+        // Emergency is never a place for an everyday category. Basics is
+        // stored before it, so Basics' own place names it, and a place
+        // after Needs goes before Friends, the next everyday category.
+        let categories = LibraryMovePlace.places(movingCategory: F.basicsID, in: F.libraryOfFour)
+        #expect(categories.map(\.label) == ["Leave “Basics” Here", "After “Needs”", "After “Friends”", "After “Trips”"])
+        #expect(categories.map(\.before) == [F.emergencyID, F.friendsID, F.tripsID, nil])
+        let needs = LibraryMovePlace.places(movingCategory: F.needsID, in: F.library)
+        #expect(needs.map(\.label) == ["Before “Basics”", "Leave “Needs” Here"])
+        #expect(needs.map(\.before) == [F.basicsID, nil])
+    }
+
+    /// The place a person chooses becomes the item's own place, whichever
+    /// way the item moves: the row they chose then reads "Leave … Here",
+    /// so what the move did shows where they chose it at every text size,
+    /// where one place can fill the screen, and the control under a held
+    /// look changes nothing if it repeats (docs/DECISIONS.md, "The
+    /// Library's question screens"). Fails if a place below the item goes
+    /// before the item it names, as every place did: a move down then put
+    /// the item a row above the one chosen, which read as before, so at
+    /// the largest text nothing on screen changed. Fails too if a place
+    /// is offered at the end apart from the last item's, or if a move
+    /// changes how many places there are.
+    @Test func thePlaceChosenBecomesTheItemsOwnPlace() throws {
+        for moving in F.basics.phrases.map(\.id) {
+            let places = LibraryMovePlace.places(movingPhrase: moving, in: F.library)
+            #expect(places.count == F.basics.phrases.count)
+            for (row, place) in places.enumerated() {
+                let moved = try LibraryEdit.movePhrase(moving, category: F.basicsID, before: place.before)
+                    .plan(in: F.library).after
+                let now = LibraryMovePlace.places(movingPhrase: moving, in: moved)
+                #expect(now.count == places.count)
+                #expect(now.firstIndex { $0.isItself } == row, "\(place.label) put the phrase in another row: \(now.map(\.label))")
+            }
+        }
+        // Emergency is stored between Basics and Needs, and the list
+        // leaves it out.
+        for moving in [F.basicsID, F.needsID, F.friendsID, F.tripsID] {
+            let places = LibraryMovePlace.places(movingCategory: moving, in: F.libraryOfFour)
+            #expect(places.count == 4)
+            for (row, place) in places.enumerated() {
+                let moved = try LibraryEdit.moveCategory(moving, before: place.before).plan(in: F.libraryOfFour).after
+                let now = LibraryMovePlace.places(movingCategory: moving, in: moved)
+                #expect(now.count == places.count)
+                #expect(now.firstIndex { $0.isItself } == row, "\(place.label) put the category in another row: \(now.map(\.label))")
+            }
+        }
     }
 
     /// The item's own place names the item stored after it, so choosing
@@ -88,31 +152,44 @@ struct LibraryMovePlaceTests {
         #expect(try LibraryEdit.moveCategory(F.basicsID, before: basics.before).plan(in: basicsAtTheEnd).after == F.library)
     }
 
-    /// A long Move question measures every place's words once, by the
-    /// item each names, and keeps that height through every move
-    /// (`LibraryTallestPlaceRow`). Fails if a move changes the words a
-    /// place shows for its item, its picture or which items are named, or
-    /// if two places name the same item, which would measure one place's
-    /// words in place of another's.
-    @Test func aMoveOnlyReordersThePlaces() throws {
-        func named(_ places: [LibraryMovePlace]) -> [String] {
-            places.map { "\($0.item?.uuidString ?? "end") \($0.systemImage) \($0.label)" }.sorted()
+    /// Every place keeps room for each way its row can read: for another
+    /// item, before it and after it, since a move can bring that item to
+    /// either side of the one moving; for the item's own place, "Leave …
+    /// Here". A move changes which of them each place shows, never what
+    /// its row keeps room for, so every row keeps its height through every
+    /// move, and a long list measures nothing again
+    /// (`LibraryMovePlaceRow`, `LibraryTallestPlaceRow`). Fails if a
+    /// place's looks follow which side of the item it is on, if a place
+    /// shows a look it keeps no room for, or if two places name the same
+    /// item, which would measure one place's words in place of another's.
+    @Test func aMoveKeepsRoomForEveryLook() throws {
+        func rooms(_ places: [LibraryMovePlace]) -> [String] {
+            places.map { place in
+                "\(place.item.uuidString) " + place.looks.map { "\($0.systemImage) \($0.label)" }.joined(separator: " | ")
+            }.sorted()
+        }
+        func check(_ places: [LibraryMovePlace]) {
+            #expect(Set(places.map(\.item)).count == places.count)
+            for place in places {
+                #expect(place.looks.contains(place.look), "\(place.label) shows a look it keeps no room for")
+                #expect(place.looks.count == (place.isItself ? 1 : 2))
+            }
         }
         for moving in F.basics.phrases.map(\.id) {
             let places = LibraryMovePlace.places(movingPhrase: moving, in: F.library)
-            #expect(Set(places.map(\.item)).count == places.count)
+            check(places)
             for place in places {
                 let moved = try LibraryEdit.movePhrase(moving, category: F.basicsID, before: place.before)
                     .plan(in: F.library).after
-                #expect(named(LibraryMovePlace.places(movingPhrase: moving, in: moved)) == named(places))
+                #expect(rooms(LibraryMovePlace.places(movingPhrase: moving, in: moved)) == rooms(places))
             }
         }
         for moving in [F.basicsID, F.needsID, F.friendsID] {
             let places = LibraryMovePlace.places(movingCategory: moving, in: F.libraryOfFour)
-            #expect(Set(places.map(\.item)).count == places.count)
+            check(places)
             for place in places {
                 let moved = try LibraryEdit.moveCategory(moving, before: place.before).plan(in: F.libraryOfFour).after
-                #expect(named(LibraryMovePlace.places(movingCategory: moving, in: moved)) == named(places))
+                #expect(rooms(LibraryMovePlace.places(movingCategory: moving, in: moved)) == rooms(places))
             }
         }
     }
