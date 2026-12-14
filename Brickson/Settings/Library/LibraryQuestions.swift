@@ -167,26 +167,10 @@ struct LibraryMoveQuestion: View {
     let item: LibraryItem
     @Binding var path: [SettingsRoute]
 
-    @Environment(LibraryModel.self) private var library
-
     var body: some View {
-        // TRIAL (d): a long Move question is a SwiftUI `List`, whose rows
-        // the system builds as they scroll into view.
-        if isLong {
-            SettingsListScreen(title: title) {
-                LibraryMoveContent(item: item, path: $path, inList: true)
-            }
-        } else {
-            SettingsScreen(title: title) {
-                LibraryMoveContent(item: item, path: $path, inList: false)
-            }
+        SettingsScreen(title: title) {
+            LibraryMoveContent(item: item, path: $path)
         }
-    }
-
-    /// A phrase's places are the category's phrases and the end.
-    private var isLong: Bool {
-        guard case .phrase(let id) = item, let found = library.phrase(id) else { return false }
-        return found.category.phrases.count + 1 > LibraryRules.mostEagerRows
     }
 
     private var title: LocalizedStringKey {
@@ -200,8 +184,6 @@ struct LibraryMoveQuestion: View {
 private struct LibraryMoveContent: View {
     let item: LibraryItem
     @Binding var path: [SettingsRoute]
-    /// TRIAL (d): the content is a `List`'s rows.
-    let inList: Bool
 
     @Environment(LibraryModel.self) private var library
     @Environment(SetupStore.self) private var setup
@@ -216,49 +198,8 @@ private struct LibraryMoveContent: View {
     @State private var rowHeight: CGFloat?
 
     var body: some View {
-        if inList {
-            listBody
-        } else {
-            stackBody
-        }
-    }
-
-    /// TRIAL (d): the question's words and way back are the list's first
-    /// row, with the stand-in behind them at the rows' width, then one row
-    /// for each place, each at least as tall as the stand-in, as on
-    /// 7af7182's lazy stack.
-    @ViewBuilder private var listBody: some View {
         let places = self.places
         LibraryQuestion {
-            SettingsParagraph(verbatim: words.shown)
-                .accessibilityLabel(Text(verbatim: words.spoken))
-            LibraryResultLine(text: result, alternatives: results, identifier: "libraryQuestionResult")
-        } back: {
-            LibraryWayBack(title: "Leave It Here", path: $path)
-        } choices: {
-            Color.clear.frame(height: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .top) {
-            LibraryTallestPlaceRow(places: places)
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { height in
-                    rowHeight = height
-                }
-        }
-        .holdsSettingsIdleReset(saving > 0)
-        if let rowHeight {
-            ForEach(Array(places.enumerated()), id: \.offset) { index, place in
-                row(index, place)
-                    .frame(minHeight: rowHeight)
-            }
-        }
-    }
-
-    private var stackBody: some View {
-        let places = self.places
-        return LibraryQuestion {
             SettingsParagraph(verbatim: words.shown)
                 .accessibilityLabel(Text(verbatim: words.spoken))
             LibraryResultLine(text: result, alternatives: results, identifier: "libraryQuestionResult")

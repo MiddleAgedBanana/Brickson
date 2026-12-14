@@ -414,52 +414,6 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(firstTile(in: app), "I need help now.", "Emergency's first phrase left its place")
     }
 
-    /// SCRATCH, not to merge: Apple's Dynamic Type check on Home's grid
-    /// with a full category showing, first at its top and then scrolled
-    /// deep, where Home builds the rows as they come (past 64 phrases).
-    /// Prints HOME-DYNAMIC-TYPE lines, attaches a capture before each
-    /// check, and fails if a tile that showed whole is gone or moved
-    /// after the check. Each check runs with continueAfterFailure, so one
-    /// run reports both places.
-    @MainActor
-    func testScratchHomeFullCategoryDynamicType() throws {
-        let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
-        addTheLargestBackup(in: app)
-        closeSettings(in: app)
-        app.buttons["Basics"].tap()
-        let first = app.buttons.matching(NSPredicate(format: "label == %@", "Maybe.")).firstMatch
-        waitToAppear(first, within: .quickResponse, "Home did not show Basics' first phrase")
-        let continued = continueAfterFailure
-        continueAfterFailure = true
-        defer { continueAfterFailure = continued }
-        try checkHomeDynamicType(in: app, "Basics' first rows")
-        _ = try swipeHomeGrid(onward: true, in: app, "deep in Basics") { tiles in
-            tiles.contains { ($0.number?.place ?? 0) >= 200 }
-        }
-        try checkHomeDynamicType(in: app, "Basics deep, past its 200th phrase")
-    }
-
-    /// Runs Apple's Dynamic Type check on Home as it stands and compares
-    /// the tiles that showed whole before it with the tiles after it.
-    @MainActor
-    private func checkHomeDynamicType(in app: XCUIApplication, _ context: String) throws {
-        let before = try settledHomeTiles(in: app, "before the Dynamic Type check (\(context))")
-        let gridFrame = app.scrollViews.containing(.button, identifier: "phraseTile").firstMatch.frame
-        let shown = before.filter { gridFrame.contains($0.frame) }
-        print("HOME-DYNAMIC-TYPE \(context): \(before.count) tiles built, \(shown.count) whole in \(gridFrame); first \(shown.first?.description ?? "none"), last \(shown.last?.description ?? "none")")
-        attachCapture(app, name: "home-dynamic-type-\(context)".replacingOccurrences(of: " ", with: "-"))
-        do {
-            try assertPassesAccessibilityAudit(app, context: "Home, \(context)", types: .dynamicType)
-            print("HOME-DYNAMIC-TYPE \(context): the check finished")
-        } catch {
-            XCTFail("Apple's audit stopped (Home, \(context), Dynamic Type): \(error)")
-        }
-        let after = try settledHomeTiles(in: app, "after the Dynamic Type check (\(context))")
-        expectSameTiles(shown, in: after, "after Apple's Dynamic Type check (Home, \(context))")
-        let moved = shown.filter { tile in !after.contains { $0.words == tile.words && abs($0.frame.minY - tile.frame.minY) <= 1 } }
-        print("HOME-DYNAMIC-TYPE \(context): \(moved.count) of \(shown.count) whole tiles gone or moved")
-    }
-
     /// Fails if a full category's screen or the Move question of a phrase
     /// in it builds its rows up front or lets a row change height or place:
     /// after the largest backup, the category's screen must cross to its
@@ -495,8 +449,6 @@ final class LibraryTests: XCTestCase {
         moveRow.tap()
         let wayBack = app.buttons["libraryWayBack"]
         waitToAppear(wayBack, "Move Phrase did not ask")
-        // TRIAL (d): read now, while the List has built its first row.
-        let wayBackHeight = wayBack.frame.height
 
         // Its own place first, then Basics' other starter phrases: short
         // words, in rows as tall as the tallest place's.
@@ -508,7 +460,7 @@ final class LibraryTests: XCTestCase {
         // come, at the same height, and passing Apple's audit.
         try showWhole("\(LibraryChains.movePlacePrefix)8", in: app, window: window)
         _ = try expectBuiltPlacesOfOneHeight(height, in: app, window: window, "with its tallest places showing")
-        try expectIconsClearTheirCorner(in: app, corner: wayBackHeight / 2)
+        try expectIconsClearTheirCorner(in: app, corner: wayBack.frame.height / 2)
         // The place of flag emoji is on screen, and no fill gives a flag's
         // red 3:1 (docs/DECISIONS.md, "Colour emoji in a person's words");
         // a place may be under the navigation bar, which fades it
@@ -541,8 +493,7 @@ final class LibraryTests: XCTestCase {
         let far = "\(LibraryChains.movePlacePrefix)12"
         try showWhole(far, in: app, window: window)
         let before = try builtPlaces(in: app, window: window)
-        // TRIAL (d): Leave It Here is in the tree only while its row is near.
-        let wayBackFrame: CGRect? = wayBack.exists ? wayBack.frame : nil
+        let wayBackFrame = wayBack.frame
         app.buttons[far].tap()
         waitForLine("libraryQuestionResult", saying: "Moved.", in: app)
         let after = try builtPlaces(in: app, window: window)
@@ -552,9 +503,7 @@ final class LibraryTests: XCTestCase {
             let moved = try XCTUnwrap(after.first { $0.name == place.name })
             expectSameFrame(moved.frame, place.frame, "\(place.name) moved when a place was chosen")
         }
-        if let wayBackFrame, wayBack.exists {
-            expectSameFrame(wayBack.frame, wayBackFrame, "Leave It Here moved when a place was chosen")
-        }
+        expectSameFrame(wayBack.frame, wayBackFrame, "Leave It Here moved when a place was chosen")
     }
 
     /// Fails if a held look can add a part, paging moves Add, or the
@@ -798,7 +747,7 @@ final class LibraryTests: XCTestCase {
     @MainActor
     private func placesShowingWhole(in app: XCUIApplication, window: CGRect) throws -> [ScreenControl] {
         let top = app.navigationBars.firstMatch.frame.maxY
-        let bottom = longList(in: app, containing: "libraryWayBack").frame.maxY
+        let bottom = app.scrollViews.containing(.button, identifier: "libraryWayBack").firstMatch.frame.maxY
         return try builtPlaces(in: app, window: window).filter { $0.frame.minY >= top && $0.frame.maxY <= bottom }
     }
 
@@ -959,7 +908,7 @@ final class LibraryTests: XCTestCase {
     private func showTheRowsThatAsk(in app: XCUIApplication, window: CGRect, context: String) -> (bar: CGRect, foot: CGFloat) {
         // An app-wide swipe can miss a narrow iPad window. Keep both
         // gestures inside the category's scroll view.
-        let list = longList(in: app, containing: "libraryRename")
+        let list = app.scrollViews.containing(.button, identifier: "libraryRename").firstMatch
         let rename = app.buttons["libraryRename"]
         for _ in 0..<8 {
             if rename.isHittable && window.contains(rename.frame) { break }
@@ -1089,7 +1038,7 @@ final class LibraryTests: XCTestCase {
     private func showWhole(_ name: String, in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
         try showWhole(
             name, numberedAfter: LibraryChains.movePlacePrefix,
-            in: longList(in: app, containing: "libraryWayBack"), app: app, file: file, line: line
+            in: app.scrollViews.containing(.button, identifier: "libraryWayBack").firstMatch, app: app, file: file, line: line
         ) {
             try screenControls(in: app, window: window).filter {
                 $0.name.hasPrefix(LibraryChains.movePlacePrefix) || $0.name == "libraryWayBack"
@@ -1231,7 +1180,7 @@ final class LibraryTests: XCTestCase {
     @MainActor
     private func crossTheFullCategory(in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
         waitToAppear(app.buttons["libraryPhrase0"], "Basics shows no phrase rows", file: file, line: line)
-        let list = longList(in: app, containing: "libraryRename")
+        let list = app.scrollViews.containing(.button, identifier: "libraryRename").firstMatch
         let top = try settledCategoryRows(in: app, window: window, "with Basics' first rows showing", file: file, line: line)
         let built = top.filter { Self.isPhraseRow($0.name) }
         XCTAssertLessThan(built.count, 64, "Basics built \(built.count) phrase rows at once", file: file, line: line)
@@ -1247,10 +1196,9 @@ final class LibraryTests: XCTestCase {
 
         let rename = app.buttons["libraryRename"]
         var swipes = 0
-        // TRIAL (d): a `List` builds Rename only near the foot.
-        while !(rename.exists && rename.isHittable && showing.contains(rename.frame)) {
+        while !(rename.isHittable && showing.contains(rename.frame)) {
             guard swipes < Self.mostSwipesAcrossACategory else {
-                XCTFail("\(swipes) swipes did not bring Rename into view at Basics' foot: built \(rename.exists) in \(showing)", file: file, line: line)
+                XCTFail("\(swipes) swipes did not bring Rename into view at Basics' foot: \(rename.frame) in \(showing)", file: file, line: line)
                 return
             }
             list.swipeUp(velocity: Self.crossingSwipe)
@@ -1274,10 +1222,9 @@ final class LibraryTests: XCTestCase {
         }
 
         swipes = 0
-        // TRIAL (d): a `List` builds Add a Phrase only near the top.
-        while !(addPhrase.exists && addPhrase.frame.minY >= addPhraseTop - 0.5) {
+        while addPhrase.frame.minY < addPhraseTop - 0.5 {
             guard swipes < Self.mostSwipesAcrossACategory else {
-                XCTFail("\(swipes) swipes did not bring Basics back to its top: Add a Phrase built \(addPhrase.exists), first at \(addPhraseTop)", file: file, line: line)
+                XCTFail("\(swipes) swipes did not bring Basics back to its top: Add a Phrase at \(addPhrase.frame), first at \(addPhraseTop)", file: file, line: line)
                 return
             }
             list.swipeDown(velocity: Self.crossingSwipe)
@@ -1309,7 +1256,7 @@ final class LibraryTests: XCTestCase {
     private func keepTheCategorysPlaceAsTheTextSizeChanges(
         in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line
     ) throws {
-        let list = longList(in: app, containing: "libraryRename")
+        let list = app.scrollViews.containing(.button, identifier: "libraryRename").firstMatch
         let read = { try self.categoryRows(in: app, window: window).filter { $0.name != "libraryAddPhrase" } }
         try showWhole(Self.deepPhraseRow, numberedAfter: "libraryPhrase", in: list, app: app, file: file, line: line, reading: read)
         let barBottom = app.navigationBars.firstMatch.frame.maxY
@@ -1767,28 +1714,12 @@ final class LibraryTests: XCTestCase {
         (bottom - top) * (1 - 2 * heldDragInset)
     }
 
-    /// TRIAL (d): the scrolling screen that holds the control `name`: a
-    /// long list's `List`, which XCUITest reads as a collection view, or
-    /// a Settings screen's scroll view. A `List` leaves rows far from the
-    /// screen out of the tree, so where `name` is not built (Rename at the
-    /// top of a long category, Leave It Here deep in the places) it is the
-    /// `List` showing.
-    @MainActor
-    private func longList(in app: XCUIApplication, containing name: String) -> XCUIElement {
-        let list = app.collectionViews.containing(.button, identifier: name).firstMatch
-        if list.exists { return list }
-        let scroll = app.scrollViews.containing(.button, identifier: name).firstMatch
-        if scroll.exists { return scroll }
-        let lists = app.collectionViews.allElementsBoundByIndex
-        return lists.last(where: { $0.isHittable }) ?? app.collectionViews.firstMatch
-    }
-
     /// The frame of the scrolling screen that holds the control `name`:
     /// the Settings screen showing, from its top under the safety bar to
     /// its foot.
     @MainActor
     private func screenFrame(holding name: String, in app: XCUIApplication) -> CGRect {
-        longList(in: app, containing: name).frame
+        app.scrollViews.containing(.button, identifier: name).firstMatch.frame
     }
 
     /// A move redraws its places in the new order, so their words trade
