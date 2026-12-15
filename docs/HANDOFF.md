@@ -6,9 +6,15 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-13: `main` is at `1998fa4`, pull request #146,
-which runs the guard of the bridge's Codex jobs from a clean copy no
-job can write to
+**State as of 2026-12-14: `main` is at `51bd687`, pull request #148,
+which runs the Python checks in a CI job of their own beside the unit
+tests
+([`log/2026-12-13-script-checks-job.md`](log/2026-12-13-script-checks-job.md)),
+merged 2026-12-14, after #145 (`7e73c56`), which checks which commits
+the push destination holds before the privacy check skips any
+([`log/2026-12-09-pre-push-remote-advertisement.md`](log/2026-12-09-pre-push-remote-advertisement.md)),
+merged the same day, and #146 (`1998fa4`), which runs the guard of the
+bridge's Codex jobs from a clean copy no job can write to
 ([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)),
 merged 2026-12-13, after #142 (`331f9d7`), which closes the gaps #140
 left in how the bridge stops a job
@@ -30,12 +36,11 @@ ask each reviewer,
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
-and #143, #144, #145 and #147, from Codex (reviewed commits before an
-agent's work is brought in, bounded backup restores, the push
-destination check, and a cleanup of speech and layout code, source
-checks and reviewer settings). The owner expects #145 before #143.
-When combining the two, keep Python's isolated mode and both pre-push
-arguments in the hook and its tests.
+and #143, #144 and #147, from Codex (reviewed commits before an
+agent's work is brought in, bounded backup restores, and a cleanup of
+speech and layout code, source checks and reviewer settings). #143's
+pre-push hook keeps Python's isolated mode and #145's second argument,
+the push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -486,9 +491,9 @@ release in docs/ROADMAP.md when no thread has it yet.
   stops a push whose source is written with spaces, such as
   `HEAD@{1 day ago}`, or whose destination has more distinct tips than
   one command line holds, and a connection helper can keep running
-  after the lookup's ten-second limit. One limit does not fail closed
-  and is the owner's to accept in the security review of #145, whose
-  merge accepts it: the hook assumes reads and writes at the push
+  after the lookup's ten-second limit. One limit does not fail closed,
+  and the owner accepted it in the security review of #145 by merging
+  it: the hook assumes reads and writes at the push
   address reach one repository, as on GitHub. A server that answered
   reads from another repository could make it skip, unscanned, commits
   the destination lacks.
@@ -1670,7 +1675,7 @@ or any file that runs outside the sandbox, is not committed
 ([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)).
 Codex jobs need the adapter from that pull request installed (step 5).
 The agent bridge's next pull request covers every Codex session started
-in a Brickson folder, and agy's hook, once #143 and #145 have merged.
+in a Brickson folder, and agy's hook, once #143 has merged.
 It also closes three gaps Codex's reviews of #146 found. First, a
 command from a Codex session started outside Brickson that moves into a
 Brickson folder itself (a `cd` inside the command) will be checked:
@@ -2084,6 +2089,24 @@ settings, date) and summarise it here.
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
+  PR #143 adds `review` and `integrate` for agy write jobs, for when
+  their pause since #146 lifts (docs/AGENT-BRIDGE.md, "agy write jobs
+  are paused"). Use
+  `python3 -I` for both, including on the Mac's Python 3.9, and Git 2.40
+  or later, which `review` checks before it prints. Review keeps
+  the tip reachable and checks the agent's commits since the recorded
+  start, including merges, case changes and reverted edits. Integration
+  pins the destination and full IDs, previews each merge or pick to
+  protect hooks, agent settings, the guard's adapter source and Python
+  imports even after a rename,
+  checks for local files at renamed destinations, and verifies the
+  contents of each unsigned commit before moving on.
+  Keep the checkout on the reviewed branch; review refuses a detached
+  HEAD. After a stop or conflict use the same review ID with
+  `--continue` or `--abort`; a conflict names its files. Abort returns that branch to the recorded base.
+  Older jobs without the start ID need a fresh run. See the
+  [guide](AGENT-BRIDGE.md#after-a-write-job) and
+  [test record](log/2026-12-09-review-agent-work-before-integration.md).
   Jules, Google's cloud coding agent, is no longer one of Brickson's
   agents: Google made it read-only after 2026-11-11 and shuts it down on
   2026-12-31, so the documents no longer name it, and no other agent

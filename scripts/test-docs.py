@@ -1329,6 +1329,56 @@ class CodexCutTests(unittest.TestCase):
 class DocumentTests(unittest.TestCase):
     """Renaming a cited section, or moving a linked file, must fail."""
 
+    def test_integration_stop_recovery(self):
+        decisions = (ROOT / 'docs/DECISIONS.md').read_text()
+        rule = decisions.split('**Agent commits are reviewed', 1)[1].split('\n- **', 1)[0]
+        self.assertIn('Save progress before honoring a stop so the owner can continue or abort.',
+                      ' '.join(rule.split()))
+
+    def test_agent_work_is_reviewed_before_integration_with_hooks_off(self):
+        guide = (ROOT / 'docs/AGENT-BRIDGE.md').read_text()
+        getting_started = (ROOT / 'docs/GETTING_STARTED.md').read_text()
+        review = guide.index('python3 -I scripts/agent-bridge.py review JOB')
+        pinned = guide.index('uses that ID for every review and integration step', review)
+        trusted = guide.index('including a merge or a change later reverted', pinned)
+        modes = guide.index('executable modes and symlinks', trusted)
+        merge = guide.index(
+            'python3 -I scripts/agent-bridge.py integrate REVIEW --merge', modes)
+        cherry_pick = guide.index(
+            'python3 -I scripts/agent-bridge.py integrate REVIEW --cherry-pick '
+            'FULL_COMMIT1 FULL_COMMIT2', merge)
+        continuation = guide.index(
+            'python3 -I scripts/agent-bridge.py integrate REVIEW --continue', cherry_pick)
+        conflict_boundary = guide.index(
+            'requires every trusted hook,\nthe privacy check and the bridge in both the index',
+            continuation)
+        self.assertLess(review, pinned)
+        self.assertLess(pinned, trusted)
+        self.assertLess(trusted, modes)
+        self.assertLess(modes, merge)
+        self.assertLess(merge, cherry_pick)
+        self.assertLess(cherry_pick, continuation)
+        self.assertLess(continuation, conflict_boundary)
+        self.assertIn('collide with incoming paths, including ignored files',
+                      ' '.join(guide[cherry_pick:continuation].split()))
+        self.assertIn('refuses staged, unstaged and untracked replacements',
+                      ' '.join(guide[conflict_boundary:].split()))
+        self.assertIn("Python's `-I` starts the bridge without repository-local startup\nmodules",
+                      guide[continuation:])
+        self.assertIn('never changes `core.hooksPath`', guide[continuation:])
+        self.assertIn('[After a write job](AGENT-BRIDGE.md#after-a-write-job)', getting_started)
+        self.assertIn('For an agy write job, use the bridge to fetch, review and integrate',
+                      ' '.join(getting_started.split()))
+
+    def test_review_guide_covers_omitted_file_contents_and_uses_bridge_recovery(self):
+        guide = (ROOT / 'docs/AGENT-BRIDGE.md').read_text()
+        section = guide.split('### After a write job', 1)[1].split('\n## ', 1)[0]
+        before_merge = section.split('integrate REVIEW --merge', 1)[0]
+        self.assertIn('Binary files', before_merge)
+        self.assertIn('inspect the files at the recorded commits', ' '.join(before_merge.split()))
+        self.assertIn('integrate REVIEW --abort', section)
+        self.assertNotRegex(section, r'\b(?:merge|cherry-pick)\s+--abort\b')
+
     def test_only_the_repositorys_own_files_are_read(self):
         # Files git ignores are not the repository's: a bridge job's brief
         # under build/ may cite a section that does not exist yet, and

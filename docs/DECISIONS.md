@@ -8604,6 +8604,62 @@ it.
   committed like a clean one. Commit
   messages write the home folder as `~`, because an agent's answer names
   files by full path.
+- **Agent commits are reviewed before they enter an owner's checkout.**
+  agy's summary sends the thread through the bridge's `review` command.
+  The bridge fetches without writing `FETCH_HEAD` and keeps a private ref
+  for each usable review so Git can retain its objects. The recorded full
+  IDs of the target base, tip and ordered commits authorize integration.
+  The bridge shows each commit with external diff and text conversion
+  off. Inspect files Git omits at the recorded commits. Judge changes since the job's
+  recorded start, because the destination and main can each have owner
+  edits. Protect hooks, agent configuration, the bridge, the checker, the
+  guard's adapter source (`scripts/agent-hooks/`, which the owner copies
+  into the hook folders) and standard-library import names. Both
+  commands require isolated Python.
+  On Python 3.9 use the interpreter's built-ins and its own library and
+  extension folders because it has no standard module list.
+  Before writing a merge or pick, compare its proposed protected entries
+  with the owner's alone. A source path check misses edits carried into
+  hooks by destination renames. Leave ignored local files alone during
+  conflict checks while still refusing collisions before writing files.
+  Check the destination again immediately before applying a step and
+  keep the reviewed branch at each checkpoint. We cannot lock another
+  terminal out of Git. The owner should avoid switching branches in
+  this checkout until the local operation ends.
+  Choose unsigned integration commits over prompting for an owner's key
+  in an unattended job. Keep signing and privacy hooks configured for
+  ordinary work. Finish each Git command under the checkout lock.
+  Save progress before honoring a stop so the owner can continue or abort.
+  Check local files against the preview's destination paths too, because
+  Git can move new files into a renamed folder. Clear branch merge options
+  for this merge alone because the preview ignores them. Compare each
+  completed tree with the preview or the owner's staged resolution before
+  advancing. Record each expected tree before applying it so a
+  hard stop after a commit can be recovered by checking its parents and
+  contents. Abort can restore the base on the same branch if the base
+  is still an ancestor. Confirm that a merge includes the reviewed tip
+  before closing its review, even if Git reports success.
+  Record empty picks dropped during conflict resolution. This keeps the
+  reviewed order without relying on a mutable Git sequence.
+  Record an empty pick before Git skips it, so a hard stop between the
+  two can never replay it. Check that this Git can preview a step
+  before showing a review, rather than pin a Git version, so no review
+  is shown that this Git cannot integrate. Publish the first record
+  whole or not at all. A finished or aborted review never authorizes
+  another merge, pick or reset; `--continue` on it only removes the ref
+  or record its cleanup left behind.
+  Refuse a detached HEAD at review, and a record that names no branch
+  at integration, because the work would land on no branch. Mark each
+  listed commit as the job's own or main's, because a merge brings in
+  both. Name a conflict's files and the way on, because Git prints them
+  where a failed command's message leaves them out. Record an abort
+  before Git undoes anything, so a stop part way through leaves a review
+  only `--abort` finishes, never one `--continue` applies again
+  (CodeRabbit, on #143). Not done: checking protected files that the
+  checkout's index marks assume-unchanged, which Git's status leaves
+  out, because only the owner sets that flag, in their own checkout, and
+  preview refuses an incoming change to a protected file before Git
+  writes anything (CodeRabbit, on #143).
 - **One outcome word.** `summary.json`'s `outcome`, the most serious
   problem first, with `ok` true only for `finished`, and exit 0 only
   then, over the agent's exit code, because `agy -p` exits 0 after
@@ -9191,9 +9247,14 @@ can still propose such a change in words, for a thread to make.
   adapter's source in `scripts/agent-hooks/` and the app run only after a
   person has read the change, merged it and run or installed it, so a
   job's change to them is committed for review like any other. That is
-  a different list from the paths #143 proposes to review before an
-  agent's work is brought in; whichever of the two merges second says
-  how they fit together.
+  a different list from the paths `review` refuses before an agent's
+  work is brought in (#143, the bullet above on reviewing agent commits
+  before they enter an owner's checkout), and the two fit together: a
+  job whose commits change a hook file ends `guard-changed`, and review
+  refuses it again; one whose commits change the bridge, the adapter's
+  source, the privacy check or another path review protects keeps its
+  commits for a person to read, but review refuses to bring them in, so
+  such a change reaches `main` only through a pull request.
 - **The registration is kept** when something the job started may still
   run, when the guard's code could not be put back, when a read job or
   a review left a change to it for a thread to read, or when a bytecode
