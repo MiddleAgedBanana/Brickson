@@ -383,7 +383,7 @@ Xcode 27.1 (27A9275); PR #20 landed in `d79d836`.
   (*Known gaps*). Apple released Xcode 27.3 (27C47) on 2026-12-14;
   GitHub's image of 2026-12-16 has it but no iOS 27.3 simulator, so CI
   builds with 27.3 where a job's machine has it and tests on iOS 27.2,
-  as every job of the move's run 50256860488 did
+  as every build and test job of the move's run 50256860488 did
   (*Known gaps*; [`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)).
   Since
   PR #13 the UI tests run on the newest iPad Pro 13-inch and the
