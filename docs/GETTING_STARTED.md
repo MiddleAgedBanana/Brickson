@@ -154,4 +154,41 @@ Two rules follow from that:
   the project is generated.
 
 
+## Agent skills on your Mac
+
+A *skill* is a folder of instructions that an AI agent loads when a task
+needs it, such as Apple's SwiftUI guidance. The skills that Claude Code,
+Codex and Antigravity use for Brickson are installed once on your Mac,
+not in this repository, so all three see the same set in every folder:
+
+- They live in `~/.agents/skills`. The skills tool (`npx skills`) links
+  each one into `~/.claude/skills` for Claude Code and
+  `~/.gemini/config/skills` for Antigravity; Codex reads
+  `~/.agents/skills` itself.
+- A skill from GitHub is pinned to the commit an agent read in full
+  before installing it, so it never changes by itself. `npx skills check
+  -g` lists the ones with something newer; an agent reads the new
+  version before it updates one.
+- Tools that bring their own skill keep it up to date themselves: AXe
+  and MobileBuildMCP after an upgrade (`axe init --client claude
+  --force`, then `--client agents`; the same with `mobilebuildmcp
+  init`), and Mac apps such as RocketSim when the app updates.
+- Cloud sessions start from a fresh copy of this repository, so they
+  have none of these skills.
+
+Xcode includes Apple's own skills. After each new Xcode release, they
+are exported into a new folder outside every place agents load skills
+from. The export opens Xcode, so an agent asks you before it runs it:
+
+```sh
+xcrun agent skills export --output-dir ~/.agents/apple-xcode-skills-<version>
+```
+
+Then it adds the ones Brickson uses for all three agents, replacing the
+previous release's, with `npx skills add
+~/.agents/apple-xcode-skills-<version> --skill <name> -g -a claude-code
+-a codex -a antigravity -a antigravity-cli`. Apple's skills never go
+into this repository (`AGENTS.md`, *Skills*).
+
+
 Return to the [project overview](../README.md).
