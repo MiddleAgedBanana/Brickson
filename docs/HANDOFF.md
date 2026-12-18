@@ -6,12 +6,21 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-13: `main` is at `1998fa4`, pull request #146,
-which runs the guard of the bridge's Codex jobs from a clean copy no job
-can write to
+**State as of 2026-12-15: `main` is at `71b1a33`, pull request #143,
+which has the bridge review an agy write job's commits before its
+work is brought in
+([`log/2026-12-09-review-agent-work-before-integration.md`](log/2026-12-09-review-agent-work-before-integration.md)),
+merged 2026-12-15, after #148 (`51bd687`), which runs the Python
+checks in a CI job of their own beside the unit tests
+([`log/2026-12-13-script-checks-job.md`](log/2026-12-13-script-checks-job.md)),
+merged 2026-12-14, after #145 (`7e73c56`), which checks which commits
+the push destination holds before the privacy check skips any
+([`log/2026-12-09-pre-push-remote-advertisement.md`](log/2026-12-09-pre-push-remote-advertisement.md)),
+merged the same day, and #146 (`1998fa4`), which runs the guard of the
+bridge's Codex jobs from a clean copy no job can write to
 ([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)),
-merged 2026-12-13, after #142, which closes the gaps #140 left in how
-the bridge stops a job
+merged 2026-12-13, after #142 (`331f9d7`), which closes the gaps #140
+left in how the bridge stops a job
 ([`log/2026-12-08-bridge-stops.md`](log/2026-12-08-bridge-stops.md)),
 merged 2026-12-09, and #141, which records the owner's choice to
 remove SonarQube Cloud and Graphify
@@ -30,9 +39,12 @@ ask each reviewer,
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
-and #143, #144 and #145, from Codex (reviewed commits before an agent's
-work is brought in, bounded backup restores, and the push destination
-check).
+#144 and #147, from Codex (bounded backup restores, and a cleanup
+of speech and layout code, source checks and reviewer settings);
+#150, which records the move to Xcode 27.3; and #151, which records
+that agent skills now live once on the owner's Mac. #143's pre-push
+hook keeps Python's isolated mode and #145's second argument, the
+push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -501,6 +513,23 @@ Xcode 27.1 (27A9275); PR #20 landed in `d79d836`.
 Each names who closes it: *(owner)*, the thread working on it, or the
 release in docs/ROADMAP.md when no thread has it yet.
 
+- **Privacy before a push (#145).** A stale or forged tracking ref can
+  hide an unpublished commit from `--outgoing`. Agents without the list
+  and hook rely on `--outgoing --no-list`. It checks only built-in
+  patterns and can miss even those matches in the skipped commit.
+  A clean result cannot establish that the push is safe. CI reads the
+  commits after publication. The pre-push hook checks the destination
+  separately. *(Next privacy check thread, to cover agents without the
+  hook while keeping the bridge's local checks offline.)* The hook
+  stops a push whose source is written with spaces, such as
+  `HEAD@{1 day ago}`, or whose destination has more distinct tips than
+  one command line holds, and a connection helper can keep running
+  after the lookup's ten-second limit. One limit does not fail closed,
+  and the owner accepted it in the security review of #145 by merging
+  it: the hook assumes reads and writes at the push
+  address reach one repository, as on GitHub. A server that answered
+  reads from another repository could make it skip, unscanned, commits
+  the destination lacks.
 - Home's larger sizes (2026-10-30) have not been tried by a person on
   a device: the switch and head floors are proposals, and no phone holds
   more than touch's sizes, so a gaze, head or switch answer on a phone
@@ -1748,7 +1777,7 @@ or any file that runs outside the sandbox, is not committed
 ([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)).
 Codex jobs need the adapter from that pull request installed (step 5).
 The agent bridge's next pull request covers every Codex session started
-in a Brickson folder, and agy's hook, once #143 and #145 have merged.
+in a Brickson folder, and agy's hook, once #143 has merged.
 It also closes three gaps Codex's reviews of #146 found. First, a
 command from a Codex session started outside Brickson that moves into a
 Brickson folder itself (a `cd` inside the command) will be checked:
@@ -1850,7 +1879,9 @@ settings, date) and summarise it here.
 
 - The `main` ruleset matched docs/DECISIONS.md on 2026-10-15 (GitHub's
   API); its required checks are "Unit tests" and "UI tests".
-  The unit job allows 60 minutes. The UI job allowed 120 for both
+  The unit job allows 60 minutes; since 2026-12-13 the Python checks run
+  beside it in "Script checks", 60 minutes of its own, which "UI tests"
+  waits for (docs/DECISIONS.md, "Tests"). The UI job allowed 120 for both
   device families and took about 105; from 2026-11-03 each family had
   a job of its own with 90 minutes, and on 2026-11-16 those jobs ran
   past 90 minutes. Since 2026-11-16 the UI tests run in three parts per
@@ -2161,6 +2192,24 @@ settings, date) and summarise it here.
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
+  PR #143 adds `review` and `integrate` for agy write jobs, for when
+  their pause since #146 lifts (docs/AGENT-BRIDGE.md, "agy write jobs
+  are paused"). Use
+  `python3 -I` for both, including on the Mac's Python 3.9, and Git 2.40
+  or later, which `review` checks before it prints. Review keeps
+  the tip reachable and checks the agent's commits since the recorded
+  start, including merges, case changes and reverted edits. Integration
+  pins the destination and full IDs, previews each merge or pick to
+  protect hooks, agent settings, the guard's adapter source and Python
+  imports even after a rename,
+  checks for local files at renamed destinations, and verifies the
+  contents of each unsigned commit before moving on.
+  Keep the checkout on the reviewed branch; review refuses a detached
+  HEAD. After a stop or conflict use the same review ID with
+  `--continue` or `--abort`; a conflict names its files. Abort returns that branch to the recorded base.
+  Older jobs without the start ID need a fresh run. See the
+  [guide](AGENT-BRIDGE.md#after-a-write-job) and
+  [test record](log/2026-12-09-review-agent-work-before-integration.md).
   Jules, Google's cloud coding agent, is no longer one of Brickson's
   agents: Google made it read-only after 2026-11-11 and shuts it down on
   2026-12-31, so the documents no longer name it, and no other agent
@@ -2199,6 +2248,9 @@ settings, date) and summarise it here.
   "Unit tests" waits for (docs/DECISIONS.md,
   "Personal details stay out of the repository";
   [`log/2026-11-07-privacy-check.md`](log/2026-11-07-privacy-check.md)).
+  The [push check](log/2026-12-09-pre-push-remote-advertisement.md)
+  asks the destination which commits to skip. If the lookup fails, it
+  warns that already-published history may be checked again.
   Its six follow-ups from #86's last review are closed: RTF formatting,
   a block in minified HTML, and a PDF line of level text no longer hide a
   list word (text a PDF rotates still can, when it is shown in pieces
@@ -2212,11 +2264,14 @@ settings, date) and summarise it here.
   conventions and hard limits and no history; the whole file fits inside
   Codex's 32 KiB. Keep it that way: short, concrete rules, the reasons in
   docs/DECISIONS.md. Record: [the change](log/2026-11-12-agents-md-trim.md).
-  `scripts/test.sh` runs the docs cross-reference check
+  `scripts/test.sh checks` runs the docs cross-reference check
   (`scripts/test-docs.py`), the guard's tests, the privacy check's tests
   (`scripts/test-privacy.py`), the agent bridge's tests and the check for
-  code the app must never contain (`scripts/test-forbidden-code.py`)
-  before the unit tests. That check fails the "Unit tests" job when the
+  code the app must never contain (`scripts/test-forbidden-code.py`);
+  CI runs it in the "Script checks" job, beside the unit tests, and
+  "UI tests" fails unless it passed (docs/DECISIONS.md, "Tests",
+  2026-12-13; [record](log/2026-12-13-script-checks-job.md)). That check
+  fails the run when the
   code breaks a rule of AGENTS.md a script can decide: network code, a
   device check, a package, a workflow given a write token and the rest in
   docs/DECISIONS.md, "A check for code the app must never contain"

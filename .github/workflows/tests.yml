@@ -4,11 +4,13 @@
 #
 # Each job that tests runs the same script you run on your Mac
 # (scripts/test.sh): unit tests on the newest iPad Pro 13-inch simulator
-# the chosen Xcode can run, and UI tests on that iPad and on the newest
-# standard iPhone. The UI tests run in three parts per family
-# (scripts/ui-test-parts.py), each part on a machine of its own, all at the
-# same time. "UI tests", the check the `main` ruleset requires, passes only
-# when every part passed on both families.
+# the chosen Xcode can run, the Python checks of the repository's scripts
+# and documents (scripts/test.sh checks) on a machine of their own at the
+# same time, and UI tests on that iPad and on the newest standard iPhone.
+# The UI tests run in three parts per family (scripts/ui-test-parts.py),
+# each part on a machine of its own, all at the same time. "UI tests", a
+# check the `main` ruleset requires, passes only when every part passed on
+# both families and the script checks passed.
 # Each job keeps its result bundles (build/TestResults: every test,
 # screenshots of failures, the screens UI tests capture, and which
 # simulator processes used the machine) as a download on the run's page
@@ -144,6 +146,7 @@ jobs:
         run: python3 scripts/test-site.py
       - name: Check the test script
         run: python3 scripts/test-runner.py
+      # The Python checks run beside this job, in "Script checks" below.
       - name: Build and run the unit tests
         run: scripts/test.sh unit
       # GitHub has cancelled jobs by itself, with only "The operation was
@@ -173,6 +176,55 @@ jobs:
             exit 1
           fi
           echo "The privacy check passed."
+
+  # The Python checks that need no build and no simulator (scripts/test.sh
+  # checks): the documents' cross-references, the Claude Code guard, the
+  # privacy check's own tests, the bridge to Codex and agy, and the check
+  # for code the app must never contain. Until 2026-12-13 they ran inside
+  # "Unit tests", before the build, where they came to take 20 to 30 of
+  # its 60 minutes and runs were stopped at the limit with nothing failed;
+  # here they run at the same time as the unit tests (docs/DECISIONS.md,
+  # "Tests", 2026-12-13). On a Mac, not a cheaper Linux machine: some of
+  # their tests need macOS or its disk, which does not tell capitals
+  # apart, and they run with the Mac's own /usr/bin/python3, which follows
+  # the Xcode chosen below, as on your Mac. "UI tests", a check the `main`
+  # ruleset requires, waits for this job and fails unless it passed.
+  checks:
+    name: Script checks
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # Every commit, as in the unit job where these checks ran before.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Use the newest released Xcode
+        run: |
+          xcode="$(python3 scripts/select-xcode.py choose)"
+          sudo xcode-select --switch "$xcode"
+      - name: Show the Xcode and Python versions
+        run: |
+          xcodebuild -version
+          /usr/bin/python3 --version
+      - name: Run the script checks
+        run: scripts/test.sh checks
+      # GitHub has cancelled jobs by itself, with only "The operation was
+      # canceled." in the log. This keeps what its agent logged about it;
+      # it only reads, and never changes how the job ended.
+      - name: Keep what GitHub's agent logged about the cancelling
+        if: cancelled()
+        run: scripts/github-agent-log.sh build/TestResults || true
+      # Only a cancelled run has anything to keep: the checks write no
+      # results of their own.
+      - name: Keep the test results
+        if: cancelled()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: script-checks-results
+          path: build/TestResults
+          if-no-files-found: warn
+          retention-days: 14
 
   # One job per device family and part of the UI tests, all at the same
   # time, so none waits for another and each has its own time limit
@@ -414,16 +466,18 @@ jobs:
           retention-days: 14
 
   # The check the `main` ruleset requires by name. It runs however the
-  # part jobs ended, and fails unless every one of them passed: a failed,
-  # cancelled or skipped part never reads as passed.
+  # part jobs and the script checks ended, and fails unless every one of
+  # them passed: a failed, cancelled or skipped part or script check never
+  # reads as passed. The script checks are required through it, so no
+  # change to the ruleset was needed when they got a job of their own.
   ui-result:
     name: UI tests
-    needs: [ui-ipad-1, ui-ipad-2, ui-ipad-3, ui-iphone-1, ui-iphone-2, ui-iphone-3]
+    needs: [ui-ipad-1, ui-ipad-2, ui-ipad-3, ui-iphone-1, ui-iphone-2, ui-iphone-3, checks]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check that every part of the UI tests passed on both families
+      - name: Check that every part of the UI tests passed on both families, and the script checks
         env:
           IPAD_1: ${{ needs.ui-ipad-1.result }}
           IPAD_2: ${{ needs.ui-ipad-2.result }}
@@ -431,10 +485,19 @@ jobs:
           IPHONE_1: ${{ needs.ui-iphone-1.result }}
           IPHONE_2: ${{ needs.ui-iphone-2.result }}
           IPHONE_3: ${{ needs.ui-iphone-3.result }}
+          CHECKS: ${{ needs.checks.result }}
         run: |
+          failed=0
           if [ "$IPAD_1" != success ] || [ "$IPAD_2" != success ] || [ "$IPAD_3" != success ] ||
             [ "$IPHONE_1" != success ] || [ "$IPHONE_2" != success ] || [ "$IPHONE_3" != success ]; then
             echo "The UI tests did not pass in every part (iPad: $IPAD_1, $IPAD_2, $IPAD_3; iPhone: $IPHONE_1, $IPHONE_2, $IPHONE_3)."
+            failed=1
+          fi
+          if [ "$CHECKS" != success ]; then
+            echo "The script checks did not pass ($CHECKS): see the Script checks job."
+            failed=1
+          fi
+          if [ "$failed" != 0 ]; then
             exit 1
           fi
-          echo "Every part of the UI tests passed on the iPad and the iPhone."
+          echo "Every part of the UI tests passed on the iPad and the iPhone, and the script checks passed."

@@ -2,7 +2,7 @@
 """Check the Claude Code guard in .claude/hooks/guard.py.
 
 Run with python3 scripts/test-hooks.py; standard library only. scripts/test.sh
-runs it before the unit tests, so CI runs it too. Each test feeds the guard
+checks runs it, and CI runs that on every pull request. Each test feeds the guard
 a tool call the way Claude Code does and reads its decision. Removing a rule
 from the guard, or loosening one, fails a test here.
 """
@@ -31,7 +31,7 @@ SETTINGS = ROOT / '.claude' / 'settings.json'
 PRIVACY_CONFIG = tempfile.TemporaryDirectory()
 PRIVACY_ENVIRONMENT = {'BRICKSON_PRIVATE_WORDS': 'Quillon Vassmere',
                        'XDG_CONFIG_HOME': PRIVACY_CONFIG.name}
-HOOK_TEXT = '#!/bin/sh\nexec python3 scripts/privacy-check.py --pre-push "$1"\n'
+HOOK_TEXT = '#!/bin/sh\nexec python3 scripts/privacy-check.py --pre-push "$1" "$2"\n'
 
 # Git's settings for the person and the machine would change what the guard
 # decides: a global core.hooksPath of .githooks, the setup line a cloud

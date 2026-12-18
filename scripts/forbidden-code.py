@@ -81,8 +81,8 @@ Actions it also marks each place on the pull request.
 
 Standard library only; Python 3.9, the Mac's /usr/bin/python3. Its tests
 are scripts/test-forbidden-code.py, which also runs it over this
-checkout; scripts/test.sh runs them before the unit tests, so CI runs them
-on every pull request.
+checkout; scripts/test.sh checks runs them, and CI runs that on every
+pull request.
 
 What it cannot catch: a forbidden API reached by a name built at run time
 (a string given to NSClassFromString, a selector), a web address the app

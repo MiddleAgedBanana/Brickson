@@ -163,10 +163,11 @@ fall off its fill.
   again*), its walk through Home's long grid (*Home's long categories
   in place*) and its run of the crossing at that speed (*The crossing's
   speed*), `42630ef` records CI's run of `295f82a` (*CI on
-  `295f82a`*), and the commit that adds this line records the Mac's
-  pictures and walk on the iPad and how much of the longest phrase
-  the iPhone's row shows at the largest text size (*Settings' rows:
-  one corner again*, *Home's long categories in place*).
+  `295f82a`*), `ef94888` records the Mac's pictures and walk on the
+  iPad and how much of the longest phrase the iPhone's row shows at
+  the largest text size (*Settings' rows: one corner again*, *Home's
+  long categories in place*), and the merge commit that adds this
+  sentence brings in `main` at `71b1a33` (*Bringing in main*).
 
 ## Verified
 
@@ -1457,6 +1458,26 @@ under 14 minutes for tests that took 18 on `275f067`'s run. That is the
 fifth such run (*CI on `275f067`*), and, as there, the job is not run
 again: this pull request brings in `main` once the change that moves
 the Python checks into a job of their own merges.
+
+### Bringing in main
+
+`main` moved to `71b1a33` with #145, #148 and #143. None of the three
+changes the app, its tests or `project.yml`: they change the workflows
+(#148 runs the Python checks in a CI job of their own, so the unit job
+no longer spends its 60 minutes on them, *CI on `295f82a`*), the
+bridge, the privacy check and the scripts' own tests. The only conflict
+was `docs/HANDOFF.md`'s state line and its list of open pull requests:
+the merge takes `main`'s newer line and corrects it, since #143 had
+merged as `71b1a33` while `main`'s line still listed it as open.
+`docs/DECISIONS-INDEX.md` merged to 15,364 of its 15,360 bytes, so its
+opening sentence on the archive says the same in fewer words.
+
+The merge changes nothing in the app, its tests or `project.yml`
+(checked with `git diff` against `ef94888`), so its CI run is this pull
+request's first unit run in a job without the Python checks. Checked in
+a cloud session, which cannot build Swift: the documentation, hook,
+privacy, forbidden-code, runner, site and Xcode-selection tests pass on
+the merged tree, and the source check finds nothing.
 
 ### Earlier verification
 

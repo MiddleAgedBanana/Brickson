@@ -7072,6 +7072,49 @@ request merges only when they pass.
   agent's lines in the simulator's record), if a return fails on CI, or
   when GitHub's Macs get more processors. Record:
   [`log/2026-11-22-simulator-start-in-the-background.md`](log/2026-11-22-simulator-start-in-the-background.md).
+- **2026-12-13, default, reversible:** the Python checks that need no
+  build and no simulator (`test-docs.py`, `test-hooks.py`,
+  `test-privacy.py`, `test-agent-bridge.py`, `test-forbidden-code.py`)
+  run in a job of their own, "Script checks", beside the unit tests (it
+  waits for no other job), instead of inside "Unit tests" before the
+  build. On a Mac, run them with `scripts/test.sh checks`;
+  `scripts/test.sh unit` no longer runs them. They had come to fill the unit job's 60 minutes
+  (2026-10-30, above): on main's last run before this change they took
+  19.4 of the job's 44.9 minutes, and on pull requests #143 and #144
+  they took 30.3 and 30.2, with the same 247 bridge tests taking 12.3
+  minutes on one machine and 20.0 on another. Five runs of #144
+  (8c04c52, 39e5f37, 35bebea, eb83f74, 275f067) and two of #143
+  (06c4704, 66d1f75) were stopped at 60 minutes, with no test failed in
+  the two whose logs were read in full (eb83f74, 66d1f75), and two more
+  passed with 58.3 and 59.6 minutes used. Chosen over raising the unit
+  job's limit to 90 minutes, which leaves the suites growing inside one
+  job; the machine time stays about the same, since the suites move
+  rather than multiply. **Required without a change to the ruleset:** the `main`
+  ruleset requires "Unit tests" and "UI tests" by name, so "UI tests",
+  which already runs however its parts ended, now also waits for
+  "Script checks" and fails unless it passed; neither required name
+  changes. **On a Mac image, not Linux:** the guard, the privacy hook and
+  the bridge run on the owner's Mac, so their tests run on macOS too; the
+  bridge's test of names that differ only in capitals runs only on a
+  disk that does not tell capitals apart, as macOS's does, and is
+  skipped elsewhere (one test, with three such cases, on #143's branch);
+  and the scripts promise Python 3.9, the Mac's own `/usr/bin/python3`,
+  which the job keeps using (it follows the Xcode the job chooses, as in
+  the unit job before), where a Linux machine's newer Python would let a
+  later feature through. **Sixty minutes of its own:** the slowest
+  machine seen ran the hooks' tests 1.45 times and the bridge's
+  1.62 times as long as main's last run; #143's larger bridge suite on
+  such a machine comes to about 44 minutes with the checkout and the
+  Xcode choice, so 60 leaves a quarter of the job spare and still stops a
+  hung run within the hour. **Every check runs even after one fails,**
+  and the run then names each that failed, so one push shows every
+  failure; before, the first failure stopped the rest. Pull request
+  #147, open at the time, adds two quick suites and source-check
+  installs to the unit job; its suites belong in the checks mode, and
+  `scripts/test-runner.py` now fails while any `scripts/test-*.py` runs
+  in no job. Revisit if "Script checks" passes 45 minutes on a run.
+  Record:
+  [`log/2026-12-13-script-checks-job.md`](log/2026-12-13-script-checks-job.md).
 
 ## Guards for Apple's look
 
@@ -7188,8 +7231,10 @@ carried it, in forks and in copies other people have made. So a name or
 detail that must not be public has to be stopped before it is pushed.
 Before this, nothing looked for one: `scripts/test-site.py` looks only
 for words about price, and GitHub's secret scanning looks for passwords
-and keys, not names. The check is a plain script, with no AI and no
-outside service: nothing it reads leaves the computer it runs on.
+and keys, not names. A local script compares the text with the list
+and the built-in patterns. It sends neither the list nor the text to a
+scanning service. The pre-push hook does contact the push destination
+to learn which commits it already has.
 
 **What it looks for** (`scripts/privacy-check.py`):
 
@@ -7285,27 +7330,45 @@ outside service: nothing it reads leaves the computer it runs on.
   UTF-8 and as Windows' Latin, UTF-16 as UTF-16, and text with zero
   bytes also without them and as UTF-16 and UTF-32; a place that
   several readings find is reported once. A push of a tree or a blob, or of a tag of one, is
-  refused, as its files would go unread. A push leaves out only what the remotes that fetch
-  from where it goes already have: a remote's tracking refs record what
-  its fetch address held, so a remote that pushes elsewhere (a
-  `pushurl`) leaves out nothing there. Pushed to an address rather than
-  a remote's name, the address may be written another way and still be
-  that remote's: a local path relative, absolute or as `file://`; on
-  github.com, any scheme and user (`https://`, `git@github.com:`),
-  names in any case, and with or without a trailing `/` or `.git`;
-  elsewhere, `ssh://user@host/path` or `user@host:/path` (and
-  `ssh://host/~/path` or `host:~/path`), which git sends the server as
-  one path, and a host's name in any case. What may be another
-  repository counts as another, which leaves nothing out: off GitHub,
-  another scheme, another user or none (a server can map each user's
-  paths apart, with a chroot or a command it runs for every push), a
-  path written another way (with or without a trailing `/` or `.git`,
-  which a server can hold as two repositories, or `host:path` against
-  `host:~/path`, which such a command can read apart), and a port the
-  scheme does not use by default (for ssh, any port written, as ssh's
-  own settings give the port when none is). ssh's settings can also send
-  a host's name to another server; the check takes github.com to be
-  GitHub's. Push by the remote's name (`origin`) all the same.
+  refused, as its files would go unread.
+
+  **Reversal, 2026-12-09, revised 2026-12-11 (#145).** The hook used to
+  trust a local tracking ref when the remote's fetch address matched the
+  push address. A deleted branch, a change of destination or a forged ref
+  can leave a commit in that local record even though the destination
+  lacks it. The hook now skips only history reachable from existing tips
+  Git supplies for the refs being updated and from refs advertised by
+  the destination. Only objects available locally that resolve to commits
+  count, including annotated tags of commits. One `git cat-file --batch-check`
+  checks all advertised IDs.
+
+  For a network push this costs an extra network call. The hook passes
+  Git's resolved location to `git ls-remote --refs` in an isolated bare
+  Git directory so a remote name or URL rewrite cannot redirect it a
+  second time. Git expands includes when reading the original settings.
+  The lookup copies selected connection and authentication settings even
+  from included files, but leaves out the include directives, remote
+  aliases and URL rewrites. A key without a value means true. The lookup
+  disables Git's terminal prompt and limits `ls-remote` to ten seconds.
+  As with the push, Git can still run configured programs, including
+  SSH commands, credential helpers, proxies, permitted transport helpers
+  and askpass programs. These can have their own prompts.
+
+  The checker reads Git's records as bytes. Only a line feed ends a
+  record. A tab separates an advertised ID from its ref, and single
+  spaces separate the four hook fields. Unicode in a ref stays in its
+  name. Bad hook input stops the push. If the lookup fails or any record
+  is malformed, the checker warns before reporting findings and discards
+  the whole advertisement. The existing tips Git supplied still count.
+  For new refs alone, the check then reads all reachable history, so it
+  may report a finding in a commit already published.
+
+  **Known gap.** The separate `--outgoing` check still uses local tracking
+  refs. It also runs before a destination is chosen, including in the
+  agent bridge, so it stays local. A stale or forged ref can hide an
+  unpublished commit from it. An agent without the list and hook gets
+  only this estimate with built-in patterns from `--outgoing --no-list`.
+  CI runs after publication.
 - **No exceptions.** No line can be marked as allowed, and the list has
   no allowances: an entry holds only what may appear nowhere, so leave
   out what the repository publishes on purpose, such as the developer's
@@ -7500,9 +7563,10 @@ public:
    `"$(cat <<'EOF'`, the text, then `EOF` and `)"` on the next line,
    whose body is text, never shell code), or in a file written by an
    earlier command and passed with `-F`, `--file` or `--body-file`.
-3. **By hand.** `python3 scripts/privacy-check.py --outgoing` checks what
-   the next commit and push would publish (what is staged, what is not
-   yet, untracked files, and files left in conflict, read whole);
+3. **By hand.** `python3 scripts/privacy-check.py --outgoing` checks the
+   branch name, commits outside local tracking refs (see the gap above),
+   staged and unstaged changes, untracked files and files left in
+   conflict. It reads conflicted files whole.
    `--text -` checks a draft given on stdin, such as a pull request's
    description or a comment, before it is posted (`--text FILE` reads a
    file, and names it by number when its name holds a finding);
@@ -7748,9 +7812,11 @@ stopped a slip before a reviewer happened to see it.
 `scripts/forbidden-code.py` checks the rules a script can decide with no
 judgment and fails when the code breaks one. Its tests,
 `scripts/test-forbidden-code.py`, run it over the checkout, and
-`scripts/test.sh unit` runs them before the build, beside the guard's and
-the privacy check's tests, so the required "Unit tests" check fails on a
-pull request that breaks one. It needs only Python, so a cloud session
+`scripts/test.sh checks` runs them beside the guard's and the privacy
+check's tests, in CI's "Script checks" job, so the required "UI tests"
+check fails on a pull request that breaks one (until 2026-12-13,
+`scripts/test.sh unit` ran them before the build and "Unit tests" failed;
+"Tests", 2026-12-13). It needs only Python, so a cloud session
 runs it in seconds. On 2026-11-13 `main` broke none of its rules.
 
 - **What it reads.** The Swift files of every `project.yml` target that
@@ -9069,6 +9135,62 @@ it.
   committed like a clean one. Commit
   messages write the home folder as `~`, because an agent's answer names
   files by full path.
+- **Agent commits are reviewed before they enter an owner's checkout.**
+  agy's summary sends the thread through the bridge's `review` command.
+  The bridge fetches without writing `FETCH_HEAD` and keeps a private ref
+  for each usable review so Git can retain its objects. The recorded full
+  IDs of the target base, tip and ordered commits authorize integration.
+  The bridge shows each commit with external diff and text conversion
+  off. Inspect files Git omits at the recorded commits. Judge changes since the job's
+  recorded start, because the destination and main can each have owner
+  edits. Protect hooks, agent configuration, the bridge, the checker, the
+  guard's adapter source (`scripts/agent-hooks/`, which the owner copies
+  into the hook folders) and standard-library import names. Both
+  commands require isolated Python.
+  On Python 3.9 use the interpreter's built-ins and its own library and
+  extension folders because it has no standard module list.
+  Before writing a merge or pick, compare its proposed protected entries
+  with the owner's alone. A source path check misses edits carried into
+  hooks by destination renames. Leave ignored local files alone during
+  conflict checks while still refusing collisions before writing files.
+  Check the destination again immediately before applying a step and
+  keep the reviewed branch at each checkpoint. We cannot lock another
+  terminal out of Git. The owner should avoid switching branches in
+  this checkout until the local operation ends.
+  Choose unsigned integration commits over prompting for an owner's key
+  in an unattended job. Keep signing and privacy hooks configured for
+  ordinary work. Finish each Git command under the checkout lock.
+  Save progress before honoring a stop so the owner can continue or abort.
+  Check local files against the preview's destination paths too, because
+  Git can move new files into a renamed folder. Clear branch merge options
+  for this merge alone because the preview ignores them. Compare each
+  completed tree with the preview or the owner's staged resolution before
+  advancing. Record each expected tree before applying it so a
+  hard stop after a commit can be recovered by checking its parents and
+  contents. Abort can restore the base on the same branch if the base
+  is still an ancestor. Confirm that a merge includes the reviewed tip
+  before closing its review, even if Git reports success.
+  Record empty picks dropped during conflict resolution. This keeps the
+  reviewed order without relying on a mutable Git sequence.
+  Record an empty pick before Git skips it, so a hard stop between the
+  two can never replay it. Check that this Git can preview a step
+  before showing a review, rather than pin a Git version, so no review
+  is shown that this Git cannot integrate. Publish the first record
+  whole or not at all. A finished or aborted review never authorizes
+  another merge, pick or reset; `--continue` on it only removes the ref
+  or record its cleanup left behind.
+  Refuse a detached HEAD at review, and a record that names no branch
+  at integration, because the work would land on no branch. Mark each
+  listed commit as the job's own or main's, because a merge brings in
+  both. Name a conflict's files and the way on, because Git prints them
+  where a failed command's message leaves them out. Record an abort
+  before Git undoes anything, so a stop part way through leaves a review
+  only `--abort` finishes, never one `--continue` applies again
+  (CodeRabbit, on #143). Not done: checking protected files that the
+  checkout's index marks assume-unchanged, which Git's status leaves
+  out, because only the owner sets that flag, in their own checkout, and
+  preview refuses an incoming change to a protected file before Git
+  writes anything (CodeRabbit, on #143).
 - **One outcome word.** `summary.json`'s `outcome`, the most serious
   problem first, with `ok` true only for `finished`, and exit 0 only
   then, over the agent's exit code, because `agy -p` exits 0 after
@@ -9656,9 +9778,14 @@ can still propose such a change in words, for a thread to make.
   adapter's source in `scripts/agent-hooks/` and the app run only after a
   person has read the change, merged it and run or installed it, so a
   job's change to them is committed for review like any other. That is
-  a different list from the paths #143 proposes to review before an
-  agent's work is brought in; whichever of the two merges second says
-  how they fit together.
+  a different list from the paths `review` refuses before an agent's
+  work is brought in (#143, the bullet above on reviewing agent commits
+  before they enter an owner's checkout), and the two fit together: a
+  job whose commits change a hook file ends `guard-changed`, and review
+  refuses it again; one whose commits change the bridge, the adapter's
+  source, the privacy check or another path review protects keeps its
+  commits for a person to read, but review refuses to bring them in, so
+  such a change reaches `main` only through a pull request.
 - **The registration is kept** when something the job started may still
   run, when the guard's code could not be put back, when a read job or
   a review left a change to it for a thread to read, or when a bytecode

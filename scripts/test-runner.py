@@ -219,9 +219,10 @@ def run_script(build_body, mode="ui", destination="id=fixture-simulator",
                privacy_status=0, bridge_status=0, forbidden_status=0, wait_scale=None):
     with tempfile.TemporaryDirectory() as directory:
         # Exercise the exact checked-in runner and selector in an isolated
-        # checkout. Preflights are dependencies, like the mocked Apple tools:
-        # verify their order and failures here; run their real suites once in
-        # the unit gate, with its normal PATH (including gh for alias reads).
+        # checkout. The Python checks are dependencies, like the mocked
+        # Apple tools: verify their order and failures here; their real
+        # suites run in `scripts/test.sh checks`, with its normal PATH
+        # (including gh for alias reads).
         fixture_scripts = Path(directory, "repo", "scripts")
         fixture_scripts.mkdir(parents=True)
         for name in ("test.sh", "choose-simulator.py", "ui-test-parts.py"):
@@ -345,41 +346,67 @@ def actions(result):
     return found
 
 
-class PreflightTests(unittest.TestCase):
-    # Removing or reordering a preflight, or swallowing its exit status,
-    # fails these tests; the real suites run once in scripts/test.sh unit.
-    def test_unit_preflights_run_in_order_before_building(self):
-        result = run_script("exit 0", mode="unit")
+class ScriptChecksTests(unittest.TestCase):
+    """`scripts/test.sh checks` runs the Python checks that need no build
+    or simulator; CI runs it in a job of its own beside the unit tests
+    (docs/DECISIONS.md, "Tests", 2026-12-13). The real suites run in that
+    job; here they are stand-ins that record that they ran."""
+
+    CHECKS = ["docs", "hooks", "privacy", "agent-bridge", "forbidden-code"]
+
+    # Dropping or reordering a check, building, generating the project or
+    # starting a simulator in this mode, or not saying that every check
+    # passed, fails this test.
+    def test_every_check_runs_in_order_and_nothing_else(self):
+        result = run_script("exit 0", mode="checks", destination=None)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.events, ["docs", "hooks", "privacy", "agent-bridge",
-                                         "forbidden-code", "build-for-testing",
-                                         "test-without-building"])
-        self.assertEqual([name for name, _ in actions(result)],
-                         ["build-for-testing", "test-without-building"])
+        self.assertEqual(result.events, self.CHECKS)
+        self.assertEqual(result.calls, [])
+        self.assertEqual(result.simctl, [])
+        self.assertIn("All script checks passed.", result.stdout)
 
-    def test_each_preflight_failure_stops_before_the_build(self):
-        for (docs_status, hooks_status, privacy_status, bridge_status, forbidden_status,
-             expected) in [
-                (37, 0, 0, 0, 0, ["docs"]), (0, 42, 0, 0, 0, ["docs", "hooks"]),
-                (0, 0, 43, 0, 0, ["docs", "hooks", "privacy"]),
-                (0, 0, 0, 44, 0, ["docs", "hooks", "privacy", "agent-bridge"]),
-                (0, 0, 0, 0, 45, ["docs", "hooks", "privacy", "agent-bridge",
-                                  "forbidden-code"])]:
-            with self.subTest(docs=docs_status, hooks=hooks_status, privacy=privacy_status,
-                              bridge=bridge_status, forbidden=forbidden_status):
-                result = run_script("exit 0", mode="unit", docs_status=docs_status,
-                                    hooks_status=hooks_status, privacy_status=privacy_status,
-                                    bridge_status=bridge_status,
-                                    forbidden_status=forbidden_status)
-                self.assertEqual(result.returncode,
-                                 docs_status or hooks_status or privacy_status or bridge_status
-                                 or forbidden_status)
-                self.assertEqual(result.events, expected)
+    # Swallowing a check's exit status, stopping at the first failure (so
+    # one run hides the next failure), or not naming the failed check
+    # fails this test.
+    def test_a_failed_check_fails_the_run_after_every_check_has_run(self):
+        for failing in self.CHECKS:
+            with self.subTest(failing=failing):
+                statuses = {name: (37 if name == failing else 0) for name in self.CHECKS}
+                result = run_script("exit 0", mode="checks", destination=None,
+                                    docs_status=statuses["docs"],
+                                    hooks_status=statuses["hooks"],
+                                    privacy_status=statuses["privacy"],
+                                    bridge_status=statuses["agent-bridge"],
+                                    forbidden_status=statuses["forbidden-code"])
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(result.events, self.CHECKS)
                 self.assertEqual(result.calls, [])
-                self.assertNotIn("All unit tests passed.", result.stdout)
+                self.assertIn(f"These script checks failed: scripts/test-{failing}.py",
+                              result.stderr)
+                self.assertNotIn("All script checks passed.", result.stdout)
+        result = run_script("exit 0", mode="checks", destination=None,
+                            docs_status=1, forbidden_status=2)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("These script checks failed: scripts/test-docs.py "
+                      "scripts/test-forbidden-code.py", result.stderr)
 
-    def test_other_modes_do_not_repeat_unit_preflights(self):
-        for mode in ["ui", "device"]:
+    # A test filter or a part handed to this mode would otherwise be
+    # ignored without a word, and a run that checked less would look
+    # whole; accepting either fails this test.
+    def test_arguments_and_parts_are_refused(self):
+        for arguments, part in (("-only-testing:BricksonTests/PaletteTests",), None), ((), "1"):
+            with self.subTest(arguments=arguments, part=part):
+                result = run_script("exit 0", mode="checks", destination=None,
+                                    arguments=arguments, part=part)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertEqual(result.events, [])
+                self.assertIn("takes no arguments", result.stderr)
+
+    # Running the checks again before the unit tests (where they once
+    # made the unit job outlast its time limit) or in any other mode
+    # fails this test.
+    def test_no_other_mode_runs_the_checks(self):
+        for mode in ["unit", "ui", "device"]:
             with self.subTest(mode=mode):
                 result = run_script("exit 0", mode=mode)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -765,7 +792,7 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([call for call in result.simctl if call.startswith("simctl")],
                          ["simctl boot PAD", "simctl bootstatus PAD -b", "simctl shutdown PAD"])
-        self.assertEqual([event for event in result.events if event not in result.preflights],
+        self.assertEqual(result.events,
                          ["build-for-testing", "restore", "settle", "test-without-building"])
         self.assertEqual(result.markers, [
             "bootstatus: simulator-load-ipad.txt.claimed",
@@ -2642,13 +2669,14 @@ def workflow_jobs(text):
 
 def job_steps(lines):
     """A job's steps, in order: each step's name or action, its condition,
-    its `with` and `env` values, and its script. Reads the layout tests.yml
-    uses."""
+    whether its failure is let through (`continue-on-error`), its `with`
+    and `env` values, and its script. Reads the layout tests.yml uses."""
     steps, step, block, script_indent = [], None, None, None
     for line in lines:
         start = re.match(r"      - (.*)$", line)
         if start:
-            step = {"name": None, "uses": None, "if": None, "with": {}, "env": {}, "run": []}
+            step = {"name": None, "uses": None, "if": None, "continue-on-error": None,
+                    "with": {}, "env": {}, "run": []}
             steps.append(step)
             line, block, script_indent = "        " + start.group(1), None, None
         if step is None:
@@ -2667,7 +2695,7 @@ def job_steps(lines):
                     script_indent = 10
                 else:
                     step["run"].append(value)
-            elif key in ("name", "uses", "if"):
+            elif key in ("name", "uses", "if", "continue-on-error"):
                 step[key] = value
             continue
         nested = re.match(r"          ([\w-]+): *(.*)$", line)
@@ -2762,6 +2790,70 @@ def step_keeps_no_token(step):
             if col == child and NO_TOKEN.fullmatch(line):
                 return True
     return False
+
+
+def unconditional(condition):
+    """Whether a job's or step's `if:` lets it run on every pull request:
+    none, `always()` or `!cancelled()`, with or without `${{ }}`."""
+    if condition is None:
+        return True
+    bare = re.sub(r"^\$\{\{\s*(.*?)\s*\}\}$", r"\1", condition.strip())
+    return bare in ("always()", "!cancelled()")
+
+
+def suites_no_required_job_runs(workflow, script, suites):
+    """The suites (file names in scripts/) that no required job runs on
+    every pull request. A job is required when the `main` ruleset names
+    it ("Unit tests", "UI tests"), or when one of those waits for it and
+    fails unless its result was success (a step reads
+    `${{ needs.<job>.result }}` and fails on anything else: waiting alone
+    lets a failure through). A step counts only when neither it nor its
+    job has a condition that could skip it (`unconditional`) or lets a
+    failure through (`continue-on-error`), and only when the workflow runs
+    on pull requests. `scripts/test.sh checks` counts for each suite its
+    checks mode runs with the failure recorded for that file
+    (docs/DECISIONS.md, "Tests", 2026-12-13)."""
+    if not re.search(r"(?m)^  pull_request:", workflow):
+        return sorted(suites)
+    jobs = workflow_jobs(workflow)
+
+    def field(lines, key):
+        return next((line.split(":", 1)[1].strip() for line in lines
+                     if re.match(rf"    {key}:", line)), None)
+
+    def failing_fails(value):
+        return value is None or value.strip() == "false"
+
+    def steps_that_count(job):
+        if not (unconditional(field(jobs[job], "if"))
+                and failing_fails(field(jobs[job], "continue-on-error"))):
+            return []
+        return [step for step in job_steps(jobs[job])
+                if unconditional(step["if"]) and failing_fails(step["continue-on-error"])]
+
+    named = {job for job, lines in jobs.items()
+             if field(lines, "name") in ("Unit tests", "UI tests")}
+    required = set(named)
+    for job in named:
+        waits_for = {name.strip()
+                     for name in (field(jobs[job], "needs") or "").strip("[]").split(",")}
+        for step in steps_that_count(job):
+            for variable, value in step["env"].items():
+                needed = re.fullmatch(r"\$\{\{ *needs\.([\w-]+)\.result *\}\}", value)
+                if (needed and needed.group(1) in jobs and needed.group(1) in waits_for
+                        and re.search(r'"\$' + re.escape(variable) + r'" *!= *"?success"?',
+                                      step["run"])):
+                    required.add(needed.group(1))
+    commands = [step["run"] for job in sorted(required) for step in steps_that_count(job)]
+    block = re.search(r'(?ms)^if \[ "\$mode" = checks \]; then\n(.*?)^fi$', script)
+    in_checks = set(re.findall(
+        r"(?m)^    /usr/bin/python3 scripts/(test-[\w-]+\.py) \|\| failed\+=\(scripts/\1\)$",
+        block.group(1))) if block else set()
+    checks_run = any(command.strip() == "scripts/test.sh checks" for command in commands)
+    return sorted(suite for suite in suites
+                  if not (suite in in_checks and checks_run)
+                  and not any(re.fullmatch(r"(/usr/bin/)?python3 scripts/" + re.escape(suite),
+                                           command.strip()) for command in commands))
 
 
 def checkout_steps(text):
@@ -2935,9 +3027,9 @@ class WorkflowTests(unittest.TestCase):
     # family or a part missing on either family, a part named twice, a job
     # name that miscounts the parts, the jobs run as a matrix (whose one
     # summary result was reported as success with a family that never got
-    # a machine), the gate not reading each job's own result or not
-    # failing, or the jobs differing in anything but the family and the
-    # part fails this test.
+    # a machine), the gate not waiting for the script checks, not reading
+    # each job's own result or not failing, or the jobs differing in
+    # anything but the family and the part fails this test.
     def test_the_required_checks_stay_and_ui_tests_needs_both_families(self):
         jobs = {job: "\n".join(lines) for job, lines in workflow_jobs(WORKFLOW.read_text()).items()}
 
@@ -2960,7 +3052,19 @@ class WorkflowTests(unittest.TestCase):
                          "and a skipped required check reads as passed.")
         count = ui_test_part_count()
         tested, steps, variables = [], set(), []
+        # The script checks are required through "UI tests" (docs/DECISIONS.md,
+        # "Tests", 2026-12-13): it waits for their job and reads its result
+        # like a part's, and the gate below is run with it failing too.
+        checks = [job for job in needed if "scripts/test.sh checks" in jobs[job]]
+        self.assertEqual(len(checks), 1, "The UI tests job does not wait for the script checks.")
+        variable = re.search(r"(?m)^ +(\w+): *\$\{\{ *needs\." + re.escape(checks[0])
+                             + r"\.result *\}\} *$", result)
+        self.assertIsNotNone(variable, "The UI tests job does not read the script checks' result.")
+        self.assertRegex(result, r'"\$' + variable.group(1) + r'" *!= *"?success"?')
+        variables.append(variable.group(1))
         for job in needed:
+            if job in checks:
+                continue
             with self.subTest(job=job):
                 body = jobs[job]
                 self.assertIn("scripts/test.sh ui", body)
@@ -2994,6 +3098,19 @@ class WorkflowTests(unittest.TestCase):
                          "Each family runs every part of the UI tests, each part once.")
         self.assertEqual(len(steps), 1,
                          "The UI test jobs differ in more than the family and the part.")
+        # The check runs on every pull request and its failure fails the
+        # job: a condition on its step that could skip it (a skipped step
+        # leaves the job passed), or `continue-on-error` on the step or the
+        # job, fails here (found in Codex's review, 2026-12-13).
+        self.assertNotRegex(result, r"(?m)^    continue-on-error:",
+                            "The UI tests job lets a failure through.")
+        gate = next(job for job, body in jobs.items() if body == result)
+        for step in job_steps(workflow_jobs(WORKFLOW.read_text())[gate]):
+            with self.subTest(gate_step=step["name"]):
+                self.assertTrue(unconditional(step["if"]),
+                                "A step of the UI tests job can be skipped on a pull request.")
+                self.assertIn(step["continue-on-error"], (None, "false"),
+                              "A step of the UI tests job lets a failure through.")
         # Run the check itself: it passes only when every job passed, so
         # `&&` for `||`, or one job left out, fails here. With two jobs,
         # every pair of results; with more, every job alone failing,
@@ -3016,6 +3133,139 @@ class WorkflowTests(unittest.TestCase):
                                      capture_output=True, text=True, timeout=30)
                 self.assertEqual(ran.returncode == 0, all(c == "success" for c in chosen),
                                  ran.stdout + ran.stderr)
+
+    # The script checks run in a job of their own, at the same time as the
+    # unit tests, on the same Mac image (docs/DECISIONS.md, "Tests",
+    # 2026-12-13). Their job waiting for another, running on another
+    # image, having no time limit of its own, letting a failure through
+    # (`|| true`, `continue-on-error`) or running anything but
+    # `scripts/test.sh checks` fails this test.
+    def test_the_script_checks_run_beside_the_unit_tests_on_a_mac(self):
+        jobs = workflow_jobs(WORKFLOW.read_text())
+        bodies = {job: "\n".join(lines) for job, lines in jobs.items()}
+        checks = [job for job, body in bodies.items() if "scripts/test.sh checks" in body]
+        self.assertEqual(len(checks), 1, checks)
+        body = bodies[checks[0]]
+        unit = next(text for text in bodies.values()
+                    if re.search(r"(?m)^    name: *Unit tests *$", text))
+        self.assertRegex(body, r"(?m)^    name: *Script checks *$")
+        self.assertNotRegex(body, r"(?m)^    needs:",
+                            "The script checks would wait instead of running beside the unit tests.")
+        self.assertNotIn("continue-on-error", body)
+        image = re.search(r"(?m)^    runs-on: *(\S+) *$", body)
+        self.assertIsNotNone(image)
+        self.assertIn(f"    runs-on: {image.group(1)}\n", unit + "\n",
+                      "The script checks need the Mac image the unit tests use.")
+        self.assertRegex(body, r"(?m)^    timeout-minutes: *\d+ *$")
+        runs = [step for step in job_steps(jobs[checks[0]]) if "scripts/test.sh" in step["run"]]
+        self.assertEqual([step["run"] for step in runs], ["scripts/test.sh checks\n"])
+        self.assertIsNone(runs[0]["if"])
+        self.assertNotIn("scripts/test.sh checks", unit)
+
+    # Every Python suite in scripts/ runs on every pull request, in a job
+    # the ruleset requires: in the workflow itself or in
+    # `scripts/test.sh checks`, which records each failure for its own
+    # file. A suite no such job runs, one run only by a step or job that a
+    # condition can skip, or a checks line that swallows its failure or
+    # blames another file, fails this test.
+    def test_every_python_suite_runs_on_every_pull_request(self):
+        suites = sorted(path.name for path in SCRIPT.parent.glob("test-*.py"))
+        self.assertGreaterEqual(len(suites), 8, suites)
+        self.assertEqual(suites_no_required_job_runs(WORKFLOW.read_text(), SCRIPT.read_text(),
+                                                     suites), [],
+                         "No required job runs these on every pull request.")
+
+    # Counting a step a condition skips, a job with such a condition, a
+    # step or job whose failure is let through (`continue-on-error`), a
+    # job nothing requires, a job a required job waits for without
+    # failing on its result, the checks mode in a job nothing requires, a
+    # checks line that does not record its own failure, or a workflow
+    # that does not run on pull requests fails this test.
+    def test_a_suite_run_only_where_a_pull_request_may_skip_it_counts_as_not_run(self):
+        workflow = textwrap.dedent("""\
+            on:
+              pull_request:
+              push:
+                branches: [main]
+
+            jobs:
+              unit:
+                name: Unit tests
+                needs: privacy
+                if: ${{ !cancelled() }}
+                runs-on: xcode-27
+                steps:
+                  - name: Check website contrast and links
+                    run: python3 scripts/test-site.py
+              checks:
+                name: Script checks
+                runs-on: xcode-27
+                steps:
+                  - name: Run the script checks
+                    run: scripts/test.sh checks
+              ui-result:
+                name: UI tests
+                needs: [checks]
+                if: always()
+                runs-on: ubuntu-latest
+                steps:
+                  - name: Check
+                    env:
+                      CHECKS: ${{ needs.checks.result }}
+                    run: |
+                      if [ "$CHECKS" != success ]; then
+                        exit 1
+                      fi
+            """)
+        script = ('if [ "$mode" = checks ]; then\n'
+                  '    /usr/bin/python3 scripts/test-docs.py || failed+=(scripts/test-docs.py)\n'
+                  'fi\n')
+        suites = ["test-docs.py", "test-site.py"]
+        self.assertEqual(suites_no_required_job_runs(workflow, script, suites), [])
+        site = "        run: python3 scripts/test-site.py\n"
+        checks = "        run: scripts/test.sh checks\n"
+        cases = {
+            "a step skipped on pull requests": (workflow.replace(
+                site, "        if: github.event_name == 'workflow_dispatch'\n" + site),
+                script, ["test-site.py"]),
+            "a job skipped on pull requests": (workflow.replace(
+                "    name: Script checks\n",
+                "    name: Script checks\n    if: github.event_name == 'push'\n"),
+                script, ["test-docs.py"]),
+            "a job nothing requires": (workflow.replace("    name: Unit tests\n",
+                                                        "    name: Website\n"),
+                                       script, ["test-site.py"]),
+            "the checks mode in a job nothing requires": (workflow.replace(
+                "needs: [checks]", "needs: [unit]"), script, ["test-docs.py"]),
+            "a job waited for whose result is not read": (workflow.replace(
+                "        env:\n          CHECKS: ${{ needs.checks.result }}\n", ""),
+                script, ["test-docs.py"]),
+            "a job waited for whose failure is not refused": (workflow.replace(
+                '"$CHECKS" != success', '"$CHECKS" = never'), script, ["test-docs.py"]),
+            "a result read by a step a condition skips": (workflow.replace(
+                "      - name: Check\n",
+                "      - name: Check\n        if: github.event_name == 'push'\n"),
+                script, ["test-docs.py"]),
+            "a checks step skipped on pull requests": (workflow.replace(
+                checks, "        if: ${{ github.event_name != 'pull_request' }}\n" + checks),
+                script, ["test-docs.py"]),
+            "a step whose failure is let through": (workflow.replace(
+                site, site + "        continue-on-error: true\n"), script, ["test-site.py"]),
+            "a job whose failure is let through": (workflow.replace(
+                "    name: Unit tests\n", "    name: Unit tests\n    continue-on-error: true\n"),
+                script, ["test-site.py"]),
+            "a checks step whose failure is let through": (workflow.replace(
+                checks, checks + "        continue-on-error: ${{ github.event_name == 'pull_request' }}\n"),
+                script, ["test-docs.py"]),
+            "a checks line that swallows its failure": (workflow, script.replace(
+                "|| failed+=(scripts/test-docs.py)", "|| true"), ["test-docs.py"]),
+            "no pull request trigger": (workflow.replace("  pull_request:\n", ""), script,
+                                        suites),
+        }
+        for case, (text, mode, expected) in cases.items():
+            with self.subTest(case):
+                self.assertNotEqual(text + mode, workflow + script)
+                self.assertEqual(suites_no_required_job_runs(text, mode, suites), expected)
 
     # The privacy check (docs/DECISIONS.md, "Personal details stay out of
     # the repository"). A value a job is given stays in its machine's memory
@@ -3872,7 +4122,8 @@ class GitHubAgentLogTests(unittest.TestCase):
     def test_every_job_that_runs_the_tests_keeps_the_agents_log_when_cancelled(self):
         testing = {job: lines for job, lines in workflow_jobs(WORKFLOW.read_text()).items()
                    if any("scripts/test.sh" in line for line in lines)}
-        self.assertEqual(len(testing), 1 + 2 * ui_test_part_count(), sorted(testing))
+        # The unit tests, the script checks and every part on both families.
+        self.assertEqual(len(testing), 2 + 2 * ui_test_part_count(), sorted(testing))
         for job, lines in testing.items():
             with self.subTest(job=job):
                 steps = job_steps(lines)
