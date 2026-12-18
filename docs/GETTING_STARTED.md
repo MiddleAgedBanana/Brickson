@@ -159,7 +159,10 @@ Two rules follow from that:
 A *skill* is a folder of instructions that an AI agent loads when a task
 needs it, such as Apple's SwiftUI guidance. The skills that Claude Code,
 Codex and Antigravity use for Brickson are installed once on your Mac,
-not in this repository, so all three see the same set in every folder:
+not in this repository, so all three load them from the same place in
+every folder. Each agent can still leave some out: Codex skips any that
+its own settings turn off, and Antigravity leaves out some skills with
+long descriptions when it has many skills to list.
 
 - They live in `~/.agents/skills`. The skills tool (`npx skills`) links
   each one into `~/.claude/skills` for Claude Code and
@@ -167,28 +170,31 @@ not in this repository, so all three see the same set in every folder:
   `~/.agents/skills` itself.
 - A skill from GitHub is pinned to the commit an agent read in full
   before installing it, so it never changes by itself. `npx skills check
-  -g` lists the ones with something newer; an agent reads the new
-  version before it updates one.
-- Tools that bring their own skill keep it up to date themselves: AXe
-  and MobileBuildMCP after an upgrade (`axe init --client claude
-  --force`, then `--client agents`; the same with `mobilebuildmcp
-  init`), and Mac apps such as RocketSim when the app updates.
+  -g` does not look past a pin: to find newer versions, an agent
+  compares each pinned commit in `~/.agents/.skill-lock.json` with the
+  skill's repository, reads what changed, and only then installs the
+  new commit.
+- Mac apps that bring their own skill, such as RocketSim, update it when
+  the app updates. AXe and MobileBuildMCP update theirs only when told
+  to after an upgrade: `axe init --client claude --force`, then the same
+  with `--client agents`, and likewise with `mobilebuildmcp init`.
 - Cloud sessions start from a fresh copy of this repository, so they
   have none of these skills.
 
 Xcode includes Apple's own skills. After each new Xcode release, they
-are exported into a new folder outside every place agents load skills
-from. The export opens Xcode, so an agent asks you before it runs it:
+are exported into a new folder, named after that Xcode's version, outside
+every place agents load skills from. The export opens Xcode, so an agent
+asks you before it runs it. For Xcode 27.3, for example:
 
 ```sh
-xcrun agent skills export --output-dir ~/.agents/apple-xcode-skills-<version>
+xcrun agent skills export --output-dir ~/.agents/apple-xcode-skills-27.3
 ```
 
-Then it adds the ones Brickson uses for all three agents, replacing the
-previous release's, with `npx skills add
-~/.agents/apple-xcode-skills-<version> --skill <name> -g -a claude-code
--a codex -a antigravity -a antigravity-cli`. Apple's skills never go
-into this repository (`AGENTS.md`, *Skills*).
-
+Then the agent adds the ones Brickson uses from that folder with `npx
+skills add`, using the same `-g -a claude-code -a codex -a antigravity
+-a antigravity-cli` options as before, so they replace the previous
+release's. `~/.agents/.skill-lock.json` lists which of Apple's skills
+are installed now. Apple's skills never go into this repository
+(`AGENTS.md`, *Skills*).
 
 Return to the [project overview](../README.md).

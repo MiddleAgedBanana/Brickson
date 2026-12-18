@@ -32,7 +32,11 @@ were no longer true.
 
 ## Commits
 
-One commit on `claude/agent-skills-one-home`.
+- `4ff93be`: the setup guide's new section, HANDOFF next step 6 and
+  this record.
+- The next commit: review fixes (each agent can leave skills out, a
+  real version in the export command, an owner for each follow-up) and
+  what was observed about the two skills Antigravity leaves out.
 
 ## Verified
 
@@ -40,8 +44,13 @@ One commit on `claude/agent-skills-one-home`.
   `~/code/brickson` and a Brickson worktree: Claude Code lists each
   installed skill once, and so does Codex, apart from six App Store
   Connect skills its own settings turn off. Antigravity lists all but
-  the two App Intents skills from Apple, whose descriptions are longer
-  than the 1,024 characters the Agent Skills standard allows.
+  Apple's two App Intents skills, which have the longest descriptions
+  (2,537 and 2,124 characters). Why is not known. Test skills placed in
+  a scratch project folder, with descriptions of 1,100 to 2,600
+  characters, all loaded, including a copy of one of the two. With five
+  of them added, Antigravity also left out seven more of the installed
+  skills with long descriptions. It seems to keep a project's own skills
+  first and to have limited room for the rest.
 - `python3 scripts/test-docs.py` and the privacy check, on this branch.
 
 ## Not verified
@@ -52,7 +61,10 @@ One commit on `claude/agent-skills-one-home`.
 
 ## Follow-ups
 
-- The two App Intents skills in Antigravity: the owner chooses whether
-  to leave them to Claude Code and Codex (Apple's text is not shortened).
-- Cloud sessions have no third-party skills; committing them to this
-  repository was decided against for now.
+- The owner: whether Antigravity should go without Apple's two App
+  Intents skills, which Claude Code and Codex still load. Apple's text
+  is not shortened to make them fit. Adding skills, including a
+  plugin's, may leave more of the long ones out of Antigravity.
+- The agent that runs the next skills check: compare each pinned commit
+  with its repository, as `docs/GETTING_STARTED.md` describes, because
+  `npx skills check -g` does not look past a pin.
