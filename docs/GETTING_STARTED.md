@@ -177,7 +177,9 @@ long descriptions when it has many skills to list.
 - Mac apps that bring their own skill, such as RocketSim, update it when
   the app updates. AXe and MobileBuildMCP update theirs only when told
   to after an upgrade: `axe init --client claude --force`, then the same
-  with `--client agents`, and likewise with `mobilebuildmcp init`.
+  with `--client agents`, and likewise with `mobilebuildmcp init --skill
+  cli` (the variant installed on the Mac; without `--skill` it picks the
+  CLI one).
 - Cloud sessions start from a fresh copy of this repository, so they
   have none of these skills.
 
@@ -195,7 +197,9 @@ Then the agent adds the ones Brickson uses from that folder with `npx
 skills add`, using the same `-g -a claude-code -a codex -a antigravity
 -a antigravity-cli` options as before, so they replace the previous
 release's. `~/.agents/.skill-lock.json` lists which of Apple's skills
-are installed now. Apple's skills never go into this repository
+are installed now: one the new folder no longer has is removed with
+`npx skills remove -g <name>`, so a skill Apple dropped does not stay
+loaded. Apple's skills never go into this repository
 (`AGENTS.md`, *Skills*).
 
 Return to the [project overview](../README.md).

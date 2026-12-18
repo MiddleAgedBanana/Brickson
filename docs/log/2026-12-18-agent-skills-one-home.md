@@ -37,9 +37,12 @@ were no longer true.
 - `ca868df`: review fixes (each agent can leave skills out, a
   real version in the export command, an owner for each follow-up) and
   what was observed about the two skills Antigravity leaves out.
-- The next commit: the export command reads the installed Xcode's
+- `d011c79`: the export command reads the installed Xcode's
   version instead of naming one (Codex's review of `ca868df`; `AGENTS.md`,
   *Tests, workflows and the rules themselves*).
+- The commit that adds this line: the MobileBuildMCP update names its
+  skill variant, and an Apple skill a new export drops is removed
+  (CodeRabbit's and cubic's reviews of `d011c79`).
 
 ## Verified
 
