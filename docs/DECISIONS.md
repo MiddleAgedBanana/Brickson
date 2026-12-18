@@ -6680,8 +6680,11 @@ takes is that look's to decide, the owner's.
   none is added. `LibraryTests` measures every built place's icon
   against the corner on CI, with 2 points to spare;
   `SettingsRowLabelTests` pins the room and that a row of one line keeps
-  its least height at every standard size; the dimmed look strokes the
-  same shape round the same label. The same pull request first took
+  its least height at every standard size; the dimmed look draws its
+  edge with the same corner round the same label, as a
+  `RoundedRectangle` of that radius, since the system's border shape
+  stroked on its own drew a capsule round a row two lines tall
+  (`SettingsRowEdgeTests`). The same pull request first took
   this out, on the view that a row's shape is the look's to choose,
   and put it back the same day once the Mac's audit showed the cut
   words and icon on the screen people use (docs/log/2026-12-09-backup-resource-budget.md,

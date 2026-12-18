@@ -1930,6 +1930,24 @@ must still reject it. Built without optimization, the outline took that
 copy 20 to 180 ms more on each capture, about twice what the crop took
 before.
 
+### A dimmed row's edge
+
+On 2026-12-18 the owner's Mac captured the dimmed Add to My Phrases at
+the largest text, 209.7 points tall on an iPhone 17 simulator. Its edge
+was drawn as a capsule, its icon within about 2 points of the curve,
+while the filled choice kept the rows' 39-point corner (*Settings'
+rows: one corner again*). The dimmed look stroked the system's border
+shape on its own (`ButtonBorderShape.roundedRectangle(radius:)`), which
+drew a capsule there; Apple's pages for the shape and its radius do not
+say how it draws outside a button. It now strokes a `RoundedRectangle`
+of the rows' radius (`SettingsRowButtonStyle.cornerRadius`), Apple's
+continuous curve, as the filled row has.
+`SettingsRowEdgeTests.aDimmedRowsEdgeHasTheRowsCorner` draws a dimmed
+row 160 points tall with `ImageRenderer`, as `CornerShapesTests` draws
+its shapes, and fails unless the edge matches a continuous corner
+within half a point of 39 better than a capsule or any other radius
+from 35 to 43.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1991,6 +2009,9 @@ The restore choices' held drags and the reader's outline (*The restore
 choices, wholly in view*) had not run in the app or under Vision when
 they were written: the Mac runs the restore test at the largest text
 and the word reader's unit tests.
+The dimmed edge's corner and its test (*A dimmed row's edge*) had not
+run when they were written: the Mac runs the test on the commit before
+the fix, where it must fail, and on the fix.
 
 ## Follow-ups
 

@@ -136,7 +136,15 @@ struct SettingsRowButtonStyle: PrimitiveButtonStyle {
     /// keep room from this corner's curve
     /// (`SettingsMetrics.wordsRoom(at:)`; AGENTS.md, invariant 6;
     /// docs/DECISIONS.md, "Concentric corners").
-    static let shape = ButtonBorderShape.roundedRectangle(radius: SettingsMetrics.rowHeight / 2 + systemVerticalInset)
+    static let shape = ButtonBorderShape.roundedRectangle(radius: cornerRadius)
+
+    /// The radius of every row's corner (`shape`), 39 points. The dimmed
+    /// look draws its edge as a `RoundedRectangle` of this radius, Apple's
+    /// continuous curve as the filled row has: the system's border shape,
+    /// stroked on its own, drew a capsule round a row two lines tall on
+    /// the Mac's iPhone at the largest text size, so a dimmed row changed
+    /// its shape (`SettingsRowEdgeTests`).
+    static let cornerRadius = SettingsMetrics.rowHeight / 2 + systemVerticalInset
 
     func makeBody(configuration: Configuration) -> some View {
         SettingsRowButton(configuration: configuration, fill: fill)
@@ -156,7 +164,8 @@ private struct SettingsRowButton: View {
                 if !isEnabled {
                     ZStack {
                         Rectangle().fill(Palette.screen)
-                        SettingsRowButtonStyle.shape.strokeBorder(Color.primary, lineWidth: 2)
+                        RoundedRectangle(cornerRadius: SettingsRowButtonStyle.cornerRadius)
+                            .strokeBorder(Color.primary, lineWidth: 2)
                         // The system's own inset for the words (measured on
                         // CI's captures), so they sit where they did.
                         configuration.label
