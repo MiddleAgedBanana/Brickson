@@ -113,6 +113,10 @@ final class LibraryModel {
     /// the family left that screen opens the category it added only from
     /// the screen that asked for it.
     @ObservationIgnored private var newCategoryScreen: UUID?
+    /// The Move question's places last built, with the item they are for
+    /// and the step of the library kept they were built from
+    /// (`movePlaces`).
+    @ObservationIgnored private var builtPlaces: (step: Int, item: LibraryItem, places: [LibraryMovePlace])?
 
     /// A model for one visit to Settings. The app passes `Kept.app`; a
     /// model made without one keeps its own, as each test's does.
@@ -343,6 +347,28 @@ final class LibraryModel {
         return (category.phrases[location.phrase], category)
     }
 
+    /// Where `item` can go, in Home's order (`LibraryMovePlace`), in the
+    /// library as last read. Built once for each library kept and each
+    /// item, and handed out as the same array after that, so a Move
+    /// question that draws again neither builds a full category's places
+    /// again nor has SwiftUI compare a new array with the last one place by
+    /// place: two arrays that share their storage are equal at once
+    /// (docs/DECISIONS.md, "Large libraries stay responsive"). It reads
+    /// the library kept each time, so a screen that asks is told when a
+    /// save replaces it, as one that reads the library is.
+    func movePlaces(for item: LibraryItem) -> [LibraryMovePlace] {
+        guard let snapshot else { return [] }
+        if let built = builtPlaces, built.step == kept.step, built.item == item {
+            return built.places
+        }
+        let places = switch item {
+        case .phrase(let id): LibraryMovePlace.places(movingPhrase: id, in: snapshot)
+        case .category(let id): LibraryMovePlace.places(movingCategory: id, in: snapshot)
+        }
+        builtPlaces = (step: kept.step, item: item, places: places)
+        return places
+    }
+
     /// Why `edit` would be refused on the library as last read, or nil
     /// where it would not: a control that would only be refused is dimmed
     /// in place, with this reason beside it. Screens ask as they draw, so
@@ -372,8 +398,10 @@ extension LibraryModel {
         fileprivate(set) var snapshot: LibrarySnapshot?
         fileprivate(set) var readFailure: String?
         fileprivate(set) var exportRefusal: String?
-        /// The queue's step whose library is kept.
-        @ObservationIgnored private var step = 0
+        /// The queue's step whose library is kept, which also names that
+        /// library for what is built from it (`movePlaces`): each library
+        /// kept has a later step than the one before.
+        @ObservationIgnored fileprivate private(set) var step = 0
 
         /// Keeps `stored` unless a later step's library is kept already,
         /// and says whether it did.

@@ -2600,6 +2600,17 @@ now bounded and the library's saves run off the main thread:
   text, *over measuring the words with UIKit*, which does not match what
   SwiftUI draws exactly, and *over splitting the places into parts*, a
   new design the screen does not otherwise need.
+- **The Move question's places are built once for each library.** The
+  model builds them for each library it keeps and each item
+  (`LibraryModel.movePlaces`) and hands out the same array each time the
+  question draws, so a full category's places are not built again, and
+  SwiftUI, comparing a view's inputs, finds two arrays that share their
+  storage equal at once rather than place by place. Each ask reads the
+  library kept, so a save that replaces it draws the question again
+  (`LibraryModelTests`). On the Mac's iPad simulator, building the places
+  in every draw and comparing each new array were about 100 ms of the
+  238 ms a full category's question took to open (2026-12-18). Chosen
+  *over building them in the view each time it draws*, as before.
 - **No lazy row changes height once it is built.** Apple asks that a
   lazy stack's rows not change their layout after they appear; the
   stack then keeps the rows that show in place while it corrects its

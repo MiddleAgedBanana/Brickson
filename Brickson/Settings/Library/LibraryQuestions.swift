@@ -235,8 +235,8 @@ private struct LibraryMoveContent: View {
                 // height.
                 LazyVStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
                     if let rowHeight {
-                        ForEach(Array(places.enumerated()), id: \.offset) { index, place in
-                            row(index, place)
+                        ForEach(places.indices, id: \.self) { index in
+                            row(index, places[index])
                                 .frame(minHeight: rowHeight)
                         }
                     }
@@ -257,8 +257,8 @@ private struct LibraryMoveContent: View {
                 }
             } else {
                 LibraryEqualRowsLayout(spacing: SettingsMetrics.rowSpacing) {
-                    ForEach(Array(places.enumerated()), id: \.offset) { index, place in
-                        row(index, place)
+                    ForEach(places.indices, id: \.self) { index in
+                        row(index, places[index])
                     }
                 }
             }
@@ -277,15 +277,10 @@ private struct LibraryMoveContent: View {
         [String(localized: "Moved."), String(localized: "It's already there.")] + LibraryMessages.anyChange
     }
 
-    /// Where the item can go, in Home's order (`LibraryMovePlace`).
+    /// Where the item can go, in Home's order: the same array each time the
+    /// screen draws until a save keeps a new library (`movePlaces`).
     private var places: [LibraryMovePlace] {
-        guard let snapshot = library.snapshot else { return [] }
-        switch item {
-        case .phrase(let id):
-            return LibraryMovePlace.places(movingPhrase: id, in: snapshot)
-        case .category(let id):
-            return LibraryMovePlace.places(movingCategory: id, in: snapshot)
-        }
+        library.movePlaces(for: item)
     }
 
     /// The question, showing a phrase's preview and saying it whole, as
