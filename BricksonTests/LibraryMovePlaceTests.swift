@@ -157,11 +157,10 @@ struct LibraryMovePlaceTests {
     /// either side of the one moving; for the item's own place, "Leave …
     /// Here". A move changes which of them each place shows, never what
     /// its row keeps room for, so every row keeps its height through every
-    /// move, and a long list measures nothing again
-    /// (`LibraryMovePlaceRow`, `LibraryTallestPlaceRow`). Fails if a
-    /// place's looks follow which side of the item it is on, if a place
-    /// shows a look it keeps no room for, or if two places name the same
-    /// item, which would measure one place's words in place of another's.
+    /// move (`LibraryMovePlaceRow`). Fails if a place's looks follow which
+    /// side of the item it is on, if a place shows a look it keeps no room
+    /// for, or if two places name the same item, which a long list's page
+    /// would take for one (`LibraryMovePlace.room`).
     @Test func aMoveKeepsRoomForEveryLook() throws {
         func rooms(_ places: [LibraryMovePlace]) -> [String] {
             places.map { place in
@@ -199,5 +198,60 @@ struct LibraryMovePlaceTests {
     @Test func aMissingItemHasNoPlaces() {
         #expect(LibraryMovePlace.places(movingPhrase: F.id(999), in: F.library).isEmpty)
         #expect(LibraryMovePlace.places(movingCategory: F.id(999), in: F.library).isEmpty)
+    }
+
+    /// A long category's Move question shows a page of places, every row
+    /// as tall as the page's tallest, and a move from another page brings
+    /// the item in and pushes one item off (docs/DECISIONS.md, "Long lists
+    /// show a page at a time"). For every short category, page size,
+    /// phrase, page and chain of two moves on the page: the looks the page
+    /// shows or keeps room for (`LibraryMovePlace.room`) are the same
+    /// after each move as when the page was turned to, so no row changes
+    /// height under the look; the page the question opens on keeps no
+    /// extra room; and no page keeps more than two looks. Fails if the
+    /// room leaves out the item's own look while it is on another page,
+    /// or the looks of an item a move pushed off the page; or if it keeps
+    /// room for places the page never showed, whose cost would grow with
+    /// the category.
+    @Test func aMoveFromAnotherPageKeepsThePagesHeight() throws {
+        func looks(_ shown: Range<Int>, _ places: [LibraryMovePlace], _ room: [LibraryMovePlace.Look]) -> Set<LibraryMovePlace.Look> {
+            Set(shown.flatMap { places[$0].looks } + room)
+        }
+        for count in 1...7 {
+            let phrases = (0..<count).map { LibrarySnapshot.Phrase(id: F.id(1000 + $0), text: "Phrase \($0 + 1).") }
+            var category = F.basics
+            category.phrases = phrases
+            let library = LibrarySnapshot(categories: [category, F.emergency])
+            for rowsPerPage in 1...3 {
+                let pages = LibraryPages(rows: count, rowsPerPage: rowsPerPage)
+                for moving in phrases.map(\.id) {
+                    let places = LibraryMovePlace.places(movingPhrase: moving, in: library)
+                    let own = try #require(places.firstIndex { $0.isItself })
+                    for page in 0..<pages.count {
+                        let shown = pages.rows(of: page)
+                        let turnedTo = Set(shown.map { places[$0].item })
+                        let room = LibraryMovePlace.room(onPage: shown, of: places, turnedTo: turnedTo)
+                        #expect(room.isEmpty == (page == pages.page(holding: own)))
+                        let start = looks(shown, places, room)
+                        for first in shown {
+                            let moved = try LibraryEdit.movePhrase(moving, category: F.basicsID, before: places[first].before)
+                                .plan(in: library).after
+                            let then = LibraryMovePlace.places(movingPhrase: moving, in: moved)
+                            let thenRoom = LibraryMovePlace.room(onPage: shown, of: then, turnedTo: turnedTo)
+                            #expect(looks(shown, then, thenRoom) == start, "\(count) phrases, \(rowsPerPage) a page, to row \(first)")
+                            #expect(thenRoom.count <= 2)
+                            for second in shown {
+                                let again = try LibraryEdit.movePhrase(moving, category: F.basicsID, before: then[second].before)
+                                    .plan(in: moved).after
+                                let now = LibraryMovePlace.places(movingPhrase: moving, in: again)
+                                let nowRoom = LibraryMovePlace.room(onPage: shown, of: now, turnedTo: turnedTo)
+                                #expect(looks(shown, now, nowRoom) == start, "\(count) phrases, \(rowsPerPage) a page, to rows \(first), \(second)")
+                                #expect(nowRoom.count <= 2)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

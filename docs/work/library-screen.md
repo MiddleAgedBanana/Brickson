@@ -203,7 +203,10 @@ a control that cannot act is dimmed in place, never removed.
    why it could not. Every control here only opens something.
 2. **A category** (titled with its name). A line kept for results at
    the top, as on the Library; **Add a Phrase**; then a row
-   per phrase, in Home's order, opening its editor; then **Rename**,
+   per phrase, in Home's order, opening its editor (past 64 phrases, 64
+   at a time, under a line such as "Phrases 65 through 128 of 500." and
+   **Previous Phrases** and **Next Phrases**: docs/DECISIONS.md, "Long
+   lists show a page at a time"); then **Rename**,
    **Change Picture**, **Move Category** and **Delete Category**. For
    Emergency the four category rows are replaced by passive words in
    their place ("Emergency is always one step away on Home, so it can't
@@ -260,7 +263,10 @@ a control that cannot act is dimmed in place, never removed.
    up or down, so the result shows where it was chosen, and a repeat on
    the spot meets that row and changes nothing (docs/DECISIONS.md,
    "Editing the library": moves are absolute; "The Library's question
-   screens": a move shows where it went). Moving
+   screens": a move shows where it went). Past 64 places the question
+   shows them 64 at a time, opening on the page that holds the item's
+   own place, with **Previous Places** and **Next Places** first among
+   its choices ("Long lists show a page at a time"). Moving
    a phrase to another category is left for later: today it means
    deleting and adding it again.
 8. **Change Picture.** The 32 pictures of `LibraryRules.symbolChoices`

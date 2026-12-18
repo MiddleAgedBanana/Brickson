@@ -35,12 +35,10 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
     /// item, since a move can bring that item to either side of the one
     /// moving, or "Leave … Here" for the item's own place. A row keeps
     /// room for all of them, so a move, which changes only which look each
-    /// place shows, changes no row's height (`LibraryMovePlaceRow`,
-    /// `LibraryTallestPlaceRow`).
+    /// place shows, changes no row's height (`LibraryMovePlaceRow`).
     let looks: [Look]
-    /// The item the row names, the same in every order. A long list
-    /// measures its rows by this, so a move only reorders what was
-    /// measured (`LibraryTallestPlaceRow`).
+    /// The item the row names, the same in every order. A long list's page
+    /// notes the items it shows by this (`room(onPage:of:turnedTo:)`).
     let item: UUID
     /// The item it goes before; nil goes to the end. The item's own place
     /// names the item stored after it (for a category that can be
@@ -71,8 +69,8 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
     /// The words VoiceOver and Voice Control use: the label, with a phrase
     /// whole (`HomePhraseLabel.accessibleText`). Worked out when a row
     /// asks, since it reads the whole phrase: a long category's Move
-    /// question builds only the rows that show (docs/DECISIONS.md, "Large
-    /// libraries stay responsive").
+    /// question builds only the page of rows that shows (docs/DECISIONS.md,
+    /// "Long lists show a page at a time").
     var accessibilityLabel: String {
         guard let phrase else { return label }
         return Self.words(side, HomePhraseLabel.accessibleText(phrase.text, visible: phrase.preview))
@@ -96,6 +94,31 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
             moving: id, among: everyday.map { Sibling(id: $0.id, shown: $0.name, text: $0.name, isPhrase: false) },
             storedAfter: follower(of: id, in: library.categories.map(\.id))
         )
+    }
+
+    /// The looks a page of a long Move question keeps hidden room for
+    /// beyond the places it shows (docs/DECISIONS.md, "Long lists show a
+    /// page at a time"). The rows on a page are all as tall as its
+    /// tallest (`LibraryEqualRowsLayout`). A move within the page keeps
+    /// the same items on it, but a move from another page brings the item
+    /// in and pushes one item to the next page, which could change the
+    /// tallest and move every row under the look just activated. So the
+    /// page keeps room for the item's own look while the item is on
+    /// another page, and for both looks of every item it showed when it
+    /// was turned to that a move has since pushed off it: the looks a page
+    /// shows or keeps room for are the same before and after every move.
+    /// The page the question opens on, which holds the item, keeps none,
+    /// and no page keeps more than two looks, so the room costs the same
+    /// at any length.
+    /// - Parameters:
+    ///   - shown: the places the page shows, numbered in `places`.
+    ///   - turnedTo: the items the page showed when it was turned to, or
+    ///     when the question opened on it.
+    static func room(onPage shown: Range<Int>, of places: [LibraryMovePlace], turnedTo: Set<UUID>) -> [Look] {
+        places.indices.filter { !shown.contains($0) }.flatMap { index in
+            let place = places[index]
+            return place.isItself || turnedTo.contains(place.item) ? place.looks : []
+        }
     }
 
     /// The item stored right after `id`, or nil if it is last.

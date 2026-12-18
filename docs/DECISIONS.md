@@ -1883,8 +1883,8 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   the category has. That holds only while the places keep their frames,
   and their words trade rows after a move, so every place is as tall as
   the tallest and keeps room for both of its looks
-  (`LibraryEqualRowsLayout`; above 64 places, a stand-in measures the
-  tallest, "Large libraries stay responsive"). Codex found the first version, in which a
+  (`LibraryEqualRowsLayout`; above 64 places, the tallest on the page
+  shown, "Long lists show a page at a time"). Codex found the first version, in which a
   long phrase's place taking a short one's moved every row under it,
   and a look held where the chosen place had been could rest nearest
   another place.
@@ -1907,7 +1907,7 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   Before and After in one list, and the arrows point the way. Each row
   keeps room for both of its looks, laid out hidden as a restore choice
   keeps room for its labels, so words trading sides move no row
-  (`LibraryMovePlaceRow`, `LibraryTallestPlaceRowTests`). The result
+  (`LibraryMovePlaceRow`, `LibraryMovePlaceRowTests`). The result
   line now counts its answers (`LibraryAnswer`): compared by its words
   alone, a second Moved. changed nothing SwiftUI could see, and
   VoiceOver heard nothing of it. Chosen *over going back to the editor
@@ -2444,7 +2444,8 @@ now bounded and the library's saves run off the main thread:
   in Home's order. Chosen *over showing a phrase's end, or a number, in
   the Move question's rows only* (a review asked for a visible
   difference), which would make those rows read differently from the
-  category's own list. A category's rows are lazy above 64 phrases.
+  category's own list. Above 64 phrases a category's screen shows them
+  a page at a time ("Long lists show a page at a time").
   After a delete the screen says "Deleted the phrase." rather than
   repeating its words, so the result line no longer reserves one hidden
   sentence for each phrase.
@@ -2563,43 +2564,20 @@ now bounded and the library's saves run off the main thread:
   comparing it with the last draw's. Chosen *over keeping Home's order
   while Settings covers it*, which could show a stale order the moment
   Settings closes, for no gain once the work is cheap and always fresh.
-- **A long Move question builds only the rows that show.** Above 64
-  places (`LibraryRules.mostEagerRows`) its rows are lazy, as a
-  category's are, and each takes as its least height the height of a
-  stand-in that is never seen or reached (`LibraryTallestPlaceRow`): the
-  rows' own button and
-  label around every place's words laid one over another, one label for
-  each picture, so it is exactly as tall as the tallest row at the
-  width and text size the rows have (`LibraryTallestPlaceRowTests`).
-  Every row is still as tall as the tallest, so words that trade rows
-  after a move move nothing ("The Library's question screens"), and the
-  stack's guess for rows not yet built, the average of the ones it has
-  built, is exact, so no row moves as it is built (WWDC26, "Dive into
-  lazy stacks and scrolling with SwiftUI"). The stand-in's words keep
-  the order of their items, which a move does not change, so a move
-  measures nothing again. At rest no place's words need more than the
-  stand-in's height, so every row is exactly that tall; while the text
-  size changes, the stand-in's new height arrives an update after the
-  words grow, and a row grows with them in between rather than squeezing
-  them, which Apple's Dynamic Type check reported on CI's iPad when the
-  height was exact. A place's whole-phrase label is made only for
-  a row that is built. On the Mac's simulators the question took 740 to
-  1,021 ms to open with all 500 rows built, and takes 95 to 142 ms
-  with only the rows that show.
-  `testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` checks on CI that
-  only rows near the screen are built, every built row is one height
-  across short and emoji-filled words, rows far down are reached by
-  scrolling and pass Apple's audit, one kind at a time on a list that
-  does not move during it, every row is one height again after the
-  text size changes, and a move keeps every row in place.
-  How assistive input crosses rows not yet built waits on a device
-  check (the next entry).
-  Chosen *over rows as tall as their own words*, which lets a held look
-  rest nearest another place after a move, *over cutting a row's words
-  to a fixed number of lines*, which Apple's audit reports as clipped
-  text, *over measuring the words with UIKit*, which does not match what
-  SwiftUI draws exactly, and *over splitting the places into parts*, a
-  new design the screen does not otherwise need.
+- **A long Move question shows its places a page at a time.** Above 64
+  places (`LibraryRules.mostEagerRows`) it shows the 64 of the page that
+  holds the item's own place, built at once and each as tall as the
+  page's tallest ("Long lists show a page at a time"). With all 500
+  places built at once, the question took 740 to 1,021 ms to open on
+  the Mac's simulators. *Changed 2026-12-18:* its rows were lazy, each
+  as tall as a stand-in measured with every place's words
+  (`LibraryTallestPlaceRow`), and it opened in 95 to 142 ms, but the
+  lazy list lost the person's place when the text size changed and came
+  back. Chosen *over rows as tall as their own words*, which lets a held
+  look rest nearest another place after a move, *over cutting a row's
+  words to a fixed number of lines*, which Apple's audit reports as
+  clipped text, and *over measuring the words with UIKit*, which does
+  not match what SwiftUI draws exactly.
 - **The Move question's places are built once for each library.** The
   model builds them for each library it keeps and each item
   (`LibraryModel.movePlaces`) and hands out the same array each time the
@@ -2615,44 +2593,39 @@ now bounded and the library's saves run off the main thread:
   lazy stack's rows not change their layout after they appear; the
   stack then keeps the rows that show in place while it corrects its
   guess for the rows around them (WWDC26, "Dive into lazy stacks and
-  scrolling with SwiftUI"). Home's tiles take the layout engine's size
-  before any is built. The Move question's places take the stand-in's
-  height, measured before any place is built. That height is a least
-  height, not an exact one, and must stay so: in the update after a
-  text-size change, before the stand-in catches up, an exact height
-  squeezes the words, which Apple's Dynamic Type check failed on CI's
-  iPad, while at rest the two are the same, so it moves nothing. A
-  category's phrase rows are as tall as their own words, a preview of
-  at most 120 characters (`PhrasePreview`), and keep that height while
-  they show. The UI tests pin it: each slow, held drag, at least 100
-  points long, starts in the middle of the list's width, away from the
-  screen's edges and their system gestures, and must move every row it
-  reads by the same distance, at least a
-  point in the finger's direction and no further than the finger went,
-  and leave each its height (`heldDrag`), through the Move
-  question and back up from the foot of a 500-phrase category, whose
-  first rows must be back in their frames once it returns to its top
-  (`crossTheFullCategory`). When a Mac's simulator saw the Move
-  question's list jump on `35bebea`, its rows were already exactly the
-  stand-in's height, so the least height is not what stopped it: the
-  test's own press, 6 points from the trailing edge, had taken hold of
-  the system's scroll indicator and scrolled the list fast
+  scrolling with SwiftUI"). Home's tiles, the app's only lazy rows, take
+  the layout engine's size before any is built; in a scratch test on the
+  Mac's simulators, no whole tile of a full category was gone or moved
+  after Apple's Dynamic Type check, at its top or past its 200th
+  phrase. Settings' long lists, whose rows grow with the text, show a
+  page of rows built at once instead ("Long lists show a page at a
+  time"). The UI tests still pin that a list moves only with the
+  finger: each slow, held drag, at least 100 points long, starts in the
+  middle of the list's width, away from the screen's edges and their
+  system gestures, and must move every row it reads by the same
+  distance, at least a point in the finger's direction and no further
+  than the finger went, and leave each its height (`heldDrag`), through
+  the Move question and back up across a page of a full category, whose
+  rows must be back in their frames once it returns to its top
+  (`crossThePage`). When a Mac's simulator saw the Move question's list
+  jump on `35bebea`, the test's own press, 6 points from the trailing
+  edge, had taken hold of the system's scroll indicator and scrolled the
+  list fast
   ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).
-- **The long lists wait on a device check.** Above 64 rows, Home's
-  phrase grid, a category's list and the Move question are each a
-  `LazyVStack`, SwiftUI's standard lazy stack, inside a `ScrollView`; at
-  64 or fewer they stay eager. How VoiceOver, Switch Control and Full
+- **Home's long grid waits on a device check.** Above 64 phrases,
+  Home's phrase grid is a `LazyVStack`, SwiftUI's standard lazy stack,
+  inside a `ScrollView`; at 64 or fewer it stays eager. (A category's
+  screen and the Move question were lazy too and now show pages, "Long
+  lists show a page at a time".) How VoiceOver, Switch Control and Full
   Keyboard Access move into rows not yet built is unproven. Apple says
   VoiceOver, Voice Control and Switch Control each "isn't available on
   Simulator" ("Performing accessibility testing for your app"), and on
   the Mac's iPad simulator XCTest's Tab presses moved no focus with Full
-  Keyboard Access on. The simulator showed what it can: on `39e5f37`
-  with the largest library, the accessibility tree, read after each of
-  156 slow drags through the Move question and again 0.7 seconds later,
-  held every place from the first to the 500th, in order with no gaps,
-  8 to 19 rows built at a time, each row 150 points tall at the default
-  size at one x and width, and no row moved while nothing touched the
-  screen
+  Keyboard Access on. The simulator showed what it can: on `eb83f74`
+  with the largest library, 152 slow drags through Basics' 500 tiles on
+  an iPhone 17e simulator and back saw every phrase, 23 to 39 tiles
+  built at a time, none changing height, and the first tiles came back
+  in identical frames
   ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).
   Apple's pages say three things that bear on it. The system's rotors
   may not pick up off-screen elements "far down in a `LazyVStack` or a
@@ -2666,25 +2639,24 @@ now bounded and the library's saves run off the main thread:
   all tasks within your app using only Switch Control" ("Performing
   accessibility testing for your app"). The pages say nothing about how
   Switch Control's scan or Full Keyboard Access's focus reaches rows not
-  yet built. The lazy lists were still chosen because profiling showed
-  the improvement Apple asks for, on every open, for everyone with a
-  long category: the eager Move question held the screen 740 to 1,021
-  ms, the lazy one 95 to 142. Device check B3 crosses each list with
-  each input, one item at a time from the first row through the 100th,
-  then to the last and back, and passes before any build goes to
-  TestFlight ([DEVICE-CHECKS.md](DEVICE-CHECKS.md)). If it fails: where
-  only VoiceOver's rotors miss rows, that list gets rotors of its own
-  built from the model, as Apple's example does; where the scan or the
-  focus skips a row, loses its place, leaves the list or cannot go past
-  the rows built, that list goes back to the eager stack whatever its
-  length, because a place a person cannot reach outranks a screen that
-  holds for a second (AGENTS.md, *What this is and what's at stake*),
-  and the hold comes back as a known gap and a question for the owner,
-  such as splitting the places into parts. Chosen *over keeping the
-  eager lists until a device has checked the lazy ones*, which holds the
-  screen for up to a second on every open of a long Move question for a
-  failure nobody has seen, while the lazy lists' accessibility tree was
-  complete and in order in every simulator reading.
+  yet built. Home's grid stays lazy so Home never lays out every tile
+  of a 500-phrase category at once ("Home lays out only what it
+  shows"), and the owner's call of 2026-12-18 kept Home as it was.
+  Device check B3 crosses Home's long grid with each input, one tile at
+  a time from the first through the 100th, then to the last and back,
+  and passes before any build goes to TestFlight
+  ([DEVICE-CHECKS.md](DEVICE-CHECKS.md)). If it fails: where only
+  VoiceOver's rotors miss tiles, the grid gets rotors of its own built
+  from the model, as Apple's example does; where the scan or the focus
+  skips a tile, loses its place, leaves the grid or cannot go past the
+  tiles built, the grid goes back to the eager stack, or shows a long
+  category a page at a time as Settings does, and that comes to the
+  owner as a question, because a place a person cannot reach outranks
+  a screen that opens at once (AGENTS.md, *What this is and what's at
+  stake*). Chosen *over keeping the eager grid until a device has
+  checked the lazy one*, which lays out every tile of a full category
+  on each open for a failure nobody has seen, while every simulator
+  walk saw the lazy grid's tiles all present, in order and in place.
 - **At most 32 Unicode scalars in one character** of a phrase or typed
   message (`MessageComposer.maximumScalarsPerCharacter`). Unicode's
   stream-safe text format allows 30 combining marks in a row, and the
@@ -2718,9 +2690,9 @@ now bounded and the library's saves run off the main thread:
   tile it builds in its lane and row from the category's top to its end
   and back and, on the iPad, after a turn and back, and switch to
   Emergency within an ordinary library's waits;
-  `testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow` crosses a full
-  category's screen to its foot and back, then opens the Move question
-  of a phrase in it. The log has the Mac's timings
+  `testLongListsShowAPageAtATime` turns a full category's pages,
+  crosses one and opens the Move question of a phrase in it ("Long
+  lists show a page at a time"). The log has the Mac's timings
   and what is still to measure.
 - **Not changed.** Everyday edits can still grow a library past the
   8 MiB a backup may hold; Export says so, as before. Home's query still
@@ -2728,6 +2700,95 @@ now bounded and the library's saves run off the main thread:
   whole library rather than a layout of it. A draft or editor field
   saved before the scalar limit can still hold an oversized character,
   which the text field lays out as it always did.
+
+## Long lists show a page at a time
+
+*Owner's call, 2026-12-18, pull request #144: asked "may long lists show
+64 phrases at a time?", with the design below described, the owner
+answered yes. It replaces, on a category's screen and the Move
+question, the lazy rows "Large libraries stay responsive" first chose
+([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
+*Pages for long lists*).*
+
+**Decision.** A category of more than 64 phrases
+(`LibraryRules.mostEagerRows`) shows them 64 at a time on its screen,
+and the Move question of a phrase in it shows its places the same way
+(`LibraryPages`). Under Add a Phrase, a line names the page's phrases,
+such as "Phrases 65 through 128 of 500.", then come Previous Phrases
+and Next Phrases (`arrow.up`, `arrow.down`), then the page's rows, every
+one built at once. On the Move question the line is among its words
+and says "Places", and Previous Places and Next Places come first among
+its choices, above the places. A page of one row says, for example,
+"Phrase 449 of 449." A category of 64 or fewer phrases, the starter
+library and Home look and work exactly as before; Home's grid keeps its
+lazy rows ("Large libraries stay responsive").
+
+- **Where a page opens.** A category's screen opens on its first page
+  and keeps the page turned to while the screen is in the navigation
+  stack, so coming back from a phrase's editor shows the same page; if
+  the category shrinks past it, the screen shows its last page. The
+  Move question opens on the page holding the item's own place, Leave
+  … Here, and stays on a page the person turns to.
+- **Nothing moves as the pages turn.** The line keeps room for its
+  widest numbers (`SettingsReservedParagraph`), and Previous and Next
+  sit above the page, apart from its rows, so everything above the page
+  keeps its frame on every page (AGENTS.md, "Controls keep their frames
+  across every state of a screen"). At an end, Previous or Next dims in
+  place, as the Restore question's Previous Part and Next Part do. A
+  row's identifier keeps its place in the whole list (`libraryPhrase64`
+  heads the second page). A page turn posts no announcement, as a
+  part's turn posts none; how VoiceOver reads a turn is part of device
+  check B3 ([DEVICE-CHECKS.md](DEVICE-CHECKS.md)).
+- **A move from another page moves no row.** On one page a move only
+  trades words between rows that keep room for each other's looks ("The
+  Library's question screens"). A move onto the page from another
+  brings the item's words onto it and pushes one of the page's own off,
+  which could change the page's tallest row and with it every row's
+  frame. So the page's first row also keeps hidden room for the item's
+  own look while the item is on another page, and for each item the
+  page showed when it was turned to that a move has since pushed off
+  (`LibraryMovePlace.room`; `LibraryMovePlaceTests` checks every list of
+  up to seven places, every page size up to three, every page and every
+  two moves on it). At most two looks are kept that way.
+- **Chains.** Previous and Next only change which rows the page shows,
+  and everything above the page keeps its frame, so the chain model has
+  them navigate within the screen's own state (`LibraryChains`,
+  `LibraryChainsTests`), unlike the Restore question's parts, whose Add
+  This Part dims for each part and so needs a state for each.
+- **Evidence.** `LibraryPagesTests` pins the lines, the pages and their
+  ends. `testLongListsShowAPageAtATime` turns a full category through
+  its eight pages and back, with Add a Phrase, Previous and Next in
+  their frames and each page's first row in the first row's; crosses a
+  page to Rename and back; keeps a row in its frame through Apple's
+  Dynamic Type check; opens the Move question on the second page; moves
+  a phrase within that page and then from it to a place on the first,
+  with every place keeping its frame; and audits the places of colour
+  emoji.
+- *Why pages.* Lazy rows, built only as they scroll into view, lost the
+  person's place when the text size changed and came back. On the Mac's
+  iPhone 17 simulator a category's rows ended 271 points higher after a
+  round trip to the largest text and 476 points lower after one to the
+  smallest, and the Move question's 56 points lower after one to the
+  smallest. Three ways of holding the place failed on the Mac's
+  simulators: each row sized by a stand-in in one pass (1,180 points
+  off after a round trip to the largest), SwiftUI's `List` (it failed
+  the long-list test and the hand check on both), and SwiftUI's scroll
+  position (`ScrollPosition`; rows 221 and 413 points from their places
+  after one round trip). A page of rows built at once lays out the same
+  way every time, as every shorter list does, so nothing is estimated
+  and nothing has to be held.
+- *Why 64.* It is the most rows a Settings list built at once before
+  (`LibraryRules.mostEagerRows`), and the size of a backup's recovery
+  part (`BackupRecovery.maximumPhrasesPerPart`), so a family meets one
+  number.
+- Chosen *over lazy rows each as tall as a stand-in measured with every
+  place's words*, the version before, whose rows lost their place and
+  whose stand-in grew with the list; *over heights held in the layout's
+  cache*, which hangs on when SwiftUI refreshes the cache and can give
+  frames from another text size; *over every row built at once*, in
+  which SwiftUI's layout of 500 places took 344 to 424 ms of the Move
+  question's opening on the Mac's simulators; and *over at most 64
+  phrases in a category*, a limit families would meet.
 
 ## Home version 0 is a stand-in
 

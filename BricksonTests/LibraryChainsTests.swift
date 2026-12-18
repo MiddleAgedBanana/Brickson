@@ -147,6 +147,46 @@ struct LibraryChainsTests {
         })
     }
 
+    /// A long category's second page and its Move question's, each under
+    /// its line with Previous and Next above the rows (docs/DECISIONS.md,
+    /// "Long lists show a page at a time"). Fails if the chains do not
+    /// know the paging rows, which the UI tests would report as unknown on
+    /// a long category, or if turning a page is scored as anything but
+    /// staying on the screen with every control where it was; or if a
+    /// held look after any choice, Previous and Next included, moves a
+    /// phrase nobody chose.
+    @Test func turningAPageChangesNothing() throws {
+        let category = Self.bar + [
+            (LibraryChains.addPhrase, Self.row(0)),
+            (LibraryChains.previousPhrases, Self.row(1)), (LibraryChains.nextPhrases, Self.row(2)),
+        ] + (64..<69).map { ("libraryPhrase\($0)", Self.row($0 - 61)) }
+        let move = Self.question(
+            from: Self.movePhraseRow,
+            choices: [LibraryChains.previousPlaces, LibraryChains.nextPlaces] + (64..<69).map { "libraryMovePlace\($0)" }
+        )
+        let modelled = LibraryChains.map(
+            LibraryChains.Screens(
+                library: Self.library, categoryRow: "libraryCategory0", category: category, editor: Self.editor,
+                movePhrase: move.controls, words: [LibraryChains.movePhrase: move.words]
+            ),
+            closingOnto: "Home"
+        )
+        #expect(modelled.unknown == [])
+        for (state, names) in [
+            (LibraryChains.category, [LibraryChains.previousPhrases, LibraryChains.nextPhrases]),
+            (LibraryChains.movePhrase, [LibraryChains.previousPlaces, LibraryChains.nextPlaces]),
+        ] {
+            for name in names {
+                let control = try #require(modelled.map.states[state]?.first { $0.name == name })
+                #expect(control.effect == .navigates)
+                #expect(control.leadsTo == nil)
+            }
+        }
+        let starts = LibraryChains.starts(in: modelled.map)
+        #expect(starts.contains { $0.chosen?.name == LibraryChains.nextPlaces })
+        #expect(modelled.map.hazards(from: starts).isEmpty)
+    }
+
     /// The same screens with Delete for Good where Delete Phrase was, and
     /// the way back at the top. Fails if the surface could not see the
     /// hazard the placement prevents: a look still resting where Delete

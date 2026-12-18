@@ -24,5 +24,8 @@ Lines moved out of docs/DECISIONS-INDEX.md to keep it short enough to read befor
 ## Devices and windows
 - "Orientations": iPhone portrait only for now; iPad all four, as multitasking needs.
 
+## The library and backups
+- "Starter phrases": 34 neutral, practical phrases in five categories; if seeding fails, Home speaks them from memory.
+
 ## Reviews and GitHub
 - "Reviews, updates and GitHub settings": The settings live on GitHub; this records what they are meant to be.

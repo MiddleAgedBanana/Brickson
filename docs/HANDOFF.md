@@ -166,8 +166,9 @@ up to 8 MiB opens in one step, including Replace on an untouched starter
 library. Only files outside the writer's limits need part-by-part recovery.
 A category holds at most 500 phrases (one saved with more by an earlier
 build keeps every phrase and may only shrink), and a character at most
-32 Unicode scalars. Past 64 rows, Home, a category's screen and the Move
-question lay out only the rows they show (not yet crossed with
+32 Unicode scalars. Past 64 rows, Home lays out only the rows it shows,
+and a category's screen and the Move question show 64 at a time, under
+a line that names them and Previous and Next (neither yet crossed with
 VoiceOver, Switch Control or Full Keyboard Access on a device: *Known
 gaps*), and a label draws at most 64 characters of one word, with an
 ellipsis; Settings shows a phrase over 120 characters by its start and
@@ -696,22 +697,22 @@ release in docs/ROADMAP.md when no thread has it yet.
   opens with no phrase row in view: the line kept for a save's result
   above Add a Phrase is 366 points tall (iPhone 17e, AX5, 2026-12-13,
   on `main` as well). *(the next library thread)*
-- At the largest text sizes a long Move question shows about one place
-  a screen. Every place is as tall as the tallest, whose 120-character
-  preview sets it: with the largest backup on the 11-inch iPad Pro
-  simulator at AX5 (2026-12-13), each place is about 730 points tall,
-  and reaching the second of about 500 took six slow drags (three on
-  the 11-inch iPad simulator, in a category of about 600). On an iPhone
-  17e simulator at AX5 each place is 2,030 points tall (271 at the
-  default size), its words centred, so a screen of it can show only a
-  place's fill. It is not new: before the 500-phrase limit the places
+- At the largest text sizes a long Move question shows about one place a
+  screen. Every place is as tall as the tallest on its page, whose
+  120-character preview sets it: with the largest backup on the 11-inch
+  iPad Pro simulator at AX5 (2026-12-13), each place is about 730 points
+  tall, and reaching the second of about 500 took six slow drags (three
+  on the 11-inch iPad simulator, in a category of about 600). On an
+  iPhone 17e simulator at AX5 each place is 2,030 points tall (271 at
+  the default size), its words centred, so a screen of it can show only
+  a place's fill. It is not new: before the 500-phrase limit the places
   showed whole phrases, so rows were taller still (129,690 points each
-  on `main` on the same iPhone at AX5).
-  Equal heights keep a held look from resting nearest another place
-  after a move (docs/DECISIONS.md, "The Library's question screens"), so
-  a shorter preview in this question, or another way to choose a place,
-  changes what the family sees and is a design question for its own
-  change. *(the owner, then a library thread)*
+  on `main` on the same iPhone at AX5). Equal heights keep a held look
+  from resting nearest another place after a move (docs/DECISIONS.md,
+  "The Library's question screens"), so a shorter preview in this
+  question, or another way to choose a place, changes what the family
+  sees and is a design question for its own change. *(the owner, then a
+  library thread)*
 - The Move question has no resting space. On an iPhone 17e simulator
   with the largest backup at the default text size (`eb83f74`), a tap
   anywhere beside a place, out to the window's edge on either side,
@@ -729,7 +730,8 @@ release in docs/ROADMAP.md when no thread has it yet.
 - On a very long list, a press and drag within a few points of the
   trailing edge can take hold of the system's scroll indicator and
   scroll the list fast: on the Mac's simulator, 16 points of travel
-  moved a 500-place Move question about 4,140 points. It is the
+  moved a 500-place Move question about 4,140 points (on `35bebea`,
+  before the long lists showed 64 at a time). It is the
   system's behaviour on any long list, `main` included, but a pointer
   or dwell press and drag that lands there can carry someone far from
   where they were, so it belongs with the two observations above in
@@ -747,18 +749,20 @@ release in docs/ROADMAP.md when no thread has it yet.
   shows the words first without bringing a choice nearer the spot just
   activated is a design question for these screens. *(R0 item 9, then
   a library thread)*
-- Past 64 rows, Home's phrases, a category's screen in Settings and the
-  Move question build their rows as they scroll into view, and how
-  VoiceOver, Switch Control and Full Keyboard Access cross them is not
-  yet checked on a device. None of the three runs in a simulator. On the
-  11-inch iPad Pro simulator with the largest library (`39e5f37`), the
-  accessibility tree held every place of the Move question, from the
-  first to the 500th, in order and with no gaps through 156 slow drags,
-  but XCTest's Tab presses moved no focus with Full Keyboard Access on.
-  Until device check B3 passes, nothing says these lists work with those
-  inputs, and no build goes to TestFlight
-  ([DEVICE-CHECKS.md](DEVICE-CHECKS.md), B3; docs/DECISIONS.md, "Large
-  libraries stay responsive"). *(the owner, with an agent for the build)*
+- Past 64 rows, Home's phrases build their rows as they scroll into
+  view, and a category's screen in Settings and the Move question show
+  64 at a time with Previous and Next; how VoiceOver, Switch Control
+  and Full Keyboard Access cross them, and how VoiceOver reads a page
+  turn, is not yet checked on a device. None of the three runs in a
+  simulator. On an iPhone 17e simulator with the largest library
+  (`eb83f74`), 152 slow drags through Basics' 500 tiles on Home and
+  back saw every phrase, in order, but on the iPad simulator XCTest's
+  Tab presses moved no focus with Full Keyboard Access on. Until device
+  check B3 passes, nothing says these lists work with those inputs, and
+  no build goes to TestFlight ([DEVICE-CHECKS.md](DEVICE-CHECKS.md),
+  B3; docs/DECISIONS.md, "Large libraries stay responsive" and "Long
+  lists show a page at a time"). *(the owner, with an agent for the
+  build)*
 - The first time the software keyboard appears after launch, on the tap
   into the phrase editor's field, the screen is held 317 to 351 ms
   (worst 360) on the 11-inch iPad Pro simulator with the largest backup,
@@ -1912,7 +1916,7 @@ settings, date) and summarise it here.
 | Export a Backup to Files, iCloud Drive, AirDrop and Mail, and restore it on the other device from iCloud Drive and the Files app; a `.json` file that is not a backup is refused; the share sheet left open past Settings' idle time changes nothing | The Library's backups (docs/DECISIONS.md, "Exporting and restoring a backup") |
 | With a phrase saved as "Again", or a restored "Help", "Yes" or category named "Yes": what Voice Control does on "Tap Again", "Tap Help" and "Tap Yes", with Flexible Item Names off and on, on "Tap Help" and "Tap Yes" while typing, that with only "Help me." and "Yes, please." showing each takes one command, and that "Tap Get Attention" still sounds the alarm at once | docs/DECISIONS.md, "Phrases named like Home's controls" |
 | Editing phrases and categories with Voice Control (pictures by name), Switch Control, Full Keyboard Access and Dwell with Snap to Item; a look held on Delete for Good, and resting under the lowest asking rows; and a look resting on a category dimmed on Home for having fewer than four phrases | The Library's question screens; docs/DECISIONS.md, "Four phrases in every category" |
-| Crossing a list of more than 64 rows (with the largest backup added: Home's phrases, a category's screen and the Move question) with Full Keyboard Access, VoiceOver and Switch Control, one item at a time from the first row through the 100th, then to the last and back; with Voice Control's numbers and Dwell with Snap to Item; and the 100th and last places chosen. Passes before any build goes to TestFlight | Whether the long lists stay lazy (docs/DECISIONS.md, "Large libraries stay responsive") |
+| Crossing a list of more than 64 rows (with the largest backup added: Home's phrases, then a category's screen and the Move question, page by page) with Full Keyboard Access, VoiceOver and Switch Control, one item at a time, Home from the first tile through the 100th, then to the last and back, and each page turn heard; with Voice Control's numbers and Dwell with Snap to Item; and a place on the second page and the last place chosen. Passes before any build goes to TestFlight | Whether Home's long grid stays lazy, and whether a page turn needs words of its own (docs/DECISIONS.md, "Large libraries stay responsive" and "Long lists show a page at a time") |
 
 ## Repository, CI and website
 

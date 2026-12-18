@@ -19,7 +19,10 @@ import Foundation
 /// - A category: Back returns to the Library; Add a Phrase opens New
 ///   Phrase; each phrase's row opens its editor; Rename opens the name's
 ///   editor; Change Picture, Move Category and Delete Category open their
-///   questions.
+///   questions. A long category's Previous Phrases and Next Phrases turn
+///   its pages and keep their frames, and the screen stays: every row on
+///   every page opens the same editor (docs/DECISIONS.md, "Long lists
+///   show a page at a time").
 /// - A phrase's editor: Back returns to the category; the field puts the
 ///   cursor in its words, and Save does nothing until they are changed,
 ///   which a held look cannot do; Move Phrase and Delete Phrase open their
@@ -29,8 +32,10 @@ import Foundation
 ///   Picture) return to the screen that asked; Delete for Good deletes and
 ///   the screen stays, with Delete for Good dimmed and the way back, now
 ///   Done, returning to the screen above what was deleted; a place in a
-///   move moves things and the screen stays; a picture changes the category
-///   and the screen stays. A look can also rest on a question's words.
+///   move moves things and the screen stays, and so does a long list's
+///   Previous Places or Next Places, which turns its pages, keeping its
+///   frame and every place a place; a picture changes the category and
+///   the screen stays. A look can also rest on a question's words.
 ///
 /// Every phrase's editor is built the same way, so every phrase row opens
 /// the one editor a UI test read. Only the category a UI test opened is
@@ -75,6 +80,10 @@ nonisolated enum LibraryChains {
     static let addPart = "libraryRestoreAddPart"
     static let nextPart = "libraryRestoreNextPart"
     static let addPhrase = "libraryAddPhrase"
+    static let previousPhrases = "libraryPreviousPhrases"
+    static let nextPhrases = "libraryNextPhrases"
+    static let previousPlaces = "libraryPreviousPlaces"
+    static let nextPlaces = "libraryNextPlaces"
     static let rename = "libraryRename"
     static let changePicture = "libraryChangePicture"
     static let moveCategoryRow = "libraryMoveCategory"
@@ -146,6 +155,7 @@ nonisolated enum LibraryChains {
             switch name {
             case _ where name.hasPrefix(phraseRowPrefix): ChainControl(name, frame, .navigates, leadsTo: editor)
             case addPhrase: ChainControl(name, frame, .navigates, leadsTo: "New Phrase")
+            case previousPhrases, nextPhrases: ChainControl(name, frame, .navigates)
             case rename: ChainControl(name, frame, .navigates, leadsTo: "Rename Category")
             case changePicture: ChainControl(name, frame, .navigates, leadsTo: picture)
             case moveCategoryRow: ChainControl(name, frame, .navigates, leadsTo: moveCategory)
@@ -179,6 +189,7 @@ nonisolated enum LibraryChains {
             switch name {
             case wayBack: ChainControl(name, frame, .navigates, leadsTo: editor)
             case _ where name.hasPrefix(movePlacePrefix): ChainControl(name, frame, .movesThings)
+            case previousPlaces, nextPlaces: ChainControl(name, frame, .navigates)
             default: nil
             }
         }
@@ -193,6 +204,7 @@ nonisolated enum LibraryChains {
             switch name {
             case wayBack: ChainControl(name, frame, .navigates, leadsTo: category)
             case _ where name.hasPrefix(movePlacePrefix): ChainControl(name, frame, .movesThings)
+            case previousPlaces, nextPlaces: ChainControl(name, frame, .navigates)
             default: nil
             }
         }

@@ -198,68 +198,85 @@ private struct LibraryMoveContent: View {
     /// Moves being saved: Settings waits to reset until each has answered.
     /// A second move is never refused, since each is planned in its turn.
     @State private var saving = 0
-    /// A long list's row height, once its stand-in has measured every
-    /// place (`LibraryTallestPlaceRow`); nil until then.
-    @State private var rowHeight: CGFloat?
+    /// The page of a long list the person turned to, from zero; nil
+    /// shows the page holding the item's own place, where the question
+    /// opens (docs/DECISIONS.md, "Long lists show a page at a time").
+    @State private var turned: Int?
+    /// The items the page showed when it was turned to: those a move from
+    /// another page may push off it, whose room it keeps
+    /// (`LibraryMovePlace.room`). Empty on the page the question opens on,
+    /// where every move stays on the page.
+    @State private var turnedTo: Set<UUID> = []
 
     var body: some View {
         let places = self.places
+        let pages = LibraryPages(rows: places.count)
+        let shown = pages.clamped(turned ?? pages.page(holding: places.firstIndex(where: \.isItself) ?? 0))
+        let rows = pages.rows(of: shown)
         LibraryQuestion {
             SettingsParagraph(verbatim: words.shown)
                 .accessibilityLabel(Text(verbatim: words.spoken))
+            if pages.isPaged {
+                // Kept room for its widest numbers, so the way back and
+                // Previous and Next keep their frames as the pages turn.
+                SettingsReservedParagraph(
+                    text: Text(verbatim: pages.line(of: shown, naming: .places)),
+                    alternatives: [Text(verbatim: pages.widestLine(naming: .places))]
+                )
+                .monospacedDigit()
+            }
             LibraryResultLine(answer: answer, alternatives: results, identifier: "libraryQuestionResult")
         } back: {
             LibraryWayBack(title: "Leave It Here", path: $path)
         } choices: {
+            if pages.isPaged {
+                // First, as on the category screen, and apart from the
+                // places, so a page's tallest place never moves them.
+                Button {
+                    turn(to: shown - 1, of: pages, in: places)
+                } label: {
+                    SettingsRowLabel(title: "Previous Places", systemImage: "arrow.up")
+                }
+                .settingsRowStyle()
+                .disabled(!pages.hasPage(before: shown))
+                .accessibilityIdentifier("libraryPreviousPlaces")
+                Button {
+                    turn(to: shown + 1, of: pages, in: places)
+                } label: {
+                    SettingsRowLabel(title: "Next Places", systemImage: "arrow.down")
+                }
+                .settingsRowStyle()
+                .disabled(!pages.hasPage(after: shown))
+                .accessibilityIdentifier("libraryNextPlaces")
+            }
             // By place, not by item, so each row keeps its frame and only
             // its words change after a move; every row is as tall as the
-            // tallest, and keeps room for every look its item's place can
-            // take, so words that trade rows move none of them.
-            if places.count > LibraryRules.mostEagerRows {
-                // A long list builds only the rows that show, as a
-                // category's phrase rows do. Every row is as tall as a
-                // stand-in measured once with every place's words, so
-                // the rows not yet built are exactly where the stack
-                // expects them, and none moves as it is built
-                // (docs/DECISIONS.md, "Large libraries stay responsive").
-                // At least as tall, not exactly: when the text size
-                // changes, the stand-in's new height arrives an update
-                // after the words grow, and in between a row grows with
-                // its words rather than cutting them. At rest no row's
-                // words need more than the stand-in's, so all are one
-                // height.
-                LazyVStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
-                    if let rowHeight {
-                        ForEach(places.indices, id: \.self) { index in
-                            row(index, places[index])
-                                .frame(minHeight: rowHeight)
-                        }
-                    }
-                }
-                // As wide before its rows are built as after, so the
-                // stand-in measures at the rows' width.
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(alignment: .top) {
-                    LibraryTallestPlaceRow(places: places)
-                        .onGeometryChange(for: CGFloat.self) { proxy in
-                            proxy.size.height
-                        } action: { height in
-                            rowHeight = height
-                        }
-                }
-            } else {
-                LibraryEqualRowsLayout(spacing: SettingsMetrics.rowSpacing) {
-                    ForEach(places.indices, id: \.self) { index in
-                        row(index, places[index])
-                    }
+            // page's tallest, and keeps room for every look its item's
+            // place can take, so words that trade rows move none of them.
+            // A page also keeps room, in its first row, for what a move
+            // from another page can bring onto it or push off it
+            // (`LibraryMovePlace.room`).
+            let room = pages.isPaged ? LibraryMovePlace.room(onPage: rows, of: places, turnedTo: turnedTo) : []
+            LibraryEqualRowsLayout(spacing: SettingsMetrics.rowSpacing) {
+                ForEach(rows, id: \.self) { index in
+                    row(index, places[index], room: index == rows.lowerBound ? room : [])
                 }
             }
         }
         .holdsSettingsIdleReset(saving > 0)
     }
 
-    private func row(_ index: Int, _ place: LibraryMovePlace) -> some View {
-        LibraryMovePlaceRow(place: place) {
+    /// Shows `page`, if the list has it, and notes the items it shows. A
+    /// press of a dimmed end does nothing.
+    private func turn(to page: Int, of pages: LibraryPages, in places: [LibraryMovePlace]) {
+        activity?.recordActivity()
+        guard page == pages.clamped(page) else { return }
+        turned = page
+        turnedTo = Set(pages.rows(of: page).map { places[$0].item })
+    }
+
+    private func row(_ index: Int, _ place: LibraryMovePlace, room: [LibraryMovePlace.Look]) -> some View {
+        LibraryMovePlaceRow(place: place, room: room) {
             move(to: place)
         }
         .accessibilityIdentifier("libraryMovePlace\(index)")
@@ -336,15 +353,25 @@ private struct LibraryMoveContent: View {
 /// every look its item's place can take, the others laid out hidden under
 /// it and left out of the accessibility tree, as `RestoreChoiceRowLabel`
 /// does, so a move, after which the row may read "After" where it read
-/// "Before", changes no row's height.
+/// "Before", changes no row's height. A long list's page gives its first
+/// row `room` for looks it does not show (`LibraryMovePlace.room`), kept
+/// the same way.
 struct LibraryMovePlaceRow: View {
     let place: LibraryMovePlace
+    var room: [LibraryMovePlace.Look] = []
     let action: () -> Void
+
+    /// Every look the row keeps room for but does not show, each once:
+    /// two phrases that start alike share a look.
+    private var hiddenLooks: [LibraryMovePlace.Look] {
+        var seen: Set<LibraryMovePlace.Look> = [place.look]
+        return (place.looks + room).filter { seen.insert($0).inserted }
+    }
 
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .leading) {
-                ForEach(place.looks.filter { $0 != place.look }, id: \.self) { look in
+                ForEach(hiddenLooks, id: \.self) { look in
                     SettingsRowLabel(text: Text(verbatim: look.label), systemImage: look.systemImage)
                         .hidden()
                         .accessibilityHidden(true)
@@ -355,63 +382,6 @@ struct LibraryMovePlaceRow: View {
         }
         .settingsRowStyle()
         .accessibilityLabel(Text(verbatim: place.accessibilityLabel))
-    }
-}
-
-/// A stand-in for the tallest of a long Move question's rows, never seen
-/// or reached: the rows' own button, look and label
-/// (`LibraryMovePlaceRow`) around every look of every place at once, laid
-/// one over another, so it is exactly as tall as the tallest row would be,
-/// at the width, text size and weight the rows have
-/// (`LibraryTallestPlaceRowTests`). Each row then takes its height as its
-/// least, so a long list can build only the rows that show and still
-/// keep every row as tall as the tallest (`LibraryMoveContent`; docs/DECISIONS.md,
-/// "Large libraries stay responsive"). The words are set apart by
-/// picture, since each picture leaves its words a width of its own, and
-/// kept in the order of their items. A move changes neither which looks
-/// each item's place can take nor that order, so it measures nothing
-/// again.
-struct LibraryTallestPlaceRow: View {
-    let places: [LibraryMovePlace]
-
-    /// One look of one item's place.
-    private struct Measured: Identifiable {
-        let id: UUID
-        let label: String
-    }
-
-    /// Every look of every place, set apart by picture and kept in the
-    /// order of their items.
-    private static func groups(_ places: [LibraryMovePlace]) -> [String: [Measured]] {
-        var groups: [String: [Measured]] = [:]
-        for place in places.sorted(by: { $0.item.uuidString < $1.item.uuidString }) {
-            for look in place.looks {
-                groups[look.systemImage, default: []].append(Measured(id: place.item, label: look.label))
-            }
-        }
-        return groups
-    }
-
-    var body: some View {
-        let groups = Self.groups(places)
-        Button {} label: {
-            ZStack(alignment: .topLeading) {
-                ForEach(groups.keys.sorted(), id: \.self) { systemImage in
-                    SettingsRowLabelLook(systemImage: systemImage) {
-                        ZStack(alignment: .topLeading) {
-                            ForEach(groups[systemImage] ?? []) { look in
-                                Text(verbatim: look.label)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .settingsRowStyle()
-        .fixedSize(horizontal: false, vertical: true)
-        .hidden()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

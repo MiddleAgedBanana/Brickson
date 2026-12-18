@@ -9,10 +9,13 @@ import SwiftUI
 /// at the top.
 ///
 /// A phrase's row shows its start (`PhrasePreview`) and answers to all of
-/// it, and a long category's rows are laid out only as they scroll into
-/// view (`LibraryRules.mostEagerRows`), so the screen opens at once even
-/// with hundreds of long phrases (docs/DECISIONS.md, "Large libraries
-/// stay responsive").
+/// it (docs/DECISIONS.md, "Large libraries stay responsive"). A category
+/// of more than `LibraryRules.mostEagerRows` phrases shows them a page at
+/// a time (`LibraryPages`): under Add a Phrase, a line naming the page's
+/// phrases, then Previous Phrases and Next Phrases, then the page. So the
+/// screen opens at once even with hundreds of long phrases, and every row
+/// stays where it was when the text size changes (docs/DECISIONS.md,
+/// "Long lists show a page at a time").
 struct LibraryCategoryView: View {
     let categoryID: UUID
     @Binding var path: [SettingsRoute]
@@ -32,6 +35,12 @@ private struct LibraryCategoryContent: View {
 
     @Environment(LibraryModel.self) private var library
     @Environment(SetupStore.self) private var setup
+    @Environment(SettingsActivity.self) private var activity: SettingsActivity?
+
+    /// The page of a long category showing, from zero. Kept while the
+    /// screen is in the stack, so coming back from a phrase shows the same
+    /// page, and brought within the category if it shrinks.
+    @State private var page = 0
 
     var body: some View {
         let category = library.category(categoryID)
@@ -44,13 +53,36 @@ private struct LibraryCategoryContent: View {
             .settingsRowStyle()
             .accessibilityIdentifier("libraryAddPhrase")
 
-            if category.phrases.count > LibraryRules.mostEagerRows {
-                LazyVStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
-                    phraseRows(category)
+            let pages = LibraryPages(rows: category.phrases.count)
+            let shown = pages.clamped(page)
+            if pages.isPaged {
+                // Under the top row, as the Restore screen's parts are
+                // (docs/DECISIONS.md, "Long lists show a page at a time").
+                // The line keeps room for its widest numbers, so Previous
+                // and Next keep their frames as the pages turn.
+                SettingsReservedParagraph(
+                    text: Text(verbatim: pages.line(of: shown, naming: .phrases)),
+                    alternatives: [Text(verbatim: pages.widestLine(naming: .phrases))]
+                )
+                .monospacedDigit()
+                Button {
+                    turn(to: shown - 1, of: pages)
+                } label: {
+                    SettingsRowLabel(title: "Previous Phrases", systemImage: "arrow.up")
                 }
-            } else {
-                phraseRows(category)
+                .settingsRowStyle()
+                .disabled(!pages.hasPage(before: shown))
+                .accessibilityIdentifier("libraryPreviousPhrases")
+                Button {
+                    turn(to: shown + 1, of: pages)
+                } label: {
+                    SettingsRowLabel(title: "Next Phrases", systemImage: "arrow.down")
+                }
+                .settingsRowStyle()
+                .disabled(!pages.hasPage(after: shown))
+                .accessibilityIdentifier("libraryNextPhrases")
             }
+            phraseRows(category, pages.rows(of: shown))
 
             // Why Home dims a category with too few phrases, or shows
             // Emergency with empty spaces, and how many more it needs
@@ -88,8 +120,11 @@ private struct LibraryCategoryContent: View {
         }
     }
 
-    private func phraseRows(_ category: LibrarySnapshot.Category) -> some View {
-        ForEach(Array(category.phrases.enumerated()), id: \.element.id) { index, phrase in
+    /// The rows of the phrases `shown` numbers, each named by its place in
+    /// the whole category.
+    private func phraseRows(_ category: LibrarySnapshot.Category, _ shown: Range<Int>) -> some View {
+        ForEach(Array(category.phrases[shown].enumerated()), id: \.element.id) { offset, phrase in
+            let index = shown.lowerBound + offset
             let preview = PhrasePreview.text(phrase.text)
             NavigationLink(value: SettingsRoute.phrase(phrase.id)) {
                 SettingsRowLabel(text: Text(verbatim: preview), systemImage: "text.bubble.fill")
@@ -98,6 +133,14 @@ private struct LibraryCategoryContent: View {
             .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(phrase.text, visible: preview)))
             .accessibilityIdentifier("libraryPhrase\(index)")
         }
+    }
+
+    /// Shows `page`, if the category has it. A press of a dimmed end does
+    /// nothing.
+    private func turn(to page: Int, of pages: LibraryPages) {
+        activity?.recordActivity()
+        guard page == pages.clamped(page) else { return }
+        self.page = page
     }
 
     /// Why Delete Category is dimmed (Home needs three everyday

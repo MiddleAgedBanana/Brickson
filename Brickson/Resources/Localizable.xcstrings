@@ -656,6 +656,12 @@
     "Next Part" : {
 
     },
+    "Next Phrases" : {
+
+    },
+    "Next Places" : {
+
+    },
     "No" : {
 
     },
@@ -806,8 +812,14 @@
     "Phrase" : {
 
     },
+    "Phrase %lld of %lld." : {
+
+    },
     "Phrases" : {
       "comment" : "Shows the phrases instead of typing. Beside the message, above Type."
+    },
+    "Phrases %lld through %lld of %lld." : {
+
     },
     "Phrases Already Match" : {
 
@@ -827,7 +839,13 @@
     "Pills" : {
 
     },
+    "Place %lld of %lld." : {
+
+    },
     "Place the iPhone or iPad on a stable stand, about 1½ feet (45 cm) from the face." : {
+
+    },
+    "Places %lld through %lld of %lld." : {
 
     },
     "Premium" : {
@@ -837,6 +855,12 @@
 
     },
     "Previous Part" : {
+
+    },
+    "Previous Phrases" : {
+
+    },
+    "Previous Places" : {
 
     },
     "Privacy Policy" : {
