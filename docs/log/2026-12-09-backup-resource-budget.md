@@ -524,9 +524,10 @@ What the profiles showed, and what this change does about each
 What makes the tests added for these fail. Checked by changing the code
 on Linux: `LibraryEditTests.aRejectionIsThePlansOwnAnswer` fails when
 the check ignores the rest board, and
-`LibraryMovePlaceTests.aMoveOnlyReordersThePlaces` fails when the item's
-own place names the item after it (two places then name one item, and a
-move changes what the stand-in measures).
+`LibraryMovePlaceTests.aMoveOnlyReordersThePlaces` (now
+`aMoveKeepsRoomForEveryLook`, *A move shows where it went*) fails when
+the item's own place names the item after it (two places then name one
+item, and a move changes what the stand-in measures).
 `OffTheMainThreadTests.workRunsAwayFromTheMainThread` fails when the
 work runs on the main thread; like the queue's test, it first checks
 that it starts there, which cannot hold on Linux, so only the simulator
