@@ -734,6 +734,19 @@ release in docs/ROADMAP.md when no thread has it yet.
   or dwell press and drag that lands there can carry someone far from
   where they were, so it belongs with the two observations above in
   the long lists' design. *(the owner, then a library thread)*
+- The questions that Restore from a Backup opens (the restore question
+  and the recovery screen) first show an empty area under their title,
+  with the question's words last. Restore is the Library's last row, so
+  Cancel takes its place near the screen's foot, the choices sit just
+  above Cancel, and the words go just under it (`LibraryQuestionPlace`;
+  docs/DECISIONS.md, "The Library's question screens"). On an iPhone 17
+  simulator at the default text size the empty area was about 160
+  points tall; at the largest text the words, and on the recovery
+  screen the paging rows, were below what showed, with only Cancel in
+  view (2026-12-18). `main` places them the same way. A placement that
+  shows the words first without bringing a choice nearer the spot just
+  activated is a design question for these screens. *(R0 item 9, then
+  a library thread)*
 - Past 64 rows, Home's phrases, a category's screen in Settings and the
   Move question build their rows as they scroll into view, and how
   VoiceOver, Switch Control and Full Keyboard Access cross them is not
