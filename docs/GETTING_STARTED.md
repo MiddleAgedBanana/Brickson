@@ -196,10 +196,12 @@ xcrun agent skills export --output-dir ~/.agents/apple-xcode-skills-"$(xcodebuil
 Then the agent adds the ones Brickson uses from that folder with `npx
 skills add`, using the same `-g -a claude-code -a codex -a antigravity
 -a antigravity-cli` options as before, so they replace the previous
-release's. `~/.agents/.skill-lock.json` lists which of Apple's skills
-are installed now: one the new folder no longer has is removed with
-`npx skills remove -g <name>`, so a skill Apple dropped does not stay
-loaded. Apple's skills never go into this repository
+release's. `~/.agents/.skill-lock.json` lists every skill installed
+this way, the GitHub ones too: an Apple skill there (an entry whose
+`sourceType` is `local` and whose `source` is an Apple export folder)
+that the new folder no longer has is removed with `npx skills remove -g
+<name>`, so a skill Apple dropped does not stay loaded, and the GitHub
+ones are left alone. Apple's skills never go into this repository
 (`AGENTS.md`, *Skills*).
 
 Return to the [project overview](../README.md).
