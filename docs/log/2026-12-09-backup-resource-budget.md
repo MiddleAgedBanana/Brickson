@@ -1686,7 +1686,7 @@ row lays out every label it can show, that a refusal when pressed shows
 what the same refusal shows at open, that a failed save leaves the
 choices as they were, and that each part shows its own outcome. The UI tests check, at the
 default text in light and the largest in dark: every label's words and
-dimming; that the row is the only element reading its words, with none
+dimming; that no element outside the row reads its words, with none
 of its hidden labels in the tree; that each row keeps one height in
 every state; that the drawn words are whole (`RenderedWords`); that
 every control keeps its place, relative to the question's words, as a
@@ -1790,6 +1790,43 @@ looks alone differ somewhere, and the UI tests check the place chosen
 reads Leave … Here after a move up and after a move down in the full
 category. The chain model needs no change: the places keep their names
 and frames, each moves things, and a repeat on one changes nothing.
+
+### Tests the Mac's run corrected
+
+On the owner's Mac, on an iPhone 17 and an iPad Pro 13-inch (M5)
+simulator, the restore and recovery UI tests of `5b0ee32` ran for the
+first time. They failed on three assumptions of their own, not on what
+the app did:
+
+- Each choice's words were found twice while it was on and three times
+  while dimmed, on both devices at both text sizes. XCUITest's tree
+  lists the elements inside a button as well as the button, and the
+  dimmed look draws the words again over the system's
+  (`SettingsRowButtonStyle`); VoiceOver reads a button as one element.
+  The tests now require that no element outside the choice reads its
+  words, keep every other check (the choice's words, its dimming, none
+  of its hidden labels anywhere in the tree), and print what is inside
+  each choice (`RESTORE-TREE`).
+- At the largest text on the iPhone, the Restore question's choices
+  start below what first shows: Restore is the Library's last row, and
+  where they do not fit above its place, `LibraryQuestionPlace` puts
+  them below every point down to the screen's foot. The check of drawn
+  words only swiped toward the top, so it captured them off screen and
+  read nothing. It now drags either way until each choice shows whole,
+  a gutter clear of the navigation bar and of the screen's foot.
+- On the iPad at the default text the whole Library shows without
+  scrolling, so Restore rests 127.5 points above the screen's foot
+  rather than a gutter above it: the Library ends where its content
+  does. Where the Library does not scroll, the test now requires only
+  that Restore shows whole, a gutter or more above the foot; where it
+  scrolls, the exact gutter, as before.
+
+One reading is not explained yet: after Replace, at the largest text in
+dark on the iPhone, the dimmed Add to My Phrases was read as "OAddtoMy"
+and "Phrases", its first line's words run together. Apple's audit of
+the same screen found no clipped text. A rerun with each choice wholly
+in view, and its capture, settles whether the capture's place or the
+drawing was at fault.
 
 ### Earlier verification
 
