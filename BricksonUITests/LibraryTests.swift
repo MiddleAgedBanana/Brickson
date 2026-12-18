@@ -623,17 +623,34 @@ final class LibraryTests: XCTestCase {
         // gutter above the screen's foot, with the line it keeps for what
         // it did above it, not a reserve of empty room below it.
         var settled = restore.frame
+        var scrolled = false
         for _ in 0..<16 {
             list.swipeUp()
             let now = restore.frame
             if abs(now.minY - settled.minY) < 1 { break }
+            scrolled = true
             settled = now
         }
         XCTAssertTrue(restore.isHittable)
-        XCTAssertEqual(
-            restore.frame.maxY, list.frame.maxY - Self.gutter, accuracy: 1,
-            "At the Library's end, Restore at \(restore.frame) is not a gutter above the screen's foot at \(list.frame.maxY)"
-        )
+        if scrolled {
+            XCTAssertEqual(
+                restore.frame.maxY, list.frame.maxY - Self.gutter, accuracy: 1,
+                "At the Library's end, Restore at \(restore.frame) is not a gutter above the screen's foot at \(list.frame.maxY)"
+            )
+        } else {
+            // The whole Library shows without scrolling (an iPad at the
+            // default text size, on the owner's Mac), so it has no end to
+            // scroll to, and the screen below Restore is not a reserve: the
+            // Library ends where its content does. Restore must still show
+            // whole, a gutter or more above the screen's foot. Where the
+            // Library scrolls, at the largest text size on every device and
+            // at the default one on a phone, the check above holds Restore
+            // to the gutter exactly.
+            XCTAssertLessThanOrEqual(
+                restore.frame.maxY, list.frame.maxY - Self.gutter + 1,
+                "The Library shows whole without scrolling, but Restore at \(restore.frame) is not a gutter or more above the screen's foot at \(list.frame.maxY)"
+            )
+        }
         let row = restore.frame
         let gap = restoreGap(in: app)
         let library = try read(app, window: window)
@@ -1842,10 +1859,19 @@ final class LibraryTests: XCTestCase {
     ]
 
     /// Fails unless the restore choice `choice` reads `label` and is on or
-    /// dimmed as `enabled` says, and unless it is the only element in the
-    /// tree that reads `label` and none of its other labels is there: so
-    /// VoiceOver reads the words the row shows and whether it is dimmed,
-    /// and never the labels it keeps room for (`RestoreChoiceRowLabel`).
+    /// dimmed as `enabled` says, unless no element outside it reads
+    /// `label`, and unless none of its other labels is anywhere in the
+    /// tree: so VoiceOver reads the words the row shows, once, and whether
+    /// it is dimmed, and never the labels it keeps room for
+    /// (`RestoreChoiceRowLabel`).
+    ///
+    /// XCUITest's tree also lists elements inside a button, which
+    /// VoiceOver reads as one element, the button: on the owner's Mac, a
+    /// choice's words were found twice when it was on and three times
+    /// dimmed, where Settings' dimmed look draws them again over the
+    /// system's (`SettingsRowButtonStyle`). So the words are counted
+    /// outside the choice, and what is inside it is printed
+    /// (`RESTORE-TREE`) for the record.
     @MainActor
     private func expectRestoreChoice(
         _ choice: XCUIElement, reads label: String, enabled: Bool, _ context: String, in app: XCUIApplication,
@@ -1854,28 +1880,35 @@ final class LibraryTests: XCTestCase {
         let name = choice.identifier
         XCTAssertEqual(choice.label, label, "\(name) does not read \(label) (\(context))", file: file, line: line)
         XCTAssertEqual(choice.isEnabled, enabled, "\(name) is \(choice.isEnabled ? "on" : "dimmed") (\(context))", file: file, line: line)
-        func reading(_ words: String) -> Int {
-            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words)).count
+        func reading(_ words: String, in element: XCUIElement) -> Int {
+            element.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words)).count
         }
-        XCTAssertEqual(reading(label), 1, "\(label) is read more than once, or not at all (\(context))", file: file, line: line)
+        // The choice itself, then what is inside it: neither is a
+        // descendant of itself.
+        let inside = reading(label, in: choice)
+        XCTAssertEqual(
+            reading(label, in: app) - 1 - inside, 0,
+            "\(label) is read outside \(name), or \(name) is not in the tree (\(context))", file: file, line: line
+        )
+        print("RESTORE-TREE \(name) \(enabled ? "on" : "dimmed") reading \(label) (\(context)): \(inside) inside it")
+        print(choice.debugDescription)
         for other in Self.restoreChoiceLabels[name, default: []] where other != label {
-            XCTAssertEqual(reading(other), 0, "\(name)'s hidden label \(other) is in the accessibility tree (\(context))", file: file, line: line)
+            XCTAssertEqual(reading(other, in: app), 0, "\(name)'s hidden label \(other) is in the accessibility tree (\(context))", file: file, line: line)
         }
     }
 
     /// Fails unless each of `choices` draws every word of its label whole
     /// (`RenderedWords`): a row's frame can be right while its words are
-    /// clipped (AGENTS.md, *Gotchas*). Each is brought on screen first.
+    /// clipped (AGENTS.md, *Gotchas*). Each is first brought to show
+    /// whole, clear of the navigation bar and the screen's foot.
     @MainActor
     private func expectDrawnWhole(
         _ choices: [XCUIElement], _ context: String, in app: XCUIApplication,
         file: StaticString = #filePath, line: UInt = #line
     ) async throws {
-        let window = app.windows.firstMatch.frame
+        let question = app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch
         for choice in choices {
-            for _ in 0..<4 where !window.contains(choice.frame) {
-                app.swipeDown()
-            }
+            showWhole(choice, in: question, app: app, context, file: file, line: line)
             let label = choice.label
             let screenshot = choice.screenshot()
             let attachment = XCTAttachment(screenshot: screenshot)
@@ -1889,6 +1922,39 @@ final class LibraryTests: XCTestCase {
                 "\(label) is not drawn whole (\(context)); read \(words)", file: file, line: line
             )
         }
+    }
+
+    /// Drags `scroll` a little at a time, in its trailing gutter so no row
+    /// is touched, until `control` lies wholly between a gutter under the
+    /// navigation bar and one above `scroll`'s foot, as the Move question's
+    /// places are shown (`showWhole(_:numberedAfter:in:app:file:line:reading:)`).
+    /// A question's choices can start below what first shows
+    /// (`LibraryQuestionPlace`): at the largest text size on a phone, the
+    /// Restore question's choices did, and a capture of them read nothing
+    /// on the owner's Mac, so this drags either way.
+    @MainActor
+    private func showWhole(
+        _ control: XCUIElement, in scroll: XCUIElement, app: XCUIApplication, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let top = app.navigationBars.firstMatch.frame.maxY + Self.gutter
+        var bottom = scroll.frame.maxY - Self.gutter
+        for _ in 0..<40 {
+            bottom = scroll.frame.maxY - Self.gutter
+            let frame = control.frame
+            if frame.minY >= top && frame.maxY <= bottom { return }
+            let origin = scroll.coordinate(withNormalizedOffset: .zero)
+            let x = scroll.frame.width - 6
+            let (from, to): (CGFloat, CGFloat) = frame.maxY > bottom ? (0.75, 0.6) : (0.6, 0.75)
+            origin.withOffset(CGVector(dx: x, dy: scroll.frame.height * from)).press(
+                forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: x, dy: scroll.frame.height * to)),
+                withVelocity: .slow, thenHoldForDuration: 0.1
+            )
+        }
+        XCTFail(
+            "\(control.identifier) never showed whole between \(top) and \(bottom): at \(control.frame) (\(context))",
+            file: file, line: line
+        )
     }
 
     /// Scrolls the Library to Restore from a Backup and opens its question.
