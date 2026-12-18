@@ -1829,6 +1829,44 @@ the same screen found no clipped text. A rerun with each choice wholly
 in view, and its capture, settles whether the capture's place or the
 drawing was at fault.
 
+### The Move question's places built once
+
+On 2026-12-18 the Mac timed opening the Move question of a full category
+again, with the Move wording (`5b0ee32`), in a Debug build optimized as
+a whole module, under Time Profiler with the Hangs instrument at 33 ms,
+six openings at each text size, the median of the last five with the
+worst in brackets. On the 11-inch iPad Pro simulator it took 238 (241)
+ms at the default text size and 225 (226) at the largest; on the iPhone
+17e simulator, 222 (227) and 316 (319), the one reading over 250 ms.
+On the iPad, about 100 ms of each opening was SwiftUI's layout, about
+52 ms building the places, and about 50 ms Swift comparing strings,
+called from `LibraryMovePlace`'s `==` through `Array`'s, from
+AttributeGraph's comparison of a view's inputs. The question built its
+places again each time it drew (`LibraryMoveContent.places`) and handed
+the stand-in (`LibraryTallestPlaceRow`) a new array each time, so
+SwiftUI compared every place of the new array with the last one's to
+learn that nothing had changed.
+
+The places are now built once for each library kept and each item
+(`LibraryModel.movePlaces`), and handed out as the same array until a
+save keeps a new library. Two arrays that share their storage are equal
+at once: with the Linux toolchain, comparing an array of 1,000 elements
+with a copy of itself called the elements' `==` no times, and with an
+equal array built apart, 1,000 times. Each ask still reads the library
+kept, so the question draws again after a save. The rows now count
+through the places' indices, the same identities as before, where each
+draw made a copy of the places paired with their numbers.
+
+`LibraryModelTests.aMoveQuestionsPlacesAreBuiltOnceForEachLibraryKept`
+fails when each ask builds the places afresh, or when another item, or
+the library a save keeps, is given the places built before;
+`placesBuiltBeforeStillFollowTheLibraryKept` fails when places built
+before are handed out without reading the library kept. Both need
+SwiftData, so they run on CI and the Mac, not on Linux. A copy of the
+model's memo, built with the Linux toolchain outside the app, shared one
+array between asks, built again after a new library, and stopped telling
+its watcher of a new library once a hit skipped reading it.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1883,6 +1921,9 @@ The Move question's After places, the rows' room for both looks and the
 counted result line ran on Linux only, as pure types and unit tests,
 until the Mac's run (*A move shows where it went*); whether VoiceOver
 hears a second Moved. is a device check.
+The places built once (*The Move question's places built once*) were
+not run before the push: CI runs their unit tests, and the Mac times
+the question again.
 
 ## Follow-ups
 

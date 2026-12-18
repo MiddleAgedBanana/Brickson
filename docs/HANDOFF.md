@@ -761,11 +761,14 @@ release in docs/ROADMAP.md when no thread has it yet.
   Q5; [DEVICE-CHECKS.md](DEVICE-CHECKS.md), A3) is not met even on the
   Mac's simulator. On the 11-inch iPad Pro simulator, median at the
   default and the largest text size, in ms, with the largest library
-  unless said: opening the Move question of a full category 147 and
-  138; Settings' first open 144 and 147, and 140 and 136 with only the
-  starter library; typing in the phrase editor 134 and 134; Home
-  showing a full category 90 to 93 and 135 to 145; Add's stall 73 to 78
-  and 135 to 139; Replace's 74 and 131 (2026-12-13 and 2026-12-14). A
+  unless said: opening the Move question of a full category 238 and
+  225 with the Move wording, and 222 and 316 on the iPhone 17e
+  simulator, over 250 ms (2026-12-18; 147 and 138 on the iPad before
+  the Move wording); Settings' first open 144 and 147, and 140 and 136
+  with only the starter library; typing in the phrase editor 134 and
+  134; Home showing a full category 90 to 93 and 135 to 145; Add's
+  stall 73 to 78 and 135 to 139; Replace's 74 and 131 (2026-12-13 and
+  2026-12-14). A
   category's screen, 86 and 89, and opening the phrase editor, 89 and
   84, are just under. The gate is a device check, which no simulator
   can pass, and the oldest device is expected to be slower, so A3 is
