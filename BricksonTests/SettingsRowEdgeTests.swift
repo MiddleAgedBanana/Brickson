@@ -21,7 +21,7 @@ struct SettingsRowEdgeTests {
     private static let searchRange: CGFloat = 4
 
     /// The rows' one corner (`SettingsRowButtonStyle.shape`).
-    private static let corner = SettingsMetrics.rowHeight / 2 + SettingsRowButtonStyle.systemVerticalInset
+    private static let corner = SettingsRowButtonStyle.cornerRadius
 
     /// The red, green and blue of every pixel of `view` drawn at `size`,
     /// or nil if it drew at another size or not at all.
