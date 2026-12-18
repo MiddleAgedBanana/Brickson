@@ -169,11 +169,16 @@ private struct LibraryDeleteContent: View {
 struct LibraryMoveQuestion: View {
     let item: LibraryItem
     @Binding var path: [SettingsRoute]
+    /// Which of a long list's places stands at the top of the screen, so
+    /// the screen keeps it there when the text size changes, as a
+    /// category's screen does (`LibraryCategoryView.position`).
+    @State private var position = ScrollPosition(idType: Int.self)
 
     var body: some View {
         SettingsScreen(title: title) {
             LibraryMoveContent(item: item, path: $path)
         }
+        .scrollPosition($position, anchor: .top)
     }
 
     private var title: LocalizedStringKey {
@@ -236,6 +241,9 @@ private struct LibraryMoveContent: View {
                         }
                     }
                 }
+                // Its places, by number, are what the screen's place is
+                // kept by (`LibraryMoveQuestion.position`).
+                .scrollTargetLayout()
                 // As wide before its rows are built as after, so the
                 // stand-in measures at the rows' width.
                 .frame(maxWidth: .infinity, alignment: .leading)
