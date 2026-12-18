@@ -248,11 +248,11 @@ gap a person can see differs by a point or more.
   portrait and, on the iPad, landscape: the eight tiles of the starter
   library's largest category and the five safety-row controls, read from
   the accessibility tree. It runs inside the test that already launches
-  Home in each of those, so it adds no launch. It is an XCTest UI test
-  because only XCTest drove an app before Xcode 27.3
+  Home in each of those, so it adds no launch. It is an XCTest UI test,
+  as every UI test stays until Swift Testing's are checked for Brickson
   (*Apple's current frameworks first*, the XCTest and XCUIAutomation
-  row). `EqualGaps` itself uses no UIKit
-  type, so the unit tests run the same rule.
+  row). `EqualGaps` itself uses no UIKit type, so the unit tests run the
+  same rule.
 - What they cannot show: the rendered gaps of profiles other than
   touch's, which the UI tests ask for (the engine's are checked);
   windows with a reserved region, where a fold or camera widens one gap
@@ -768,7 +768,7 @@ one replaces with no loss.
 
 | What | Where | Why | Revisit when |
 |---|---|---|---|
-| XCTest and XCUIAutomation | UI tests | Swift Testing cannot launch or drive an app. Apple: "UI automation and performance testing APIs are only available in XCTest" (WWDC26, "Migrate to Swift Testing"), and the XCTest page says to "continue to use XCTest for user interface tests". | Swift Testing can drive an app. *Met on 2026-12-18:* Xcode 27.3's release notes say Xcode "now supports writing UI tests with Swift Testing and `XCUIAutomation`", though Apple's XCTest page still says to use XCTest for them. A pull request of its own checks whether Swift Testing does the job with no loss; until then this row stands. |
+| XCTest and XCUIAutomation | UI tests | Until Xcode 27.3, Swift Testing could not launch or drive an app. Apple: "UI automation and performance testing APIs are only available in XCTest" (WWDC26, "Migrate to Swift Testing"), and the XCTest page says to "continue to use XCTest for user interface tests" (still so on 2026-12-18). Xcode 27.3's release notes say Xcode "now supports writing UI tests with Swift Testing and `XCUIAutomation`"; whether Brickson's UI tests can move to it with no loss is not checked yet. | Swift Testing can drive an app. *Met by Xcode 27.3 on 2026-12-18, so the revisit is due:* a pull request of its own checks whether Swift Testing does the UI tests' job with no loss (docs/log/2026-12-18-xcode-27-3.md, *Follow-ups*). |
 | UIKit types in UI tests: `UIDevice` (its idiom and system version), `UIDeviceOrientation`, a screenshot's `UIImage`; in the opt-in slide probe, `UIAccessibility.isBoldTextEnabled` and `UILargeContentViewerInteraction.isEnabled` | `GetAttentionOnHomeTests`, `HeldSlideProbeTests`, `HomeAccessibilityOrderTests`, `HomeLayoutTests`, `HomeReachabilityTests`, `HomeSizesTests`, `KeyboardProbeTests`, `LaunchHelpers`, `LaunchTests`, `LibraryTests`, `SettingsOnHomeTests` | XCUIAutomation's own API uses these types (`XCUIDevice.orientation`, `XCUIScreenshot.image`) and reports no device idiom. Nor does it report whether Bold Text or the large content viewer is on, which the probe records beside each result. | With the row above |
 | `UIView.setAnimationsEnabled(_:)`, and `UIView.areAnimationsEnabled` in its tests | `LaunchAnimations`, `LaunchAnimationsTests` | Only for a UI test's launch (*Tests*, 2026-11-13): XCTest waits for UIKit's animations, the keyboard's and presentations' among them, and on iPad that wait stopped being answered. SwiftUI's `Transaction.disablesAnimations` would have to wrap every change the app makes, and does not reach the keyboard's animation. Apple documents this method for turning UIKit's animations off (not deprecated, read 2026-11-13). | XCTest's wait is fixed, or XCTest gains a switch of its own |
 | `UIApplication.isIdleTimerDisabled` | `BricksonApp` | Invariant 12. SwiftUI has no way to keep the screen awake; Apple documents this property for it. | SwiftUI gains one |
@@ -6171,8 +6171,9 @@ of 0.2 s.
 Unit tests use Swift Testing and run inside the app on a simulator
 (`BricksonTests`, scheme `Brickson`). UI tests use XCTest and launch the
 real app (`BricksonUITests`, scheme `Brickson-UI`), because only XCTest
-could drive an app before Xcode 27.3 (*Apple's current frameworks first*,
-its first row). A test that drives no app uses Swift Testing in the
+could drive an app before Xcode 27.3, and Swift Testing's UI tests are
+not yet checked for Brickson (*Apple's current frameworks first*, its
+first row). A test that drives no app uses Swift Testing in the
 unit tests, even when what it checks lives with the UI tests, which is
 then compiled into both (*Apple's current frameworks first*). GitHub
 runs both on every pull request (`.github/workflows/tests.yml`); a pull

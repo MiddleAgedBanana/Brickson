@@ -382,7 +382,8 @@ Xcode 27.1 (27A9275); PR #20 landed in `d79d836`.
   simulators; on 2026-11-06 some machines still had the older image
   (*Known gaps*). Apple released Xcode 27.3 (27C47) on 2026-12-14;
   GitHub's image of 2026-12-16 has it but no iOS 27.3 simulator, so CI
-  builds with 27.3 where a job's machine has it and tests on iOS 27.2
+  builds with 27.3 where a job's machine has it and tests on iOS 27.2,
+  as every job of the move's run 50256860488 did
   (*Known gaps*; [`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)).
   Since
   PR #13 the UI tests run on the newest iPad Pro 13-inch and the
@@ -956,8 +957,8 @@ release in docs/ROADMAP.md when no thread has it yet.
   by its published software list, no iOS 27.3 simulator: GitHub said 27.3
   was late because it installs a newer simulator system on the whole
   machine (`actions/runner-images` issue 15534). A job there builds with
-  27.3 and tests on iOS 27.2 until GitHub adds the runtime; nothing is
-  pinned to wait for it
+  27.3 and tests on iOS 27.2 until GitHub adds the runtime (run
+  50256860488, 2026-12-18); nothing is pinned to wait for it
   ([`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)).
   When jobs lose
   the simulator or stop at their limit, read the image's version at the
