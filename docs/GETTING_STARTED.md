@@ -184,10 +184,11 @@ long descriptions when it has many skills to list.
 Xcode includes Apple's own skills. After each new Xcode release, they
 are exported into a new folder, named after that Xcode's version, outside
 every place agents load skills from. The export opens Xcode, so an agent
-asks you before it runs it. For Xcode 27.3, for example:
+asks you before it runs it. This names the folder after the Xcode you
+have:
 
 ```sh
-xcrun agent skills export --output-dir ~/.agents/apple-xcode-skills-27.3
+xcrun agent skills export --output-dir ~/.agents/apple-xcode-skills-"$(xcodebuild -version | head -1 | cut -d ' ' -f 2)"
 ```
 
 Then the agent adds the ones Brickson uses from that folder with `npx

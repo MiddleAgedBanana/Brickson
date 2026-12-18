@@ -34,9 +34,12 @@ were no longer true.
 
 - `4ff93be`: the setup guide's new section, HANDOFF next step 6 and
   this record.
-- The next commit: review fixes (each agent can leave skills out, a
+- `ca868df`: review fixes (each agent can leave skills out, a
   real version in the export command, an owner for each follow-up) and
   what was observed about the two skills Antigravity leaves out.
+- The next commit: the export command reads the installed Xcode's
+  version instead of naming one (Codex's review of `ca868df`; `AGENTS.md`,
+  *Tests, workflows and the rules themselves*).
 
 ## Verified
 
