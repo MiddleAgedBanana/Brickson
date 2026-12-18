@@ -1970,7 +1970,11 @@ continuous curve, as the filled row has.
 row 160 points tall with `ImageRenderer`, as `CornerShapesTests` draws
 its shapes, and fails unless the edge matches a continuous corner
 within half a point of 39 better than a capsule or any other radius
-from 35 to 43.
+from 35 to 43. On the Mac's iPhone 17 simulator it failed on the commit
+before the fix, matching a capsule pixel for pixel, and passed with it.
+There the two restore tests passed again, and the dimmed choice's edge
+at the largest text followed the filled choice's corner to within a
+pixel on every row of the capture below its top two.
 
 ### Earlier verification
 
@@ -2029,9 +2033,6 @@ hears a second Moved. is a device check.
 The places built once, the restore choices' held drags and the
 reader's outline ran on the Mac after they were written (*The Mac's run
 of `6251e2e`*).
-The dimmed edge's corner and its test (*A dimmed row's edge*) had not
-run when they were written: the Mac runs the test on the commit before
-the fix, where it must fail, and on the fix.
 
 ## Follow-ups
 
