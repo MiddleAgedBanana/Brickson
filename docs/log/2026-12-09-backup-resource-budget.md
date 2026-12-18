@@ -1827,7 +1827,8 @@ dark on the iPhone, the dimmed Add to My Phrases was read as "OAddtoMy"
 and "Phrases", its first line's words run together. Apple's audit of
 the same screen found no clipped text. A rerun with each choice wholly
 in view, and its capture, settles whether the capture's place or the
-drawing was at fault.
+drawing was at fault: neither was (*The restore choices, wholly in
+view*).
 
 ### The Move question's places built once
 
@@ -1866,6 +1867,68 @@ SwiftData, so they run on CI and the Mac, not on Linux. A copy of the
 model's memo, built with the Linux toolchain outside the app, shared one
 array between asks, built again after a new library, and stopped telling
 its watcher of a new library once a hit skipped reading it.
+
+### The restore choices, wholly in view
+
+On 2026-12-18 the owner's Mac ran the four restore and recovery UI tests
+of `c7de34d` on an iPhone 17 and an iPad Pro 13-inch (M5) simulator.
+The words found more than once are gone on both: nothing outside a
+choice reads its words, and inside it they are read once while it is on
+and twice while dimmed (`RESTORE-TREE`). Each choice kept one height in
+every state: 78 points at the default text on both, and at the largest
+209.7 points on the iPhone and 80 on the iPad. All four tests passed on
+the iPad and three on the iPhone. The fourth, at the largest text in
+dark, failed nine times, in two ways:
+
+- Eight times a choice never came between the gutter under the
+  navigation bar and the one above the screen's foot: after 40 drags
+  each, the choices lay 2,844 to 3,661 points down a screen 874 points
+  tall, and their captures read nothing. Those drags were pressed 6
+  points from the trailing edge, so as to touch no row, which is where
+  a press can take hold of the system's scroll indicator (*Lists that
+  move only with the finger*). After Replace My Phrases was tapped,
+  which XCUITest does by first scrolling it into view, both choices
+  showed whole and Replace's words read whole. So the choices are within
+  a person's reach; how far a person scrolls to them at the largest
+  text is the empty area above them, a known gap in docs/HANDOFF.md.
+- Once, after Replace, the dimmed Add to My Phrases showed whole and its
+  capture drew every word whole, yet it read as "OAddtoMy" and
+  "Phrases". The dimmed look strokes an outline round the choice
+  (`SettingsRowButtonStyle`), and in dark mode the screen beyond it is
+  as black as the choice's fill, so the outline's marks lie inside every
+  row of the capture rather than at the row's ends, where
+  `RenderedWords` passes over a button's edge. They joined the two
+  lines of words into one, so the crop past the icon that reads words
+  of more than one line (`pastItsIcon(of:)`) was never taken, and the
+  whole capture ran the icon and the first line together.
+
+The choices are now brought into view as the Move question's places
+are: held drags down the middle of the list, each aimed at bringing the
+choice to the middle of the band and each requiring the choices and the
+way back to move only with the finger (`heldDrag`). At the largest
+text on the iPhone the first choice starts about 2,500 points from the
+band's middle, about ten drags of at most 259 points. A drag that moves
+the list chooses nothing wherever it starts (*Lists that move only with
+the finger*).
+
+`RenderedWords` now passes over an outline drawn round the whole
+capture: drawn pixels joined to each other, side to side or corner to
+corner, that reach across three quarters of its width and of its height
+(`outline(width:height:drawn:)`). The Mac's capture is kept as
+`BricksonTests/RenderedLabels/addtomyphrases-outlined.png`, its pixels
+and colour space as captured and its metadata left out.
+`RenderedWordsTests.wordsInsideAnOutlineAreReadPastTheirIcon` reads all
+four words from it, and `onlyWordsOfMoreThanOneLineAreCutPastTheirIcon`
+requires its crop between the icon's last marked column, 240, and
+"Add"'s first, 288. A copy of the crop's code built with the Linux
+toolchain, run on the pixels of every kept capture, found no crop on it
+without the outline rule and one 264 pixels in with it, and the same
+crop as before on every other kept capture drawn whole. On the clipped
+Again, inside an outline of its own, it now finds a crop 215 pixels in,
+past the icon, where before it found none; `aClippedLabelIsRejected`
+must still reject it. Built without optimization, the outline took that
+copy 20 to 180 ms more on each capture, about twice what the crop took
+before.
 
 ### Earlier verification
 
@@ -1924,6 +1987,10 @@ hears a second Moved. is a device check.
 The places built once (*The Move question's places built once*) were
 not run before the push: CI runs their unit tests, and the Mac times
 the question again.
+The restore choices' held drags and the reader's outline (*The restore
+choices, wholly in view*) had not run in the app or under Vision when
+they were written: the Mac runs the restore test at the largest text
+and the word reader's unit tests.
 
 ## Follow-ups
 

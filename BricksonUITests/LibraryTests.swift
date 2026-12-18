@@ -1907,8 +1907,11 @@ final class LibraryTests: XCTestCase {
         file: StaticString = #filePath, line: UInt = #line
     ) async throws {
         let question = app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch
+        let moving = Set(choices.map(\.identifier) + [LibraryChains.wayBack])
         for choice in choices {
-            showWhole(choice, in: question, app: app, context, file: file, line: line)
+            try showWhole(choice, in: question, app: app, context, file: file, line: line) {
+                try screenControls(in: app).filter { moving.contains($0.name) }
+            }
             let label = choice.label
             let screenshot = choice.screenshot()
             let attachment = XCTAttachment(screenshot: screenshot)
@@ -1924,31 +1927,43 @@ final class LibraryTests: XCTestCase {
         }
     }
 
-    /// Drags `scroll` a little at a time, in its trailing gutter so no row
-    /// is touched, until `control` lies wholly between a gutter under the
-    /// navigation bar and one above `scroll`'s foot, as the Move question's
-    /// places are shown (`showWhole(_:numberedAfter:in:app:file:line:reading:)`).
-    /// A question's choices can start below what first shows
+    /// Scrolls `scroll` until `control` lies wholly between a gutter under
+    /// the navigation bar and one above `scroll`'s foot, as the Move
+    /// question's places are shown
+    /// (`showWhole(_:numberedAfter:in:app:file:line:reading:)`): held
+    /// drags down the middle of its width, each aimed at bringing the
+    /// control to the middle of that band, and each must move the
+    /// controls `read` finds only with the finger (`heldDrag`). A
+    /// question's choices can start far below what first shows
     /// (`LibraryQuestionPlace`): at the largest text size on a phone, the
-    /// Restore question's choices did, and a capture of them read nothing
-    /// on the owner's Mac, so this drags either way.
+    /// Restore question's choices started about 2,000 points below the
+    /// screen's foot. Drags pressed 6 points from the trailing edge, so
+    /// as to touch no row, left them there through 40 drags on the
+    /// owner's Mac; a press there can take hold of the system's scroll
+    /// indicator (docs/log/2026-12-09-backup-resource-budget.md, *Lists
+    /// that move only with the finger*), and a drag that moves the list
+    /// chooses nothing, wherever it starts. The last choice ends a gutter
+    /// above the content's foot, so at the list's end it lies exactly at
+    /// the band's foot: half a point is allowed for frames read a hair
+    /// off.
     @MainActor
     private func showWhole(
         _ control: XCUIElement, in scroll: XCUIElement, app: XCUIApplication, _ context: String,
-        file: StaticString = #filePath, line: UInt = #line
-    ) {
+        file: StaticString = #filePath, line: UInt = #line, reading read: () throws -> [ScreenControl]
+    ) throws {
         let top = app.navigationBars.firstMatch.frame.maxY + Self.gutter
         var bottom = scroll.frame.maxY - Self.gutter
         for _ in 0..<40 {
             bottom = scroll.frame.maxY - Self.gutter
             let frame = control.frame
-            if frame.minY >= top && frame.maxY <= bottom { return }
-            let origin = scroll.coordinate(withNormalizedOffset: .zero)
-            let x = scroll.frame.width - 6
-            let (from, to): (CGFloat, CGFloat) = frame.maxY > bottom ? (0.75, 0.6) : (0.6, 0.75)
-            origin.withOffset(CGVector(dx: x, dy: scroll.frame.height * from)).press(
-                forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: x, dy: scroll.frame.height * to)),
-                withVelocity: .slow, thenHoldForDuration: 0.1
+            if frame.minY >= top - 0.5 && frame.maxY <= bottom + 0.5 { return }
+            // Positive while the control lies below the middle: the
+            // finger moves up and takes the control with it.
+            let towardTheMiddle = frame.midY - (top + bottom) / 2
+            let length = min(max(abs(towardTheMiddle), Self.leastHeldDrag), Self.longestHeldDrag(between: top, and: bottom))
+            try heldDrag(
+                in: scroll, between: top, and: bottom, by: towardTheMiddle < 0 ? -length : length,
+                "showing \(control.identifier), \(context)", file: file, line: line, reading: read
             )
         }
         XCTFail(
