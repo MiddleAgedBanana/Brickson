@@ -1930,6 +1930,30 @@ must still reject it. Built without optimization, the outline took that
 copy 20 to 180 ms more on each capture, about twice what the crop took
 before.
 
+### The Mac's run of `6251e2e`
+
+On 2026-12-18 the owner's Mac ran `6251e2e` on simulators. The word
+reader's eleven unit tests and the two tests of the places built once
+passed on an iPhone 17, `aClippedLabelIsRejected` among them for all
+four of its words. The four restore and recovery UI tests passed on the
+iPhone 17, and the one at the largest text in dark on an iPad Pro
+13-inch (M5). On the iPhone that test took 49 held drags to bring each
+choice into view, each moving the list 104.7 to 249.3 points with the
+finger, and every choice read whole. Each choice kept one height in
+every state, as on `c7de34d`.
+
+The Move question of a full category, timed as before (*The Move
+question's places built once*), now opens in 135 (135) ms at the
+default text size and 124 (125) at the largest on the 11-inch iPad Pro
+simulator, and in 118 (119) and 214 (214) on the iPhone 17e simulator,
+down from 238, 225, 222 and 316. In none of the 24 openings did a
+sample of Time Profiler fall inside a comparison of `LibraryMovePlace`
+values, where each opening had 48 to 56 before, and building the places
+took 0 to 5 samples, where it took about 52. What is left is SwiftUI's
+layout and measuring text, about 10 ms an opening at the default size
+and 29 on the iPhone 17e at the largest. Each opening is now under
+250 ms, and none under Apple's 100 ms (*Against Apple's 100 ms*).
+
 ### A dimmed row's edge
 
 On 2026-12-18 the owner's Mac captured the dimmed Add to My Phrases at
@@ -2002,13 +2026,9 @@ The Move question's After places, the rows' room for both looks and the
 counted result line ran on Linux only, as pure types and unit tests,
 until the Mac's run (*A move shows where it went*); whether VoiceOver
 hears a second Moved. is a device check.
-The places built once (*The Move question's places built once*) were
-not run before the push: CI runs their unit tests, and the Mac times
-the question again.
-The restore choices' held drags and the reader's outline (*The restore
-choices, wholly in view*) had not run in the app or under Vision when
-they were written: the Mac runs the restore test at the largest text
-and the word reader's unit tests.
+The places built once, the restore choices' held drags and the
+reader's outline ran on the Mac after they were written (*The Mac's run
+of `6251e2e`*).
 The dimmed edge's corner and its test (*A dimmed row's edge*) had not
 run when they were written: the Mac runs the test on the commit before
 the fix, where it must fail, and on the fix.
