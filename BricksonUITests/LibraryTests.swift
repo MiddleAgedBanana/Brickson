@@ -505,51 +505,72 @@ final class LibraryTests: XCTestCase {
     }
 
     /// Fails if a full category's screen or the Move question of a phrase
-    /// in it builds its rows up front or lets a row change height or place:
-    /// after the largest backup, the category's screen must cross to its
-    /// foot and back with its rows moving only with the finger
-    /// (`crossTheFullCategory`) and keep its place far down the list while
-    /// Apple's Dynamic Type check changes the text size
-    /// (`keepTheCategorysPlaceAsTheTextSizeChanges`); Move Phrase must
-    /// build only the places near the screen; every place, its own words short or as long as a
-    /// phrase can be, must be one height; places far down must be reached
-    /// by scrolling, every held drag moving the places only with the
-    /// finger, at that height and passing Apple's audit with the place of
-    /// flags showing and again with the places of family emoji, whose
-    /// contrast check excuses only a place whose words hold colour emoji
-    /// or start under the navigation bar (docs/DECISIONS.md, "Colour emoji
-    /// in a person's words" and "Words under the navigation bar"); and a move
-    /// must leave every row where it was (docs/DECISIONS.md, "Large
-    /// libraries stay responsive"). Before that decision the question built all 500
-    /// of its places at once and held the screen for most of a second in
-    /// the Mac's simulator.
+    /// in it shows other than a page of rows at a time, or lets a row
+    /// change height or place (docs/DECISIONS.md, "Long lists show a page
+    /// at a time"). After the largest backup, Basics' screen must name the
+    /// page it shows and build exactly that page's 64 rows, turn through all
+    /// eight pages and back with Add a Phrase, Previous Phrases, Next
+    /// Phrases and the page's first row in their frames and each end dimmed
+    /// (`turnThePhrases`), cross a full page to Rename at its foot and back
+    /// with its rows moving only with the finger (`crossThePage`), and keep
+    /// its place far down the page while Apple's Dynamic Type check changes
+    /// the text size (`keepThePagesPlaceAsTheTextSizeChanges`). Move Phrase
+    /// must open on the page holding the phrase, its places one height,
+    /// short words or as long as a phrase can be; a move on that page and
+    /// one from it onto another page must leave every row where it was,
+    /// with the place chosen reading as the phrase's own place, so the
+    /// person sees what happened without scrolling; the places of flags
+    /// and of family emoji must pass Apple's audit, whose contrast check
+    /// excuses only a place whose words hold colour emoji or start under
+    /// the navigation bar (docs/DECISIONS.md, "Colour emoji in a person's
+    /// words" and "Words under the navigation bar"); and coming back to
+    /// Basics must show the page it left. Before pages, the screens built
+    /// a long list's rows as they scrolled into view, and a row of the
+    /// category lost its place when the text size changed
+    /// (docs/log/2026-12-09-backup-resource-budget.md).
     @MainActor
-    func testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow() throws {
+    func testLongListsShowAPageAtATime() throws {
         let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
         addTheLargestBackup(in: app)
         open("libraryCategory0", leaving: "libraryAddCategory", in: app)
         waitToAppear(app.navigationBars["Basics"], "Basics did not open")
         let window = app.windows.firstMatch.frame
-        try crossTheFullCategory(in: app, window: window)
-        try keepTheCategorysPlaceAsTheTextSizeChanges(in: app, window: window)
-        open("libraryPhrase0", leaving: "libraryAddPhrase", in: app)
-        waitToAppear(app.navigationBars["Edit Phrase"], "Basics' first phrase did not open its editor")
+        try turnThePhrases(in: app, window: window)
+        try crossThePage(1, in: app, window: window)
+        try keepThePagesPlaceAsTheTextSizeChanges(in: app, window: window)
+
+        // Move Phrase opens on the page holding the phrase: the second.
+        open("libraryPhrase64", leaving: "libraryAddPhrase", in: app)
+        waitToAppear(app.navigationBars["Edit Phrase"], "the second page's first phrase did not open its editor")
         let moveRow = app.buttons["libraryMovePhrase"]
         waitToAppear(moveRow, "Move Phrase does not show as Edit Phrase opens")
         moveRow.tap()
         let wayBack = app.buttons["libraryWayBack"]
         waitToAppear(wayBack, "Move Phrase did not ask")
+        let secondPage = try expectPlacePage(1, height: nil, in: app, window: window, "as Move Phrase opens")
+        let ownPlace = app.buttons["\(LibraryChains.movePlacePrefix)64"]
+        XCTAssertTrue(ownPlace.label.hasPrefix("Leave “"), "\(ownPlace.identifier) reads \(ownPlace.label), not the phrase's own place")
+        let top = try questionTop(in: app, window: window)
+        let wayBackTop = wayBack.frame.minY
 
-        // Its own place first, then Basics' other starter phrases: short
-        // words, in rows as tall as the tallest place's.
-        try showWhole("\(LibraryChains.movePlacePrefix)0", in: app, window: window)
-        let height = try expectBuiltPlacesOfOneHeight(nil, in: app, window: window, "with its first places showing")
+        // A move on the page redraws its places in their new order in the
+        // same rows, the place chosen now reading as the phrase's own.
+        try moveThePhrase(to: 70, in: app, window: window, "on the page it opened on")
+        _ = try expectPlacePage(1, height: secondPage, in: app, window: window, "after a move on the page")
 
-        // Then the phrases slowest to draw (`LaunchOptions.largestBackup`),
-        // whose lines of emoji make some of the tallest rows: built as they
-        // come, at the same height, and passing Apple's audit.
+        // The page before, turned to from the question's top: the starter
+        // phrases and the phrases slowest to draw
+        // (`LaunchOptions.largestBackup`), whose lines of emoji make some of
+        // the tallest rows.
+        let question = app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch
+        backToTheTop(of: question, until: wayBack, isAt: wayBackTop, "the Move question")
+        try expectQuestionTop(top, in: app, window: window, "after a move and the way back to the top")
+        app.buttons[LibraryChains.previousPlaces].tap()
+        let firstPage = try expectPlacePage(0, height: nil, in: app, window: window, "turned to the first page")
+        try expectQuestionTop(top, in: app, window: window, "turning to the first page")
+
         try showWhole("\(LibraryChains.movePlacePrefix)8", in: app, window: window)
-        _ = try expectBuiltPlacesOfOneHeight(height, in: app, window: window, "with its tallest places showing")
+        _ = try expectBuiltPlacesOfOneHeight(firstPage, in: app, window: window, "with its tallest places showing")
         try expectIconsClearTheirCorner(in: app, corner: wayBack.frame.height / 2)
         // The place of flag emoji is on screen, and no fill gives a flag's
         // red 3:1 (docs/DECISIONS.md, "Colour emoji in a person's words");
@@ -560,7 +581,7 @@ final class LibraryTests: XCTestCase {
         // question's own colours pass with no exception in
         // `auditTheScreens`, where its places are plain words.
         try auditWhereItStands(
-            app, window: window, height: height, "the Move question of a full category", colourEmojiShowing: true,
+            app, window: window, height: firstPage, "the Move question of a full category", colourEmojiShowing: true,
             listUnderTheBar: true
         )
 
@@ -575,29 +596,22 @@ final class LibraryTests: XCTestCase {
             "\(family) shows no colour emoji to audit"
         )
         try auditWhereItStands(
-            app, window: window, height: height, "the Move question's places of family emoji", colourEmojiShowing: true,
+            app, window: window, height: firstPage, "the Move question's places of family emoji", colourEmojiShowing: true,
             listUnderTheBar: true
         )
 
-        // A move redraws the places in their new order in the same rows.
-        let far = "\(LibraryChains.movePlacePrefix)12"
-        try showWhole(far, in: app, window: window)
-        let before = try builtPlaces(in: app, window: window)
-        let wayBackFrame = wayBack.frame
-        app.buttons[far].tap()
-        waitForLine("libraryQuestionResult", saying: "Moved.", in: app)
-        // A move down shows where it went in the place chosen too, which
-        // now reads as the phrase's own place.
-        let chosen = app.buttons[far].label
-        XCTAssertTrue(chosen.hasPrefix("Leave “"), "\(far) reads \(chosen) after the move, not the phrase's own place")
-        let after = try builtPlaces(in: app, window: window)
-        let kept = before.filter { place in after.contains { $0.name == place.name } }
-        XCTAssertFalse(kept.isEmpty, "no place built before the move stayed built: \(before), then \(after)")
-        for place in kept {
-            let moved = try XCTUnwrap(after.first { $0.name == place.name })
-            expectSameFrame(moved.frame, place.frame, "\(place.name) moved when a place was chosen")
-        }
-        expectSameFrame(wayBack.frame, wayBackFrame, "Leave It Here moved when a place was chosen")
+        // A move from the page after brings the phrase onto this page and
+        // pushes its last phrase onto the next, and still moves no row.
+        try moveThePhrase(to: 12, in: app, window: window, "from another page")
+        _ = try expectPlacePage(0, height: firstPage, in: app, window: window, "after a move from another page")
+
+        // Basics shows the page it left, its rows in the new order.
+        backToTheTop(of: question, until: wayBack, isAt: wayBackTop, "the Move question")
+        try expectQuestionTop(top, in: app, window: window, "after a move from another page and the way back to the top")
+        wayBack.tap()
+        waitToAppear(app.navigationBars["Edit Phrase"], "Leave It Here did not return to Edit Phrase")
+        back(to: "Basics", in: app)
+        try expectPhrasePage(1, in: app, window: window, "back from Move Phrase")
     }
 
     /// Fails if a held look can add a part, paging moves Add, or the
@@ -1190,67 +1204,27 @@ final class LibraryTests: XCTestCase {
         waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library", file: file, line: line)
     }
 
-    /// Scrolls the Move question until the place `name` shows whole, as
-    /// the `showWhole` below does, reading its places and Leave It Here at
-    /// each drag.
+    /// Scrolls the Move question until the place `name`, on the page
+    /// showing, shows whole (`showWhole(_:in:app:_:file:line:reading:)`),
+    /// reading its places, Leave It Here, Previous Places and Next Places
+    /// at each drag. Every place of the page is built at once, so a place
+    /// that is not there is on another page, and fails at once.
     @MainActor
     private func showWhole(_ name: String, in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
-        try showWhole(
-            name, numberedAfter: LibraryChains.movePlacePrefix,
-            in: app.scrollViews.containing(.button, identifier: "libraryWayBack").firstMatch, app: app, file: file, line: line
-        ) {
-            try screenControls(in: app, window: window).filter {
-                $0.name.hasPrefix(LibraryChains.movePlacePrefix) || $0.name == "libraryWayBack"
-            }
-        }
-    }
-
-    /// Scrolls `list` until the control `name`, one of a long list's rows
-    /// numbered after `prefix`, shows whole between a gutter under the
-    /// navigation bar and one above the screen's foot, building the list's
-    /// rows on the way. Each drag aims the control at the middle of that
-    /// band, or, while the control is not built yet, goes as far as a held
-    /// drag may toward it: up when it is numbered before every row built,
-    /// otherwise down, which is also where the list lies when none of its
-    /// rows is built, since every screen this scrolls opens at its top,
-    /// above its list. So every drag is long, and each must move the
-    /// controls `read` finds only with the finger (`heldDrag`).
-    @MainActor
-    private func showWhole(
-        _ name: String, numberedAfter prefix: String, in list: XCUIElement, app: XCUIApplication,
-        file: StaticString = #filePath, line: UInt = #line, reading read: () throws -> [ScreenControl]
-    ) throws {
-        guard name.hasPrefix(prefix), let number = Int(name.dropFirst(prefix.count)) else {
-            XCTFail("\(name) is not a row numbered after \(prefix)", file: file, line: line)
+        let place = app.buttons[name]
+        guard place.exists else {
+            XCTFail("\(name) is not on the Move question's page showing", file: file, line: line)
             return
         }
-        let control = app.buttons[name]
-        let top = app.navigationBars.firstMatch.frame.maxY + Self.gutter
-        var built: [Int] = []
-        for _ in 0..<40 {
-            let bottom = list.frame.maxY - Self.gutter
-            let reach = Self.longestHeldDrag(between: top, and: bottom)
-            var distance = reach
-            if control.exists {
-                let frame = control.frame
-                if frame.minY >= top && frame.maxY <= bottom { return }
-                // Positive while the control lies below the middle: the
-                // finger moves up and takes the control with it.
-                let towardTheMiddle = frame.midY - (top + bottom) / 2
-                let length = min(max(abs(towardTheMiddle), Self.leastHeldDrag), reach)
-                distance = towardTheMiddle < 0 ? -length : length
-            } else {
-                built = try read().compactMap { $0.name.hasPrefix(prefix) ? Int($0.name.dropFirst(prefix.count)) : nil }
-                if let first = built.min(), number < first {
-                    distance = -reach
-                }
+        let kept: Set = [LibraryChains.wayBack, LibraryChains.previousPlaces, LibraryChains.nextPlaces]
+        try showWhole(
+            place, in: app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch, app: app,
+            "the Move question", file: file, line: line
+        ) {
+            try screenControls(in: app, window: window).filter {
+                $0.name.hasPrefix(LibraryChains.movePlacePrefix) || kept.contains($0.name)
             }
-            try heldDrag(in: list, between: top, and: bottom, by: distance, "showing \(name)", file: file, line: line, reading: read)
         }
-        XCTFail(
-            "\(name) never showed whole between \(top) and the screen's foot; rows built at the last look: \(built.sorted())",
-            file: file, line: line
-        )
     }
 
     /// One slow drag down the middle of `list`'s width, `distance` points
@@ -1325,99 +1299,146 @@ final class LibraryTests: XCTestCase {
         }
     }
 
-    /// Crosses a full category's screen to its foot and back, as a family
-    /// looking for a phrase might. Unlike the Move question's places, its
-    /// phrase rows are as tall as their own words, so until a row is built
-    /// the lazy stack only estimates where the rows after it lie; Apple's
-    /// lazy stack keeps the rows that show where they are while it
-    /// corrects that estimate ("Dive into lazy stacks and scrolling with
-    /// SwiftUI", WWDC26). Fails if the screen builds every row at once, if
+    /// Turns Basics' screen, at its top, from its first page to its last
+    /// and back to its second, one Next Phrases or Previous Phrases at a
+    /// time. Fails unless each page shows whole (`expectPhrasePage`), and
+    /// Add a Phrase, Previous Phrases, Next Phrases and the page's first
+    /// row keep their place as the pages turn, so a look resting on Next
+    /// or Previous meets the same control on the new page (AGENTS.md,
+    /// "Controls keep their frames across every state of a screen").
+    @MainActor
+    private func turnThePhrases(in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
+        try expectPhrasePage(0, in: app, window: window, "as Basics opens", file: file, line: line)
+        let previous = app.buttons[LibraryChains.previousPhrases]
+        let next = app.buttons[LibraryChains.nextPhrases]
+        let fixed = [app.buttons["libraryAddPhrase"], previous, next]
+        let frames = fixed.map { $0.frame }
+        let firstRow = app.buttons["libraryPhrase0"].frame.minY
+        func expectKept(_ page: Int, _ context: String) {
+            for (control, frame) in zip(fixed, frames) {
+                expectSameFrame(control.frame, frame, "\(control.identifier) moved \(context)", file: file, line: line)
+            }
+            let first = app.buttons["libraryPhrase\(Self.rows(ofPage: page).lowerBound)"]
+            XCTAssertEqual(
+                first.frame.minY, firstRow, accuracy: 1,
+                "page \(page + 1)'s first row does not start where the first page's did (\(context)): \(first.frame)",
+                file: file, line: line
+            )
+        }
+        for page in 1..<Self.fullCategoryPages {
+            next.tap()
+            try expectPhrasePage(page, in: app, window: window, "turned to with Next Phrases", file: file, line: line)
+            expectKept(page, "turning to page \(page + 1)")
+        }
+        for page in stride(from: Self.fullCategoryPages - 2, through: 1, by: -1) {
+            previous.tap()
+            try expectPhrasePage(page, in: app, window: window, "turned back to with Previous Phrases", file: file, line: line)
+            expectKept(page, "turning back to page \(page + 1)")
+        }
+    }
+
+    /// Fails unless Basics' screen shows page `page` of its phrases,
+    /// counted from zero: the line naming them, exactly that page's rows,
+    /// each named by its place in the whole category, and Previous Phrases
+    /// and Next Phrases dimmed only at the ends.
+    @MainActor
+    private func expectPhrasePage(
+        _ page: Int, in app: XCUIApplication, window: CGRect, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let words = Self.pageLine("Phrases", page: page)
+        waitToAppear(shownText(words, in: app), "Basics' screen does not read “\(words)” (\(context))", file: file, line: line)
+        let rows = try settledCategoryRows(in: app, window: window, "on page \(page + 1) (\(context))", file: file, line: line)
+        XCTAssertEqual(
+            rows.compactMap { Self.phraseNumber($0.name) }.sorted(), Array(Self.rows(ofPage: page)),
+            "Basics' screen shows other rows than its page \(page + 1)'s (\(context))", file: file, line: line
+        )
+        XCTAssertEqual(
+            app.buttons[LibraryChains.previousPhrases].isEnabled, page > 0,
+            "Previous Phrases is not dimmed only on the first page, on page \(page + 1) (\(context))", file: file, line: line
+        )
+        XCTAssertEqual(
+            app.buttons[LibraryChains.nextPhrases].isEnabled, page < Self.fullCategoryPages - 1,
+            "Next Phrases is not dimmed only on the last page, on page \(page + 1) (\(context))", file: file, line: line
+        )
+    }
+
+    /// Crosses page `page` of Basics' screen, at its top, to its foot and
+    /// back, as a family looking for a phrase or for Rename might. Fails if
     /// Rename cannot be reached at the foot, if a held drag back from the
     /// foot moves the rows other than with the finger (`heldDrag`), or if
     /// the rows that showed whole at the top are not back in their frames
     /// once the screen is back at its top.
     @MainActor
-    private func crossTheFullCategory(in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
-        waitToAppear(app.buttons["libraryPhrase0"], "Basics shows no phrase rows", file: file, line: line)
+    private func crossThePage(_ page: Int, in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
         let list = app.scrollViews.containing(.button, identifier: "libraryRename").firstMatch
-        let top = try settledCategoryRows(in: app, window: window, "with Basics' first rows showing", file: file, line: line)
-        let built = top.filter { Self.isPhraseRow($0.name) }
-        XCTAssertLessThan(built.count, 64, "Basics built \(built.count) phrase rows at once", file: file, line: line)
+        let top = try settledCategoryRows(in: app, window: window, "at page \(page + 1)'s top", file: file, line: line)
         // The list runs on under the navigation bar; only what lies below
         // the bar shows, and a drag started there could pull down the
         // system's own screens.
         let barBottom = app.navigationBars.firstMatch.frame.maxY
         let showing = CGRect(x: list.frame.minX, y: barBottom, width: list.frame.width, height: list.frame.maxY - barBottom)
-        let shown = built.filter { showing.contains($0.frame) }
-        XCTAssertFalse(shown.isEmpty, "no phrase row shows whole in Basics' screen \(showing): \(top)", file: file, line: line)
+        let shown = top.filter { showing.contains($0.frame) }
+        XCTAssertTrue(
+            shown.contains { Self.isPhraseRow($0.name) }, "no phrase row shows whole in Basics' screen \(showing): \(top)",
+            file: file, line: line
+        )
         let addPhrase = app.buttons["libraryAddPhrase"]
         let addPhraseTop = addPhrase.frame.minY
 
         let rename = app.buttons["libraryRename"]
         var swipes = 0
         while !(rename.isHittable && showing.contains(rename.frame)) {
-            guard swipes < Self.mostSwipesAcrossACategory else {
-                XCTFail("\(swipes) swipes did not bring Rename into view at Basics' foot: \(rename.frame) in \(showing)", file: file, line: line)
+            guard swipes < Self.mostSwipesAcrossAPage else {
+                XCTFail("\(swipes) swipes did not bring Rename into view at the foot of Basics' page \(page + 1): \(rename.frame) in \(showing)", file: file, line: line)
                 return
             }
             list.swipeUp(velocity: Self.crossingSwipe)
             swipes += 1
         }
-        _ = try settledCategoryRows(in: app, window: window, "at Basics' foot", file: file, line: line)
-        let swipesToTheFoot = swipes
-        // Back up from the foot, building rows above the ones showing.
-        // Add a Phrase is left out: it sits above the lazy rows, so it
-        // moves by whatever the stack corrects its estimate by, while the
-        // rows showing, and those below them, must move only with the
-        // finger.
+        _ = try settledCategoryRows(in: app, window: window, "at the foot of page \(page + 1)", file: file, line: line)
         let distance = showing.height * 0.4
         for drag in 1...2 {
             try heldDrag(
                 in: list, between: barBottom + Self.gutter, and: list.frame.maxY - Self.gutter, by: -distance,
-                "drag \(drag) back from Basics' foot", file: file, line: line
+                "drag \(drag) back from the foot of Basics' page \(page + 1)", file: file, line: line
             ) {
-                try categoryRows(in: app, window: window).filter { $0.name != "libraryAddPhrase" }
+                try categoryRows(in: app, window: window)
             }
         }
-
-        swipes = 0
-        while addPhrase.frame.minY < addPhraseTop - 0.5 {
-            guard swipes < Self.mostSwipesAcrossACategory else {
-                XCTFail("\(swipes) swipes did not bring Basics back to its top: Add a Phrase at \(addPhrase.frame), first at \(addPhraseTop)", file: file, line: line)
-                return
-            }
-            list.swipeDown(velocity: Self.crossingSwipe)
-            swipes += 1
-        }
-        let back = try settledCategoryRows(in: app, window: window, "back at Basics' top", file: file, line: line)
+        let back = backToTheTop(of: list, until: addPhrase, isAt: addPhraseTop, "Basics' screen", file: file, line: line)
         // What the crossing costs, for the log (docs/log/).
-        print("CATEGORY-CROSSING swipes to the foot \(swipesToTheFoot), back to the top \(swipes)")
+        print("CATEGORY-CROSSING page \(page + 1): swipes to the foot \(swipes), back to the top \(back)")
+        let again = try settledCategoryRows(in: app, window: window, "back at page \(page + 1)'s top", file: file, line: line)
         for row in shown {
-            guard let again = back.first(where: { $0.name == row.name }) else {
-                XCTFail("\(row.name) is not built back at Basics' top: \(back)", file: file, line: line)
+            guard let same = again.first(where: { $0.name == row.name }) else {
+                XCTFail("\(row.name) is not back at the top of Basics' page \(page + 1): \(again)", file: file, line: line)
                 continue
             }
-            expectSameFrame(again.frame, row.frame, "\(row.name) is not back in its frame after Basics crossed to its foot and back", file: file, line: line)
+            expectSameFrame(same.frame, row.frame, "\(row.name) is not back in its frame after crossing page \(page + 1) to its foot and back", file: file, line: line)
         }
     }
 
-    /// Fails unless a full category's screen keeps its place while Apple's
-    /// Dynamic Type check takes the text through other sizes and back, as a
-    /// person who cannot read the list changes the text size: scrolled down
-    /// to `deepPhraseRow`, where the lazy stack only estimates the space
-    /// above the rows showing, every phrase row that showed whole below the
-    /// navigation bar must be back in its frame. A round trip to the largest text and
-    /// back ended 271 points higher on the Mac's iPhone simulator, and one
-    /// to the smallest 476 points lower
+    /// Fails unless Basics' screen keeps its place while Apple's Dynamic
+    /// Type check takes the text through other sizes and back, as a person
+    /// who cannot read the list changes the text size: scrolled down to
+    /// `deepPhraseRow` on the second page, every phrase row that showed
+    /// whole below the navigation bar must be back in its frame. With rows
+    /// built only as they scrolled into view, a round trip to the largest
+    /// text and back ended 271 points higher on the Mac's iPhone simulator,
+    /// and one to the smallest 476 points lower
     /// (docs/log/2026-12-09-backup-resource-budget.md). Leaves the screen
     /// back at its top.
     @MainActor
-    private func keepTheCategorysPlaceAsTheTextSizeChanges(
+    private func keepThePagesPlaceAsTheTextSizeChanges(
         in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line
     ) throws {
         let list = app.scrollViews.containing(.button, identifier: "libraryRename").firstMatch
-        let read = { try self.categoryRows(in: app, window: window).filter { $0.name != "libraryAddPhrase" } }
-        try showWhole(Self.deepPhraseRow, numberedAfter: "libraryPhrase", in: list, app: app, file: file, line: line, reading: read)
+        let addPhrase = app.buttons["libraryAddPhrase"]
+        let addPhraseTop = addPhrase.frame.minY
+        try showWhole(app.buttons[Self.deepPhraseRow], in: list, app: app, "Basics' screen", file: file, line: line) {
+            try categoryRows(in: app, window: window)
+        }
         let barBottom = app.navigationBars.firstMatch.frame.maxY
         let rows = try settledCategoryRows(in: app, window: window, "with \(Self.deepPhraseRow) showing", file: file, line: line)
         let shown = rows.filter { Self.isPhraseRow($0.name) && $0.frame.minY >= barBottom && $0.frame.maxY <= list.frame.maxY }
@@ -1440,42 +1461,94 @@ final class LibraryTests: XCTestCase {
             }
             expectSameFrame(again.frame, row.frame, "\(row.name) moved during Apple's Dynamic Type check (\(context))", file: file, line: line)
         }
-        try showWhole("libraryPhrase0", numberedAfter: "libraryPhrase", in: list, app: app, file: file, line: line, reading: read)
+        backToTheTop(of: list, until: addPhrase, isAt: addPhraseTop, "Basics' screen", file: file, line: line)
     }
 
-    /// A phrase row of Basics far enough down a full category that the
-    /// rows above it are estimated on every device (the Mac's iPhone lost
-    /// its place with the sixteenth showing), yet few drags from the top.
-    private static let deepPhraseRow = "libraryPhrase30"
+    /// A phrase row half way down the second page of a full category: deep
+    /// enough that the rows above it were only estimated before pages (the
+    /// Mac's iPhone lost its place with the sixteenth showing), and as far
+    /// from the page's foot, so no text size can leave the list too short
+    /// to keep it there.
+    private static let deepPhraseRow = "libraryPhrase94"
 
-    /// The most swipes `crossTheFullCategory` takes each way before it
-    /// fails. A phone's 500 rows run to about 80,000 points at the default
-    /// text size; the limit only ends a list that never gets there, and the
-    /// log says how many each crossing took (`CATEGORY-CROSSING`).
-    private static let mostSwipesAcrossACategory = 150
+    /// Swipes `list` down until `element`, which sat at `top` with the
+    /// screen at its top, is back there and at rest. Returns the swipes it
+    /// took.
+    @MainActor
+    @discardableResult
+    private func backToTheTop(
+        of list: XCUIElement, until element: XCUIElement, isAt top: CGFloat, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) -> Int {
+        var swipes = 0
+        while element.frame.minY < top - 0.5 {
+            guard swipes < Self.mostSwipesAcrossAPage else {
+                XCTFail("\(swipes) swipes did not bring \(context) back to its top: \(element.identifier) at \(element.frame), first at \(top)", file: file, line: line)
+                return swipes
+            }
+            list.swipeDown(velocity: Self.crossingSwipe)
+            swipes += 1
+        }
+        waitUntil("\(context) did not come to rest at its top: \(element.identifier) at \(element.frame), first at \(top)", file: file, line: line) {
+            abs(element.frame.minY - top) <= 0.5
+        }
+        return swipes
+    }
 
-    /// How fast `crossTheFullCategory` swipes: XCUITest's fast swipe, the
-    /// speed CI measured, at which a crossing took 87 swipes each way on
-    /// CI's iPhone and 58 on its iPad, about twelve minutes on the iPhone
-    /// (docs/log/2026-12-09-backup-resource-budget.md, "The crossing's
-    /// speed"). XCUITest's named speeds are markers, not speeds (`.fast`
-    /// reads -30), so a multiple of one is a negative speed XCTest refuses;
-    /// and a number, 10,000 pixels a second, carried the list far less per
-    /// swipe on the Mac's simulators: its swipes came about 0.44 seconds
-    /// apart, which the Mac read as each touch stopping the last coast.
+    /// The rows a long list shows at a time (`LibraryRules.mostEagerRows`,
+    /// copied, since a test target cannot read the app's code).
+    private static let pageSize = 64
+
+    /// The pages a full category takes: eight, the last of 52 rows.
+    private static let fullCategoryPages = (fullCategory + pageSize - 1) / pageSize
+
+    /// The rows of a full category's page `page`, counted from zero.
+    private static func rows(ofPage page: Int) -> Range<Int> {
+        page * pageSize..<min((page + 1) * pageSize, fullCategory)
+    }
+
+    /// What the line over a full category's page `page` says, naming its
+    /// rows as `kind` ("Phrases" or "Places").
+    private static func pageLine(_ kind: String, page: Int) -> String {
+        let shown = Self.rows(ofPage: page)
+        return "\(kind) \(shown.lowerBound + 1) through \(shown.upperBound) of \(fullCategory)."
+    }
+
+    /// The words on screen reading exactly `words`.
+    @MainActor
+    private func shownText(_ words: String, in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@", words)).firstMatch
+    }
+
+    /// The most swipes a crossing of one page, or a way back to a screen's
+    /// top, takes before it fails. A full category's 500 rows took 87 fast
+    /// swipes each way on CI's iPhone when they were one list
+    /// (docs/log/2026-12-09-backup-resource-budget.md), so a page of 64
+    /// should take about 11; the limit only ends a list that never gets
+    /// there, and the log says how many each crossing took
+    /// (`CATEGORY-CROSSING`).
+    private static let mostSwipesAcrossAPage = 30
+
+    /// How fast a crossing swipes: XCUITest's fast swipe, the speed CI
+    /// measured (docs/log/2026-12-09-backup-resource-budget.md, "The
+    /// crossing's speed"). XCUITest's named speeds are markers, not speeds
+    /// (`.fast` reads -30), so a multiple of one is a negative speed XCTest
+    /// refuses.
     private static let crossingSwipe = XCUIGestureVelocity.fast
 
     /// The controls of a category's screen that scroll with it, from one
-    /// snapshot: its phrase rows built so far and the rows above and below
-    /// them, which are always built.
+    /// snapshot: the page's phrase rows and the rows above and below them.
     @MainActor
     private func categoryRows(in app: XCUIApplication, window: CGRect) throws -> [ScreenControl] {
-        let fixed: Set = ["libraryAddPhrase", "libraryChangePicture", "libraryMoveCategory", "libraryDeleteCategory", "libraryRename"]
+        let fixed: Set = [
+            "libraryAddPhrase", LibraryChains.previousPhrases, LibraryChains.nextPhrases, "libraryChangePicture",
+            "libraryMoveCategory", "libraryDeleteCategory", "libraryRename",
+        ]
         return try screenControls(in: app, window: window).filter { fixed.contains($0.name) || Self.isPhraseRow($0.name) }
     }
 
     /// A category's screen's rows once two looks in a row find the same
-    /// rows in the same frames: a scroll has come to rest.
+    /// rows in the same frames: a scroll or a page turn has come to rest.
     @MainActor
     private func settledCategoryRows(
         in app: XCUIApplication, window: CGRect, _ context: String, file: StaticString = #filePath, line: UInt = #line
@@ -1493,10 +1566,16 @@ final class LibraryTests: XCTestCase {
         return latest
     }
 
-    /// Whether `name` is a category's phrase row, `libraryPhrase` and its
-    /// place counted from zero.
+    /// The place in its category of the phrase row `name`,
+    /// `libraryPhrase` and its place counted from zero; nil for any other
+    /// control.
+    private static func phraseNumber(_ name: String) -> Int? {
+        name.hasPrefix("libraryPhrase") ? Int(name.dropFirst("libraryPhrase".count)) : nil
+    }
+
+    /// Whether `name` is a category's phrase row.
     private static func isPhraseRow(_ name: String) -> Bool {
-        name.hasPrefix("libraryPhrase") && Int(name.dropFirst("libraryPhrase".count)) != nil
+        phraseNumber(name) != nil
     }
 
     /// The Move question's places the accessibility tree holds, from one
@@ -1506,10 +1585,9 @@ final class LibraryTests: XCTestCase {
         try screenControls(in: app, window: window).filter { $0.name.hasPrefix(LibraryChains.movePlacePrefix) }
     }
 
-    /// Fails unless the Move question has built only the places near the
-    /// screen, far fewer than the most rows Settings builds at once
-    /// (`LibraryRules.mostEagerRows`, 64), and every built place is one
-    /// height, `height` when given. Returns that height.
+    /// Fails unless the Move question shows at most a page of places
+    /// (`pageSize`), every one of them one height, `height` when given.
+    /// Returns that height.
     @MainActor
     private func expectBuiltPlacesOfOneHeight(
         _ height: CGFloat?, in app: XCUIApplication, window: CGRect, _ context: String,
@@ -1517,7 +1595,7 @@ final class LibraryTests: XCTestCase {
     ) throws -> CGFloat {
         let places = try builtPlaces(in: app, window: window)
         XCTAssertFalse(places.isEmpty, "the Move question has built no places (\(context))", file: file, line: line)
-        XCTAssertLessThan(places.count, 64, "the Move question built \(places.count) places at once (\(context))", file: file, line: line)
+        XCTAssertLessThanOrEqual(places.count, Self.pageSize, "the Move question shows \(places.count) places at once (\(context))", file: file, line: line)
         let expected = height ?? places.first?.frame.height ?? 0
         for place in places {
             XCTAssertEqual(
@@ -1526,6 +1604,98 @@ final class LibraryTests: XCTestCase {
             )
         }
         return expected
+    }
+
+    /// Fails unless the Move question shows page `page` of Basics' places,
+    /// counted from zero: the line naming them, exactly that page's places,
+    /// each named by its place in the whole category, all one height
+    /// (`height`, when given), and Previous Places and Next Places dimmed
+    /// only at the ends. Returns that height.
+    @MainActor
+    private func expectPlacePage(
+        _ page: Int, height: CGFloat?, in app: XCUIApplication, window: CGRect, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws -> CGFloat {
+        let words = Self.pageLine("Places", page: page)
+        waitToAppear(shownText(words, in: app), "the Move question does not read “\(words)” (\(context))", file: file, line: line)
+        let prefix = LibraryChains.movePlacePrefix
+        XCTAssertEqual(
+            try builtPlaces(in: app, window: window).compactMap { Int($0.name.dropFirst(prefix.count)) }.sorted(),
+            Array(Self.rows(ofPage: page)), "the Move question shows other places than its page \(page + 1)'s (\(context))",
+            file: file, line: line
+        )
+        XCTAssertEqual(
+            app.buttons[LibraryChains.previousPlaces].isEnabled, page > 0,
+            "Previous Places is not dimmed only on the first page, on page \(page + 1) (\(context))", file: file, line: line
+        )
+        XCTAssertEqual(
+            app.buttons[LibraryChains.nextPlaces].isEnabled, page < Self.fullCategoryPages - 1,
+            "Next Places is not dimmed only on the last page, on page \(page + 1) (\(context))", file: file, line: line
+        )
+        return try expectBuiltPlacesOfOneHeight(height, in: app, window: window, context, file: file, line: line)
+    }
+
+    /// The Move question's controls above its places, Leave It Here,
+    /// Previous Places and Next Places, from one snapshot.
+    @MainActor
+    private func questionTop(in app: XCUIApplication, window: CGRect) throws -> [ScreenControl] {
+        let names: Set = [LibraryChains.wayBack, LibraryChains.previousPlaces, LibraryChains.nextPlaces]
+        return try screenControls(in: app, window: window).filter { names.contains($0.name) }
+    }
+
+    /// Fails unless the Move question's controls above its places are all
+    /// in the frames `top` read them in.
+    @MainActor
+    private func expectQuestionTop(
+        _ top: [ScreenControl], in app: XCUIApplication, window: CGRect, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        XCTAssertEqual(top.count, 3, "the Move question's top was read without all three of its controls: \(top)", file: file, line: line)
+        let now = try questionTop(in: app, window: window)
+        for control in top {
+            guard let same = now.first(where: { $0.name == control.name }) else {
+                XCTFail("\(control.name) was gone after \(context): \(now)", file: file, line: line)
+                continue
+            }
+            expectSameFrame(same.frame, control.frame, "\(control.name) moved \(context)", file: file, line: line)
+        }
+    }
+
+    /// Chooses the place numbered `place` on the Move question's page
+    /// showing, once it shows whole (`showWhole`). Fails unless the place
+    /// chosen then reads as the phrase's own place, where the person sees
+    /// what happened without scrolling, the line at the question's top says
+    /// it moved, and every place, Leave It Here, Previous Places and Next
+    /// Places is where it was.
+    @MainActor
+    private func moveThePhrase(
+        to place: Int, in app: XCUIApplication, window: CGRect, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let name = "\(LibraryChains.movePlacePrefix)\(place)"
+        try showWhole(name, in: app, window: window, file: file, line: line)
+        let kept: Set = [LibraryChains.wayBack, LibraryChains.previousPlaces, LibraryChains.nextPlaces]
+        let read = {
+            try self.screenControls(in: app, window: window).filter {
+                $0.name.hasPrefix(LibraryChains.movePlacePrefix) || kept.contains($0.name)
+            }
+        }
+        let before = try read()
+        let chosen = app.buttons[name]
+        chosen.tap()
+        waitUntil("\(name) does not read as the phrase's own place once chosen (\(context)): \(chosen.label)", file: file, line: line) {
+            chosen.label.hasPrefix("Leave “")
+        }
+        waitForLine("libraryQuestionResult", saying: "Moved.", in: app, file: file, line: line)
+        let after = try read()
+        XCTAssertEqual(
+            after.map(\.name).sorted(), before.map(\.name).sorted(), "a move changed what the page shows (\(context))",
+            file: file, line: line
+        )
+        for control in before {
+            guard let same = after.first(where: { $0.name == control.name }) else { continue }
+            expectSameFrame(same.frame, control.frame, "\(control.name) moved when a place was chosen (\(context))", file: file, line: line)
+        }
     }
 
     /// Fails unless every built place's icon clears its row's corner by
@@ -1928,9 +2098,7 @@ final class LibraryTests: XCTestCase {
     }
 
     /// Scrolls `scroll` until `control` lies wholly between a gutter under
-    /// the navigation bar and one above `scroll`'s foot, as the Move
-    /// question's places are shown
-    /// (`showWhole(_:numberedAfter:in:app:file:line:reading:)`): held
+    /// the navigation bar and one above `scroll`'s foot: held
     /// drags down the middle of its width, each aimed at bringing the
     /// control to the middle of that band, and each must move the
     /// controls `read` finds only with the finger (`heldDrag`). A

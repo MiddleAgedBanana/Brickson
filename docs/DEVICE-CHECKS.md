@@ -1462,14 +1462,17 @@ Library's question screens" and "Four phrases in every category".*
 ### B3. Long lists with VoiceOver, Switch Control and Full Keyboard Access
 
 *The row on crossing a long list; docs/DECISIONS.md, "Large libraries
-stay responsive", the long lists' device check.*
+stay responsive", Home's long grid's device check, and "Long lists show
+a page at a time".*
 
-Past 64 rows, Home's phrases, a category's screen in Settings and the
-Move question build their rows only as they scroll into view. No
-simulator can show how VoiceOver, Switch Control or Full Keyboard Access
-move into rows not yet built, so **B3 passes on a development build
-before any build goes to TestFlight**, internal or external (*The
-order*), and runs again on the build that ships with I3 to I5.
+Past 64 rows, Home's phrases build their rows only as they scroll into
+view, and a category's screen in Settings and the Move question show 64
+at a time, with a line naming them and Previous and Next above the
+page. No simulator can show how VoiceOver, Switch Control or Full
+Keyboard Access move into rows not yet built, or what VoiceOver says
+when a page turns, so **B3 passes on a development build before any
+build goes to TestFlight**, internal or external (*The order*), and
+runs again on the build that ships with I3 to I5.
 
 1. **Agent:** installs a debug build from the cable and launches it with
    `--fresh-test-storage --restore-largest-backup`, as in A3, step 3.
@@ -1481,34 +1484,47 @@ order*), and runs again on the build that ships with I3 to I5.
    Control's item scanning, cross three lists in turn: the first
    everyday category on Home; its screen in Settings (Family Setup >
    Phrases and Categories > the category); and the Move question of its
-   first phrase (Edit Phrase > Move Phrase). Move one item at a time
-   with the input's own next-item command (Tab, a swipe right, the
-   scan), using its own scroll command only where it does not scroll by
-   itself, from the first row through the 100th, then to the last row,
-   then back one at a time through the last 20 and on to the first.
-   Write down the number of each row where anything unexpected
-   happened. In the Move question, choose the 100th place and then the
-   last; the phrase moves to each.
+   65th phrase, the first of its second page (Edit Phrase > Move
+   Phrase). Move one item at a time with the input's own next-item
+   command (Tab, a swipe right, the scan), using its own scroll command
+   only where it does not scroll by itself. On Home, go from the first
+   tile through the 100th, then to the last, then back one at a time
+   through the last 20 and on to the first. On the category's screen
+   and the Move question, go through the page shown to its last row,
+   back up to Next and choose it, through the next page, then with Next
+   to the last page and through it, then with Previous back to the
+   first page. After each page turn, write down what VoiceOver says and
+   where the cursor, the scan or the focus is. Write down the number of
+   each row where anything unexpected happened. In the Move question,
+   choose a place on the page it opens on, then the last place; the
+   phrase moves to each.
 3. **Owner:** with Voice Control's Show Numbers, and with Dwell and Snap
-   to Item, scroll each list to its end and back, and choose the last
-   row. Note any row that shows without a number or an outline.
+   to Item, scroll each list, or each page, to its end and back, turn a
+   page with Next and Previous, and choose the last row. Note any row
+   that shows without a number or an outline.
 4. **Agent:** where `XCUIVoiceOverService` walks VoiceOver's order on
-   the device (I4, step 3), a UI test walks the long Move question the
-   same way and attaches what VoiceOver says for each place; until it
-   does, step 2's VoiceOver run is the owner's.
+   the device (I4, step 3), a UI test walks Home's long grid and a page
+   of the long Move question the same way and attaches what VoiceOver
+   says for each place and each page turn; until it does, step 2's
+   VoiceOver run is the owner's.
 
 *Fails* when, with any input, on any list, in either direction: a row is
-skipped or comes twice (the numbers do not follow one another); the
-focus, the scan or the cursor leaves the list or goes back to its start
-before the end; it rests on a row that is not on the screen and does
-not scroll into view; it stops at the last row built and cannot go on;
-a row says nothing, or other words than its own (a row that shows only
-a long phrase's start, ending in an ellipsis, says the phrase whole:
-that passes); or choosing a place moves the phrase anywhere else, or
-nowhere. A pause long enough to notice as rows are built is written down
-with its row, but is A3's to judge. *Passes* when none of these happens
-on the iPhone or the iPad. A fail goes to a thread with its row, input
-and list; docs/DECISIONS.md names what changes then.
+skipped or comes twice (the numbers do not follow one another, or a
+page's line names other rows than it shows); the focus, the scan or the
+cursor leaves the list or goes back to its start before the end; it
+rests on a row that is not on the screen and does not scroll into view;
+it stops at the last row built and cannot go on; after a page turn it
+rests anywhere but on the row chosen or the page's own rows; a row says
+nothing, or other words than its own (a row that shows only a long
+phrase's start, ending in an ellipsis, says the phrase whole: that
+passes); or choosing a place moves the phrase anywhere else, or
+nowhere. A pause long enough to notice as rows are built is written
+down with its row, but is A3's to judge. Where VoiceOver says nothing
+that tells a person the page turned, that is written down too and goes
+to a thread with what was heard, since the turn posts no announcement
+of its own. *Passes* when none of the fails happens on the iPhone or
+the iPad. A fail goes to a thread with its row, input and list;
+docs/DECISIONS.md names what changes then.
 
 ### B4. Held looks on rows the navigation bar covers
 

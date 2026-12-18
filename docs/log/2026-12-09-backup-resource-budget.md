@@ -39,9 +39,11 @@ places Add under Restore and must detect a data-changing chain.
 Restoring the largest backup the writer allowed then froze Home for half
 a minute, so this pull request also keeps a large library responsive
 (docs/DECISIONS.md, "Large libraries stay responsive"). A category holds
-at most 500 phrases, and a character at most 32 Unicode scalars. Home and
-Settings lay out only the rows they show once a category passes 64
-phrases, a tile sets only the lines that can show, Settings shows a
+A category holds
+at most 500 phrases, and a character at most 32 Unicode scalars. Once a
+category passes 64 phrases, Home lays out only the rows it shows, and
+Settings shows its phrases, and the Move question's places, 64 at a
+time (docs/DECISIONS.md, "Long lists show a page at a time"); a tile sets only the lines that can show, Settings shows a
 120-character preview of each phrase, and the library's reads and saves
 run on one queue away from the main thread, in the order asked. Restore's result lines no
 longer name words from the file, so their reserved space is a fixed list.
@@ -1976,6 +1978,94 @@ There the two restore tests passed again, and the dimmed choice's edge
 at the largest text followed the filled choice's corner to within a
 pixel on every row of the capture below its top two.
 
+### Pages for long lists
+
+On 2026-12-18 the owner chose to show a long category 64 phrases at a
+time (docs/DECISIONS.md, "Long lists show a page at a time"). A
+category's screen in Settings and the Move question of a phrase in it
+now show, past 64 rows, a line such as "Phrases 65 through 128 of
+500." (on the Move question, "Places"), Previous and Next above the
+page, and the page's rows, every one built at once. The Move question
+opens on the page that holds the phrase. Home, the starter library and
+every category of 64 or fewer are as they were. The stand-in that sized
+the long Move question's rows (`LibraryTallestPlaceRow`) is gone, and
+with it `SettingsRowLabelLook`, which only it used, so `SettingsRowLabel`
+differs from `main` only by its words' room.
+
+The lazy rows were given up because no way of keeping them in place
+through a change of text size held on the Mac's simulators, with the
+largest backup:
+
+- **As they were, on `dbacd00`** (a category's rows as tall as their
+  own words, the Move question's as tall as one stand-in measured in a
+  second pass), by hand on an iPhone 17: after a round trip to the
+  largest text and back, Basics' screen stood 271 points higher than
+  before; after one to the smallest, 476 points lower, and the Move
+  question's places 56 points lower.
+- **Each row sized by a stand-in in one pass**, a trial never part of
+  this pull request: by hand on the iPhone 17, the Move question came
+  back 249 points off from the smallest text, 1,179.7 from the largest,
+  and 510.6 further after a run of sizes; on the iPad Pro 13-inch (M5),
+  Apple's Dynamic Type and clipped-text checks did not finish in their
+  time.
+- **SwiftUI's `List`**, plain, with the same rows, another such trial:
+  the long-list test failed all three runs on the iPad Pro 13-inch,
+  with Basics' rows moved or gone after the Dynamic Type check and the
+  Move question's places gone after every audit kind, and its one run
+  on the iPhone 17, with Basics' rows 28 to 31 gone after the check.
+- **The lazy stack kept at its top row** (`ScrollPosition`,
+  `scrollPosition(_:anchor:)` and `scrollTargetLayout()`), a third:
+  the test failed on both devices, and by hand neither list stayed
+  put through one round trip: Basics' rows 221 points up, the Move
+  question's 413 points up and off the screen, and every row drawn 16
+  points left of its place afterwards.
+
+Home's grid is the one lazy list left. Its tiles take the layout
+engine's size before any is built, rather than growing with their
+words, and a scratch test on the same simulators ran Apple's Dynamic
+Type check on Home with a full Basics at its top and past its 200th
+phrase: no whole tile was gone or moved, of 40 on the iPad and 12 and
+then 9 on the iPhone.
+
+`LibraryPagesTests` pins each page's rows, its line (one row reads
+"Phrase 449 of 449.", not "449 through 449"), its ends, the page that
+holds a row, and the widest line the screen keeps room for. A move
+from another page brings the item's words onto the page and pushes one
+of its rows' items off, so the page's first row keeps hidden room for
+those looks (`LibraryMovePlace.room`);
+`aMoveFromAnotherPageKeepsThePagesHeight` tries every list of one to
+seven places, pages of one to three, every page, every place on it and
+every second move. `LibraryChainsTests.turningAPageChangesNothing`
+checks that Previous and Next leave the screen's state as it was. These
+ran with the Linux toolchain,
+outside the app, before the push, and each failed when the rule it pins
+was broken by hand: a list of 64 paged, pages counted without the empty
+list's one, lines counted from zero, a page's end taken from its own
+size, the page holding a row rounded up, Next past the end, Previous on
+the first page, no clamp, a narrower widest line, room missing the
+item's own look or the pushed-off item, room for every place off the
+page, and a page turn that changes the chain's state or moves things.
+`LibraryMovePlaceRowTests` now checks, with SwiftUI's renderer, that a
+row is as tall as the tallest look it keeps room for; it runs on CI and
+the Mac only.
+
+`testLongListsShowAPageAtATime` replaces
+`testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow`. With the
+largest backup it opens Basics and turns through its eight pages and
+back, checking each page's line, that it shows exactly its own rows,
+that Previous and Next dim only at the ends, and that Add a Phrase,
+Previous, Next and each page's first row keep their frames. It crosses
+the second page to Rename by swiping and comes back with held drags
+(`crossThePage`), keeps a row of that page in its frame through Apple's
+Dynamic Type check, then opens the Move question of the 65th phrase,
+which must open on the second page with that phrase's own place
+reading Leave … Here. It moves the phrase within that page, turns to
+the first page, audits the places of flags and of family emoji where
+they stand, and moves the phrase there from the second page; each move
+keeps every place's name and frame, and the line says Moved. It then
+comes back to Basics on the page it left. It ran on no simulator before
+the push.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -2000,11 +2090,13 @@ before the responsive large library, and nothing in it was heard with a
 real voice. What the commit that adds *The Mac's timings of `32c88d8`*
 does for the Save tap was not run on a Mac before the push; the Mac
 times that hang again, with typing and opening the editor and Home.
-Past 64 rows, Home's grid, a category's list and the Move question
-are built as they show: how VoiceOver, Switch Control, Full Keyboard
-Access, Voice Control and Dwell move past the rows built so far is
-device check B3, which passes before any build goes to TestFlight (*The
-long lists with assistive input*), and how a real hardware keyboard and
+Past 64 rows, Home's grid is built as it shows, and a category's list
+and the Move question show a page at a time: how VoiceOver, Switch
+Control, Full Keyboard Access, Voice Control and Dwell move past the
+rows built so far, and across a page turn, and what VoiceOver says when
+a page turns, is device check B3, which passes before any build goes to
+TestFlight (*The long lists with assistive input*, *Pages for long
+lists*), and how a real hardware keyboard and
 Full Keyboard Access meet the editor is A3's. The held drags and the
 category's crossing (*Lists that move only with the finger*) first ran
 in the app on CI's run of `275f067` (*CI on `275f067`*). `53ae5e0`'s
@@ -2033,6 +2125,16 @@ hears a second Moved. is a device check.
 The places built once, the restore choices' held drags and the
 reader's outline ran on the Mac after they were written (*The Mac's run
 of `6251e2e`*).
+The pages for long lists ran on Linux only, as pure types, unit tests
+and the chain model, when they were written; the screens, their String
+Catalog words, `testLongListsShowAPageAtATime` and
+`LibraryMovePlaceRowTests` had run on no simulator, and a page's
+opening had not been timed (*Pages for long lists*). No new chain sweep
+of real frames covers the paged screens: every control on them
+navigates or moves an item in place, the UI test checks that Previous,
+Next and everything above the page keep their frames, and the chain
+model scores Previous and Next; the sweep of real frames
+(`checkTheChains`) starts from a short category, which shows whole.
 
 ## Follow-ups
 
@@ -2043,5 +2145,8 @@ sizes, a design question for the owner, and the first software
 keyboard's load, a device check. That load, a hardware keyboard's
 disconnect and reconnect, and Full Keyboard Access through the Move
 question are steps of *A3. Hangs* in docs/DEVICE-CHECKS.md. B3 crosses
-the long lists with each input before any build goes to TestFlight. See the
+the long lists, and their page turns, with each input before any build
+goes to TestFlight. A recovery part of one phrase still reads "Phrases
+1 through 1 of 1."; the long lists' pages read "Phrase 449 of 449." in
+that case, and the recovery line could follow them in a later change. See the
 real-device checks in docs/HANDOFF.md for what still needs hardware.

@@ -38,7 +38,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "The fold": Owner's call. A wider gap at the fold keeps controls off it; each control keeps its region and order.
 
 ## The library and backups
-- "Starter phrases": 34 neutral, practical phrases in five categories; if seeding fails, Home speaks them from memory.
 - "The emergency category is always there": Exactly one emergency category, always with a phrase; no edit or import empties it.
 - "Editing the library": Rules in LibraryRules and LibraryEdit.plan; names trimmed, distinct, never a Home control's.
 - "Importing a backup": Only through the system file picker in the family area; words kept byte for byte; Add only adds.
@@ -50,7 +49,8 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
 - "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery. Its line sits above Restore, outcomes only.
-- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget) and 32 scalars a character; lazy long lists (device check before TestFlight), Move rows sized by a stand-in; no whole-library check per draw; Home reads phrases once a draw (over a cache); no late line replaces a newer one; one off-main store queue in asked order (over an actor or main-thread saves), one library record per Settings visit.
+- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget), 32 scalars a character; Home's long grid lazy (device check before TestFlight); no whole-library check per draw; Home reads phrases once a draw; no late line replaces a newer one; one off-main store queue in asked order (over an actor), one library record per Settings visit.
+- "Long lists show a page at a time": Owner's call: past 64 rows, a category's screen and Move question show 64 at a time (over lazy rows, which lost their place).
 
 ## Words people read
 - "Text people read is in American English": American English (MND in UK and Australian store text); a person's words are never respelled.

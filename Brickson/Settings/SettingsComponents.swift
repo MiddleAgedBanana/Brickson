@@ -64,21 +64,6 @@ struct SettingsRowLabel: View {
         self.systemImage = systemImage
     }
 
-    var body: some View {
-        SettingsRowLabelLook(systemImage: systemImage) {
-            title
-        }
-    }
-}
-
-/// `SettingsRowLabel`'s look around any title: the same icon, font, ink,
-/// width and least height. A stand-in that measures a row's words through
-/// it is exactly as tall as the row (the Move question's
-/// `LibraryTallestPlaceRow`).
-struct SettingsRowLabelLook<Title: View>: View {
-    let systemImage: String
-    @ViewBuilder let title: Title
-
     /// Off, the row is drawn unfilled, with primary ink
     /// (`SettingsRowButtonStyle`).
     @Environment(\.isEnabled) private var isEnabled
