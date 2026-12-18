@@ -18,18 +18,11 @@ struct LibraryCategoryView: View {
     @Binding var path: [SettingsRoute]
 
     @Environment(LibraryModel.self) private var library
-    /// Which of a long category's phrase rows stands at the top of the
-    /// screen, so the screen keeps it there when the text size changes:
-    /// the rows not yet built are only estimated, so a distance from the
-    /// top would land the person among other phrases (docs/DECISIONS.md,
-    /// "Large libraries stay responsive").
-    @State private var position = ScrollPosition(idType: UUID.self)
 
     var body: some View {
         SettingsScreen(verbatimTitle: library.category(categoryID)?.name ?? "") {
             LibraryCategoryContent(categoryID: categoryID, path: $path)
         }
-        .scrollPosition($position, anchor: .top)
     }
 }
 
@@ -55,9 +48,6 @@ private struct LibraryCategoryContent: View {
                 LazyVStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
                     phraseRows(category)
                 }
-                // Its rows, by their phrases, are what the screen's place
-                // is kept by (`LibraryCategoryView.position`).
-                .scrollTargetLayout()
             } else {
                 phraseRows(category)
             }
