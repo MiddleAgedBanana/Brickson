@@ -6,11 +6,13 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-14: `main` is at `51bd687`, pull request #148,
-which runs the Python checks in a CI job of their own beside the unit
-tests
+**State as of 2026-12-18: `main` is at `71b1a33`, pull request #143,
+which requires reviewed commits before an agent's work is brought in
+([`log/2026-12-09-review-agent-work-before-integration.md`](log/2026-12-09-review-agent-work-before-integration.md)),
+merged 2026-12-15, after #148 (`51bd687`), which runs the Python checks
+in a CI job of their own beside the unit tests
 ([`log/2026-12-13-script-checks-job.md`](log/2026-12-13-script-checks-job.md)),
-merged 2026-12-14, after #145 (`7e73c56`), which checks which commits
+merged 2026-12-14, and #145 (`7e73c56`), which checks which commits
 the push destination holds before the privacy check skips any
 ([`log/2026-12-09-pre-push-remote-advertisement.md`](log/2026-12-09-pre-push-remote-advertisement.md)),
 merged the same day, and #146 (`1998fa4`), which runs the guard of the
@@ -36,11 +38,12 @@ ask each reviewer,
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
-and #143, #144 and #147, from Codex (reviewed commits before an
-agent's work is brought in, bounded backup restores, and a cleanup of
-speech and layout code, source checks and reviewer settings). #143's
-pre-push hook keeps Python's isolated mode and #145's second argument,
-the push address.
+#144 and #147, from Codex (bounded backup restores, and a cleanup of
+speech and layout code, source checks and reviewer settings); and the
+move to Xcode 27.3
+([`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)).
+#143's pre-push hook keeps Python's isolated mode and #145's second
+argument, the push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
@@ -377,7 +380,11 @@ Xcode 27.1 (27A9275); PR #20 landed in `d79d836`.
   2026-11-05 CI had moved by itself: pull request #81's run 42042331740
   built with 27.2 (27B52) and passed its unit and UI tests on iOS 27.2
   simulators; on 2026-11-06 some machines still had the older image
-  (*Known gaps*). Since
+  (*Known gaps*). Apple released Xcode 27.3 (27C47) on 2026-12-14;
+  GitHub's image of 2026-12-16 has it but no iOS 27.3 simulator, so CI
+  builds with 27.3 where a job's machine has it and tests on iOS 27.2
+  (*Known gaps*; [`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)).
+  Since
   PR #13 the UI tests run on the newest iPad Pro 13-inch and the
   newest standard iPhone, after a warm-up launch, and fail when no test
   ran ([`log/2026-10-21-test-seams.md`](log/2026-10-21-test-seams.md));
@@ -401,6 +408,18 @@ Xcode 27.1 (27A9275); PR #20 landed in `d79d836`.
   ([`log/2026-10-23-keyboard-allowance.md`](log/2026-10-23-keyboard-allowance.md)).
   Before PR #12, CI used Xcode 26.6 and iOS 26.5; 10 of 11 runs on
   `9362eca` were green, and the failure was simulator infrastructure.
+- **The owner's Mac, 2026-12-18**, Xcode 27.3 (27C47, Swift 6.4.4, iOS
+  27.3 SDK), macOS 27.3, main `71b1a33` in a separate clone: the app,
+  unit tests and UI tests built for the simulator, and the app for a
+  device in Release, with no compiler warning or error. On iOS 27.3
+  simulators (runtime 24C64), the unit suite on an iPad Pro 13-inch
+  (M5): 1,124 ran, 1,110 passed, 1 skipped (issue #19), 13 expected
+  failures, catalog unchanged; the UI tests, in CI's three parts, on that
+  iPad (82 ran, 79 passed, 3 probes skipped) and on an iPhone 17 (82 ran,
+  75 passed, 7 skipped): the same counts and skips as `main`'s CI on iOS
+  27.2. From iOS 27.3 one simulator runtime holds every iPhone and iPad,
+  iPhone Duo included; the Duo was not run
+  ([`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)).
 - **The owner's Mac, 2026-10-30**, Xcode 27.2 (27B52, Swift 6.4.2, iOS
   27.2 SDK), main `23c1ac4` in a separate clone: the app, unit tests and
   UI tests built for the simulator, and the app for a device in Release,
@@ -932,7 +951,15 @@ release in docs/ROADMAP.md when no thread has it yet.
   or crawled to the 90-minute limit, other developers reported the same
   (`actions/runner-images` issues 15334 and 15337), and GitHub went back
   to 20261104.0337.1 that day. On 2026-11-19 GitHub published a
-  pre-release image with the same macOS, 20261119.0378. When jobs lose
+  pre-release image with the same macOS, 20261119.0378. On 2026-12-16
+  GitHub published 20261216.0451, which adds Xcode 27.3 (27C47) but,
+  by its published software list, no iOS 27.3 simulator: GitHub said 27.3
+  was late because it installs a newer simulator system on the whole
+  machine (`actions/runner-images` issue 15534). A job there builds with
+  27.3 and tests on iOS 27.2 until GitHub adds the runtime; nothing is
+  pinned to wait for it
+  ([`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)).
+  When jobs lose
   the simulator or stop at their limit, read the image's version at the
   top of the job's log first ("Runner Image"): a second try may land on
   the older image
@@ -1620,9 +1647,18 @@ is safety copies, a pull request of its own. Calls (R0 item 8) wait for a device
 [`log/2026-10-21-toolchain.md`](log/2026-10-21-toolchain.md). Xcode's
 JSON project format is planned, not adopted: the owner's 2026-10-25
 handoff requires released Xcode 27.2 and its first fix release before
-the trial on the owner's Mac starts. The first half is met: Apple
-released 27.2 on 2026-10-29 and the owner's Mac has it; the trial starts
-when 27.2's first fix release (27.2.1 or 27.3) is out. XcodeGen stays until the gates hold (docs/DECISIONS.md, "Xcode's
+the trial on the owner's Mac starts. Both halves are met: Apple
+released 27.2 on 2026-10-29 and 27.3, its first fix release, on
+2026-12-14, which the owner's Mac has; the trial is the next toolchain
+job there. Xcode 27.3 leaves four more
+([`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md),
+*Follow-ups*): CI's first run on iOS 27.3 simulators, once GitHub's
+image has them; the check of UIKit's animations in the UI tests on a CI
+iPad (docs/DECISIONS.md, "Tests", 2026-11-13); whether the UI tests move
+to Swift Testing, which 27.3 can run
+(*Apple's current frameworks first*, its first row); and folding the
+iPhone Duo simulator from a UI test with 27.3's `XCUIHinge`. XcodeGen
+stays until the gates hold (docs/DECISIONS.md, "Xcode's
 JSON project format"). iPhone
 Duo is R0 item 13: the earlier closed/open/partly folded/rotated failures
 remain in the [Mac record](log/2026-10-25-mac-keyboard-checks.md); item 6's
