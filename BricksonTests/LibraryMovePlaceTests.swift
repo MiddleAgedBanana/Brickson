@@ -254,4 +254,25 @@ struct LibraryMovePlaceTests {
             }
         }
     }
+
+    /// A page notes the items it shows when it is turned to, and keeps
+    /// room for those a move pushes off it (`LibraryMovePlace.room`). A
+    /// turn while a change waits to save, such as a move just chosen on
+    /// another page, would note them from the places before it: when it
+    /// lands, an item the page never noted comes onto it, and its look can
+    /// make every row taller under the look just activated. So Previous
+    /// and Next Places wait until nothing is saving (docs/DECISIONS.md,
+    /// "Long lists show a page at a time"). Fails if a turn can be made
+    /// while a change is saving, or if a turn to a page the list has is
+    /// refused once none is, or one to a page it does not have is allowed.
+    @Test func aTurnWaitsUntilNothingIsSaving() {
+        for rows in [0, 1, 3, 4, 7] {
+            let pages = LibraryPages(rows: rows, rowsPerPage: 3)
+            for page in -1...pages.count {
+                let onTheList = (0..<pages.count).contains(page)
+                #expect(LibraryMovePlace.canTurn(to: page, of: pages, saving: false) == onTheList, "\(rows) rows, page \(page)")
+                #expect(!LibraryMovePlace.canTurn(to: page, of: pages, saving: true), "\(rows) rows, page \(page), saving")
+            }
+        }
+    }
 }

@@ -232,14 +232,17 @@ private struct LibraryMoveContent: View {
         } choices: {
             if pages.isPaged {
                 // First, as on the category screen, and apart from the
-                // places, so a page's tallest place never moves them.
+                // places, so a page's tallest place never moves them. Both
+                // dim while a change saves, so a page never notes its
+                // items from places a move is about to change
+                // (`LibraryMovePlace.canTurn`).
                 Button {
                     turn(to: shown - 1, of: pages, in: places)
                 } label: {
                     SettingsRowLabel(title: "Previous Places", systemImage: "arrow.up")
                 }
                 .settingsRowStyle()
-                .disabled(!pages.hasPage(before: shown))
+                .disabled(!LibraryMovePlace.canTurn(to: shown - 1, of: pages, saving: library.isSaving))
                 .accessibilityIdentifier("libraryPreviousPlaces")
                 Button {
                     turn(to: shown + 1, of: pages, in: places)
@@ -247,7 +250,7 @@ private struct LibraryMoveContent: View {
                     SettingsRowLabel(title: "Next Places", systemImage: "arrow.down")
                 }
                 .settingsRowStyle()
-                .disabled(!pages.hasPage(after: shown))
+                .disabled(!LibraryMovePlace.canTurn(to: shown + 1, of: pages, saving: library.isSaving))
                 .accessibilityIdentifier("libraryNextPlaces")
             }
             // By place, not by item, so each row keeps its frame and only
@@ -281,11 +284,11 @@ private struct LibraryMoveContent: View {
         }
     }
 
-    /// Shows `page`, if the list has it, and notes the items it shows. A
-    /// press of a dimmed end does nothing.
+    /// Shows `page`, if the list has it and nothing is saving, and notes
+    /// the items it shows. A press of a dimmed turn does nothing.
     private func turn(to page: Int, of pages: LibraryPages, in places: [LibraryMovePlace]) {
         activity?.recordActivity()
-        guard page == pages.clamped(page) else { return }
+        guard LibraryMovePlace.canTurn(to: page, of: pages, saving: library.isSaving) else { return }
         turned = page
         turnedTo = Set(pages.rows(of: page).map { places[$0].item })
     }

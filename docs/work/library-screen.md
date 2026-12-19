@@ -266,7 +266,8 @@ a control that cannot act is dimmed in place, never removed.
    screens": a move shows where it went). Past 64 places the question
    shows them 64 at a time, opening on the page that holds the item's
    own place, with **Previous Places** and **Next Places** first among
-   its choices ("Long lists show a page at a time"). Moving
+   its choices, both dimmed while a move saves ("Long lists show a page
+   at a time"). Moving
    a phrase to another category is left for later: today it means
    deleting and adding it again.
 8. **Change Picture.** The 32 pictures of `LibraryRules.symbolChoices`

@@ -121,6 +121,20 @@ nonisolated struct LibraryMovePlace: Equatable, Sendable {
         }
     }
 
+    /// Whether Previous or Next Places can turn to `page` now: the list
+    /// has it, and no change of the library is waiting to save
+    /// (`LibraryModel.isSaving`). A page notes its items when it is turned
+    /// to (`room`), and the places stay as they were until a change saves,
+    /// so a turn before then would note the items from before it, such as
+    /// a move just chosen on another page; when that lands, an item the
+    /// page never noted could come onto it with no room kept, and its look
+    /// could make every row taller under the look just activated. Both
+    /// turns dim until it has saved, as the Library's asking rows do
+    /// (docs/DECISIONS.md, "Long lists show a page at a time").
+    static func canTurn(to page: Int, of pages: LibraryPages, saving: Bool) -> Bool {
+        !saving && page == pages.clamped(page)
+    }
+
     /// The item stored right after `id`, or nil if it is last.
     private static func follower(of id: UUID, in order: [UUID]) -> UUID? {
         guard let index = order.firstIndex(of: id), order.indices.contains(index + 1) else { return nil }

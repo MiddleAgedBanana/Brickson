@@ -2811,7 +2811,16 @@ lazy rows ("Large libraries stay responsive").
   page showed when it was turned to that a move has since pushed off
   (`LibraryMovePlace.room`; `LibraryMovePlaceTests` checks every list of
   up to seven places, every page size up to three, every page and every
-  two moves on it). At most two looks are kept that way.
+  two moves on it). At most two looks are kept that way. The page notes
+  its items as it is turned to, from the places as they stand, and those
+  change only when a move saves, so Previous Places and Next Places dim
+  while any change of the library waits to save, as the asking rows do
+  ("The Library's question screens"; `LibraryMovePlace.canTurn`): a turn
+  before a move from another page had saved would note the items from
+  before it, and when it landed, an item the page never noted would come
+  onto it with no room kept. Chosen *over noting the items again when
+  the save lands*, which would let that item's look change the rows'
+  height just after the turn, under a look resting on the page.
 - **Chains.** Previous and Next only change which rows the page shows,
   and everything above the page keeps its frame, so the chain model has
   them navigate within the screen's own state (`LibraryChains`,
