@@ -216,7 +216,8 @@ def run_script(build_body, mode="ui", destination="id=fixture-simulator",
                sync_status=0, on_ci=True, boot_status=0, part=None,
                bootstatus_status=0, shutdown_status=0, shutdown_leaves="",
                docs_status=0, hooks_status=0,
-               privacy_status=0, bridge_status=0, forbidden_status=0, wait_scale=None):
+               privacy_status=0, bridge_status=0, forbidden_status=0, copilot_status=0,
+               wait_scale=None):
     with tempfile.TemporaryDirectory() as directory:
         # Exercise the exact checked-in runner and selector in an isolated
         # checkout. The Python checks are dependencies, like the mocked
@@ -237,7 +238,8 @@ def run_script(build_body, mode="ui", destination="id=fixture-simulator",
         (fixture_scripts / "simulator-load.py").write_text(FAKE_SIMULATOR_LOAD)
         for name, status in (("docs", docs_status), ("hooks", hooks_status),
                              ("privacy", privacy_status), ("agent-bridge", bridge_status),
-                             ("forbidden-code", forbidden_status)):
+                             ("forbidden-code", forbidden_status),
+                             ("copilot-review", copilot_status)):
             (fixture_scripts / f"test-{name}.py").write_text(
                 "import os, sys\nfrom pathlib import Path\n"
                 'with Path(os.environ["RUNNER_EVENTS"]).open("a") as log:\n'
@@ -305,7 +307,7 @@ def run_script(build_body, mode="ui", destination="id=fixture-simulator",
         result.events = lines(Path(directory, "events"))
         result.preflights = [event for event in result.events
                              if event in ("docs", "hooks", "privacy", "agent-bridge",
-                                          "forbidden-code")]
+                                          "forbidden-code", "copilot-review")]
         result.calls = lines(Path(directory, "invocations"))
         result.invocations = len(result.calls)
         result.simctl = lines(Path(directory, "simctl"))
@@ -352,7 +354,7 @@ class ScriptChecksTests(unittest.TestCase):
     (docs/DECISIONS.md, "Tests", 2026-12-13). The real suites run in that
     job; here they are stand-ins that record that they ran."""
 
-    CHECKS = ["docs", "hooks", "privacy", "agent-bridge", "forbidden-code"]
+    CHECKS = ["docs", "hooks", "privacy", "agent-bridge", "forbidden-code", "copilot-review"]
 
     # Dropping or reordering a check, building, generating the project or
     # starting a simulator in this mode, or not saying that every check
@@ -377,7 +379,8 @@ class ScriptChecksTests(unittest.TestCase):
                                     hooks_status=statuses["hooks"],
                                     privacy_status=statuses["privacy"],
                                     bridge_status=statuses["agent-bridge"],
-                                    forbidden_status=statuses["forbidden-code"])
+                                    forbidden_status=statuses["forbidden-code"],
+                                    copilot_status=statuses["copilot-review"])
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertEqual(result.events, self.CHECKS)
                 self.assertEqual(result.calls, [])

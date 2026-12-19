@@ -228,14 +228,15 @@ which agents also act through, can bypass it (*Deploy*).
   CodeRabbit reviews when a comment asks (`@coderabbitai review`); and
   Copilot reviews once on a pull request that changes code, when the
   agent asks right after opening it, its local Codex review answered
-  (`request_copilot_review`, never on one that changes only documents).
+  (`python3 scripts/request-copilot-review.py <number>`, which asks
+  nothing on one that changes only documents).
   Reviewers review and never write the code. Their
   findings inform the owner; they never approve or block on their own
   (p38). The agent that opened the pull request answers every finding,
   fixing it or saying why not, and says in its ready message whether the
   findings are handled. **The owner merges.** Agents never merge, never
   push to `main`, and never ask for Copilot a second time on the same
-  pull request, which the guard refuses (AGENTS.md, "Reviews and
+  pull request, which the script refuses (AGENTS.md, "Reviews and
   updates on GitHub").
 - **The website** publishes itself from `site/` after each merge to
   `main` ("Publish website", `.github/workflows/pages.yml`).
