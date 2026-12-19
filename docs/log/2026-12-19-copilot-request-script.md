@@ -20,10 +20,10 @@ all, actually has negative consequnces with no positive upside." The
 ruleset's automatic Copilot review stays off on purpose, so the
 reviews stay staggered and an agent asks at the right moment.
 
-Now every agent asks with one script, `scripts/request-copilot-review.py
-<number>`, which runs wherever `gh` is signed in (a cloud thread, the
-owner's Mac, Codex, Antigravity), and a missed request is caught before
-a pull request is called ready.
+Now every agent asks with one script, `python3
+scripts/request-copilot-review.py <number>`, which runs wherever `gh`
+is signed in (a cloud thread, the owner's Mac, Codex, Antigravity), and
+a missed request is caught before a pull request is called ready.
 
 Decisions, each with its reason (recorded in docs/DECISIONS.md, "Code
 review", 2026-12-19):
