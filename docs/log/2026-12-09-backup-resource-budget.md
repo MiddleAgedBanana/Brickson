@@ -39,14 +39,15 @@ places Add under Restore and must detect a data-changing chain.
 Restoring the largest backup the writer allowed then froze Home for half
 a minute, so this pull request also keeps a large library responsive
 (docs/DECISIONS.md, "Large libraries stay responsive"). A category holds
-A category holds
 at most 500 phrases, and a character at most 32 Unicode scalars. Once a
 category passes 64 phrases, Home lays out only the rows it shows, and
 Settings shows its phrases, and the Move question's places, 64 at a
-time (docs/DECISIONS.md, "Long lists show a page at a time"); a tile sets only the lines that can show, Settings shows a
-120-character preview of each phrase, and the library's reads and saves
-run on one queue away from the main thread, in the order asked. Restore's result lines no
-longer name words from the file, so their reserved space is a fixed list.
+time (docs/DECISIONS.md, "Long lists show a page at a time"); a tile
+sets only the lines that can show, Settings shows a 120-character
+preview of each phrase, and the library's reads and saves run on one
+queue away from the main thread, in the order asked. Restore's result
+lines no longer name words from the file, so their reserved space is a
+fixed list.
 Every Settings row keeps a one-line row's corner however tall it grows,
 and its words keep room inside that corner, so no row's words or icon
 fall off its fill.
@@ -2066,6 +2067,70 @@ keeps every place's name and frame, and the line says Moved. It then
 comes back to Basics on the page it left. It ran on no simulator before
 the push.
 
+### The Mac's run of the pages
+
+The owner's Mac ran the commit that brought pages on 2026-12-18 and 19,
+with the largest backup restored and added:
+
+- **Unit tests.** All 1,275 ran on the iPhone 17 simulator and none
+  failed, `LibraryMovePlaceRowTests` among them. The String Catalog did
+  not change.
+- **The long-list test on the iPad.** `testLongListsShowAPageAtATime`
+  passed three runs of three on the iPad Pro 13-inch (M5), each with
+  all 15 of its audits clean; in each contrast audit the test's handler
+  read one element, the place of flags, and nothing failed.
+- **The long-list test on the iPhone.** In its one run on the iPhone
+  17 it stopped at the turn to the Move question's first page: Next
+  Places stood 506 points higher than the test had read it. The turn
+  moved nothing. At the question's top on a phone, Previous Places
+  starts below what shows (`LibraryQuestionPlace`), so before tapping
+  it XCTest scrolled the list 506 points to bring it in, and the test
+  compared frames it had read before that scroll. XCTest's activity log
+  records the scroll before the tap, the point it tapped (y 645.3) is
+  Previous Places' centre after those 506 points, and the recording's
+  last frame shows the first page turned to. The
+  test now brings Previous Places into view with its own held drags,
+  reads Leave It Here, Previous and Next there, and then turns the
+  page, so it compares only what the turn did. No iPad run scrolled
+  there.
+- **Timings.** With part I's method (Instruments, hangs from 33 ms),
+  the longest time each step held the screen, median of runs 2 to 6
+  of one launch, worst of those in brackets, in ms:
+
+  | step | iPad Pro 11-inch, default | iPad Pro 11-inch, largest | iPhone 17e, default | iPhone 17e, largest |
+  |---|---|---|---|---|
+  | Open Basics, its first page | 99 (107) | 124 (134) | 101 (102) | 130 (133) |
+  | Open the Move question on its second page | 124 (125) | 134 (135) | 118 (120) | 142 (144) |
+  | Next Phrases | 53 (55) | 64 (65) | 56 (57) | 80 (81) |
+  | Previous Phrases | 60 | 85 | 66 | 96 |
+
+  The first run of each launch was slower, at most 166 ms (the Move
+  question, iPhone 17e, largest text); no step reached 250 ms. Opening
+  Basics took longer than when its rows were built as they showed (62,
+  64, 52 and 36 ms in the same four places), since it now builds its
+  first page whole.
+- **Pictures.** On the iPhone 17 and the iPad Pro 13-inch, at the
+  default text in light and the largest in dark, every page line read
+  true, and the second page offered Leave … Here only on the 65th
+  phrase's own place. At the Move question's top the iPhone showed
+  Leave It Here in the place of Move Phrase, low on the screen, the
+  question's words under it, and no place or paging control: the
+  choices start below what shows, as on the restore questions
+  (`LibraryQuestionPlace`; docs/HANDOFF.md, *Known gaps*). At the
+  largest text the line naming the page stood 2,290 points above
+  Previous Places on the iPhone, so with Previous in view the line was
+  not.
+- **A round trip of text sizes, by hand.** With AXe and `simctl` on the
+  iPhone 17, the 95th phrase of Basics and the 95th place of its Move
+  question, both on the second page, came back to their frames to the
+  point after Large, the largest size and Large again. At the largest
+  size each was far below the screen, 41,643 and 28,356 points lower,
+  on the same page: the list kept how far it was scrolled (about 5,017
+  points on Basics at both sizes) while rows grew about 10 and 7 times
+  (docs/DECISIONS.md, "Long lists show a page at a time").
+- **Settings' idle reset** fired in no test or measured run; the
+  longest stretch without input in them was 32 seconds.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -2126,10 +2191,14 @@ The places built once, the restore choices' held drags and the
 reader's outline ran on the Mac after they were written (*The Mac's run
 of `6251e2e`*).
 The pages for long lists ran on Linux only, as pure types, unit tests
-and the chain model, when they were written; the screens, their String
-Catalog words, `testLongListsShowAPageAtATime` and
-`LibraryMovePlaceRowTests` had run on no simulator, and a page's
-opening had not been timed (*Pages for long lists*). No new chain sweep
+and the chain model, when they were written, and then on the Mac (*The
+Mac's run of the pages*); the long-list test's turn with Previous Places
+brought into view first had run on no simulator when it was pushed. No
+run has turned to a short last page with Previous and Next scrolled
+near the screen's top: the largest backup's last page has 52 rows, and
+if a page with fewer rows leaves the list too short for where it was
+scrolled, the scroll view may pull the list down and move the two
+controls. No new chain sweep
 of real frames covers the paged screens: every control on them
 navigates or moves an item in place, the UI test checks that Previous,
 Next and everything above the page keep their frames, and the chain

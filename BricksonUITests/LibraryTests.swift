@@ -558,16 +558,26 @@ final class LibraryTests: XCTestCase {
         try moveThePhrase(to: 70, in: app, window: window, "on the page it opened on")
         _ = try expectPlacePage(1, height: secondPage, in: app, window: window, "after a move on the page")
 
-        // The page before, turned to from the question's top: the starter
-        // phrases and the phrases slowest to draw
-        // (`LaunchOptions.largestBackup`), whose lines of emoji make some of
-        // the tallest rows.
+        // The page before: the starter phrases and the phrases slowest to
+        // draw (`LaunchOptions.largestBackup`), whose lines of emoji make
+        // some of the tallest rows. It is turned to where a person turns
+        // it, with Previous Places in view: on a phone it starts below
+        // what shows (`LibraryQuestionPlace`), so the test brings it in
+        // with its own held drags and reads the controls there. A tap on
+        // a control out of view makes XCTest scroll it in first, and
+        // frames read before that tap would then compare that scroll,
+        // not the turn: on the Mac's iPhone 17 simulator the first run
+        // of this test failed on 506 points XCTest had scrolled
+        // (docs/log/2026-12-09-backup-resource-budget.md, *The Mac's run
+        // of the pages*).
         let question = app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch
         backToTheTop(of: question, until: wayBack, isAt: wayBackTop, "the Move question")
         try expectQuestionTop(top, in: app, window: window, "after a move and the way back to the top")
+        try showWhole(LibraryChains.previousPlaces, in: app, window: window)
+        let reached = try questionTop(in: app, window: window)
         app.buttons[LibraryChains.previousPlaces].tap()
         let firstPage = try expectPlacePage(0, height: nil, in: app, window: window, "turned to the first page")
-        try expectQuestionTop(top, in: app, window: window, "turning to the first page")
+        try expectQuestionTop(reached, in: app, window: window, "turning to the first page")
 
         try showWhole("\(LibraryChains.movePlacePrefix)8", in: app, window: window)
         _ = try expectBuiltPlacesOfOneHeight(firstPage, in: app, window: window, "with its tallest places showing")
@@ -1204,11 +1214,12 @@ final class LibraryTests: XCTestCase {
         waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library", file: file, line: line)
     }
 
-    /// Scrolls the Move question until the place `name`, on the page
-    /// showing, shows whole (`showWhole(_:in:app:_:file:line:reading:)`),
-    /// reading its places, Leave It Here, Previous Places and Next Places
-    /// at each drag. Every place of the page is built at once, so a place
-    /// that is not there is on another page, and fails at once.
+    /// Scrolls the Move question until the place or control `name`, on
+    /// the page showing, shows whole
+    /// (`showWhole(_:in:app:_:file:line:reading:)`), reading its places,
+    /// Leave It Here, Previous Places and Next Places at each drag. Every
+    /// place of the page is built at once, so a place that is not there
+    /// is on another page, and fails at once.
     @MainActor
     private func showWhole(_ name: String, in app: XCUIApplication, window: CGRect, file: StaticString = #filePath, line: UInt = #line) throws {
         let place = app.buttons[name]

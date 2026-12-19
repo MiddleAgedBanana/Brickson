@@ -2763,7 +2763,20 @@ lazy rows ("Large libraries stay responsive").
   Dynamic Type check; opens the Move question on the second page; moves
   a phrase within that page and then from it to a place on the first,
   with every place keeping its frame; and audits the places of colour
-  emoji.
+  emoji. On the Mac's simulators, with the largest backup, opening
+  Basics held the screen for 99 to 130 ms (the median of five
+  openings), opening the Move question on its second page 118 to 142
+  ms, Next Phrases 53 to 80 ms and Previous Phrases 60 to 96 ms, on the
+  iPad Pro 11-inch and the iPhone 17e at the default and largest text;
+  and by hand on the iPhone 17 a row of each screen's second page came
+  back to its frame, to the point, after a round trip to the largest
+  text (the log's *The Mac's run of the pages*).
+- **At the new text size the list keeps its offset.** A scroll view
+  keeps how far it is scrolled in points while its rows grow, so at the
+  largest text that row was far below the screen (rows about 10 and 7
+  times taller), on the same page; Settings' other screens are the same
+  scroll view (`SettingsScreen`). Holding the row in view instead
+  (`ScrollPosition`, below) lost the round trip, which pages keep.
 - *Why pages.* Lazy rows, built only as they scroll into view, lost the
   person's place when the text size changed and came back. On the Mac's
   iPhone 17 simulator a category's rows ended 271 points higher after a
@@ -7000,8 +7013,9 @@ no element fails the test.
   ([Apple Developer Forums](https://developer.apple.com/forums/thread/854036)).
 - **Why the test cannot avoid it.** On the iPad the list shows 64
   points under the bar and the places stand 16 points apart, so a
-  scrolled list always has a place under it; only the list's top has none, and the places
-  the test must audit are far below it.
+  scrolled list always has a place under it; only the list's top has
+  none, and the places the test must audit, the ninth and eleventh of
+  a long category's first page, are below it.
 - **Why no rule that it is used.** The same day the Mac's iPhone
   simulator named a place under the bar and CI's iPhone did not, since
   on CI the place's centred words sat below the bar's foot. Whether a
@@ -7019,7 +7033,7 @@ no element fails the test.
   excused place's colours. Excusing every finding near the top would
   hide the bar's own contrast.
 - **Where it applies.** Only the Move question test declares it, where
-  it audits the places far down the list.
+  it audits places scrolled to below the list's top.
 
 Rejected: *a hard scroll edge effect* or *hiding the effect*, which
 change what every person sees to suit a test; *auditing only the

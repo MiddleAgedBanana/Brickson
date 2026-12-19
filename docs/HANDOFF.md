@@ -711,8 +711,12 @@ release in docs/ROADMAP.md when no thread has it yet.
   from resting nearest another place after a move (docs/DECISIONS.md,
   "The Library's question screens"), so a shorter preview in this
   question, or another way to choose a place, changes what the family
-  sees and is a design question for its own change. *(the owner, then a
-  library thread)*
+  sees and is a design question for its own change. The line naming a
+  long list's page is among the question's words, which the screen
+  keeps nearest the way back, so on the iPhone 17 simulator at AX5 it
+  stood 2,290 points above Previous Places (2026-12-19): after a turn,
+  only the places and a dimmed end show what changed. *(the owner, then
+  a library thread)*
 - The Move question has no resting space. On an iPhone 17e simulator
   with the largest backup at the default text size (`eb83f74`), a tap
   anywhere beside a place, out to the window's edge on either side,
@@ -745,10 +749,14 @@ release in docs/ROADMAP.md when no thread has it yet.
   simulator at the default text size the empty area was about 160
   points tall; at the largest text the words, and on the recovery
   screen the paging rows, were below what showed, with only Cancel in
-  view (2026-12-18). `main` places them the same way. A placement that
-  shows the words first without bringing a choice nearer the spot just
-  activated is a design question for these screens. *(R0 item 9, then
-  a library thread)*
+  view (2026-12-18). `main` places them the same way, and the Move
+  question too, from Move Phrase low in Edit Phrase: with the largest
+  backup on the iPhone 17 simulator at the default text size, about 370
+  points under its title were empty, and no place or Previous Places
+  showed before scrolling (2026-12-19). A placement that shows the
+  words first without bringing a choice nearer the spot just activated
+  is a design question for these screens. *(R0 item 9, then a library
+  thread)*
 - Past 64 rows, Home's phrases build their rows as they scroll into
   view, and a category's screen in Settings and the Move question show
   64 at a time with Previous and Next; how VoiceOver, Switch Control
