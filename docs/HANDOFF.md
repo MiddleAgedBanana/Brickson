@@ -1477,8 +1477,11 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    `python3 ~/code/brickson/scripts/agent-bridge.py status`, run that in
    Terminal (the bridge has no copy of the guard kept for it); that
    command works once you have pulled `main` there after #146 merged.
-6. You can delete the `xcode-skills` folder in `~/code/brickson`: its
-   skills are installed where agents load them.
+6. Nothing to do: on 2026-12-18 the agent skills on your Mac moved to
+   one place that Claude Code, Codex and Antigravity all load
+   ([docs/GETTING_STARTED.md](GETTING_STARTED.md), *Agent skills on
+   your Mac*). The `xcode-skills` folder and the hidden skill copies in
+   `~/code/brickson` went into a backup on your Mac.
 7. The privacy check is on main (pull request #86, merged 2026-11-08),
    with its private list on your Mac and its GitHub secret set, one
    entry each, as you decided (docs/DECISIONS.md, "Personal details
