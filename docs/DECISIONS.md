@@ -2704,10 +2704,18 @@ now bounded and the library's saves run off the main thread:
   could not lay out in a minute, is one character. Typing refuses the
   change and says "Character not added" on Home's status line, announced
   like "Message full"; the editor, Export, Add, Replace and recovery
-  refuse it through `MessageComposer.fits`. A draft or phrase saved
-  before the limit keeps such a character and may shrink it, but no edit
-  adds one or makes one larger, each compared with the one in its place,
-  largest first, not by their total. An older phrase holding one
+  refuse it through `MessageComposer.fits`. A draft saved before the
+  limit keeps such a character, and typing, on Home or in a phrase's
+  editor, may shrink it but never adds one or makes one larger, each
+  compared with the one in its place, largest first, not by their total.
+  A phrase saves only with every character within the limit
+  (`LibraryRules.phraseText`): an older phrase holding one keeps it until
+  the family edits it, and that edit's save asks them to remove it ("A
+  character in this phrase has too many parts. Remove it, then save.").
+  Chosen *over saving a phrase that keeps or shrinks one*, which would
+  keep a phrase Export, Add and Replace refuse, so the library could not
+  be backed up; no phrase Brickson has saved holds one, since typing
+  never adds one and restore refuses them. An older phrase holding one
   shows the words before it with an ellipsis and speaks whole; its
   accessibility label keeps every word, with "…" in place of each run of
   such characters (`HomePhraseLabel.accessibleText`).

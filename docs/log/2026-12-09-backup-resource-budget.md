@@ -2612,6 +2612,78 @@ audit's own moves*).
   the navigation bar as failing, as it reads a person's
   (docs/HANDOFF.md, *Known gaps*).
 
+### CodeRabbit's review of `07e401e`
+
+CodeRabbit reviewed `07e401e` on 2026-12-19 with seven findings. Each
+was checked against the code and found right:
+
+- **A page turned while a move saved could take an item with no room
+  kept.** A page of the Move question notes its items as it is turned
+  to, from the places as they stand, and keeps room for those a move
+  pushes off it (docs/DECISIONS.md, "Long lists show a page at a time",
+  *A move from another page moves no row*). The places change only when
+  a move saves. In a category of more than 64 phrases, a phrase on the
+  first page moved to the last place of the second, and Previous Places
+  pressed before that move saved, the first page noted its items from
+  before the move; when it landed, the second page's first phrase came
+  onto the first page with no room kept, and its look could make every
+  row taller under the look just activated. Previous Places and Next
+  Places now dim while any change of the library waits to save, as the
+  rows that ask do (`LibraryMovePlace.canTurn`), and a press that
+  reaches one anyway does nothing. `aTurnWaitsUntilNothingIsSaving`
+  fails if a turn can be made while a change saves. The UI tests that
+  turn a page after a move already wait past its save: the place chosen
+  reads Leave … Here only once the move has saved.
+- **The decision said an older phrase may keep or shrink an oversized
+  character; its save refuses one.** docs/DECISIONS.md, "Large
+  libraries stay responsive", said a phrase saved before the limit of 32
+  Unicode scalars in a character keeps such a character and may shrink
+  it. Typing may (Home's draft and the phrase editor's field), but a
+  phrase saves only with every character within the limit
+  (`LibraryRules.phraseText`, "Remove it, then save."). The decision now
+  says so. Chosen over saving a phrase that keeps or shrinks one, which
+  would keep a phrase Export, Add and Replace refuse, so the library
+  could not be backed up; no phrase Brickson has saved holds one.
+- **A recovery part refused for what the library held stayed refused
+  after another part changed it.** The family restores a file in parts,
+  chooses one of its categories for Home's rest board, then deletes it
+  and opens the file again: its parts bring the category back under the
+  same identity, so it is the board again. A last part of one phrase,
+  tried first, is refused, since it would bring the board back with
+  fewer than four; once a part of sixty-four has brought it back, the
+  same part fits. The question kept the refusal for the whole visit, so
+  the family had to leave and open the file again. Now a part that
+  saves offers again every part refused for what the library held, to
+  be planned against the library as it now is
+  (`RestoreChoices.Refusal.standsAfterAnAdd`); a refusal of what the
+  file holds, or of a part with nothing to add, stands, since an add
+  brings in only what fits and takes nothing away.
+  `aPartRefusedForTheLibraryIsAddedOnceAnotherPartChangesIt` follows
+  the family's steps through the planner, which needed no change, and
+  `aSaveOffersAgainEveryPartRefusedForTheLibrary` checks every refusal.
+- **A refused part's reason was gone when the family paged back.**
+  Paging cleared the result line, so the part showed Part Not Added,
+  dimmed, with nothing to say why. Each part now keeps its refusal
+  (`RecoveryPartOutcomes.refusal(of:)`), and paging to it puts the
+  reason back on the result line, which says it as it says any new
+  words and already keeps room for every reason.
+  `aRefusedPartSaysWhyWhenTheFamilyComesBack` pins it, and the recovery
+  UI tests now wait for the reason after paging back and for it to be
+  gone from the part paged to. On Linux the unit tests above failed to
+  build against the type as it was, which kept no reasons.
+- **Device check B3 could not load the largest backup on the build that
+  ships**, which reads no launch arguments. The library now comes from
+  a file the debug build's run exports, with the steps to keep the
+  device's own library and bring it back. A run on Linux of the export
+  of the library after that Add wrote 5,733,685 bytes, under the 8 MiB
+  a backup holds, and read it back the same.
+- **B3's moves left a gap for the next input.** The phrase each input
+  moves to the last place now goes back to its own place before the
+  next input crosses the list.
+- **The work file's preview rule left out the character limit.**
+  docs/work/library-screen.md now says a phrase holding a character of
+  more than 32 Unicode scalars also gets shortened previews.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -2691,7 +2763,12 @@ run of the push that adds it is its first. The Restore and recovery
 questions' audits one kind at a time, at their end (*The audit's own
 moves*), have run only on CI's run of `07e401e`, on its iPhone 17 and
 iPad Pro 13-inch (M5) simulators, not on a Mac, and at the largest text
-no audit judges those questions' own words (*CI on `07e401e`*).
+no audit judges those questions' own words (*CI on `07e401e`*). The
+fixes for CodeRabbit's review of `07e401e` ran on Linux as pure types and
+unit tests before their push; no run has seen Previous Places or Next
+Places dimmed while a move saves, since no save can be held open in the
+app, or a recovery part offered again after another part saved, which
+needs the steps that test follows.
 
 ## Follow-ups
 

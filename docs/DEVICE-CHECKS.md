@@ -1479,7 +1479,17 @@ runs again on the build that ships with I3 to I5.
    **Owner:** Restore from a Backup now offers the largest backup; add
    it with Add to My Phrases. Every category then holds 500 phrases, and
    each phrase it adds starts with its category's number and its own
-   place, joined by a full stop, so a skipped row shows as a gap.
+   place, joined by a full stop, so a skipped row shows as a gap. The
+   build that ships reads no launch arguments, so for its run the same
+   library comes from a file. **Owner:** on the debug build, after the
+   Add, Export a Backup to Files (the library fits in a backup, about
+   5.7 MB of the 8 MiB one holds). On the device for the build that
+   ships, export first any library there worth keeping, then delete
+   Brickson, install the build that ships, and add the exported file
+   with Restore from a Backup and Add to My Phrases. After its run,
+   delete Brickson again, since Replace never removes words a family
+   added, install it again and bring the kept library back with Replace
+   My Phrases.
 2. **Owner:** with Full Keyboard Access, then VoiceOver, then Switch
    Control's item scanning, cross three lists in turn: the first
    everyday category on Home; its screen in Settings (Family Setup >
@@ -1497,7 +1507,9 @@ runs again on the build that ships with I3 to I5.
    where the cursor, the scan or the focus is. Write down the number of
    each row where anything unexpected happened. In the Move question,
    choose a place on the page it opens on, then the last place; the
-   phrase moves to each.
+   phrase moves to each. Then put it back where it was: choose the place
+   before the phrase numbered 66, the first place of the second page, so
+   the next input finds the list with no gap in its numbers.
 3. **Owner:** with Voice Control's Show Numbers, and with Dwell and Snap
    to Item, scroll each list, or each page, to its end and back, turn a
    page with Next and Previous, and choose the last row. Note any row

@@ -54,8 +54,10 @@ and docs/DECISIONS.md holds what was decided.*
   - Invariant 1: standard `Button`s and `NavigationLink`s, at least
     Settings' 64-point rows; the text fields are standard `TextField`s.
   - Invariant 2: every phrase still speaks in full on the first activation.
-    Only legacy values above 2,000 characters or 64 KiB get shortened tile
-    and spoken-message previews. Each preview ends between whole characters.
+    Only legacy values above 2,000 characters or 64 KiB, or holding a
+    character of more than 32 Unicode scalars, get shortened tile and
+    spoken-message previews (`HomePhraseLabel.visibleText`); speech keeps
+    every word. Each preview ends between whole characters.
     No edit mode is added to Home (docs/DECISIONS.md, "Editing the library":
     a Library screen inside Settings for 1.0).
   - Invariant 3: changes happen only on these screens. Delete, Add from
