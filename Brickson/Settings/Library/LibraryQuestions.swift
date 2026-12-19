@@ -9,18 +9,6 @@ import SwiftUI
 // screens"). Nothing changes until a choice is made, and each choice
 // changes the library in one save, or not at all.
 
-/// Words for what a delete did, shown on its question and on the screen
-/// above what was deleted.
-enum LibraryDeleteWords {
-    static func deleted(phrase text: String) -> String {
-        String(localized: "Deleted “\(text)”.")
-    }
-
-    static func deleted(category name: String) -> String {
-        String(localized: "Deleted “\(name)” and every phrase in it.")
-    }
-}
-
 // MARK: - Delete
 
 /// Delete Phrase or Delete Category: what goes and what keeps a copy, Keep
@@ -61,8 +49,12 @@ private struct LibraryDeleteContent: View {
     @State private var asked: String?
     /// Deleted: Delete for Good dims, and Keep reads Done.
     @State private var isDone = false
+    /// The delete is being saved: a repeat on Delete for Good does nothing,
+    /// and Settings waits to reset.
+    @State private var isSaving = false
 
     var body: some View {
+        let refusal = self.refusal
         LibraryQuestion {
             SettingsParagraph(verbatim: asked ?? question)
                 .onAppear {
@@ -83,6 +75,7 @@ private struct LibraryDeleteContent: View {
             }
             .settingsRowStyle()
             .disabled(isDone || refusal != nil)
+            .holdsSettingsIdleReset(isSaving)
             .accessibilityIdentifier("libraryDeleteForGood")
         }
     }
@@ -97,13 +90,10 @@ private struct LibraryDeleteContent: View {
         }
     }
 
-    /// What the line says once the item is deleted, while it is still there
-    /// to name.
+    /// What the line will say once the item is deleted, as the library was
+    /// last read, so the line has room for it.
     private var deletedLine: String? {
-        switch item {
-        case .phrase(let id): library.phrase(id).map { LibraryDeleteWords.deleted(phrase: $0.phrase.text) }
-        case .category(let id): library.category(id).map { LibraryDeleteWords.deleted(category: $0.name) }
-        }
+        library.snapshot.flatMap { LibraryDeleteWords.line(deleting: item, in: $0)?.words }
     }
 
     private var change: LibraryEdit {
@@ -138,38 +128,44 @@ private struct LibraryDeleteContent: View {
 
     private func deleteForGood() {
         activity?.recordActivity()
-        guard !isDone else { return }
-        // The words, read before they are gone.
-        let line = deletedLine
-        let categoryID: UUID?
-        switch item {
-        case .phrase(let id): categoryID = library.phrase(id)?.category.id
-        case .category: categoryID = nil
-        }
-        switch library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
-        case .saved:
-            isDone = true
-            result = line
-            // The screen above says it too, once Done returns there.
-            if let categoryID {
-                library.categoryResults[categoryID] = line
-            } else {
-                library.libraryResult = line
+        guard !isDone, !isSaving else { return }
+        isSaving = true
+        // Started inside the activation, so the change joins the queue
+        // before anything asked after it (`LibraryStoreQueue`).
+        Task.immediate {
+            let answered = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            isSaving = false
+            switch answered.outcome {
+            case .saved(let plan):
+                isDone = true
+                // The words name the item as the delete's turn found it,
+                // read from the library its plan was made from, which
+                // holds it: a rename asked just before may have saved
+                // after the screen last read the library. The screen
+                // above says them too, once Done returns there.
+                let line = LibraryDeleteWords.line(deleting: item, in: plan.before)
+                result = line?.words
+                if let line {
+                    library.say(line.words, at: line.place, in: answered.turn)
+                }
+            case .refused(let reason):
+                result = reason
             }
-        case .refused(let reason):
-            result = reason
         }
     }
 }
 
 // MARK: - Move
 
-/// Move Phrase or Move Category: each other item as a place before it,
-/// the item itself as Leave Here, and At the End. Places are absolute
+/// Move Phrase or Move Category: each item above the one moving as a
+/// place before it, the item itself as Leave Here, and each item below as
+/// a place after it (`LibraryMovePlace`). Places are absolute
 /// (`LibraryEdit.movePhrase`, `.moveCategory`), so choosing one again
 /// changes nothing. The screen stays after a move, the list redrawn in the
-/// new order in the same frames (`LibraryEqualRowsLayout`), and Leave It
-/// Here, in the place of the row that asked, goes back.
+/// new order in the same frames (`LibraryEqualRowsLayout`): the row chosen
+/// now reads Leave … Here, so the result shows where it was chosen, and
+/// the line above says it. Leave It Here, in the place of the row that
+/// asked, goes back.
 struct LibraryMoveQuestion: View {
     let item: LibraryItem
     @Binding var path: [SettingsRoute]
@@ -196,89 +192,148 @@ private struct LibraryMoveContent: View {
     @Environment(SetupStore.self) private var setup
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
-    @State private var result: String?
-
-    /// One place the item can go.
-    private struct Place {
-        let label: String
-        let systemImage: String
-        /// The item it goes before; nil goes to the end.
-        let before: UUID?
-        /// The item's own place: choosing it changes nothing.
-        let isItself: Bool
-    }
+    @Environment(\.settingsScreenFrames) private var frames
+    /// What the last choice came to. Counted, so a second move that reads
+    /// "Moved." as the first did is heard too (`LibraryAnswer`).
+    @State private var answer = LibraryAnswer()
+    /// Moves being saved: Settings waits to reset until each has answered.
+    /// A second move is never refused, since each is planned in its turn.
+    @State private var saving = 0
+    /// The page of a long list the person turned to, from zero; nil
+    /// shows the page holding the item's own place, where the question
+    /// opens (docs/DECISIONS.md, "Long lists show a page at a time").
+    @State private var turned: Int?
+    /// The items the page showed when it was turned to: those a move from
+    /// another page may push off it, whose room it keeps
+    /// (`LibraryMovePlace.room`). Empty on the page the question opens on,
+    /// where every move stays on the page.
+    @State private var turnedTo: Set<UUID> = []
 
     var body: some View {
+        let places = self.places
+        let pages = LibraryPages(rows: places.count)
+        let shown = pages.clamped(turned ?? pages.page(holding: places.firstIndex(where: \.isItself) ?? 0))
+        let rows = pages.rows(of: shown)
         LibraryQuestion {
-            SettingsParagraph(verbatim: words)
-            LibraryResultLine(text: result, alternatives: results, identifier: "libraryQuestionResult")
+            SettingsParagraph(verbatim: words.shown)
+                .accessibilityLabel(Text(verbatim: words.spoken))
+            if pages.isPaged {
+                // Kept room for its widest numbers, so the way back and
+                // Previous and Next keep their frames as the pages turn.
+                SettingsReservedParagraph(
+                    text: Text(verbatim: pages.line(of: shown, naming: .places)),
+                    alternatives: [Text(verbatim: pages.widestLine(naming: .places))]
+                )
+                .monospacedDigit()
+            }
+            LibraryResultLine(answer: answer, alternatives: results, identifier: "libraryQuestionResult")
         } back: {
             LibraryWayBack(title: "Leave It Here", path: $path)
         } choices: {
+            if pages.isPaged {
+                // First, as on the category screen, and apart from the
+                // places, so a page's tallest place never moves them.
+                Button {
+                    turn(to: shown - 1, of: pages, in: places)
+                } label: {
+                    SettingsRowLabel(title: "Previous Places", systemImage: "arrow.up")
+                }
+                .settingsRowStyle()
+                .disabled(!pages.hasPage(before: shown))
+                .accessibilityIdentifier("libraryPreviousPlaces")
+                Button {
+                    turn(to: shown + 1, of: pages, in: places)
+                } label: {
+                    SettingsRowLabel(title: "Next Places", systemImage: "arrow.down")
+                }
+                .settingsRowStyle()
+                .disabled(!pages.hasPage(after: shown))
+                .accessibilityIdentifier("libraryNextPlaces")
+            }
             // By place, not by item, so each row keeps its frame and only
             // its words change after a move; every row is as tall as the
-            // tallest, so words that trade rows move none of them.
+            // page's tallest, and keeps room for every look its item's
+            // place can take, so words that trade rows move none of them.
+            // A page also keeps room, in its first row, for what a move
+            // from another page can bring onto it or push off it
+            // (`LibraryMovePlace.room`), and room under Previous and Next
+            // for a short last page, so a turn never pulls the list down
+            // under them (`LibraryPages.roomUnderTheTurns`).
+            let room = pages.isPaged ? LibraryMovePlace.room(onPage: rows, of: places, turnedTo: turnedTo) : []
             LibraryEqualRowsLayout(spacing: SettingsMetrics.rowSpacing) {
-                ForEach(Array(places.enumerated()), id: \.offset) { index, place in
-                    Button {
-                        move(to: place)
-                    } label: {
-                        SettingsRowLabel(text: Text(verbatim: place.label), systemImage: place.systemImage)
-                            .frame(maxHeight: .infinity)
-                    }
-                    .settingsRowStyle()
-                    .accessibilityIdentifier("libraryMovePlace\(index)")
+                ForEach(rows, id: \.self) { index in
+                    row(index, places[index], room: index == rows.lowerBound ? room : [])
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: pages.isPaged ? roomUnderTheTurns : nil, alignment: .topLeading)
         }
+        .holdsSettingsIdleReset(saving > 0)
+    }
+
+    /// The least height the page's places keep, once the screen knows how
+    /// much of it shows; nil until then. Nothing follows the places on
+    /// this screen.
+    private var roomUnderTheTurns: CGFloat? {
+        frames.map {
+            LibraryPages.roomUnderTheTurns(
+                shown: $0.content.height, gutter: SettingsMetrics.gutter, spacing: SettingsMetrics.rowSpacing
+            )
+        }
+    }
+
+    /// Shows `page`, if the list has it, and notes the items it shows. A
+    /// press of a dimmed end does nothing.
+    private func turn(to page: Int, of pages: LibraryPages, in places: [LibraryMovePlace]) {
+        activity?.recordActivity()
+        guard page == pages.clamped(page) else { return }
+        turned = page
+        turnedTo = Set(pages.rows(of: page).map { places[$0].item })
+    }
+
+    private func row(_ index: Int, _ place: LibraryMovePlace, room: [LibraryMovePlace.Look]) -> some View {
+        LibraryMovePlaceRow(place: place, room: room) {
+            move(to: place)
+        }
+        .accessibilityIdentifier("libraryMovePlace\(index)")
     }
 
     private var results: [String] {
         [String(localized: "Moved."), String(localized: "It's already there.")] + LibraryMessages.anyChange
     }
 
-    /// The items in the list the item moves in, in Home's order: the
-    /// phrases of its category, or the everyday categories.
-    private var siblings: [(id: UUID, name: String)] {
-        switch item {
-        case .phrase(let id):
-            return (library.phrase(id)?.category.phrases ?? []).map { ($0.id, $0.text) }
-        case .category:
-            return (library.snapshot?.categories ?? []).filter { !$0.isEmergency }.map { ($0.id, $0.name) }
-        }
+    /// Where the item can go, in Home's order: the same array each time the
+    /// screen draws until a save keeps a new library (`movePlaces`).
+    private var places: [LibraryMovePlace] {
+        library.movePlaces(for: item)
     }
 
-    private var places: [Place] {
-        guard siblings.contains(where: { $0.id == item.id }) else { return [] }
-        var places: [Place] = []
-        for sibling in siblings {
-            if sibling.id == item.id {
-                places.append(Place(label: String(localized: "Leave “\(sibling.name)” Here"), systemImage: "pin.fill", before: nil, isItself: true))
-            } else {
-                places.append(Place(label: String(localized: "Before “\(sibling.name)”"), systemImage: "arrow.up.to.line", before: sibling.id, isItself: false))
+    /// The question, showing a phrase's preview and saying it whole, as
+    /// its places do.
+    private var words: (shown: String, spoken: String) {
+        switch item {
+        case .phrase(let id):
+            guard let found = library.phrase(id) else {
+                let gone = String(localized: "This isn't in your phrases any more.")
+                return (gone, gone)
             }
-        }
-        places.append(Place(label: String(localized: "At the End"), systemImage: "arrow.down.to.line", before: nil, isItself: false))
-        return places
-    }
-
-    private var words: String {
-        switch item {
-        case .phrase(let id):
-            guard let found = library.phrase(id) else { return String(localized: "This isn't in your phrases any more.") }
-            return String(localized: "Choose where “\(found.phrase.text)” goes in \(found.category.name). Home shows the phrases in this order.")
+            let preview = PhrasePreview.text(found.phrase.text)
+            let whole = HomePhraseLabel.accessibleText(found.phrase.text, visible: preview)
+            return (
+                String(localized: "Choose where “\(preview)” goes in \(found.category.name). Home shows the phrases in this order."),
+                String(localized: "Choose where “\(whole)” goes in \(found.category.name). Home shows the phrases in this order.")
+            )
         case .category(let id):
-            guard let category = library.category(id) else { return String(localized: "This isn't in your phrases any more.") }
-            return String(localized: "Choose where “\(category.name)” goes. Home shows the categories in this order.")
+            guard let category = library.category(id) else {
+                let gone = String(localized: "This isn't in your phrases any more.")
+                return (gone, gone)
+            }
+            let words = String(localized: "Choose where “\(category.name)” goes. Home shows the categories in this order.")
+            return (words, words)
         }
     }
 
-    private func move(to place: Place) {
+    private func move(to place: LibraryMovePlace) {
         activity?.recordActivity()
-        guard !place.isItself else {
-            result = String(localized: "It's already there.")
-            return
-        }
         let change: LibraryEdit
         switch item {
         case .phrase(let id):
@@ -287,12 +342,61 @@ private struct LibraryMoveContent: View {
         case .category(let id):
             change = .moveCategory(id, before: place.before)
         }
-        switch library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
-        case .saved(let plan):
-            result = plan.changes.isEmpty ? String(localized: "It's already there.") : String(localized: "Moved.")
-        case .refused(let reason):
-            result = reason
+        // Each choice joins the queue inside its activation and is planned
+        // against the library as stored when its turn comes, so two in
+        // quick succession run in the order chosen and both land where
+        // chosen (`LibraryStoreQueue`). The item's own place joins too: it
+        // names the item after it, so it puts the item back where the list
+        // shows it even when a move chosen just before has not saved yet,
+        // and the last choice stands.
+        saving += 1
+        Task.immediate {
+            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory).outcome
+            saving -= 1
+            switch outcome {
+            case .saved(let plan):
+                answer.answer(plan.changes.isEmpty ? String(localized: "It's already there.") : String(localized: "Moved."))
+            case .refused(let reason):
+                answer.answer(reason)
+            }
         }
+    }
+}
+
+/// One of the Move question's places: a row showing the place's words and
+/// answering to its whole phrase (`LibraryMovePlace`). It keeps room for
+/// every look its item's place can take, the others laid out hidden under
+/// it and left out of the accessibility tree, as `RestoreChoiceRowLabel`
+/// does, so a move, after which the row may read "After" where it read
+/// "Before", changes no row's height. A long list's page gives its first
+/// row `room` for looks it does not show (`LibraryMovePlace.room`), kept
+/// the same way.
+struct LibraryMovePlaceRow: View {
+    let place: LibraryMovePlace
+    var room: [LibraryMovePlace.Look] = []
+    let action: () -> Void
+
+    /// Every look the row keeps room for but does not show, each once:
+    /// two phrases that start alike share a look.
+    private var hiddenLooks: [LibraryMovePlace.Look] {
+        var seen: Set<LibraryMovePlace.Look> = [place.look]
+        return (place.looks + room).filter { seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .leading) {
+                ForEach(hiddenLooks, id: \.self) { look in
+                    SettingsRowLabel(text: Text(verbatim: look.label), systemImage: look.systemImage)
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                SettingsRowLabel(text: Text(verbatim: place.label), systemImage: place.systemImage)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .settingsRowStyle()
+        .accessibilityLabel(Text(verbatim: place.accessibilityLabel))
     }
 }
 
@@ -324,6 +428,8 @@ private struct LibraryPictureContent: View {
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
     @State private var result: String?
+    /// Pictures being saved, as on the Move question.
+    @State private var saving = 0
 
     var body: some View {
         let category = library.category(categoryID)
@@ -343,7 +449,7 @@ private struct LibraryPictureContent: View {
                 SettingsParagraph(verbatim: String(localized: "This isn't in your phrases any more."))
             }
         } back: {
-            LibraryWayBack(title: "Keep This Picture", path: $path)
+            LibraryWayBack(title: "Keep Picture", path: $path)
         } choices: {
             if let category {
                 ForEach(LibraryRules.symbolChoices, id: \.self) { symbol in
@@ -351,6 +457,7 @@ private struct LibraryPictureContent: View {
                 }
             }
         }
+        .holdsSettingsIdleReset(saving > 0)
     }
 
     private static func now(_ symbolName: String) -> String {
@@ -379,13 +486,20 @@ private struct LibraryPictureContent: View {
 
     private func choose(_ symbol: String) {
         activity?.recordActivity()
-        switch library.perform(
-            .changeCategorySymbol(categoryID, symbolName: symbol), in: modelContext.container, restBoard: setup.record.restBoardCategory
-        ) {
-        case .saved:
-            result = String(localized: "Saved.")
-        case .refused(let reason):
-            result = reason
+        saving += 1
+        // Joins the queue inside the activation, so of two quick choices
+        // the last is the one saved and shown (`LibraryStoreQueue`).
+        Task.immediate {
+            let outcome = await library.perform(
+                .changeCategorySymbol(categoryID, symbolName: symbol), in: modelContext.container, restBoard: setup.record.restBoardCategory
+            ).outcome
+            saving -= 1
+            switch outcome {
+            case .saved:
+                result = String(localized: "Saved.")
+            case .refused(let reason):
+                result = reason
+            }
         }
     }
 }
@@ -409,23 +523,60 @@ enum LibraryRestoreWords {
     /// What a restore's line says: what it did, then a note where it
     /// brought a name two of Home's controls now share, since a backup's
     /// words are never changed on the way in (docs/DECISIONS.md, "Phrases
-    /// named like Home's controls").
-    static func line(_ words: String, after plan: LibraryPlan) -> String {
-        plan.bringsASharedName ? "\(words) \(LibraryRules.restoredSharedNameNote)" : words
+    /// named like Home's controls"). Finding that compares Home's names
+    /// across both libraries, long enough in a large one to hold the
+    /// screen, so it runs away from the main thread (docs/DECISIONS.md,
+    /// "Large libraries stay responsive").
+    static func line(_ words: String, after plan: LibraryPlan) async -> String {
+        let bringsASharedName = await OffTheMainThread.answer { plan.bringsASharedName }
+        return bringsASharedName ? "\(words) \(LibraryRules.restoredSharedNameNote)" : words
     }
 
-    /// The lines a restore can leave, numbers aside.
+    /// Add's line with its numbers at their largest: the longest words a
+    /// restore can say without the note.
+    static var largestAdded: String {
+        added(
+            categories: LibraryRules.mostEverydayCategories + 1,
+            phrases: BackupCodec.maximumByteCount / BackupRecovery.phraseOverhead
+        )
+    }
+
+    /// The lines a restore can leave on its question, numbers aside.
     static var results: [String] {
         let note = LibraryRules.restoredSharedNameNote
-        return [replaced, "\(replaced) \(note)", "\(added(categories: 4, phrases: 999)) \(note)"]
+        return [replaced, "\(replaced) \(note)", "\(largestAdded) \(note)"]
+    }
+}
+
+/// A restore choice's words and picture (`RestoreChoiceRow`): what it shows
+/// now, laid over every other label it can show, hidden, so its row is as
+/// tall as its tallest label at every text size, measured by SwiftUI's
+/// own layout rather than estimated, and never moves as the state changes
+/// (AGENTS.md, "Controls keep their frames across every state of a
+/// screen"). The hidden labels are left out of the accessibility tree.
+struct RestoreChoiceRowLabel: View {
+    let row: RestoreChoiceRow
+    let outcome: RestoreChoiceRow.Outcome
+
+    var body: some View {
+        let shown = row.label(outcome)
+        ZStack(alignment: .leading) {
+            ForEach(row.labels.filter { $0 != shown }, id: \.self) { label in
+                SettingsRowLabel(text: Text(label.title), systemImage: label.systemImage)
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
+            SettingsRowLabel(text: Text(shown.title), systemImage: shown.systemImage)
+        }
     }
 }
 
 /// The Restore question for a backup the family chose: what it holds,
 /// Cancel in the place of Restore from a Backup, and Add to My Phrases and
 /// Replace My Phrases well above it, Restore being the Library's last row, each dimmed with its reason where it
-/// can't run (`RestoreChoices`). After either, both dim in place and
-/// Cancel reads Done.
+/// can't run (`RestoreChoices`). After either saves, both dim in place, the
+/// one chosen saying what it did, and Cancel reads Done
+/// (`RestoreQuestionOutcomes`).
 struct LibraryRestoreQuestion: View {
     @Binding var path: [SettingsRoute]
 
@@ -440,11 +591,22 @@ private struct LibraryRestoreContent: View {
     @Binding var path: [SettingsRoute]
 
     @Environment(LibraryModel.self) private var library
+    @Environment(SetupStore.self) private var setup
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
     @State private var result: String?
-    /// A choice was made: both choices dim, and Cancel reads Done.
-    @State private var isDone = false
+    /// What came of Add and Replace on this visit (`RestoreQuestionOutcomes`).
+    @State private var outcomes = RestoreQuestionOutcomes()
+    /// The one choice currently being planned, then saved, away from the
+    /// main actor. Its identity prevents a late result from an earlier
+    /// screen or backup from being applied; while it is set, the choices
+    /// are dimmed and Settings waits to reset.
+    @State private var planRequestID: UUID?
+    /// The bounded part of a larger v1 backup currently offered.
+    @State private var recoveryPart = 0
+    /// What came of each part's Add This Part on this visit
+    /// (`RecoveryPartOutcomes`).
+    @State private var parts = RecoveryPartOutcomes()
 
     var body: some View {
         LibraryQuestion {
@@ -452,19 +614,35 @@ private struct LibraryRestoreContent: View {
                 SettingsParagraph(verbatim: Self.summary(of: choices.backup))
                 SettingsParagraph("Add to My Phrases adds what this backup has that your phrases don't. It removes and moves nothing.")
                 LibraryResultLine(
-                    text: refusal(choices.add),
-                    alternatives: [refusal(choices.add)].compactMap { $0 },
+                    text: choices.add.refusal?.message,
+                    alternatives: [choices.add.refusal?.message].compactMap { $0 },
                     identifier: "libraryRestoreAddReason"
                 )
                 SettingsParagraph("Replace My Phrases makes your phrases match this backup, in its order.")
                 LibraryResultLine(
-                    text: refusal(choices.replace),
-                    alternatives: [refusal(choices.replace)].compactMap { $0 },
+                    text: choices.replace.refusal?.message,
+                    alternatives: [choices.replace.refusal?.message].compactMap { $0 },
                     identifier: "libraryRestoreReplaceReason"
                 )
                 LibraryResultLine(
                     text: result,
-                    alternatives: LibraryRestoreWords.results + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
+                    alternatives: LibraryRestoreWords.results + [Self.checking, Self.saving] + RestoreChoices.Refusal.everyResultLine
+                        + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
+                    identifier: "libraryQuestionResult"
+                )
+            } else if let recovery = library.recovery {
+                SettingsParagraph(verbatim: Self.recoverySummary(recovery.backup))
+                SettingsParagraph(verbatim: Self.oneStepLimits)
+                SettingsParagraph(verbatim: Self.recoveryExplanation)
+                SettingsReservedParagraph(
+                    text: Text(verbatim: Self.partSummary(recovery.backup.position(of: recoveryPart))),
+                    alternatives: Self.partAlternatives(recovery.backup)
+                )
+                .monospacedDigit()
+                LibraryResultLine(
+                    text: result,
+                    alternatives: LibraryRestoreWords.results + [Self.checking, Self.saving] + RestoreChoices.Refusal.everyResultLine
+                        + (result.map { [$0] } ?? []) + LibraryMessages.anyChange,
                     identifier: "libraryQuestionResult"
                 )
             } else {
@@ -474,32 +652,68 @@ private struct LibraryRestoreContent: View {
             LibraryWayBack(title: backTitle, path: $path)
         } choices: {
             if let choices = library.restore {
+                restoreChoice(.add, from: choices, refusedAtOpen: choices.add.refusal, identifier: "libraryRestoreAdd")
+                restoreChoice(.replace, from: choices, refusedAtOpen: choices.replace.refusal, identifier: "libraryRestoreReplace")
+            } else if let recovery = library.recovery {
                 Button {
-                    restore(choices.add, words: { LibraryRestoreWords.added($0.changes) })
+                    selectRecoveryPart(recoveryPart - 1)
                 } label: {
-                    SettingsRowLabel(title: "Add to My Phrases", systemImage: "plus.square.on.square")
+                    SettingsRowLabel(title: "Previous Part", systemImage: "arrow.up")
                 }
                 .settingsRowStyle()
-                .disabled(isDone || refusal(choices.add) != nil)
-                .accessibilityIdentifier("libraryRestoreAdd")
+                .disabled(planRequestID != nil || recoveryPart == 0)
+                .accessibilityIdentifier("libraryRestorePreviousPart")
+
+                let part = parts.outcome(of: recoveryPart)
+                Button {
+                    recover(recoveryPart, from: recovery)
+                } label: {
+                    RestoreChoiceRowLabel(row: .addPart, outcome: part)
+                }
+                .settingsRowStyle()
+                .disabled(!parts.isEnabled(recoveryPart, planning: planRequestID != nil))
+                .accessibilityLabel(Text(RestoreChoiceRow.addPart.label(part).title))
+                .accessibilityIdentifier("libraryRestoreAddPart")
 
                 Button {
-                    restore(choices.replace, words: { _ in LibraryRestoreWords.replaced })
+                    selectRecoveryPart(recoveryPart + 1)
                 } label: {
-                    SettingsRowLabel(title: "Replace My Phrases", systemImage: "arrow.triangle.2.circlepath")
+                    SettingsRowLabel(title: "Next Part", systemImage: "arrow.down")
                 }
                 .settingsRowStyle()
-                .disabled(isDone || refusal(choices.replace) != nil)
-                .accessibilityIdentifier("libraryRestoreReplace")
+                .disabled(planRequestID != nil || recoveryPart + 1 >= recovery.backup.partCount)
+                .accessibilityIdentifier("libraryRestoreNextPart")
             }
         }
+        .holdsSettingsIdleReset(planRequestID != nil)
     }
 
     private var backTitle: LocalizedStringKey {
-        if isDone {
+        if outcomes.isDone || parts.hasSaved {
             return "Done"
         }
         return "Cancel"
+    }
+
+    /// Add to My Phrases or Replace My Phrases: dimmed with its reason
+    /// where it can't run, and showing what came of it once pressed.
+    private func restoreChoice(
+        _ choice: RestoreChoices.Choice,
+        from choices: RestoreChoices,
+        refusedAtOpen: RestoreChoices.Refusal?,
+        identifier: String
+    ) -> some View {
+        let outcome = outcomes.outcome(of: choice, refusedAtOpen: refusedAtOpen)
+        let row = RestoreChoiceRow(choice)
+        return Button {
+            restore(choice, from: choices)
+        } label: {
+            RestoreChoiceRowLabel(row: row, outcome: outcome)
+        }
+        .settingsRowStyle()
+        .disabled(!outcomes.isEnabled(choice, refusedAtOpen: refusedAtOpen, planning: planRequestID != nil))
+        .accessibilityLabel(Text(row.label(outcome).title))
+        .accessibilityIdentifier(identifier)
     }
 
     private static func summary(of backup: LibrarySnapshot) -> String {
@@ -507,27 +721,183 @@ private struct LibraryRestoreContent: View {
         return String(localized: "Categories in this backup: \(backup.categories.count). Phrases in it: \(phrases).")
     }
 
-    private func refusal(_ choice: Result<LibraryPlan, RestoreChoices.Refusal>) -> String? {
-        switch choice {
-        case .success: nil
-        case .failure(let refusal): refusal.message
+    private static let checking = String(localized: "Checking the backup…")
+
+    private static let saving = String(localized: "Saving…")
+
+    private static func recoverySummary(_ backup: BackupRecovery) -> String {
+        String(localized: "Categories in this backup: \(backup.categoryCount). Phrases in it: \(backup.phraseCount).")
+    }
+
+    private static let oneStepLimits = String(localized: "Brickson saves backups up to 8 MiB. Each phrase can have up to \(MessageComposer.maximumLength) characters and \(MessageComposer.maximumUTF8Bytes / 1024) KiB of text.")
+
+    private static let recoveryExplanation = String(localized: "This file needs to be restored in parts. Add up to \(BackupRecovery.maximumPhrasesPerPart) phrases at a time. You can skip a part that doesn't fit. The file stays unchanged.")
+
+    /// Reserve both wordings with the largest numbers in the file, so
+    /// paging cannot move Add This Part under a held look.
+    private static func partAlternatives(_ backup: BackupRecovery) -> [Text] {
+        [0, backup.phraseCount].map { count in
+            Text(verbatim: partSummary(BackupRecovery.PartPosition(
+                number: backup.partCount, count: backup.partCount,
+                categoryNumber: backup.categoryCount, categoryCount: backup.categoryCount,
+                firstPhraseNumber: count, lastPhraseNumber: count, phraseCountInCategory: count
+            )))
         }
     }
 
-    private func restore(_ choice: Result<LibraryPlan, RestoreChoices.Refusal>, words: (LibraryPlan) -> String) {
+    private static func partSummary(_ part: BackupRecovery.PartPosition?) -> String {
+        guard let part else {
+            return BackupDecodeError.damaged.message
+        }
+        if part.phraseCountInCategory == 0 {
+            return String(localized: "Part \(part.number) of \(part.count). Category \(part.categoryNumber) of \(part.categoryCount). This category has no phrases.")
+        }
+        return String(localized: "Part \(part.number) of \(part.count). Category \(part.categoryNumber) of \(part.categoryCount). Phrases \(part.firstPhraseNumber) through \(part.lastPhraseNumber) of \(part.phraseCountInCategory).")
+    }
+
+    private func selectRecoveryPart(_ part: Int) {
         activity?.recordActivity()
-        guard !isDone, case .success(let plan) = choice else { return }
-        // Either way, the other choice was planned against the library as
-        // it was, so both dim now.
-        isDone = true
-        switch library.apply(plan, in: modelContext.container) {
-        case .saved(let saved):
-            let line = LibraryRestoreWords.line(words(saved), after: saved)
-            result = line
-            library.backupResult = line
-        case .refused(let reason):
-            result = reason
-            library.backupResult = reason
+        guard let recovery = library.recovery,
+              part >= 0,
+              part < recovery.backup.partCount,
+              planRequestID == nil
+        else { return }
+        recoveryPart = part
+        result = nil
+    }
+
+    private func restore(
+        _ choice: RestoreChoices.Choice,
+        from choices: RestoreChoices
+    ) {
+        activity?.recordActivity()
+        guard !outcomes.isDone, planRequestID == nil else { return }
+        let requestID = UUID()
+        planRequestID = requestID
+        result = Self.checking
+        Task {
+            let planned = await choices.plan(for: choice)
+            guard planRequestID == requestID,
+                  !outcomes.isDone,
+                  path.last == .restoreBackup,
+                  library.restore?.id == choices.id
+            else { return }
+            let plan: LibraryPlan
+            switch planned {
+            case .success(let checked):
+                plan = checked
+            case .failure(let refusal):
+                planRequestID = nil
+                // The choice dims and shows what the same refusal shows
+                // when the question opens (`RestoreQuestionOutcomes`).
+                outcomes.refuse(choice, because: refusal)
+                result = refusal.resultLine
+                // The reason stays here, where it was shown and announced;
+                // the Library's line keeps room only for short words
+                // (`LibraryBackupLines`).
+                library.backupResult = LibraryBackupLines.notRestored
+                return
+            }
+            // Both stay dim while it saves. `LibraryEditor.apply` makes the
+            // final before-snapshot check before its one save. The save
+            // runs away from the main actor; the family may leave while it
+            // does, and the Library's line above Restore says what it did,
+            // unless a newer line was said there meanwhile, such as why a
+            // backup chosen since cannot be opened (`LibraryModel.say`).
+            // The note on a shared name is said only here. Once it saves,
+            // the other choice was planned against the library as it was,
+            // so both stay dim; a save the store refused wrote nothing, so
+            // both stand as they opened.
+            result = Self.saving
+            let answered = await library.apply(plan, in: modelContext.container)
+            switch answered.outcome {
+            case .saved(let saved):
+                let words = switch choice {
+                case .add: LibraryRestoreWords.added(saved.changes)
+                case .replace: LibraryRestoreWords.replaced
+                }
+                // "Saving…" stays until the line is ready.
+                let line = await LibraryRestoreWords.line(words, after: saved)
+                planRequestID = nil
+                outcomes.record(choice, saved: true)
+                result = line
+                library.say(words, at: .backup, in: answered.turn)
+            case .refused(let reason):
+                planRequestID = nil
+                outcomes.record(choice, saved: false)
+                result = reason
+                library.say(LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.notRestored), at: .backup, in: answered.turn)
+            }
+        }
+    }
+
+    private func recover(
+        _ part: Int,
+        from recovery: RecoveryRestore
+    ) {
+        activity?.recordActivity()
+        guard planRequestID == nil, recovery.backup.position(of: part) != nil else { return }
+        let requestID = UUID()
+        planRequestID = requestID
+        result = Self.checking
+        Task {
+            // A failed save whose read back also failed keeps no library,
+            // so this part reads it again rather than doing nothing, and
+            // says why where it still cannot.
+            await library.load(modelContext.container)
+            guard planRequestID == requestID,
+                  path.last == .restoreBackup,
+                  library.recovery?.id == recovery.id
+            else { return }
+            guard let current = library.snapshot else {
+                planRequestID = nil
+                let line = library.readFailure ?? LibraryEditError.libraryUnreadable.message
+                result = line
+                library.backupResult = line
+                return
+            }
+            let planned = await RestoreChoices.planRecoveryPart(
+                part,
+                from: recovery,
+                library: current,
+                restBoard: setup.record.restBoardCategory
+            )
+            guard planRequestID == requestID,
+                  path.last == .restoreBackup,
+                  recoveryPart == part,
+                  library.recovery?.id == recovery.id
+            else { return }
+            let plan: LibraryPlan
+            switch planned {
+            case .success(let checked):
+                plan = checked
+            case .failure(let refusal):
+                planRequestID = nil
+                // The same library gives the same answer, since recovery
+                // only adds, so the part dims and says so
+                // (`RecoveryPartOutcomes`).
+                parts.refuse(part, because: refusal)
+                result = refusal.partResultLine
+                library.backupResult = LibraryBackupLines.partNotAdded
+                return
+            }
+            result = Self.saving
+            let answered = await library.apply(plan, in: modelContext.container)
+            switch answered.outcome {
+            case .saved(let saved):
+                let words = LibraryRestoreWords.added(saved.changes)
+                // "Saving…" stays until the line is ready.
+                let line = await LibraryRestoreWords.line(words, after: saved)
+                planRequestID = nil
+                parts.record(part, saved: true)
+                result = line
+                library.say(words, at: .backup, in: answered.turn)
+            case .refused(let reason):
+                planRequestID = nil
+                parts.record(part, saved: false)
+                result = reason
+                library.say(LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.partNotAdded), at: .backup, in: answered.turn)
+            }
         }
     }
 }

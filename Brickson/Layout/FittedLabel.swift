@@ -21,11 +21,21 @@ import SwiftUI
 /// never be broken: a line that wrapped would need a line more than the
 /// label allows, so SwiftUI shrinks the words instead.
 ///
+/// Words too many for the space are drawn at the smallest size and cut
+/// short where the space ends, with an ellipsis. Only the lines that could
+/// show are set and drawn (`LabelFont.mostDrawnLines`), the size is chosen
+/// height first (`LabelFont.choice`), and a word longer than
+/// `WordFit.longestDrawnWord` characters is measured and drawn as its
+/// first characters and an ellipsis (`WordFit.drawable`), so a tile
+/// holding 2,000 characters, even in one unbroken run of flags, costs no
+/// more than one it fills (docs/DECISIONS.md, "Large libraries stay
+/// responsive").
+///
 /// The words are drawn with `Text(verbatim:)`: callers pass text that is
 /// already localized (`String(localized:)`) or a person's own words, which
 /// are never translated. The icon is decorative and hidden from VoiceOver,
-/// so a control's accessibility label is exactly its visible words, which is
-/// also what Voice Control users say.
+/// so a control's accessibility label is its words in full (`title`, never
+/// shortened), which is also what Voice Control users say.
 struct FittedLabel: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.legibilityWeight) private var legibilityWeight
@@ -45,11 +55,14 @@ struct FittedLabel: View {
     var body: some View {
         GeometryReader { proxy in
             let font = measured
+            let shown = WordFit.drawable(title)
             let steps = LabelFont.steps(downFrom: dynamicTypeSize)
-            let choice = font.choice(for: title, systemImage: systemImage, steps: steps, size: proxy.size)
+            let choice = font.choice(for: shown, systemImage: systemImage, steps: steps, size: proxy.size)
             let chosen = steps[choice.step]
             let iconRoom = choice.showsIcon ? systemImage.map { font.iconAdvance($0, at: chosen) } ?? 0 : 0
-            let lines = isOneWord ? [title] : font.lines(title, width: proxy.size.width - iconRoom, at: chosen)
+            let drawn = font.mostDrawnLines(within: proxy.size.height, smallest: steps.last ?? chosen)
+            let isOneWord = WordFit.words(in: shown).count == 1
+            let lines = isOneWord ? [shown] : font.lines(shown, width: proxy.size.width - iconRoom, at: chosen, limit: drawn)
             label(showingIcon: choice.showsIcon, lines: lines, smallestScale: smallestScale(steps))
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: frameAlignment)
         }
@@ -96,10 +109,6 @@ struct FittedLabel: View {
     /// The font measured as drawn, heavier when Bold Text is on.
     private var measured: LabelFont {
         font.legible(legibilityWeight)
-    }
-
-    private var isOneWord: Bool {
-        WordFit.words(in: title).count == 1
     }
 
     private var frameAlignment: Alignment {

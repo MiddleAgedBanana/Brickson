@@ -20,6 +20,9 @@ import Foundation
 /// - **A length limit** (`maximumLength`) keeps an accidental paste from
 ///   speaking for many minutes. An edit that would pass it is refused whole,
 ///   and the outcome says so: a person's words are never cut short.
+/// - **A limit on one character** (`maximumScalarsPerCharacter`) keeps a
+///   character joined from thousands of parts, which no screen can lay out
+///   in time, out of messages and phrases, refused the same way.
 /// - **Clearing can be undone once.** The words Clear removed stay in memory
 ///   (never on disk) until `Edit.restoreCleared` brings them back into an
 ///   empty draft or the next Clear replaces them.
@@ -64,8 +67,16 @@ nonisolated struct MessageComposer: Equatable, Sendable {
         /// break was taken out, an edit was refused, or the draft changed
         /// some other way. The field must be given `text` again.
         var fieldNeedsUpdate = false
-        /// An edit was refused because the draft would pass `maximumLength`.
+        /// An edit was refused for exceeding the UTF-8 byte limit
+        /// (`maximumUTF8Bytes`) or its count limit. Messages and phrases
+        /// count characters (`maximumLength`), and category names count
+        /// Unicode scalars.
         var reachedLimit = false
+        /// An edit was refused because it would add a character of more
+        /// than `maximumScalarsPerCharacter` Unicode scalars, or make one
+        /// larger. Names are not limited this way: they have at most 256
+        /// scalars in all.
+        var refusedCharacter = false
         /// The words to hand to the speech engine, when Speak or Return
         /// asked for them and there was something to say.
         var textToSpeak: String?
@@ -81,6 +92,89 @@ nonisolated struct MessageComposer: Equatable, Sendable {
     /// letter with its accent is one). About two to three minutes of speech
     /// at the default rate.
     static let maximumLength = 2_000
+    /// A single character may include arbitrarily many combining marks.
+    static let maximumUTF8Bytes = 64 * 1024
+    /// The most Unicode scalars one character of a message or phrase may
+    /// hold. Unicode's stream-safe text format allows 30 combining marks in
+    /// a row, and the longest emoji Unicode recommends has 10 scalars, so
+    /// nothing a person types comes near it; a run of thousands of emoji
+    /// joined into one character, which Home could not lay out in a minute,
+    /// is refused (docs/DECISIONS.md, "Large libraries stay responsive").
+    static let maximumScalarsPerCharacter = 32
+
+    /// Whether `text` keeps every limit a message or phrase has: its
+    /// length, its UTF-8 size and the size of each character.
+    static func fits(_ text: String) -> Bool {
+        text.utf8.count <= maximumUTF8Bytes && text.count <= maximumLength && !hasOversizedCharacter(text)
+    }
+
+    /// Whether one character holds more than `maximumScalarsPerCharacter`
+    /// Unicode scalars.
+    static func isOversized(_ character: Character) -> Bool {
+        character.unicodeScalars.count > maximumScalarsPerCharacter
+    }
+
+    /// Whether any character of `text` is oversized (`isOversized`).
+    static func hasOversizedCharacter(_ text: String) -> Bool {
+        // No character can be oversized in text this short.
+        text.utf8.count > maximumScalarsPerCharacter && text.contains(where: isOversized)
+    }
+
+    /// The scalar counts of `text`'s oversized characters, largest first,
+    /// so an edit is refused only when it makes them worse: an older draft
+    /// or phrase that already has one keeps it, and can be typed around or
+    /// shortened.
+    fileprivate static func oversizedSizes(in text: String) -> [Int] {
+        guard text.utf8.count > maximumScalarsPerCharacter else { return [] }
+        var sizes: [Int] = []
+        for character in text {
+            let count = character.unicodeScalars.count
+            if count > maximumScalarsPerCharacter { sizes.append(count) }
+        }
+        return sizes.sorted(by: >)
+    }
+
+    /// Whether `after` adds an oversized character to `before` or makes
+    /// one larger: largest first, each must be no larger than the one in
+    /// the same place before. Comparing one by one, not their total,
+    /// refuses an edit that grows one while shrinking another.
+    fileprivate static func growsAnOversizedCharacter(from before: String, to after: String) -> Bool {
+        let grown = oversizedSizes(in: after)
+        guard !grown.isEmpty else { return false }
+        let kept = oversizedSizes(in: before)
+        return grown.count > kept.count || zip(grown, kept).contains { $0 > $1 }
+    }
+
+    enum LengthLimit: Equatable, Sendable {
+        case message
+        case trimmedPhrase
+        case trimmedName(maximumScalars: Int)
+
+        fileprivate func words(in text: String) -> String {
+            self == .message ? text : text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        fileprivate var maximumCount: Int {
+            if case .trimmedName(let maximumScalars) = self {
+                return maximumScalars
+            }
+            return MessageComposer.maximumLength
+        }
+
+        fileprivate func count(_ text: String) -> Int {
+            if case .trimmedName = self { return text.unicodeScalars.count }
+            return text.count
+        }
+
+        /// Messages and phrases limit each character's size; a name's
+        /// 256-scalar limit already bounds its characters.
+        fileprivate var limitsEachCharacter: Bool {
+            if case .trimmedName = self { return false }
+            return true
+        }
+    }
+
+    private let lengthLimit: LengthLimit
 
     /// The draft. It never contains a line break.
     private(set) var text: String
@@ -92,7 +186,12 @@ nonisolated struct MessageComposer: Equatable, Sendable {
     /// (only an older or damaged file could hold one) become spaces, and a
     /// draft longer than `maximumLength` is kept whole: nothing may delete a
     /// person's own words (invariant 7).
-    init(restoring saved: String = "", afterSpeaking: AfterSpeaking = .keepsDraft) {
+    init(
+        restoring saved: String = "",
+        afterSpeaking: AfterSpeaking = .keepsDraft,
+        lengthLimit: LengthLimit = .message
+    ) {
+        self.lengthLimit = lengthLimit
         text = Self.replacingLineBreaks(in: saved)
         self.afterSpeaking = afterSpeaking
     }
@@ -222,17 +321,30 @@ nonisolated struct MessageComposer: Equatable, Sendable {
         text = ""
     }
 
-    /// Takes `candidate` as the new draft unless it would pass the length
-    /// limit. A draft already past the limit (restored from an older
-    /// version) can still get shorter.
+    /// Takes the new draft unless it would grow past its count or UTF-8
+    /// byte limit, or add to an oversized character. An older draft can
+    /// still get shorter.
     private mutating func replaceDraft(with candidate: String) -> Outcome {
         var outcome = Outcome()
-        let length = candidate.count
-        if length > Self.maximumLength, length > text.count {
-            outcome.reachedLimit = true
-        } else {
-            text = candidate
+        let words = lengthLimit.words(in: candidate)
+        let length = lengthLimit.count(words)
+        let bytes = words.utf8.count
+        if length > lengthLimit.maximumCount || bytes > Self.maximumUTF8Bytes {
+            let previous = lengthLimit.words(in: text)
+            if (length > lengthLimit.maximumCount && length > lengthLimit.count(previous))
+                || (bytes > Self.maximumUTF8Bytes && bytes > previous.utf8.count) {
+                outcome.reachedLimit = true
+                return outcome
+            }
         }
+        if lengthLimit.limitsEachCharacter,
+           Self.growsAnOversizedCharacter(from: lengthLimit.words(in: text), to: words) {
+            outcome.refusedCharacter = true
+            return outcome
+        }
+        // Excess whitespace an editor would discard on Save should not
+        // make the field lay out a paste larger than the draft byte limit.
+        text = candidate.utf8.count > Self.maximumUTF8Bytes ? words : candidate
         return outcome
     }
 

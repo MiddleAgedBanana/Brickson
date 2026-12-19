@@ -1,4 +1,5 @@
 import Observation
+import SwiftData
 import SwiftUI
 
 /// Settings: a full-screen cover over Home, for the family.
@@ -32,10 +33,14 @@ struct SettingsView: View {
     @Environment(\.homeRequest) private var homeRequest
     @Environment(AttentionAlertPlayer.self) private var attention
     @Environment(SpeechService.self) private var speech
+    @Environment(\.modelContext) private var modelContext
     @State private var path: [SettingsRoute] = []
     @State private var activity: SettingsActivity
     @State private var landing = SettingsLanding()
-    @State private var library = LibraryModel()
+    /// This visit's Library screens, over the app's one record of the
+    /// library (`LibraryModel.Kept`), which a save from an earlier visit
+    /// still reaches.
+    @State private var library = LibraryModel(kept: .app)
     /// The navigation stack's height, once measured: the cover less the
     /// safety bar and the sound line.
     @State private var stackHeight: CGFloat?
@@ -101,6 +106,12 @@ struct SettingsView: View {
             // Voice Settings' question is open over the screen: the screen
             // under it must still be there when it is answered.
             activity.setHold(.personalVoiceRequest, isAsking)
+        }
+        .task {
+            // Read the library away from the main thread as Settings opens,
+            // so the Library opens with its rows without waiting on it
+            // (docs/DECISIONS.md, "Large libraries stay responsive").
+            await library.load(modelContext.container)
         }
         .onChange(of: scenePhase) { _, phase in
             // Time in another app or with the screen off never counts.

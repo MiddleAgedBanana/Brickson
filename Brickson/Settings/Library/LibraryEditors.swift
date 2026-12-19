@@ -72,12 +72,15 @@ private struct LibraryPhraseEditorContent: View {
         }
         .settingsRowStyle(fill: Palette.phraseFill)
         .disabled(!canSave)
-        .holdsSettingsIdleReset(canSave)
+        // While it saves, Settings waits to reset, even if the words typed
+        // meanwhile are the ones the field first showed.
+        .holdsSettingsIdleReset(canSave || words.isSaving)
         .accessibilityIdentifier("librarySave")
 
         LibraryResultLine(text: result, alternatives: resultLines, identifier: "libraryEditorResult")
 
         if let phraseID {
+            let deleteRefusal = deleteRefusal(of: phraseID)
             LibraryAskingRow(title: "Move Phrase", systemImage: "arrow.up.arrow.down", route: .movePhrase(phraseID), path: $path)
                 .accessibilityIdentifier("libraryMovePhrase")
             LibraryAskingRow(title: "Delete Phrase", systemImage: "trash.fill", route: .deletePhrase(phraseID), isLast: true, path: $path)
@@ -91,15 +94,24 @@ private struct LibraryPhraseEditorContent: View {
 
     /// Why Delete Phrase is dimmed (Emergency's last phrase with words, a
     /// category's fourth phrase, or any phrase of an Emergency or a rest
-    /// board already under four), or nil.
-    private var deleteRefusal: String? {
-        phraseID.flatMap { library.refusal(of: .deletePhrase($0), restBoard: setup.record.restBoardCategory) }
+    /// board already under four), or nil. Asked once each time the editor
+    /// draws, which is every character typed.
+    private func deleteRefusal(of phraseID: UUID) -> String? {
+        library.refusal(of: .deletePhrase(phraseID), restBoard: setup.record.restBoardCategory)
     }
 
     private var resultLines: [String] {
-        LibraryRules.savedPhraseLines + [String(localized: "That's as long as a phrase can be.")]
-            + [LibraryEditRejection.emptyText, .duplicatePhrase, .phraseNamedLikeASafetyControl].map(\.message)
+        LibraryRules.savedPhraseLines + [String(localized: "That's as long as a phrase can be."), Self.characterNotAdded]
+            + [LibraryEditRejection.emptyText, .duplicatePhrase, .phraseNamedLikeASafetyControl, .characterTooLarge, .categoryFull]
+                .map(\.message)
             + (result.map { [$0] } ?? []) + LibraryMessages.anyChange
+    }
+
+    /// Typing or pasting a character of more parts than a phrase allows
+    /// (`MessageComposer.maximumScalarsPerCharacter`) leaves the field as
+    /// it was and says why.
+    private static var characterNotAdded: String {
+        String(localized: "That character has too many parts to add.")
     }
 
     private func load() {
@@ -118,6 +130,9 @@ private struct LibraryPhraseEditorContent: View {
         }
         if outcome.reachedLimit {
             result = String(localized: "That's as long as a phrase can be.")
+        }
+        if outcome.refusedCharacter {
+            result = Self.characterNotAdded
         }
         if outcome.fieldNeedsUpdate {
             text = words.composer.text
@@ -140,31 +155,54 @@ private struct LibraryPhraseEditorContent: View {
         } else {
             return
         }
-        switch library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
-        case .saved(let plan):
-            let stored = LibraryText.trimmed(typed)
-            let isWide = !HomeWordRoom.wordsTooWide(inPhrase: stored).isEmpty
-            let shownIn = categoryID ?? phraseID.flatMap { library.phrase($0)?.category.id }
-            let sharesAName = shownIn.map { plan.after.sharesAName(phrase: stored, inCategory: $0) } ?? false
-            // At the largest text sizes on a phone the keyboard covers the
-            // line, and a note is there to be read. Nothing moves with it.
-            if isWide || sharesAName {
+        words.isSaving = true
+        // Started inside the activation, so the change joins the queue
+        // before anything asked after it (`LibraryStoreQueue`).
+        Task.immediate {
+            let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory).outcome
+            switch outcome {
+            case .saved(let plan):
+                let stored = LibraryText.trimmed(typed)
+                let isWide = !HomeWordRoom.wordsTooWide(inPhrase: stored).isEmpty
+                let shownIn = categoryID ?? phraseID.flatMap { library.phrase($0)?.category.id }
+                // Compared with every phrase of the category, away from the
+                // main thread; Save stays dim until the line is ready.
+                let after = plan.after
+                let sharesAName = await OffTheMainThread.answer {
+                    shownIn.map { after.sharesAName(phrase: stored, inCategory: $0) } ?? false
+                }
+                words.isSaving = false
+                // At the largest text sizes on a phone the keyboard covers
+                // the line, and a note is there to be read. Nothing moves
+                // with it.
+                if isWide || sharesAName {
+                    isFocused = false
+                }
+                // Words typed while it saved stay in the field, unsaved.
+                let typedSince = words.composer.text != typed
+                if phraseID == nil {
+                    let name = categoryID.flatMap { library.category($0)?.name } ?? ""
+                    result = LibraryRules.savedLine(String(localized: "Added “\(stored)” to \(name)."), isWide: isWide, sharesAName: sharesAName)
+                    if !typedSince {
+                        words = LibraryEditorWords()
+                        text = ""
+                    }
+                } else {
+                    result = LibraryRules.savedLine(String(localized: "Saved."), isWide: isWide, sharesAName: sharesAName)
+                    // Save compares the field with the words now saved.
+                    var saved = LibraryEditorWords(restoring: stored)
+                    if typedSince {
+                        saved.composer = words.composer
+                    }
+                    words = saved
+                    text = words.composer.text
+                }
+            case .refused(let reason):
+                words.isSaving = false
+                // The reason is there to be read too.
                 isFocused = false
+                result = reason
             }
-            if phraseID == nil {
-                let name = categoryID.flatMap { library.category($0)?.name } ?? ""
-                result = LibraryRules.savedLine(String(localized: "Added “\(stored)” to \(name)."), isWide: isWide, sharesAName: sharesAName)
-                words = LibraryEditorWords()
-                text = ""
-            } else {
-                result = LibraryRules.savedLine(String(localized: "Saved."), isWide: isWide, sharesAName: sharesAName)
-                words = LibraryEditorWords(restoring: stored)
-                text = words.composer.text
-            }
-        case .refused(let reason):
-            // The reason is there to be read too.
-            isFocused = false
-            result = reason
         }
     }
 }
@@ -205,16 +243,30 @@ private struct LibraryNameEditorContent: View {
     @Environment(SetupStore.self) private var setup
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
-    @State private var words = LibraryEditorWords()
+    @State private var words = LibraryEditorWords.categoryName()
     @State private var text = ""
     @State private var result: String?
     @State private var hasLoaded = false
+    /// Names this screen, so a new category's save opens the category
+    /// only while this same screen shows (`LibraryModel.opensAddedCategory`).
+    @State private var screen = UUID()
     @FocusState private var isFocused: Bool
 
     var body: some View {
         LibraryTextField(label: "Category Name", lines: 2, text: $text, isFocused: $isFocused)
+            // A new category's field takes no words while it saves, since
+            // the screen then opens the category saved.
+            .disabled(words.isSaving && categoryID == nil)
             .accessibilityIdentifier("libraryNameField")
             .onAppear(perform: load)
+            .onAppear {
+                if categoryID == nil {
+                    library.newCategoryScreenAppeared(screen)
+                }
+            }
+            .onDisappear {
+                library.newCategoryScreenDisappeared(screen)
+            }
             .task {
                 if categoryID == nil {
                     isFocused = true
@@ -229,7 +281,7 @@ private struct LibraryNameEditorContent: View {
         }
         .settingsRowStyle(fill: Palette.phraseFill)
         .disabled(!canSave)
-        .holdsSettingsIdleReset(canSave)
+        .holdsSettingsIdleReset(canSave || words.isSaving)
         .accessibilityIdentifier("librarySave")
 
         LibraryResultLine(text: result, alternatives: resultLines, identifier: "libraryEditorResult")
@@ -251,7 +303,7 @@ private struct LibraryNameEditorContent: View {
         guard !hasLoaded else { return }
         hasLoaded = true
         guard let categoryID, let category = library.category(categoryID) else { return }
-        words = LibraryEditorWords(restoring: category.name)
+        words = .categoryName(restoring: category.name)
         text = words.composer.text
     }
 
@@ -275,7 +327,13 @@ private struct LibraryNameEditorContent: View {
     private func save() {
         activity?.recordActivity()
         guard canSave else { return }
-        let name = LibraryText.trimmed(words.composer.text)
+        let typed = words.composer.text
+        let name = LibraryText.trimmed(typed)
+        guard LibraryRules.categoryNameFits(name) else {
+            isFocused = false
+            result = LibraryEditRejection.categoryNameTooLong.message
+            return
+        }
         if let word = HomeWordRoom.wordsTooWide(inCategoryName: name).first {
             isFocused = false
             result = String(localized: "“\(word)” is too wide for Home's category buttons. Choose a shorter word.")
@@ -283,30 +341,57 @@ private struct LibraryNameEditorContent: View {
         }
         let change: LibraryEdit = categoryID.map { LibraryEdit.renameCategory($0, name: name) }
             ?? LibraryEdit.addCategory(name: name, symbolName: LibraryRules.newCategorySymbol)
-        switch library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory) {
-        case .saved(let plan):
-            if categoryID == nil {
+        words.isSaving = true
+        let screen = screen
+        // Started inside the activation, so the change joins the queue
+        // before anything asked after it (`LibraryStoreQueue`).
+        Task.immediate {
+            let answered = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory)
+            switch answered.outcome {
+            case .saved(let plan):
                 let before = Set(plan.before.categories.map(\.id))
-                guard let added = plan.after.categories.first(where: { !before.contains($0.id) }) else { return }
-                library.categoryResults[added.id] = LibraryRules.savedLine(
-                    String(localized: "Added “\(name)”. Add its phrases here."),
-                    sharesAName: plan.after.sharesAName(category: added.id)
-                )
-                if let last = path.indices.last, path[last] == .newCategory {
-                    path[last] = .libraryCategory(added.id)
+                let savedID = categoryID ?? plan.after.categories.first { !before.contains($0.id) }?.id
+                // Compared with every phrase of every category, away from
+                // the main thread; Save stays dim until the line is ready.
+                let after = plan.after
+                let sharesAName = await OffTheMainThread.answer {
+                    savedID.map { after.sharesAName(category: $0) } ?? false
                 }
-            } else if let categoryID {
-                let sharesAName = plan.after.sharesAName(category: categoryID)
-                if sharesAName {
-                    isFocused = false
+                words.isSaving = false
+                if categoryID == nil {
+                    guard let added = savedID else { return }
+                    library.say(
+                        LibraryRules.savedLine(String(localized: "Added “\(name)”. Add its phrases here."), sharesAName: sharesAName),
+                        at: .category(added),
+                        in: answered.turn
+                    )
+                    // Only from the screen that asked: if the family went
+                    // Back and opened Add a Category again meanwhile, that
+                    // screen keeps its words, and the category waits in
+                    // the Library's list with its line.
+                    if library.opensAddedCategory(from: screen),
+                       let last = path.indices.last, path[last] == .newCategory {
+                        path[last] = .libraryCategory(added)
+                    }
+                } else {
+                    if sharesAName {
+                        isFocused = false
+                    }
+                    result = LibraryRules.savedLine(String(localized: "Saved."), sharesAName: sharesAName)
+                    // Words typed while it saved stay in the field, unsaved,
+                    // and Save compares them with the name now saved.
+                    var saved = LibraryEditorWords.categoryName(restoring: name)
+                    if words.composer.text != typed {
+                        saved.composer = words.composer
+                    }
+                    words = saved
+                    text = words.composer.text
                 }
-                result = LibraryRules.savedLine(String(localized: "Saved."), sharesAName: sharesAName)
-                words = LibraryEditorWords(restoring: name)
-                text = words.composer.text
+            case .refused(let reason):
+                words.isSaving = false
+                isFocused = false
+                result = reason
             }
-        case .refused(let reason):
-            isFocused = false
-            result = reason
         }
     }
 }

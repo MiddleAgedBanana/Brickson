@@ -9,7 +9,7 @@ import Foundation
 /// Dwell, head tracking or Eye Tracking the pointer rests where that row
 /// was as the question appears, and a held look can choose whatever is now
 /// nearest. So the way back (Keep Phrase, Keep Category, Leave It Here,
-/// Keep This Picture, Cancel) takes the row's place, in the window, and is
+/// Keep Picture, Cancel) takes the row's place, in the window, and is
 /// at least as tall: a repeated activation meets it and goes back, and Keep
 /// takes the asking control's place (AGENTS.md, invariants 3 and 10). The
 /// words go just under it. Above it they reached toward the top of the

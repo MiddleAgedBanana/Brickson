@@ -134,23 +134,111 @@ struct LaunchOptionsTests {
         #expect(options.unrecognized == typos)
     }
 
-    // The sample backup stands in for the file picker only in a UI test:
-    // reaching a person's launch, or one without test storage, fails this,
-    // and so does a misspelt or valued option being taken for it.
-    @Test func theSampleBackupRequiresDebugAndTestStorage() {
-        #expect(LaunchOptions.standard.activeRestoresSampleBackup == false)
-        let ordinary = LaunchOptions.parse(["--restore-sample-backup"])
-        #expect(ordinary.restoresSampleBackup)
-        #expect(ordinary.activeRestoresSampleBackup == false)
-        for storage in ["--test-storage", "--fresh-test-storage"] {
-            let options = LaunchOptions.parse([storage, "--restore-sample-backup"])
-            #expect(options.activeRestoresSampleBackup == LaunchOptions.readsLaunchArguments)
-            #expect(options.unrecognized.isEmpty)
+    /// Neither file-picker fixture may reach ordinary storage. Fails if
+    /// a release build, misspelling or valued flag enables either one.
+    @Test func theSampleBackupsRequireDebugAndTestStorage() {
+        #expect(LaunchOptions.standard.activeRestoreFixture == nil)
+        for fixture in LaunchOptions.RestoreFixture.allCases {
+            let flag = "--" + fixture.rawValue
+            let ordinary = LaunchOptions.parse([flag])
+            #expect(ordinary.restoreFixture == fixture)
+            #expect(ordinary.activeRestoreFixture == nil)
+            for storage in ["--test-storage", "--fresh-test-storage"] {
+                let options = LaunchOptions.parse([storage, flag])
+                #expect(options.activeRestoreFixture == (LaunchOptions.readsLaunchArguments ? fixture : nil))
+                #expect(options.unrecognized.isEmpty)
+            }
         }
-        let typos = ["--restore-sample-backup=yes", "--restore-sample"]
+        let typos = [
+            "--restore-sample-backup=yes", "--restore-sample", "--restore-recovery-backup=yes", "--restore-largest-backup=yes",
+            "--restore-one-past-a-page=yes",
+        ]
         let options = LaunchOptions.parse(["--test-storage"] + typos)
-        #expect(options.restoresSampleBackup == false)
+        #expect(options.restoreFixture == nil)
         #expect(options.unrecognized == typos)
+    }
+
+    /// Fails if the fixture skips file classification, cannot reach all
+    /// three paging states or no longer adds exactly one phrase at the limit.
+    @Test func theRecoverySampleAddsOneMaximumLengthPhrase() async throws {
+        let starter = try StarterLibrary.bundled()
+        let contents = try await LaunchOptions.RestoreFixture.recovery.read(from: starter).get()
+        guard case .recovery(let backup) = contents else {
+            Issue.record("Expected the recovery question")
+            return
+        }
+        #expect(backup.partCount == 3)
+        let session = await RecoveryRestore.prepare(id: UUID(), backup: backup, baseline: starter)
+        let result = await RestoreChoices.planRecoveryPart(1, from: session, library: starter, restBoard: nil)
+        let plan = try result.get()
+        #expect(plan.changes.phrasesAdded == 1)
+        #expect(plan.changes.categoriesAdded == 0)
+        let needs = try #require(plan.after.categories.first { $0.name == "Needs" })
+        #expect(needs.phrases.last?.text.count == MessageComposer.maximumLength)
+    }
+
+    /// Fails if the largest sample stops being a one-step restore, stops
+    /// filling every category to the limit with phrases at the editor's
+    /// limit, moves a starter phrase, or can no longer be added: the UI
+    /// test that restores it would then check a smaller library than the
+    /// largest one a family can restore (docs/DECISIONS.md, "Large
+    /// libraries stay responsive").
+    @Test func theLargestSampleFillsEveryCategoryInOneStep() async throws {
+        let starter = try StarterLibrary.bundled()
+        let contents = try await LaunchOptions.RestoreFixture.largest.read(from: starter).get()
+        guard case .ordinary(let backup) = contents else {
+            Issue.record("Expected a one-step restore")
+            return
+        }
+        #expect(backup.categories.map(\.id) == starter.categories.map(\.id))
+        for (category, before) in zip(backup.categories, starter.categories) {
+            #expect(category.phrases.count == LibraryRules.mostPhrasesInACategory)
+            #expect(Array(category.phrases.prefix(before.phrases.count)) == before.phrases)
+            let added = category.phrases.dropFirst(before.phrases.count)
+            #expect(added.allSatisfy { $0.text.count == MessageComposer.maximumLength && MessageComposer.fits($0.text) })
+            // The slowest tiles come first, where Home shows them at once;
+            // fails if one is missing or has no word past the drawn limit.
+            let longestWords = added.map { WordFit.words(in: $0.text).map(\.count).max() ?? 0 }
+            #expect(longestWords.prefix(3).allSatisfy { $0 > WordFit.longestDrawnWord })
+            #expect(longestWords.dropFirst(3).allSatisfy { $0 <= WordFit.longestDrawnWord })
+        }
+        let choices = await RestoreChoices.prepare(backup: backup, library: starter, starter: starter, restBoard: nil)
+        let plan = try await choices.plan(for: .add).get()
+        let added = starter.categories.reduce(0) { $0 + LibraryRules.mostPhrasesInACategory - $1.phrases.count }
+        #expect(plan.changes.phrasesAdded == added)
+        #expect(plan.changes.categoriesAdded == 0)
+        #expect(plan.after.categories.allSatisfy { $0.phrases.count == LibraryRules.mostPhrasesInACategory })
+    }
+
+    /// Fails if the one-past-a-page sample stops being a one-step restore,
+    /// leaves Basics with other than one phrase on its last page, moves a
+    /// starter phrase, adds a phrase Home could not show, or can no longer
+    /// be added: the UI test that turns to that page would then check no
+    /// short page at all (docs/DECISIONS.md, "Long lists show a page at a
+    /// time").
+    @Test func theOnePastAPageSampleLeavesOneRowOnTheLastPage() async throws {
+        let starter = try StarterLibrary.bundled()
+        let contents = try await LaunchOptions.RestoreFixture.onePastAPage.read(from: starter).get()
+        guard case .ordinary(let backup) = contents else {
+            Issue.record("Expected a one-step restore")
+            return
+        }
+        #expect(backup.categories.map(\.id) == starter.categories.map(\.id))
+        let first = try #require(starter.categories.firstIndex(where: { !$0.isEmergency }))
+        for (index, (category, before)) in zip(backup.categories, starter.categories).enumerated() {
+            #expect(Array(category.phrases.prefix(before.phrases.count)) == before.phrases)
+            #expect(category.phrases.count == (index == first ? LibraryRules.mostEagerRows + 1 : before.phrases.count))
+        }
+        let filled = backup.categories[first].phrases
+        #expect(Set(filled.map(\.text)).count == filled.count)
+        #expect(filled.allSatisfy { MessageComposer.fits($0.text) })
+        let pages = LibraryPages(rows: filled.count)
+        #expect(pages.count == 2)
+        #expect(pages.rows(of: 1).count == 1)
+        let choices = await RestoreChoices.prepare(backup: backup, library: starter, starter: starter, restBoard: nil)
+        let plan = try await choices.plan(for: .add).get()
+        #expect(plan.changes.phrasesAdded == LibraryRules.mostEagerRows + 1 - starter.categories[first].phrases.count)
+        #expect(plan.changes.categoriesAdded == 0)
     }
 
     // A check-in is made due only in a UI test: reaching a person's launch,
@@ -210,8 +298,8 @@ struct LaunchOptionsTests {
         let everyday = try #require(backup.categories.first { !$0.isEmergency })
         #expect(everyday.phrases.last?.text == LaunchOptions.samplePhrase)
         let choices = RestoreChoices(backup: backup, library: starter, starter: starter, restBoard: nil)
-        #expect(try choices.add.get().changes.phrasesAdded == 1)
-        #expect(try choices.replace.get().changes.phrasesRemoved == 0)
+        #expect(try choices.planNow(for: .add).get().changes.phrasesAdded == 1)
+        #expect(try choices.planNow(for: .replace).get().changes.phrasesRemoved == 0)
     }
 
     // A fixture must use the supplied window and safe area rather than a

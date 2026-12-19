@@ -166,6 +166,25 @@ extension XCTestCase {
     /// `types` narrows the audit to some kinds of issue, for a screen the
     /// audit service cannot finish in time all at once.
     ///
+    /// `colourEmojiShowing` declares that a person's words on the screen
+    /// hold colour emoji, whose own colours no fill can bring to 3:1
+    /// (`ColourEmojiContrast`; docs/DECISIONS.md, "Colour emoji in a
+    /// person's words"). The contrast check then runs alone first and
+    /// excuses only a finding on a control whose words are the person's
+    /// own and hold a colour emoji, matched by its frame to the buttons on
+    /// screen as the audit starts. Every other kind then runs with no
+    /// exception. Nothing has to be excused: Apple's check reports such
+    /// findings on some runs and not others, so the audit passes whether
+    /// it reports one or none. The exception is narrow in what it may
+    /// excuse, not in whether it is used.
+    ///
+    /// `listUnderTheBar` declares that the screen's list is scrolled under
+    /// the navigation bar, whose scroll edge effect fades the words passing
+    /// under it (`BarCoveredContrast`; docs/DECISIONS.md, "Words under the
+    /// navigation bar"). The contrast check then runs alone first in the
+    /// same way and also excuses a finding on a control whose words are
+    /// the person's own and that starts above the bar's foot.
+    ///
     /// The audit is only evidence about a still screen. It reads a
     /// screenshot and the accessibility tree a moment apart, so text that
     /// leaves the screen in between is reported as "Potentially
@@ -177,8 +196,40 @@ extension XCTestCase {
         _ app: XCUIApplication,
         context: String,
         types: XCUIAccessibilityAuditType = .all,
+        colourEmojiShowing: Bool = false,
+        listUnderTheBar: Bool = false,
         file: StaticString = #filePath,
         line: UInt = #line
+    ) throws {
+        guard colourEmojiShowing || listUnderTheBar, types.contains(.contrast) else {
+            try runAudit(app, context: context, types: types, excusing: nil, file: file, line: line)
+            return
+        }
+        let onScreen = try screenControls(in: app, window: app.windows.firstMatch.frame)
+        let bar = app.navigationBars.firstMatch
+        let excused = ContrastExcusal(
+            onScreen: onScreen.map { (name: $0.name, frame: $0.frame) },
+            colourEmoji: colourEmojiShowing,
+            barBottom: listUnderTheBar && bar.exists ? bar.frame.maxY : nil
+        )
+        try runAudit(app, context: "\(context), contrast", types: .contrast, excusing: excused, file: file, line: line)
+        let others = types.subtracting(.contrast)
+        if !others.isEmpty {
+            try runAudit(app, context: context, types: others, excusing: nil, file: file, line: line)
+        }
+    }
+
+    /// One run of Apple's audit for `assertPassesAccessibilityAudit`,
+    /// failing on every issue but the phrase-label guess and, with
+    /// `excusing`, the findings it allows.
+    @MainActor
+    private func runAudit(
+        _ app: XCUIApplication,
+        context: String,
+        types: XCUIAccessibilityAuditType,
+        excusing: ContrastExcusal?,
+        file: StaticString,
+        line: UInt
     ) throws {
         try AccessibilityAuditRunner.perform(settle: {
             waitForSpeechToFinish(in: app, context: context, file: file, line: line)
@@ -186,6 +237,7 @@ extension XCTestCase {
             try app.performAccessibilityAudit(for: types) { issue in
                 MainActor.assumeIsolated {
                     if isPhraseLabelGuess(issue) { return true }
+                    if let excusing, excusing.allows(issue) { return true }
                     // Some findings identify no element. Keep the screen
                     // and tree at reporting time, not only before the audit
                     // changes Dynamic Type, and retain Apple's native issue.
@@ -290,6 +342,38 @@ private func isPhraseLabelGuess(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
     let isPhrase = identifier == "phraseTile" || (!rowPlace.isEmpty && rowPlace.allSatisfy(\.isASCII) && rowPlace.allSatisfy(\.isNumber))
     guard isPhrase else { return false }
     return !element.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+}
+
+/// The contrast findings an audit that declares colour emoji
+/// (`ColourEmojiContrast`) or a list under the navigation bar
+/// (`BarCoveredContrast`) excuses.
+@MainActor
+private final class ContrastExcusal {
+    private let onScreen: [(name: String, frame: CGRect)]
+    private let colourEmoji: Bool
+    private let barBottom: CGFloat?
+
+    /// `onScreen`: the buttons on screen as the audit starts.
+    /// `colourEmoji`: whether colour emoji in a person's words are
+    /// declared. `barBottom`: the navigation bar's foot, where a list is
+    /// declared scrolled under it.
+    init(onScreen: [(name: String, frame: CGRect)], colourEmoji: Bool, barBottom: CGFloat?) {
+        self.onScreen = onScreen
+        self.colourEmoji = colourEmoji
+        self.barBottom = barBottom
+    }
+
+    /// True for a contrast finding on a control whose words are a
+    /// person's own and either hold a colour emoji, where declared, or
+    /// start under the navigation bar, where declared; false for anything
+    /// else, including a finding on no element.
+    func allows(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
+        guard issue.auditType == .contrast, let element = issue.element else { return false }
+        let emoji = colourEmoji
+            && ColourEmojiContrast.excusedControl(label: element.label, frame: element.frame, among: onScreen) != nil
+        return emoji
+            || BarCoveredContrast.excusedControl(frame: element.frame, among: onScreen, barBottom: barBottom) != nil
+    }
 }
 
 /// The buttons on screen, as `attachCapture` records them.

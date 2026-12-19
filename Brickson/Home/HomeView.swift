@@ -71,7 +71,7 @@ struct HomeView: View {
     @Query private var categories: [PhraseCategory]
     /// Every phrase. The grid and the rows' room are read from these, not
     /// through the categories, so a phrase whose words or place change in
-    /// the Library shows changed (`CategorySelection.phrases(of:in:)`).
+    /// the Library shows changed (`CategorySelection.Grouped`).
     @Query private var phrases: [Phrase]
     @State private var selectedCategoryID: UUID?
     /// Whether Home is typing. Type turns it on; Phrases, Emergency and
@@ -96,7 +96,8 @@ struct HomeView: View {
         let board = homeRequest.restBoard.flatMap { chosen in
             ordered.first { $0.uuid == chosen.category && !$0.isEmergency }
         }
-        let counts = CategorySelection.phraseCounts(phrases)
+        let grouped = CategorySelection.Grouped(phrases)
+        let counts = grouped.counts
         let selected = CategorySelection.resolve(
             ordered,
             selectedID: selectedCategoryID,
@@ -107,6 +108,12 @@ struct HomeView: View {
             .filter { board == nil || $0 === board || $0 === emergency }
             .map { counts[$0.uuid] ?? 0 }.max() ?? 0
         let text = HomeLayout.Text.measured(at: dynamicTypeSize, boldText: legibilityWeight == .bold)
+        // Read here, not where the grid is placed: the window's room can
+        // change without the library changing (the keyboard, even while
+        // Settings covers Home), and the grid then keeps these very
+        // values, with nothing sorted or compared again (docs/DECISIONS.md,
+        // "Large libraries stay responsive").
+        let shown = grouped.phrases(of: selected?.uuid)
 
         GeometryReader { proxy in
             // The sizes Family Setup's choices ask for, as large as this
@@ -172,7 +179,7 @@ struct HomeView: View {
                             HStack(spacing: 0) {
                                 Spacer(minLength: 0).frame(width: layout.grid.frame.minX - layout.content.minX)
                                 PhraseGrid(
-                                    phrases: CategorySelection.phrases(of: selected?.uuid, in: phrases),
+                                    phrases: shown,
                                     isEmergency: selected?.isEmergency == true,
                                     isTyping: isTyping,
                                     layout: layout.grid,
@@ -475,10 +482,11 @@ private struct MessageText: View {
 
     var body: some View {
         let font = LabelFont.message
-        let text = speech.lastSpokenText ?? (showsSetupHint ? FirstRunHint.text : String(
+        let completeText = speech.lastSpokenText ?? (showsSetupHint ? FirstRunHint.text : String(
             localized: "Choose a phrase to speak it.",
             comment: "Shown where the spoken message appears, before anything has been spoken."
         ))
+        let text = HomePhraseLabel.visibleText(completeText)
 
         Text(verbatim: " ")
             .font(font.font)
@@ -488,21 +496,33 @@ private struct MessageText: View {
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) {
                 GeometryReader { proxy in
-                    let fit = font.legible(legibilityWeight).messageFit(for: text, at: dynamicTypeSize, width: proxy.size.width)
+                    let passages = HomePhraseLabel.passages(in: text)
                     ScrollView {
-                        // Primary ink, not the system's secondary gray, which
-                        // measures under 4.5:1 (invariant 6). The same view
-                        // whichever way it fits, so the audit compares it
-                        // with itself as the text grows.
-                        Text(verbatim: fit.lines.map { $0.joined(separator: "\n") } ?? text)
-                            .font(font.font)
-                            .lineLimit(fit.lines.map { max($0.count, 1) })
-                            .minimumScaleFactor(fit.smallestScale)
-                            .textSize(fit.cap)
-                            // The words without the line breaks, for
-                            // VoiceOver, Voice Control and the UI tests.
-                            .accessibilityLabel(Text(verbatim: text))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Group {
+                            if passages.count <= 1 {
+                                passage(text, width: proxy.size.width)
+                            } else {
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(passages.indices, id: \.self) { index in
+                                        // The original unbroken word already exceeds the
+                                        // message width. Keep the same fallback size across
+                                        // all passages, as for one word that will not fit.
+                                        Text(verbatim: passages[index])
+                                            .font(font.font)
+                                            .textSize(min(dynamicTypeSize, .large))
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityAddTraits(.isStaticText)
+                            }
+                        }
+                        .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(completeText, visible: text)))
+                        .accessibilityHint(
+                            text == completeText
+                                ? Text(verbatim: "")
+                                : Text("The display shows part of the phrase. Again uses the full phrase.")
+                        )
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     // A new view, so a new scroll position, on every phrase
@@ -511,6 +531,19 @@ private struct MessageText: View {
                     .id(speech.phraseStartCount)
                 }
             }
+    }
+
+    /// Primary ink and the same Text view at every size, including when
+    /// a word is wider than the message and has to wrap.
+    private func passage(_ text: String, width: CGFloat) -> some View {
+        let font = LabelFont.message
+        let fit = font.legible(legibilityWeight).messageFit(for: text, at: dynamicTypeSize, width: width)
+        return Text(verbatim: fit.lines.map { $0.joined(separator: "\n") } ?? text)
+            .font(font.font)
+            .lineLimit(fit.lines.map { max($0.count, 1) })
+            .minimumScaleFactor(fit.smallestScale)
+            .textSize(fit.cap)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -647,17 +680,18 @@ private struct StatusLines: View {
         }
         // A typed message that cannot be kept, or was not restored, is told
         // to VoiceOver when it happens, like a sound problem (invariant 5),
-        // and a change refused at the length limit on every refusal, a
-        // second in a row included (`DraftIssue.isAnnouncedWhenItShows`),
-        // and while a failed save holds the status line too, so a keystroke
-        // that did nothing is never silent.
+        // and a change refused at the length limit or for a character of
+        // too many parts on every refusal, a second in a row included
+        // (`DraftIssue.isAnnouncedWhenItShows`), and while a failed save
+        // holds the status line too, so a keystroke that did nothing is
+        // never silent.
         .onChange(of: drafts.issue, initial: true) { _, issue in
             if let issue, issue.isAnnouncedWhenItShows {
                 AccessibilityNotification.Announcement(issue.message).post()
             }
         }
         .onChange(of: drafts.refusals) {
-            AccessibilityNotification.Announcement(DraftIssue.reachedLimit.message).post()
+            AccessibilityNotification.Announcement(drafts.latestRefusal.message).post()
         }
         .onChange(of: speech.speechInterruptionSequence) {
             guard let issue = AudioAnnouncementPolicy.speechIssueToAnnounce(
@@ -1168,10 +1202,11 @@ private struct PhraseGrid: View {
             let sizing = layout.reflow(in: CGRect(origin: .zero, size: proxy.size), phraseCount: largestCategoryCount)
             if let phrases {
                 let grid = FixedColumns(phrases, layout: sizing) { phrase in
+                    let visibleText = HomePhraseLabel.visibleText(phrase.text)
                     Button {
                         speech.speak(phrase.text)
                     } label: {
-                        FittedLabel(phrase.text, font: tileFont)
+                        FittedLabel(visibleText, font: tileFont)
                     }
                     .buttonStyle(HomeButtonStyle(
                         fill: isEmergency ? Palette.emergencyFill : Palette.phraseFill
@@ -1180,6 +1215,12 @@ private struct PhraseGrid: View {
                     // Lets the UI tests tell phrase tiles from controls
                     // (LaunchTests' accessibility audit). Not spoken.
                     .accessibilityIdentifier("phraseTile")
+                    .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(phrase.text, visible: visibleText)))
+                    .accessibilityHint(
+                        visibleText == phrase.text
+                            ? Text(verbatim: "")
+                            : Text("The full phrase is spoken when this is chosen.")
+                    )
                 }
 
                 // Keep native pan cancellation even when every tile fits:
@@ -1213,7 +1254,11 @@ private struct PhraseGrid: View {
 ///
 /// It is built from plain stacks rather than a lazy grid: lazy rows disappear
 /// while Apple's accessibility audit increases the text size, so the audit
-/// cannot compare them (docs/log/2026-10-21-ui-test-diagnosis.md).
+/// cannot compare them (docs/log/2026-10-21-ui-test-diagnosis.md). Only a
+/// category of more than `LibraryRules.mostEagerRows` phrases, far past
+/// any starter set, stacks its rows lazily, with the same spacing and
+/// width, so its tiles are laid out as they scroll into view rather than
+/// hundreds at once (docs/DECISIONS.md, "Large libraries stay responsive").
 private struct FixedColumns<Item: Identifiable, Cell: View>: View {
     let items: [Item]
     let layout: HomeLayout.Grid
@@ -1226,30 +1271,45 @@ private struct FixedColumns<Item: Identifiable, Cell: View>: View {
     }
 
     var body: some View {
+        if items.count > LibraryRules.mostEagerRows {
+            LazyVStack(spacing: layout.spacing) { rows }
+                // The eager stack's width: its rows' own, from the lanes.
+                .frame(width: lanesWidth)
+        } else {
+            VStack(spacing: layout.spacing) { rows }
+        }
+    }
+
+    /// From the first lane's leading edge to the last lane's trailing edge,
+    /// as wide as each row's cells and the gaps between them.
+    private var lanesWidth: CGFloat {
+        guard let first = layout.columnFrames.first, let last = layout.columnFrames.last else { return 0 }
+        return last.maxX - first.minX
+    }
+
+    private var rows: some View {
         let columns = layout.columns
-        VStack(spacing: layout.spacing) {
-            ForEach(Array(stride(from: 0, to: items.count, by: columns)), id: \.self) { start in
-                HStack(spacing: 0) {
-                    ForEach(items[start..<min(start + columns, items.count)].enumerated(), id: \.element.id) { column, item in
-                        HStack(spacing: 0) {
-                            if column > 0 {
-                                Spacer(minLength: 0).frame(width: layout.columnFrames[column].minX - layout.columnFrames[column - 1].maxX)
-                            }
-                            cell(item)
-                                .frame(width: layout.columnFrames[column].width)
+        return ForEach(Array(stride(from: 0, to: items.count, by: columns)), id: \.self) { start in
+            HStack(spacing: 0) {
+                ForEach(items[start..<min(start + columns, items.count)].enumerated(), id: \.element.id) { column, item in
+                    HStack(spacing: 0) {
+                        if column > 0 {
+                            Spacer(minLength: 0).frame(width: layout.columnFrames[column].minX - layout.columnFrames[column - 1].maxX)
                         }
+                        cell(item)
+                            .frame(width: layout.columnFrames[column].width)
                     }
-                    // Empty cells keep a short row's tiles at the full rows'
-                    // width and place.
-                    ForEach(min(columns, items.count - start)..<columns, id: \.self) { column in
-                        HStack(spacing: 0) {
-                            if column > 0 {
-                                Spacer(minLength: 0).frame(width: layout.columnFrames[column].minX - layout.columnFrames[column - 1].maxX)
-                            }
-                            Color.clear
-                                .frame(width: layout.columnFrames[column].width, height: 0)
-                                .accessibilityHidden(true)
+                }
+                // Empty cells keep a short row's tiles at the full rows'
+                // width and place.
+                ForEach(min(columns, items.count - start)..<columns, id: \.self) { column in
+                    HStack(spacing: 0) {
+                        if column > 0 {
+                            Spacer(minLength: 0).frame(width: layout.columnFrames[column].minX - layout.columnFrames[column - 1].maxX)
                         }
+                        Color.clear
+                            .frame(width: layout.columnFrames[column].width, height: 0)
+                            .accessibilityHidden(true)
                     }
                 }
             }

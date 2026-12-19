@@ -6,8 +6,14 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-19: `main` is at `ecb0bdd`, pull request #150,
-the move to Xcode 27.3
+**State as of 2026-12-19: `main` is at `e3f2dcf`, pull request #152,
+the record of issue #149's Dynamic Type finding
+([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)),
+merged 2026-12-19, after #151 (`801dcde`), which records that agent
+skills now live once on the owner's Mac
+([`log/2026-12-18-agent-skills-one-home.md`](log/2026-12-18-agent-skills-one-home.md)),
+merged the same day, and #150 (`ecb0bdd`), which records the move to
+Xcode 27.3
 ([`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)),
 merged 2026-12-18, after #143 (`71b1a33`), which requires reviewed
 commits before an agent's work is brought in
@@ -42,10 +48,7 @@ merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
 #144 and #147, from Codex (bounded backup restores, and a cleanup of
-speech and layout code, source checks and reviewer settings); #151,
-agent skills in one place on the owner's Mac; and #152, the record of
-issue #149's Dynamic Type finding
-([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
+speech and layout code, source checks and reviewer settings).
 #143's pre-push hook keeps Python's isolated mode and #145's second
 argument, the push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
@@ -171,12 +174,50 @@ Family Setup's Phrases and Categories opens the Library (2026-11-05):
 a family adds, changes, moves and deletes phrases and categories,
 changes a category's picture, exports a backup through the share sheet
 and restores one from the file picker, adding to the library or
-replacing it where that removes nothing the person wrote. No edit or
-backup takes a library from three or four everyday categories to more
-or fewer; a damaged or hand-made store already outside them can still be
-edited, but never taken farther out (2026-11-12). An everyday category with
-fewer than four phrases, as a new one starts, is dimmed on Home until
-it has four, and its screen says how many more; Emergency is never
+replacing it where that removes nothing the person wrote; each choice
+says in its own row, dimmed, what came of it (Added to My Phrases,
+Phrases Replaced, Part Added, Part Not Added, Already in Your Phrases,
+Phrases Already Match), why a choice was refused is said on its
+question, and the Library's line just above Restore from a Backup says
+only short outcomes. Every v1 export
+up to 8 MiB opens in one step, including Replace on an untouched starter
+library. Only files outside the writer's limits need part-by-part recovery.
+A category holds at most 500 phrases (one saved with more by an earlier
+build keeps every phrase and may only shrink), and a character at most
+32 Unicode scalars. Past 64 rows, Home lays out only the rows it shows,
+and a category's screen and the Move question show 64 at a time, under
+a line that names them and Previous and Next (neither yet crossed with
+VoiceOver, Switch Control or Full Keyboard Access on a device: *Known
+gaps*), and a label draws at most 64 characters of one word, with an
+ellipsis; Settings shows a phrase over 120 characters by its start and
+an ellipsis, while speech, VoiceOver and Voice Control keep every word
+and the phrase's editor and Home's message area show it whole; the
+Library's reads and saves run on one queue away from the main thread,
+the rows that open a question about a phrase or a category are dimmed
+while a save waits (Restore from a Backup is not: a restore planned on
+a library that has changed since is refused), and the Library opens
+once its read has answered. Home still fetches
+every phrase on the main thread after a save (docs/DECISIONS.md, "Large
+libraries stay responsive").
+Category names and picture names have a shared 256-scalar limit, which
+Export and restore both keep. An overlong phrase stays
+in the original file in its own refused part. A move keeps the words of
+an existing overlong phrase unchanged. If that phrase blocks Add or
+export, the app asks the family to shorten it in the Library.
+Home shows an ordinary scrollable message as one flowing paragraph up to
+2,000 whole characters and
+64 KiB of UTF-8, the same limits used for editing and restoring phrases.
+Only older values beyond either limit, or holding a character of more
+than 32 scalars, get an ellipsis on the tile and spoken-message preview. Speech and Again keep the full words, and
+VoiceOver reads every word up to 64 KiB, with an ellipsis for each run of such characters. Restore availability and the activated
+choice or recovery part are planned on the concurrent pool; request identities
+discard stale results and the save still compares the stored before-snapshot.
+The question keeps only Add's and Replace's availability, not both full
+plans. No edit or backup takes a library from three or four everyday
+categories to more or fewer; a damaged or hand-made store already outside
+them can still be edited, but never taken farther out (2026-11-12). An
+everyday category with fewer than four phrases, as a new one starts, is
+dimmed on Home until it has four, and its screen says how many more; Emergency is never
 dimmed. No edit or backup takes a category, Emergency included, from
 four or more phrases to fewer than four, or an Emergency or rest board
 already short of four farther under, and no backup brings back a
@@ -707,6 +748,123 @@ release in docs/ROADMAP.md when no thread has it yet.
   Settings keeps. A plain
   "Saved." or "Added" stays behind the keyboard, and Save itself takes a
   scroll or Return to reach. *(the next library thread)*
+- On a phone at the largest text sizes a category's screen in Settings
+  opens with no phrase row in view: the line kept for a save's result
+  above Add a Phrase is 366 points tall (iPhone 17e, AX5, 2026-12-13,
+  on `main` as well). *(the next library thread)*
+- At the largest text sizes a long Move question shows about one place a
+  screen. Every place is as tall as the tallest on its page, whose
+  120-character preview sets it: with the largest backup on the 11-inch
+  iPad Pro simulator at AX5 (2026-12-13), each place is about 730 points
+  tall, and reaching the second of about 500 took six slow drags (three
+  on the 11-inch iPad simulator, in a category of about 600). On an
+  iPhone 17e simulator at AX5 each place is 2,030 points tall (271 at
+  the default size), its words centred, so a screen of it can show only
+  a place's fill. It is not new: before the 500-phrase limit the places
+  showed whole phrases, so rows were taller still (129,690 points each
+  on `main` on the same iPhone at AX5). Equal heights keep a held look
+  from resting nearest another place after a move (docs/DECISIONS.md,
+  "The Library's question screens"), so a shorter preview in this
+  question, or another way to choose a place, changes what the family
+  sees and is a design question for its own change. The line naming a
+  long list's page is among the question's words, which the screen
+  keeps nearest the way back, so on the iPhone 17 simulator at AX5 it
+  stood 2,290 points above Previous Places (2026-12-19): after a turn,
+  only the places and a dimmed end show what changed. *(the owner, then
+  a library thread)*
+- The Move question has no resting space. On an iPhone 17e simulator
+  with the largest backup at the default text size (`eb83f74`), a tap
+  anywhere beside a place, out to the window's edge on either side,
+  moved the phrase there, and the 16-point gap between two places is
+  split between them at its middle, so no strip does nothing; a place
+  cut off by the list's foot did not answer below the foot. `main`
+  behaves the same, and so do its Library rows in Settings: it is how a
+  standard button that fills a list row answers, not a defect of this
+  question. It matters for someone resting a dwell pointer there, since
+  a move reorders the person's phrases and the dwell rules keep such a
+  control from lying nearest where a pointer rests (AGENTS.md, *Design
+  rules for dwell, switch and pointer input*), so it is a question for
+  this screen's design, beside the one above. *(the owner, then a
+  library thread)*
+- On a very long list, a press and drag within a few points of the
+  trailing edge can take hold of the system's scroll indicator and
+  scroll the list fast: on the Mac's simulator, 16 points of travel
+  moved a 500-place Move question about 4,140 points (on `35bebea`,
+  before the long lists showed 64 at a time). It is the
+  system's behaviour on any long list, `main` included, but a pointer
+  or dwell press and drag that lands there can carry someone far from
+  where they were, so it belongs with the two observations above in
+  the long lists' design. *(the owner, then a library thread)*
+- The questions that Restore from a Backup opens (the restore question
+  and the recovery screen) first show an empty area under their title,
+  with the question's words last. Restore is the Library's last row, so
+  Cancel takes its place near the screen's foot, the choices sit just
+  above Cancel, and the words go just under it (`LibraryQuestionPlace`;
+  docs/DECISIONS.md, "The Library's question screens"). On an iPhone 17
+  simulator at the default text size the empty area was about 160
+  points tall; at the largest text the words, and on the recovery
+  screen the paging rows, were below what showed, with only Cancel in
+  view (2026-12-18). `main` places them the same way, and the Move
+  question too, from Move Phrase low in Edit Phrase: with the largest
+  backup on the iPhone 17 simulator at the default text size, about 370
+  points under its title were empty, and no place or Previous Places
+  showed before scrolling (2026-12-19). A placement that shows the
+  words first without bringing a choice nearer the spot just activated
+  is a design question for these screens. *(R0 item 9, then a library
+  thread)*
+- Past 64 rows, Home's phrases build their rows as they scroll into
+  view, and a category's screen in Settings and the Move question show
+  64 at a time with Previous and Next; how VoiceOver, Switch Control
+  and Full Keyboard Access cross them, and how VoiceOver reads a page
+  turn, is not yet checked on a device. None of the three runs in a
+  simulator. On an iPhone 17e simulator with the largest library
+  (`eb83f74`), 152 slow drags through Basics' 500 tiles on Home and
+  back saw every phrase, in order, but on the iPad simulator XCTest's
+  Tab presses moved no focus with Full Keyboard Access on. Until device
+  check B3 passes, nothing says these lists work with those inputs, and
+  no build goes to TestFlight ([DEVICE-CHECKS.md](DEVICE-CHECKS.md),
+  B3; docs/DECISIONS.md, "Large libraries stay responsive" and "Long
+  lists show a page at a time"). *(the owner, with an agent for the
+  build)*
+- The first time the software keyboard appears after launch, on the tap
+  into the phrase editor's field, the screen is held 317 to 351 ms
+  (worst 360) on the 11-inch iPad Pro simulator with the largest backup,
+  at the default and the largest text size (2026-12-13). Brickson's own
+  code was 4 of about 180 profile samples, and 7 of 198 when the typing
+  that followed used the keyboard's own keys; the rest was UIKit setting
+  up the simulator's keyboard. A hardware keyboard's disconnect holds it
+  249 to 261 ms there, where XCTest fakes the keyboard; 22 of 245 samples
+  were Brickson's. Whether a device's first keyboard, or a real
+  keyboard's disconnect, takes as long is the Hangs check in *Checks
+  that need a real device*. *(the device check)*
+- Apple's 100 ms for an activation (docs/ROADMAP.md, *The quality bar*,
+  Q5; [DEVICE-CHECKS.md](DEVICE-CHECKS.md), A3) is not met even on the
+  Mac's simulator. On the 11-inch iPad Pro simulator, median at the
+  default and the largest text size, in ms, with the largest library
+  unless said: opening the Move question of a full category 135 and
+  124, and 118 and 214 on the iPhone 17e simulator, with its places
+  built once (2026-12-18; 238, 225, 222 and 316 before, the last over
+  250 ms, and 147 and 138 on the iPad before the Move wording);
+  Settings' first open 144 and 147, and 140 and 136
+  with only the starter library; typing in the phrase editor 134 and
+  134; Home showing a full category 90 to 93 and 135 to 145; Add's
+  stall 73 to 78 and 135 to 139; Replace's 74 and 131 (2026-12-13 and
+  2026-12-14). A
+  category's screen, 86 and 89, and opening the phrase editor, 89 and
+  84, are just under. The gate is a device check, which no simulator
+  can pass, and the oldest device is expected to be slower, so A3 is
+  expected to fail today. The work is R0 item 14 in docs/ROADMAP.md;
+  the Move question's opening is the large-library pull request's to
+  fix, so that it no longer grows with the category. *(R0 item 14)*
+- VoiceOver hears a Library result only when its words change
+  (`LibraryResultLine`). A picture chosen in Change Picture says Saved.
+  each time, an editor saved twice says Saved. or Added … twice, and a
+  refusal met again reads as before, so the second answer is announced
+  to no one, as a second Moved. was before the large-library pull
+  request. That pull request counts the Move question's answers
+  (`LibraryAnswer`); every other result line takes the same type next
+  (*Next steps, in order*). *(next after the large-library pull
+  request)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
@@ -745,9 +903,25 @@ release in docs/ROADMAP.md when no thread has it yet.
   CI's first run read every word whole but "Go", drawn whole beside an
   icon the button's rounded end cuts on a row four lines tall, so the
   check also reads past that icon (`RenderedWords.pastItsIcon`), and
-  CI's next run read every word whole. The cut icon, on Settings rows several lines tall
-  at the largest sizes, is the system's capsule and is not changed.
+  CI's next run read every word whole. Since 2026-12-13 that icon is on
+  the fill: a row keeps a one-line row's corner however tall it grows,
+  and its words keep room from that corner at the standard text sizes
+  (docs/DECISIONS.md, "Concentric corners").
   *(the next Settings thread)*
+- A person's colour emoji (a flag's red, for one) can stand under 3:1
+  on every fill the app draws: no one colour gives every emoji 3:1, and
+  nothing may recolour a person's words. Apple's contrast check passes
+  over them only on a control that shows a person's own words, as the
+  owner agreed on 2026-12-19 (docs/DECISIONS.md, "Colour emoji in a
+  person's words"), and is tried without the exception with each new
+  major iOS. *(each new major iOS)*
+- Apple's contrast check reads a person's words under the navigation
+  bar, which the system fades as a list scrolls beneath it, as failing;
+  an engineer at Apple reproduced it, with no fix to apply. The check
+  passes over them only on a control of a person's words that starts
+  under the bar, as the owner agreed on 2026-12-19 (docs/DECISIONS.md,
+  "Words under the navigation bar"), and is tried without it with each
+  new major iOS. *(each new major iOS)*
 - On windows under 345pt with Bold Text, the message beside Phrases and
   Type is too narrow for "understand.", which can break there; since
   typing came to Home (2026-10-24) this is Home's (docs/DECISIONS.md,
@@ -1079,27 +1253,33 @@ release in docs/ROADMAP.md when no thread has it yet.
 - Apple's audit reported "Dynamic Type font sizes are partially
   unsupported" on almost every text of Set Up Step by Step's Step 4 on
   CI's iPad once, on 2026-12-15 (run 49434991681, attempt 1, on
-  `194c430`, iOS 27.2), and on no other screen
-  ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)).
-  The same commit passed on a second try, and Step 4 in `main`'s app
-  passed 20 checks on the owner's Mac (iOS 27.3), 9 of them through a
-  temporary test, idle and under load like CI's. Shown: in the failing
-  test's recording, Step 4's text-size sweep has no frame at the largest
-  of its twelve sizes, while every other sweep there, and six recorded
-  under load on the Mac, have all twelve.
-  The most likely reading, not seen directly: the check raced the app's
-  redraw on the fully busy CI machine, so at that one size every text
-  looked unchanged. What made the redraw late is not known; a burst of
-  lock-screen wallpaper extensions at that moment is a lead from one
-  sample. Nothing found says a person using large text is affected (no
-  device measured). No app or test change: the finding is never re-run
-  away. If it comes back, count each sweep's frames in the recording
-  first
+  `194c430`, iOS 27.2;
+  [issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)),
+  and once more on 2026-12-19, on all eight places showing in the Move
+  question of a full category (run 50513154410, on `072ec10`, pull
+  request #144). Step 4's commit passed on a second try, and Step 4 in
+  `main`'s app passed 20 checks on the owner's Mac (iOS 27.3), 9 of them
+  through a temporary test, idle and under load like CI's. Shown: in the
+  failing test's recording, Step 4's text-size sweep has no frame at the
+  largest of its twelve sizes, while every other sweep there, and six
+  recorded under load on the Mac, have all twelve; the Move question's
+  has none at the eleventh, and the app logged its font-size lines only
+  as that sweep ended
+  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
+  *One text size missing on CI's iPad*). The most likely reading, not
+  seen directly: the check raced the app's redraw on the fully busy CI
+  machine, so at that one size every text looked unchanged. What made
+  the redraw late is not known; a burst of lock-screen wallpaper
+  extensions during the sweep is a lead from both samples. Nothing found
+  says a person using large text is affected (no device measured). No
+  app or test change: the finding is never re-run away. If it comes
+  back, count each sweep's frames in the recording first
   ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
-  Keeping wallpaper extensions from starting during UI tests would remove
-  the lead's condition, untried; it changes `scripts/simulator-load.py`,
-  as #147 does. *(the owner decides whether this closes issue #149; the
-  next thread on CI, after #147, for the follow-up)*
+  Keeping wallpaper extensions from starting during UI tests would
+  remove the lead's condition, untried; it changes
+  `scripts/simulator-load.py`, as #147 does. *(issue #149 was closed on
+  2026-12-19 on the owner's decision, and the second sample is not on
+  it; the next thread on CI, after #147, for the follow-up)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound
@@ -1484,7 +1664,9 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    on your iPhone and iPad and work through *Checks that need a real
    device* with [docs/DEVICE-CHECKS.md](DEVICE-CHECKS.md), starting with
    its first two sessions: Snap to Item and Dwell measured, the three
-   dwell hazards and Settings by a stray dwell, then the floors. Before
+   dwell hazards and Settings by a stray dwell, then the floors. B3,
+   long lists with VoiceOver, Switch Control and Full Keyboard Access,
+   passes before any build goes to TestFlight. Before
    them, an agent can run Brickson's UI tests on each device from your
    Mac (its A1): plug the device in, unlock it, write "go" in the
    thread, and stay near for the device's passcode.
@@ -1774,6 +1956,13 @@ afterwards). After that, the stages in
 [`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one
 pull request each.
 
+Next after the large-library pull request (#144), ahead of tooling:
+**every result line says each answer once.** Every `LibraryResultLine`
+takes its words as a counted `LibraryAnswer`, as the Move question's
+does, so Change Picture's Saved., an editor's second save and a
+refusal met again are each announced, with a unit test of each line's
+answers and the UI checks that already read the words (*Known gaps*).
+
 ## Checks that need a real device
 
 Simulators cannot show these. Each row's step-by-step procedure, with
@@ -1801,6 +1990,7 @@ settings, date) and summarise it here.
 | Whether Snap to Item and Dwell pick a target by its nearest centre or its nearest edge, and which control a look resting on the message selects | What removes "Yes and No border the message" (docs/DECISIONS.md, "Settings on Home"), and "the top of Stop's well is nearest Again" ("Get Attention and Stop on Home") |
 | Whether a lingering look re-fires a dwell | How much repeat protection matters |
 | Whether Snap to Item ignores controls scrolled off screen, or wholly under the navigation bar | Whether scrolling can keep family controls out of reach, and whether the chain engine may keep scoring only the controls in the window and leave out a Library row the bar covers |
+| A look held on the bar over a row it partly covers, its centre hidden, on Phrases and Categories and Family Setup at AX5, by Eye Tracking and Head Tracking: does Snap to Item or Dwell reach the row? (before any TestFlight build) | Whether the chain tests may keep scoring a look only where a row shows; if not, placement or a cure as good for the Library and Voice Settings before release (docs/DECISIONS.md, "The Library's question screens") |
 | What the real software keyboard covers in each orientation (CI measures the simulator's on every UI run; a device, other languages and windowed iPads are not measured), that a third-party keyboard never appears in Brickson, and typing checks 1–8 in [`log/2026-10-21-typing-foundation.md`](log/2026-10-21-typing-foundation.md) | `KeyboardAllowance`'s references, the typing layout (docs/LESSONS.md, "Test with the real software keyboard"), the word row, Return under dwell, and whether Brickson needs its own keyboard |
 | Typing on Home by touch, Switch Control, Voice Control ("Tap Type"), Full Keyboard Access and Dwell with Snap to Item: Type brings the cursor and Apple's keyboard at once; Speak and Return say the message; Clear, then Put Back; Phrases puts the keyboard away and keeps the message; a look slipping off the keyboard's top row meets nothing that speaks or changes the message; Snap to Item stops on the dimmed phrase tiles and categories while typing; and, on an iPhone SE with Display Zoom and at AX3 without it, where Type is dimmed, whether the real keyboard would cover Speak or Get Attention | docs/DECISIONS.md, "Typing on Home" (*The keyboard's room, measured*; *Open: by centre, dimmed phrases border Clear and Put Back*) and "Return speaks" |
 | Get Attention heard from the next room, on the speaker and over Bluetooth | The alarm's sound and level, and the replacement tone |
@@ -1833,12 +2023,13 @@ settings, date) and summarise it here.
 | Show Borders on, in light and dark, with and without Increase Contrast, and Show Borders off in dark: every Home control shows its border, a press thickens it, a selected category and Emergency show their inner ring, measured on the rendered pixels; Settings' system buttons show theirs | "Show Borders and the Large Content Viewer on Home"; Show Borders on Settings and setup |
 | In the build that ships: the time from an activation completing to a phrase's first sound, read frame by frame from a screen recording with sound, as the median of ten activations each for the default voice and a Personal Voice | docs/ROADMAP.md, *The quality bar*, Q6 (the default voice's median within half a second) |
 | A cold launch's time to first frame with Instruments' App Launch template on the oldest device at hand (within 400 ms); Brickson reopening on Home with the typed message after the system ended it in the background; no flash at launch before Home, in light or dark mode | Q7 |
-| 100 activations with the Hangs instrument at 100 ms on the oldest device at hand, and the device's Hang Detection (Settings > Developer > Hang Detection, at its shortest threshold) on through the TestFlight period; a thread reads the crash reports in Xcode's Crashes organizer and the crash feedback testers send through that period, and every crash and hang found is fixed | Q5 |
+| 100 activations with the Hangs instrument at 100 ms on the oldest device at hand, again with the largest one-step backup added (with the first keyboard, a hardware keyboard's disconnect and reconnect, and Full Keyboard Access on the Move question), and the device's Hang Detection (Settings > Developer > Hang Detection, at its shortest threshold) on through the TestFlight period; a thread reads the crash reports in Xcode's Crashes organizer and the crash feedback testers send through that period, and every crash and hang found is fixed | Q5 |
 | Eight hours on the iPad with Brickson in front under Guided Access, and four on the iPhone, unplugged, with a Performance Trace in Power Profiler mode: the screen never dims or locks, everything works at the end, battery used per hour at touch's and Eye Tracking's setup, and no `EXC_RESOURCE` or `JetsamEvent` report for Brickson in Analytics Data; then, attached to Xcode on the Mac, memory out of the gauge's warning region with no growth across 100 phrases, and the thermal state never serious | Q8 |
 | Two hours each on the mounted iPad with Eye Tracking and Dwell with Snap to Item, Head Tracking with Dwell, Switch Control's auto scanning and its Gliding Cursor (point scanning), and half an hour each on the iPhone with Switch Control and Eye Tracking, following Q11's script: every activation not meant and where the pointer rested before it, activations per common task, recalibrations and rests | Q11, and invariant 10 over hours rather than one activation |
 | Export a Backup to Files, iCloud Drive, AirDrop and Mail, and restore it on the other device from iCloud Drive and the Files app; a `.json` file that is not a backup is refused; the share sheet left open past Settings' idle time changes nothing | The Library's backups (docs/DECISIONS.md, "Exporting and restoring a backup") |
 | With a phrase saved as "Again", or a restored "Help", "Yes" or category named "Yes": what Voice Control does on "Tap Again", "Tap Help" and "Tap Yes", with Flexible Item Names off and on, on "Tap Help" and "Tap Yes" while typing, that with only "Help me." and "Yes, please." showing each takes one command, and that "Tap Get Attention" still sounds the alarm at once | docs/DECISIONS.md, "Phrases named like Home's controls" |
 | Editing phrases and categories with Voice Control (pictures by name), Switch Control, Full Keyboard Access and Dwell with Snap to Item; a look held on Delete for Good, and resting under the lowest asking rows; and a look resting on a category dimmed on Home for having fewer than four phrases | The Library's question screens; docs/DECISIONS.md, "Four phrases in every category" |
+| Crossing a list of more than 64 rows (with the largest backup added: Home's phrases, then a category's screen and the Move question, page by page) with Full Keyboard Access, VoiceOver and Switch Control, one item at a time, Home from the first tile through the 100th, then to the last and back, and each page turn heard; with Voice Control's numbers and Dwell with Snap to Item; and a place on the second page and the last place chosen. Passes before any build goes to TestFlight | Whether Home's long grid stays lazy, and whether a page turn needs words of its own (docs/DECISIONS.md, "Large libraries stay responsive" and "Long lists show a page at a time") |
 
 ## Repository, CI and website
 
