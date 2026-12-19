@@ -117,6 +117,12 @@ struct LibraryResultLine: View {
 /// whether it is the last control of its screen, so the question puts its
 /// way back there and its choices where a look that met the row cannot
 /// meet them (`LibraryQuestionPlace`).
+///
+/// It is dimmed while any change of the library waits to save
+/// (`LibraryModel.isSaving`), such as the phrase Edit Phrase has just
+/// saved: its question shows the library's words and places, and a save
+/// answering after it opened would redraw them under a resting look
+/// (docs/DECISIONS.md, "The Library's question screens").
 struct LibraryAskingRow: View {
     let title: LocalizedStringKey
     let systemImage: String
@@ -140,6 +146,7 @@ struct LibraryAskingRow: View {
             SettingsRowLabel(title: title, systemImage: systemImage)
         }
         .settingsRowStyle()
+        .disabled(library.isSaving)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SettingsMetrics.contentSpace)) } action: { frame = $0 }
     }
 }

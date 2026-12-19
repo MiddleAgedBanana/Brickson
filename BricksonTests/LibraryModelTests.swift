@@ -590,6 +590,75 @@ struct LibraryModelTests {
         #expect(closed.snapshot == plan.after)
     }
 
+    /// The rows that open a question are dimmed while any change waits to
+    /// save, from this visit to Settings or one that closed, so no question
+    /// opens on a library a save is about to replace: its words and places
+    /// would redraw under a resting look as the save answered
+    /// (docs/DECISIONS.md, "The Library's question screens"). Each rename
+    /// is held inside its read, so the first has not saved when the second
+    /// is asked, and the second has not saved when the first answers. Fails
+    /// if `isSaving` misses a change from the moment it is asked, a
+    /// restore's included, if it ends while another change still waits, if
+    /// it stays on once every change has answered, a refused one included,
+    /// or if the visit open now does not see a change the one that closed
+    /// is still saving.
+    @Test func everyChangeUnderWayDimsTheRowsThatAsk() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let kept = LibraryModel.Kept()
+        let closed = LibraryModel(kept: kept)
+        let open = LibraryModel(kept: kept)
+        await open.load(container)
+        #expect(!open.isSaving)
+
+        let first = HeldRead()
+        let second = HeldRead()
+        // Let the queue's worker go even if the test stops early.
+        defer {
+            first.release()
+            second.release()
+        }
+        let rename = Task.immediate {
+            await closed.perform(
+                .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil,
+                read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in try first.read(container) }
+            )
+        }
+        // From inside the activation that asked.
+        #expect(open.isSaving)
+        try await first.waitUntilHolding()
+        #expect(open.isSaving)
+        let renameAgain = Task.immediate {
+            await open.perform(
+                .renameCategory(LibraryFixtures.basicsID, name: "Daily"), in: container, restBoard: nil,
+                read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in try second.read(container) }
+            )
+        }
+        first.release()
+        let renamed = await rename.value.outcome
+        #expect(open.isSaving)
+        #expect(closed.isSaving)
+        second.release()
+        let renamedAgain = await renameAgain.value.outcome
+        #expect(!open.isSaving)
+        #expect(!closed.isSaving)
+        guard case .saved(let plan) = renamed, case .saved = renamedAgain else {
+            Issue.record("a rename was refused: \(renamed), \(renamedAgain)")
+            return
+        }
+
+        // A plan made before the second rename, as a restore's can be, is
+        // refused, and the rows come back on.
+        let restore = Task.immediate { await closed.apply(plan, in: container) }
+        #expect(open.isSaving)
+        let restored = await restore.value.outcome
+        guard case .refused = restored else {
+            Issue.record("a plan made before the store changed was saved: \(restored)")
+            return
+        }
+        #expect(!open.isSaving)
+    }
+
     /// Choosing "Leave … Here" while a move chosen just before it is still
     /// waiting to save puts the phrase back where the list showed it, so
     /// the last choice stands (docs/DECISIONS.md, "Large libraries stay

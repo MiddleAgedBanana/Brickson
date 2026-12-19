@@ -45,7 +45,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Backup file format": Every v1 export up to 8 MiB opens in one step; names and picture names share a 256-scalar limit; a UTF-8 mark accepted, extra fields skipped; recovery marks its own phrases' identities.
 - "An unreadable library is reported, never replaced": Chose leaving the file untouched and speaking starter phrases over replacing it.
 - "The Library in Settings": Editing and backups live in Settings, Family Setup, never on Home.
-- "The Library's question screens": Each delete, move or replace asks on its own screen, Keep where the asking row was.
+- "The Library's question screens": Each delete, move or replace asks on its own screen, Keep where the asking row was; none opens while saving.
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
 - "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery. Its line sits above Restore, outcomes only.

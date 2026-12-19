@@ -124,6 +124,13 @@ final class LibraryModel {
         self.kept = kept
     }
 
+    /// A change asked for in this visit to Settings, or in one that closed,
+    /// has not answered yet. The rows that open a question are dimmed until
+    /// every change has, so no question opens on a library a save is about
+    /// to replace (`LibraryAskingRow`; docs/DECISIONS.md, "The Library's
+    /// question screens").
+    var isSaving: Bool { kept.changesWaiting > 0 }
+
     /// This visit has read the library and no read is under way, so a
     /// screen that needs it can open now.
     var isRead: Bool {
@@ -164,7 +171,8 @@ final class LibraryModel {
     ///
     /// The change takes its turn as it joins the queue, so changes' turns
     /// follow the order they are stored in, and its line is said in that
-    /// turn (`say`).
+    /// turn (`say`). It counts as waiting (`isSaving`) from then until it
+    /// answers.
     @discardableResult
     func perform(
         _ edit: LibraryEdit,
@@ -173,15 +181,19 @@ final class LibraryModel {
         read: @escaping LibraryStoreQueue.Read = LibraryEditor.read
     ) async -> Answered {
         let turn = nextTurn()
+        kept.changesWaiting += 1
+        defer { kept.changesWaiting -= 1 }
         let outcome = finish(await store.perform(edit, in: container, starter: starter, restBoard: restBoard, using: read), turn: turn)
         return Answered(outcome: outcome, turn: turn)
     }
 
     /// Writes a plan made earlier, such as a restore's, or nothing at all,
-    /// taking its turn as `perform` does.
+    /// taking its turn, and counting as waiting, as `perform` does.
     @discardableResult
     func apply(_ plan: LibraryPlan, in container: ModelContainer) async -> Answered {
         let turn = nextTurn()
+        kept.changesWaiting += 1
+        defer { kept.changesWaiting -= 1 }
         let outcome = finish(await store.apply(plan, to: container), turn: turn)
         return Answered(outcome: outcome, turn: turn)
     }
@@ -382,14 +394,15 @@ final class LibraryModel {
 
 extension LibraryModel {
     /// The library as last read or written, with the queue's step that
-    /// found it. The app keeps one (`app`) for every visit to Settings,
-    /// since it has one store and one queue (`LibraryStoreQueue.shared`):
-    /// a visit that closed may still be saving (a restore saves after the
-    /// family leaves), and its answer then reaches the visit open now, so
-    /// no screen shows, and Export never shares, a library older than a
-    /// save the app made. An answer from an earlier step changes nothing,
-    /// so a read that answers late never brings back a library a later
-    /// read or change replaced.
+    /// found it and how many changes have yet to answer. The app keeps one
+    /// (`app`) for every visit to Settings, since it has one store and one
+    /// queue (`LibraryStoreQueue.shared`): a visit that closed may still be
+    /// saving (a restore saves after the family leaves), and its answer
+    /// then reaches the visit open now, so no screen shows, and Export
+    /// never shares, a library older than a save the app made, and no
+    /// question opens while it waits. An answer from an earlier step
+    /// changes nothing, so a read that answers late never brings back a
+    /// library a later read or change replaced.
     @Observable
     final class Kept {
         /// The app's one record, for every visit to Settings.
@@ -398,6 +411,9 @@ extension LibraryModel {
         fileprivate(set) var snapshot: LibrarySnapshot?
         fileprivate(set) var readFailure: String?
         fileprivate(set) var exportRefusal: String?
+        /// Changes asked for, from any visit to Settings, that have not
+        /// answered yet (`isSaving`).
+        fileprivate(set) var changesWaiting = 0
         /// The queue's step whose library is kept, which also names that
         /// library for what is built from it (`movePlaces`): each library
         /// kept has a later step than the one before.
