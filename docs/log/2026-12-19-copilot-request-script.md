@@ -1,6 +1,6 @@
 # Every agent can ask for Copilot's review, once
 
-*2026-12-19. Pull request #PR (`claude/project-thread-ybp9f2`). A Claude
+*2026-12-19. Pull request #153 (`claude/project-thread-ybp9f2`). A Claude
 Code cloud thread, at the owner's direction.*
 
 ## What changed and why
@@ -48,6 +48,11 @@ review", 2026-12-19):
    the script reads the pull request's timeline: a Copilot review
    request or a Copilot review already there means none is owed. Every
    session, in every clone and on every machine, reads the same record.
+   The timeline and the comments are read to their end (up to 30,000
+   entries each, past the 3,000 GitHub allows a file list); a longer
+   history asks nothing, since it cannot show that no request was made
+   (Codex's review of this pull request found the first version stopped
+   at 3,000 and could ask twice).
    The guard's record in a clone's Git folder
    (`brickson-copilot-reviews.json`) only knew that clone's requests, so
    it goes, with its hook after the tool.
@@ -76,19 +81,23 @@ review", 2026-12-19):
 - The commit that adds this record: the script and its tests, the guard
   and its settings and tests, the runner's checks, the verifier, the
   pull request template and the documents.
+- The first review round's fix: the script reads a pull request's whole
+  history before it concludes Copilot was never asked.
 
 ## Verified
 
 In a Claude Code cloud session on Linux, which cannot build Swift (the
 app's code is untouched):
 
-- `python3 scripts/test-copilot-review.py`: 18 tests pass. Each of eight
-  changes to the script was tried and made a test fail: treating a
+- `python3 scripts/test-copilot-review.py`: 19 tests pass. Each of
+  eleven changes to the script was tried and made a test fail: treating a
   `docs/` folder deeper in the tree as documents, matching any name
   with "copilot" in it, skipping the timeline, trusting a file list cut
   short, trusting a bot's comment with the marker, asking on a closed
-  pull request, taking a 403 without `ACTOR_FLAGGED` as a decline, and
-  reading only a renamed file's new name.
+  pull request, taking a 403 without `ACTOR_FLAGGED` as a decline,
+  reading only a renamed file's new name, asking on a timeline cut
+  short, asking on a comment list cut short, and stopping the history
+  at the file list's 3,000.
 - `python3 scripts/test-hooks.py`, `test-docs.py`, `test-privacy.py`,
   `test-forbidden-code.py`, `test-runner.py`, `test-agent-bridge.py`,
   `test-site.py` and `test-select-xcode.py` pass.
@@ -96,7 +105,10 @@ app's code is untouched):
   and `--check 12` pass through; `gh api -X POST
   .../pulls/12/copilot-code-review` is refused with the message naming
   the script.
-- The script itself, on this pull request: see the pull request.
+- The script itself, on this pull request, from this cloud session:
+  `python3 scripts/request-copilot-review.py 153` got 201 from GitHub,
+  the pull request's timeline then showed Copilot's review requested,
+  and a second run and `--check 153` both said none is owed.
 
 ## Not verified
 

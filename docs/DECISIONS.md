@@ -7664,7 +7664,9 @@ review setup does not quietly break them.
     (#127, #141, #150, #151).
   - "Once" is held by GitHub's own record, which every session on every
     machine reads alike: a Copilot review request or a Copilot review in
-    the pull request's timeline means none is owed. The guard's record
+    the pull request's timeline means none is owed, and a timeline or
+    comment list too long to read whole asks nothing, since it cannot
+    show that none was made. The guard's record
     in one clone's Git folder knew only that clone's requests, so it and
     its hook after the tool are gone; a
     `.git/brickson-copilot-reviews.json` left in a clone is no longer

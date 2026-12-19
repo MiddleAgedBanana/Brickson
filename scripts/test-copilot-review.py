@@ -189,6 +189,32 @@ class RequestTests(unittest.TestCase):
                 self.assertEqual(github.posts(), [])
                 self.assertIn('already', output)
 
+    # A history is read past GitHub's 3,000-file limit, and one longer
+    # than the script reads whole cannot show that Copilot was never
+    # asked, so nothing is asked and --check cannot pass; an answer found
+    # in what was read still counts. Stopping at 3,000 events, or asking
+    # on a history cut short, fails this test.
+    def test_nothing_is_asked_on_a_history_cut_short(self):
+        filler = [{'event': 'commented', 'user': {'login': 'someone'}}] * 3100
+        github = FakeGitHub(timeline=filler + [requested()])
+        self.assertEqual(self.run_script(github)[0], 0)
+        self.assertEqual(github.posts(), [])
+        self.module.HISTORY_PAGES = 2
+        talk = [{'body': 'hello', 'user': {'login': 'someone', 'type': 'User'}}] * 200
+        marked = {'body': self.module.MARKER, 'user': {'login': 'someone', 'type': 'User'}}
+        for argv in ((), ('--check',)):
+            for case in (dict(timeline=filler[:200] + [requested()]),
+                         dict(comments=talk + [marked])):
+                with self.subTest(argv=argv, case=sorted(case)):
+                    github = FakeGitHub(**case)
+                    code, _, error = self.run_script(github, *argv)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(github.posts(), [])
+                    self.assertIn('too long to be sure', error)
+        github = FakeGitHub(timeline=[requested()] + filler[:300])
+        self.assertEqual(self.run_script(github)[0], 0)
+        self.assertEqual(github.posts(), [])
+
     # Only Copilot counts: a person asked to review, or a name that only
     # contains "copilot", is not Copilot. Matching loosely fails this
     # test.

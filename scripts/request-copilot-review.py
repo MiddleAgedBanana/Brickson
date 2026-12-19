@@ -24,9 +24,10 @@ POST /repos/{owner}/{repo}/pulls/{number}/copilot-code-review.
 Exit status: 0 when nothing more is owed (asked now, asked before,
 documents only, or declined before); 3 when GitHub declined the request
 just now (the comment is left; say so in the thread); 1 when nothing
-could be asked or read (nothing was spent: say so, or run it again
-later); 2 for a wrong command line. With --check: 0 when nothing is owed,
-1 when a request is owed or the record could not be read.
+could be asked or read, or the history is too long to read whole (nothing
+was spent: say so, or run it again later); 2 for a wrong command line.
+With --check: 0 when nothing is owed, 1 when a request is owed or the
+record could not be read.
 """
 
 import argparse
@@ -45,6 +46,10 @@ PAGE_SIZE = 100
 # GitHub lists at most 3,000 files of a pull request; past that, the rest
 # are unseen and the pull request counts as code.
 MAX_PAGES = 30
+# A pull request's timeline and comments are read to the end, up to
+# 30,000 of each; a longer history cannot show that Copilot was never
+# asked, so nothing is asked.
+HISTORY_PAGES = 300
 
 DECLINED_COMMENT = (
     'GitHub did not start Copilot\'s review of this pull request: '
@@ -91,10 +96,11 @@ def api(path, method='GET', fields=()):
     return int(match.group(1)), data
 
 
-def read_all(path):
-    """Every item of a list GitHub gives in pages of 100."""
+def read_all(path, pages=MAX_PAGES):
+    """Every item of a list GitHub gives in pages of 100, up to this many
+    pages: (the items, whether that was the whole list)."""
     items = []
-    for page in range(1, MAX_PAGES + 1):
+    for page in range(1, pages + 1):
         separator = '&' if '?' in path else '?'
         status, data = api(f'{path}{separator}per_page={PAGE_SIZE}&page={page}')
         if status != 200 or not isinstance(data, list):
@@ -134,9 +140,22 @@ def copilot(value):
     return str(login(value)).lower() in COPILOT_LOGINS
 
 
+def history(number, kind):
+    """A pull request's whole timeline or comments: (the items, whether
+    that was all of them)."""
+    return read_all(f'repos/{REPOSITORY}/issues/{number}/{kind}', HISTORY_PAGES)
+
+
+def cut_short(kind):
+    return GitHubError(f'its {kind} is longer than {HISTORY_PAGES * PAGE_SIZE:,} entries, '
+                       f'too long to be sure Copilot was never asked')
+
+
 def earlier_answer(number):
-    """Why no request is owed because of an earlier one, or None."""
-    events, _ = read_all(f'repos/{REPOSITORY}/issues/{number}/timeline')
+    """Why no request is owed because of an earlier one, or None. An
+    answer counts wherever it is read; its absence counts only once the
+    whole history is read."""
+    events, whole = history(number, 'timeline')
     for event in events:
         if not isinstance(event, dict):
             continue
@@ -144,12 +163,16 @@ def earlier_answer(number):
             return 'Copilot\'s review was already requested'
         if event.get('event') == 'reviewed' and copilot(event.get('user')):
             return 'Copilot has already reviewed it'
-    comments, _ = read_all(f'repos/{REPOSITORY}/issues/{number}/comments')
+    if not whole:
+        raise cut_short('timeline')
+    comments, whole = history(number, 'comments')
     for comment in comments:
         if (isinstance(comment, dict) and MARKER in str(comment.get('body', ''))
                 and isinstance(comment.get('user'), dict)
                 and comment['user'].get('type') == 'User'):
             return 'GitHub declined an earlier request, said in a comment on it'
+    if not whole:
+        raise cut_short('comments')
     return None
 
 
