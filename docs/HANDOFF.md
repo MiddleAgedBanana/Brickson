@@ -6,8 +6,14 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-19: `main` is at `ecb0bdd`, pull request #150,
-which records the move to Xcode 27.3
+**State as of 2026-12-19: `main` is at `e3f2dcf`, pull request #152,
+the record of issue #149's Dynamic Type finding
+([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)),
+merged 2026-12-19, after #151 (`801dcde`), which records that agent
+skills now live once on the owner's Mac
+([`log/2026-12-18-agent-skills-one-home.md`](log/2026-12-18-agent-skills-one-home.md)),
+merged the same day, and #150 (`ecb0bdd`), which records the move to
+Xcode 27.3
 ([`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)),
 merged 2026-12-18, after #143 (`71b1a33`), which requires reviewed
 commits before an agent's work is brought in
@@ -42,8 +48,7 @@ merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
 #144 and #147, from Codex (bounded backup restores, and a cleanup of
-speech and layout code, source checks and reviewer settings); and #151,
-which records that agent skills now live once on the owner's Mac.
+speech and layout code, source checks and reviewer settings).
 #143's pre-push hook keeps Python's isolated mode and #145's second
 argument, the push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
@@ -1242,6 +1247,30 @@ release in docs/ROADMAP.md when no thread has it yet.
   what the test's own note says measuring along the diagonal would give.
   Cause unknown; on #127 a second try did not clear it. *(the next
   thread on corners or CI)*
+- Apple's audit reported "Dynamic Type font sizes are partially
+  unsupported" on almost every text of Set Up Step by Step's Step 4 on
+  CI's iPad once, on 2026-12-15 (run 49434991681, attempt 1, on
+  `194c430`, iOS 27.2), and on no other screen
+  ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)).
+  The same commit passed on a second try, and Step 4 in `main`'s app
+  passed 20 checks on the owner's Mac (iOS 27.3), 9 of them through a
+  temporary test, idle and under load like CI's. Shown: in the failing
+  test's recording, Step 4's text-size sweep has no frame at the largest
+  of its twelve sizes, while every other sweep there, and six recorded
+  under load on the Mac, have all twelve.
+  The most likely reading, not seen directly: the check raced the app's
+  redraw on the fully busy CI machine, so at that one size every text
+  looked unchanged. What made the redraw late is not known; a burst of
+  lock-screen wallpaper extensions at that moment is a lead from one
+  sample. Nothing found says a person using large text is affected (no
+  device measured). No app or test change: the finding is never re-run
+  away. If it comes back, count each sweep's frames in the recording
+  first
+  ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
+  Keeping wallpaper extensions from starting during UI tests would remove
+  the lead's condition, untried; it changes `scripts/simulator-load.py`,
+  as #147 does. *(the owner decides whether this closes issue #149; the
+  next thread on CI, after #147, for the follow-up)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound
@@ -1649,8 +1678,11 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    `python3 ~/code/brickson/scripts/agent-bridge.py status`, run that in
    Terminal (the bridge has no copy of the guard kept for it); that
    command works once you have pulled `main` there after #146 merged.
-6. You can delete the `xcode-skills` folder in `~/code/brickson`: its
-   skills are installed where agents load them.
+6. Nothing to do: on 2026-12-18 the agent skills on your Mac moved to
+   one place that Claude Code, Codex and Antigravity all load
+   ([docs/GETTING_STARTED.md](GETTING_STARTED.md), *Agent skills on
+   your Mac*). The `xcode-skills` folder and the hidden skill copies in
+   `~/code/brickson` went into a backup on your Mac.
 7. The privacy check is on main (pull request #86, merged 2026-11-08),
    with its private list on your Mac and its GitHub secret set, one
    entry each, as you decided (docs/DECISIONS.md, "Personal details
