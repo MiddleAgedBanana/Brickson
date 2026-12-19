@@ -222,7 +222,10 @@ agreed to both on 2026-12-19.
   owner's yes to both contrast exceptions (*A turn to a short last
   page*). The merge commit that adds this sentence brings these
   commits onto this branch after `f87c430`, and the merge after it
-  brings in `main` at `ecb0bdd` (*Bringing in main*).
+  brings in `main` at `ecb0bdd` (*Bringing in main*). The commit
+  after those merges records the Mac's run of the short-page test with
+  only the Move question's room taken out (*A turn to a short last
+  page*).
 
 ## Verified
 
@@ -2351,7 +2354,16 @@ owner's Mac ran them on 2026-12-19, on the iPhone 17 and iPad Pro
   screen: Next Phrases moved 24.3 points down on the iPhone and 307.5 on
   the iPad, the 247 points above plus the 60.5 by which the test's
   drags start the list higher. The test stops at its first failure, so
-  that run did not reach the Move question.
+  that run did not reach the Move question. With only the Move
+  question put back as it was, Basics' turn passed on both devices and
+  the test failed at the Move question's turn: Next Places moved 440.3
+  points down on the iPhone and 763.5 on the iPad. On the iPad that is
+  the 701 points above plus the 62.5 by which the drags start the list
+  higher. On the iPhone the drags started it 60 points higher, and the
+  last page's one place was a shorter row than in the run by hand, so
+  Next came to rest 68.3 points lower. The point tapped then lay on the
+  question's words on the iPhone and on empty space on the iPad, not on
+  Next.
 - **The long-list test** passed once on each device, with all 15 of its
   audits clean.
 - **By hand, at the largest text in dark,** with AXe on both devices, a
@@ -2430,9 +2442,9 @@ The pages for long lists ran on Linux only, as pure types, unit tests
 and the chain model, when they were written, and then on the Mac (*The
 Mac's run of the pages*). The room under the turns, its unit test and
 `testATurnToAOneRowPageMovesNothing` ran on the Mac after they were
-pushed (*A turn to a short last page*); the test's half on the Move
-question has not been seen to fail without the room, since the run
-without it stopped at the turn on Basics' screen. No new chain sweep
+pushed (*A turn to a short last page*), and with either screen's room
+taken out the test failed at that screen's turn on both devices. No
+new chain sweep
 of real frames covers the paged screens: every control on them
 navigates or moves an item in place, the UI test checks that Previous,
 Next and everything above the page keep their frames, and the chain

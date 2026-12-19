@@ -2808,7 +2808,9 @@ lazy rows ("Large libraries stay responsive").
   `LibraryPagesTests` pins the room under the turns. On the Mac's iPhone
   17 and iPad Pro 13-inch the test passed three runs of three on each;
   with the room taken out it failed at its first turn on both, Basics'
-  screen moving 24.3 and 307.5 points; and by hand at the largest text
+  screen moving 24.3 and 307.5 points, and with only the Move
+  question's taken out it failed at that turn, Next Places moving 440.3
+  and 763.5; and by hand at the largest text
   in dark nothing above either screen's page moved (the log's *A turn
   to a short last page*).
 - **At the new text size the list keeps its offset.** A scroll view
