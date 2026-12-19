@@ -545,9 +545,9 @@ Apple's skills again after each new Xcode release.
   Lazy Forms unload far-off rows: a missing element may only be scrolled
   away. Novelty voices are excluded from automatic voice choice on
   purpose.
-- iPhone Duo has an iOS runtime of its own beside the plain one; keep
-  both. An accessibility reading taken inside Device Hub on iPhone Duo is
-  never evidence.
+- Up to iOS 27.2, iPhone Duo had its own runtime beside the plain one;
+  keep both. An accessibility reading taken inside Device Hub on iPhone
+  Duo is never evidence.
 - **CI results can be read without a Mac.** A result bundle holds
   recordings, attachments and the app's own log; read them before blaming
   the machine (`docs/log/2026-11-01-voice-list-off-launch.md`). Before

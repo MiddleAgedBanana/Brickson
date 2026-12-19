@@ -1535,6 +1535,15 @@ a cloud session, which cannot build Swift: the documentation, hook,
 privacy, forbidden-code, runner, site and Xcode-selection tests pass on
 the merged tree, and the source check finds nothing.
 
+`main` then moved to `ecb0bdd` with #150, which records the move to
+Xcode 27.3. It changes documents only: not the app, its tests,
+`project.yml`, the workflows or the scripts. The only conflict was
+`docs/HANDOFF.md`'s state line and list of open pull requests again:
+the merge says `main` is at `ecb0bdd` with #150 merged, and lists #137,
+#144, #147 and #151 as open, as GitHub showed them on 2026-12-19.
+`docs/DECISIONS-INDEX.md` merged at 15,331 of its 15,360 bytes, and
+`AGENTS.md` at 32,765 of its 32,768.
+
 ### CI on `f87c430`
 
 The unit tests passed in 38 minutes, in their own job now that the
