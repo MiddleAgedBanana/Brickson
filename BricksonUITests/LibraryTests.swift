@@ -791,23 +791,31 @@ final class LibraryTests: XCTestCase {
         next.tap()
         waitUntil(next, "isEnabled == false", "Next did not return to the last part")
         addPart.tap()
-        waitForLine("libraryQuestionResult", saying: "A phrase in this part is too long.", in: app)
+        let reason = "A phrase in this part is too long."
+        waitForLine("libraryQuestionResult", saying: reason, in: app)
         XCTAssertEqual(wayBack.label, "Cancel", "The oversized phrase changed the library")
-        // The part it refused dims in place and says so; the same library
-        // gives the same answer, since recovery only adds.
+        // The part it refused dims in place and says why. What the file
+        // holds is refused in every library, so it stays refused for the
+        // visit (`RecoveryPartOutcomes`).
         waitUntil(addPart, "label == 'Part Not Added'", "Add This Part did not say its part was not added")
         expectRestoreChoice(addPart, reads: "Part Not Added", enabled: false, "after its part was refused", in: app)
         expectKept("Refusing a part moved a control")
         try auditTheQuestion(app, "recovery, its last part refused", showing: next, keeping: controls)
-        // Paging away shows the other part's own state, and paging back
-        // the refused part's again, each in the same frames.
+        // Paging away shows the other part's own state, with no reason,
+        // and paging back the refused part's again, with its reason, each
+        // in the same frames.
         previous.tap()
         waitUntil(addPart, "label == 'Add This Part'", "Paging away from the refused part kept its outcome")
+        let result = app.descendants(matching: .any).matching(identifier: "libraryQuestionResult").firstMatch
+        waitUntil("The middle part still said why the last part was refused") {
+            !(result.exists && result.label.contains(reason))
+        }
         expectRestoreChoice(addPart, reads: "Add This Part", enabled: true, "at the middle part, the last refused", in: app)
         expectKept("Paging away from a refused part moved a control")
         try auditTheQuestion(app, "recovery, paged away from its refused part", showing: next, keeping: controls)
         next.tap()
         waitUntil(addPart, "label == 'Part Not Added'", "Paging back did not show the part's refusal")
+        waitForLine("libraryQuestionResult", saying: reason, in: app)
         expectRestoreChoice(addPart, reads: "Part Not Added", enabled: false, "paged back to the refused part", in: app)
         expectKept("Paging back to a refused part moved a control")
 

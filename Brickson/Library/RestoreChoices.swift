@@ -99,6 +99,25 @@ struct RestoreChoices {
                 : resultLine
         }
 
+        /// Whether a part refused for this would still be refused once
+        /// another part has been added. A rule judged against the library
+        /// may no longer refuse it (`rejected`): a part that alone would
+        /// bring back the category Home's rest board shows with fewer than
+        /// four phrases fits once another part has brought back the rest
+        /// of it. Nor may Replace's comparisons with the library. What the
+        /// file holds stays as it is, and a part with nothing to add still
+        /// has nothing, since an add brings in only what fits and takes
+        /// nothing away; a name too wide for Home is refused in every part
+        /// that brings it, so no add brings it in.
+        var standsAfterAnAdd: Bool {
+            switch self {
+            case .rejected, .wouldRemoveOwnWords, .alreadyTheSame:
+                false
+            case .nameTooWide, .categoryNameTooLong, .symbolNameTooLong, .nothingToAdd, .damagedBackup, .phraseTooLong:
+                true
+            }
+        }
+
         /// Every sentence `resultLine` and `partResultLine` can say.
         static var everyResultLine: [String] {
             examples().map(\.resultLine) + [Refusal.nothingToAdd.partResultLine]
@@ -538,26 +557,42 @@ nonisolated struct RestoreQuestionOutcomes: Equatable, Sendable {
 }
 
 /// What came of each part's Add This Part on this visit, shown as the
-/// family pages away and back. A part that saved or was refused dims; the
-/// same library would give the same answer, since recovery only adds. A
-/// save the store refused wrote nothing, so the part can be tried again.
+/// family pages away and back. A part that saved or was refused dims, and
+/// a refused part keeps its reason, which the question's result line says
+/// again when the family comes back to it. A part that saves changes the
+/// library, so every part refused for what the library held
+/// (`RestoreChoices.Refusal.standsAfterAnAdd`) is offered again, to be
+/// planned against the library as it now is; a refusal of what the file
+/// holds, or of a part with nothing to add, stands. A save the store
+/// refused wrote nothing, so the part can be tried again and every other
+/// part stands as it was.
 nonisolated struct RecoveryPartOutcomes: Equatable, Sendable {
-    private var byPart: [Int: RestoreChoiceRow.Outcome] = [:]
+    private var saved: Set<Int> = []
+    private var refusals: [Int: RestoreChoices.Refusal] = [:]
 
     /// At least one part saved, so the way back reads Done.
-    var hasSaved: Bool { byPart.values.contains(.saved) }
+    var hasSaved: Bool { !saved.isEmpty }
 
     /// What came of a save: only one that saved changes what shows.
     mutating func record(_ part: Int, saved: Bool) {
-        if saved { byPart[part] = .saved }
+        guard saved else { return }
+        self.saved.insert(part)
+        refusals = refusals.filter { $0.value.standsAfterAnAdd }
     }
 
     mutating func refuse(_ part: Int, because refusal: RestoreChoices.Refusal) {
-        byPart[part] = RestoreChoiceRow.outcome(after: refusal)
+        refusals[part] = refusal
+    }
+
+    /// Why `part` was refused on this visit, while that still stands: nil
+    /// for a part not tried, one that saved, and one offered again.
+    func refusal(of part: Int) -> RestoreChoices.Refusal? {
+        refusals[part]
     }
 
     func outcome(of part: Int) -> RestoreChoiceRow.Outcome {
-        byPart[part] ?? .ready
+        if saved.contains(part) { return .saved }
+        return refusals[part].map(RestoreChoiceRow.outcome(after:)) ?? .ready
     }
 
     func isEnabled(_ part: Int, planning: Bool) -> Bool {

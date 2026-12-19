@@ -766,7 +766,9 @@ private struct LibraryRestoreContent: View {
               planRequestID == nil
         else { return }
         recoveryPart = part
-        result = nil
+        // A part refused on this visit says why again, as it did when
+        // pressed; any other part's line is empty (`RecoveryPartOutcomes`).
+        result = parts.refusal(of: part)?.partResultLine
     }
 
     private func restore(
@@ -876,8 +878,9 @@ private struct LibraryRestoreContent: View {
                 plan = checked
             case .failure(let refusal):
                 planRequestID = nil
-                // The same library gives the same answer, since recovery
-                // only adds, so the part dims and says so
+                // The part dims and says why, here and again when the
+                // family pages back to it, until another part's save
+                // changes the library it was refused for
                 // (`RecoveryPartOutcomes`).
                 parts.refuse(part, because: refusal)
                 result = refusal.partResultLine

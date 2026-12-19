@@ -423,6 +423,54 @@ struct RestoreChoicesTests {
         #expect(partTwo.after.categories[basics].phrases.filter { $0.text == "Repeat." }.count == 1)
     }
 
+    /// The family restored this file in parts before, chose its Family
+    /// category for Home's rest board, then deleted that category. Opened
+    /// again, the file brings Family back under the same identity
+    /// (`RecoveryMark`), so it is the board again, in two parts: sixty-four
+    /// phrases, then one. The second alone would bring the board back with
+    /// one phrase, so it is refused; once the first has brought it back,
+    /// the same part adds its phrase. Fails if a refusal for what the
+    /// library holds were final, as the part question once kept it for the
+    /// whole visit (`RecoveryPartOutcomes` offers such a part again after
+    /// a save).
+    @Test func aPartRefusedForTheLibraryIsAddedOnceAnotherPartChangesIt() async throws {
+        let source = LibrarySnapshot(categories: [
+            .init(
+                id: F.id(400), name: "Family", symbolName: "person.2.fill", isEmergency: false,
+                phrases: (0...BackupRecovery.maximumPhrasesPerPart).map { .init(id: F.id(40_000 + $0), text: "Family \($0).") }
+            ),
+            // Over the limit, so the file opens in parts.
+            .init(
+                id: F.basicsID, name: "Basics", symbolName: "star.fill", isEmergency: false,
+                phrases: [.init(id: F.id(40_999), text: String(repeating: "a", count: MessageComposer.maximumLength + 1))]
+            ),
+        ])
+        guard case .recovery(let backup) = try BackupCodec.contents(BackupCodecTests.uncheckedData(source)) else {
+            Issue.record("Expected recovery for a phrase over the limit")
+            return
+        }
+        // The second part is the category's last phrase alone.
+        #expect(backup.position(of: 1)?.firstPhraseNumber == BackupRecovery.maximumPhrasesPerPart + 1)
+        #expect(backup.position(of: 1)?.lastPhraseNumber == BackupRecovery.maximumPhrasesPerPart + 1)
+
+        let before = await RecoveryRestore.prepare(id: F.id(983), backup: backup, baseline: F.library)
+        let restored = try await RestoreChoices.planRecoveryPart(0, from: before, library: F.library, restBoard: nil).get()
+        let board = try #require(restored.after.categories.first { $0.name == "Family" }?.id)
+        // The board's category deleted: the library is as it was.
+        let deleted = LibrarySnapshot(categories: restored.after.categories.filter { $0.id != board })
+        #expect(deleted == F.library)
+
+        let again = await RecoveryRestore.prepare(id: F.id(984), backup: backup, baseline: deleted)
+        let alone = await RestoreChoices.planRecoveryPart(1, from: again, library: deleted, restBoard: board)
+        #expect(alone == .failure(.rejected(.restBoardComesBackShort("Family"))))
+
+        let first = try await RestoreChoices.planRecoveryPart(0, from: again, library: deleted, restBoard: board).get()
+        #expect(first.changes.phrasesAdded == BackupRecovery.maximumPhrasesPerPart)
+        #expect(first.after.categories.contains { $0.id == board })
+        let second = try await RestoreChoices.planRecoveryPart(1, from: again, library: first.after, restBoard: board).get()
+        #expect(second.changes.phrasesAdded == 1)
+    }
+
     /// Fails if recovery's identities stop carrying the file's mark, if
     /// another file's or an ordinary identity carries it, or if two files
     /// that differ by one byte share a mark.

@@ -157,4 +157,51 @@ struct RestoreChoiceRowTests {
         #expect(parts.isEnabled(0, planning: false))
         #expect(!parts.hasSaved)
     }
+
+    /// A part refused on this visit keeps its reason, which the question's
+    /// result line says again when the family pages back to it; a part not
+    /// tried, or one that saved, has none. Fails if paging back showed
+    /// "Part Not Added" with no reason, or a reason beside a part that was
+    /// never refused.
+    @Test func aRefusedPartSaysWhyWhenTheFamilyComesBack() {
+        var parts = RecoveryPartOutcomes()
+        parts.refuse(2, because: .phraseTooLong)
+        parts.refuse(3, because: .nothingToAdd)
+        parts.record(1, saved: true)
+        #expect(parts.refusal(of: 0) == nil)
+        #expect(parts.refusal(of: 1) == nil)
+        #expect(parts.refusal(of: 2) == .phraseTooLong)
+        #expect(parts.refusal(of: 3) == .nothingToAdd)
+        // A save the store refused wrote nothing, so every reason stands.
+        parts.record(0, saved: false)
+        #expect(parts.refusal(of: 2) == .phraseTooLong)
+        #expect(parts.refusal(of: 3) == .nothingToAdd)
+    }
+
+    /// A part that saves changes the library, so a part refused for what
+    /// the library held is offered again, to be planned against the
+    /// library as it now is: a part that alone would bring back the
+    /// category Home's rest board shows with fewer than four phrases can
+    /// be added once another part has brought back the rest of it
+    /// (`RestoreChoicesTests`). A refusal of what the file holds, or of a
+    /// part with nothing to add, stands, since an add brings in only what
+    /// fits and takes nothing away. Fails if a part refused for the library
+    /// stayed dimmed after a save, or if one refused for its own words
+    /// were offered again only to be refused the same way.
+    @Test func aSaveOffersAgainEveryPartRefusedForTheLibrary() {
+        for refusal in RestoreChoices.Refusal.examples(naming: "Family") {
+            var parts = RecoveryPartOutcomes()
+            parts.refuse(2, because: refusal)
+            #expect(!parts.isEnabled(2, planning: false), "\(refusal)")
+            parts.record(1, saved: true)
+            let offeredAgain: Bool = switch refusal {
+            case .rejected, .wouldRemoveOwnWords, .alreadyTheSame: true
+            case .nameTooWide, .categoryNameTooLong, .symbolNameTooLong, .nothingToAdd, .damagedBackup, .phraseTooLong: false
+            }
+            #expect(parts.isEnabled(2, planning: false) == offeredAgain, "\(refusal)")
+            #expect(parts.outcome(of: 2) == (offeredAgain ? .ready : RestoreChoiceRow.outcome(after: refusal)), "\(refusal)")
+            #expect(parts.refusal(of: 2) == (offeredAgain ? nil : refusal), "\(refusal)")
+            #expect(parts.outcome(of: 1) == .saved)
+        }
+    }
 }
