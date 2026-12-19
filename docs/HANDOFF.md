@@ -922,6 +922,18 @@ release in docs/ROADMAP.md when no thread has it yet.
   under the bar, as the owner agreed on 2026-12-19 (docs/DECISIONS.md,
   "Words under the navigation bar"), and is tried without it with each
   new major iOS. *(each new major iOS)*
+- Apple's contrast check reads the app's own words under the navigation
+  bar as failing too, by the same fade: on CI's iPhone on 2026-12-19 it
+  named the recovery question's words there, at the largest text, on a
+  list its own audit had moved. The owner's exception above covers only
+  a person's words. Since then the Restore and recovery questions are
+  audited at their end, where at the largest text their words stand
+  thousands of points above the screen, so no audit judges them there
+  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
+  *The audit's own moves*, *CI on `07e401e`*). Whether the app's own
+  words under the bar are excused as a person's are is the owner's
+  call, once a test needs it. *(each new major iOS, or the next test
+  that audits the app's words under the bar)*
 - On windows under 345pt with Bold Text, the message beside Phrases and
   Type is too narrow for "understand.", which can break there; since
   typing came to Home (2026-10-24) this is Home's (docs/DECISIONS.md,
@@ -1271,9 +1283,14 @@ release in docs/ROADMAP.md when no thread has it yet.
   machine, so at that one size every text looked unchanged. What made
   the redraw late is not known; a burst of lock-screen wallpaper
   extensions during the sweep is a lead from both samples. Nothing found
-  says a person using large text is affected (no device measured). No
-  app or test change: the finding is never re-run away. If it comes
-  back, count each sweep's frames in the recording first
+  says a person using large text is affected (no device measured).
+  Nothing changed to answer it, and the finding is never re-run away.
+  CI's next run passed that test, but the same pull request had
+  changed the order of the audit's kinds, Dynamic Type's sixth where it
+  ran second, so it was not the same audit
+  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
+  *CI on `07e401e`*). If it comes back, count each sweep's frames in
+  the recording first
   ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
   Keeping wallpaper extensions from starting during UI tests would
   remove the lead's condition, untried; it changes

@@ -2555,9 +2555,11 @@ screen redraws eight tall places of a person's words, two of them
 lines of colour emoji, so the app's own share of a late redraw on a
 starved machine is not ruled out either. Nothing found says a person
 using large text is affected; no device was measured (*Not verified*).
-The finding is not re-run away or excused, and no test changes for it:
-CI's run of the next push audits the same screen as part of its own
-run.
+The finding is not re-run away or excused, and no test changes for it.
+The same push does change the order in which the Move question's
+audit runs its kinds (*The audit's own moves*): Dynamic Type's now runs
+sixth, where it ran second. So CI's run of that push audits the same
+screen, but not in the same way (*CI on `07e401e`*).
 
 Every other failure of that test followed from this one. Reporting the
 eight findings took about 31 seconds, so the second audit, of the
@@ -2567,6 +2569,48 @@ and the recording shows Settings' first screen from 570.7 seconds. The
 places were then gone after every kind, the question had built no
 places, and the move that followed found none. On every earlier
 passing run of this test both audits ended before the reset.
+
+### CI on `07e401e`
+
+CI's run of `07e401e` on 2026-12-19
+([run 50528773812](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50528773812))
+passed every job: UI test parts 1 to 3 on the iPhone and the iPad, the
+unit tests (1,278 ran on the iPad Pro 13-inch (M5) simulator, iOS
+27.2: 1,264 passed, none failed, 1 skipped, 13 expected failures), the
+script checks and the privacy check. It is the first run of the Restore
+and recovery questions' audits one kind at a time, at their end (*The
+audit's own moves*).
+
+- **What moved the list.** On the iPhone at the largest text, at all
+  five audited places, only Dynamic Type's and text clipping's kinds
+  moved a question, each time about 5,150 to 5,950 points toward its
+  top (`AUDIT-MOVED`). The frame check after every other kind passed,
+  so each of those judged the screen the test had set up. On the iPad
+  no kind moved either question.
+- **What it costs.** On the iPhone,
+  `testRestoreChoicesSayWhatCameOfThemAtTheLargestTextInDark` took 782
+  seconds (239 on `072ec10`) and `testRecoveryAtTheLargestTextInDark`
+  698 (61 on `eb4d7a4`, its last pass), with 216 more held drags
+  between them than before, each about 3 to 4.5 seconds. UI test part 2
+  took 70 of its 90 minutes on the iPhone, up from about 50; on `main`
+  it takes about 28. On the iPad the two tests took 66 and 120 seconds,
+  close to before. No faster way back to the question's end has been
+  tried (*Follow-ups*).
+- **The iPad's Dynamic Type finding.** `testLongListsShowAPageAtATime`
+  passed on the iPad with no Dynamic Type finding (*One text size
+  missing on CI's iPad*). That is not a re-run of `072ec10`'s audit:
+  the Move question's kinds ran in their new order, Dynamic Type's
+  sixth where it ran second, so the pass says nothing about the race
+  either way.
+- **Words the contrast check no longer reaches.** At their end, at the
+  largest text, the Restore and recovery questions' own words stand
+  thousands of points above the screen, so no audit judges them there;
+  at the default size, at their end, most of them are below the screen.
+  Before this change the audit judged them at the largest text only
+  when its own move brought them into view, which is how `072ec10`'s
+  run found that Apple's contrast check reads the app's own words under
+  the navigation bar as failing, as it reads a person's
+  (docs/HANDOFF.md, *Known gaps*).
 
 ### Earlier verification
 
@@ -2643,11 +2687,11 @@ The rows that ask are dimmed while a change waits to save by a rule
 `LibraryModelTests` pins on Linux; no run has seen a row dimmed in the
 app, since no save can be held open there (*Copilot's review*). The
 Home grid's check at every rest had not run when it was written: CI's
-run of the push that adds it is its first. Nor had the Restore and
-recovery questions' audits one kind at a time, at their end, with the
-frame check after each kind and the held drags back to the end (*The
-audit's own moves*): CI's run of their push is their first, and its
-`AUDIT-MOVED` lines say which kind moves the list.
+run of the push that adds it is its first. The Restore and recovery
+questions' audits one kind at a time, at their end (*The audit's own
+moves*), have run only on CI's run of `07e401e`, on its iPhone 17 and
+iPad Pro 13-inch (M5) simulators, not on a Mac, and at the largest text
+no audit judges those questions' own words (*CI on `07e401e`*).
 
 ## Follow-ups
 
@@ -2663,3 +2707,9 @@ goes to TestFlight. A recovery part of one phrase still reads "Phrases
 1 through 1 of 1."; the long lists' pages read "Phrase 449 of 449." in
 that case, and the recovery line could follow them in a later change. See the
 real-device checks in docs/HANDOFF.md for what still needs hardware.
+
+Since the Restore and recovery questions are audited at their end, UI
+test part 2 takes 70 of its 90 minutes on CI's iPhone (*CI on
+`07e401e`*). A faster way back to a question's end after the text size
+comes back, or `LibraryTests` split across two parts, would give it
+room again; either needs its own CI run to prove.
