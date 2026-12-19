@@ -232,11 +232,13 @@ agreed to both on 2026-12-19.
   `45af00d` checks Home's long grid each time it comes to rest, and
   `29403d7` says which result lines count their answers (*Copilot's
   review*); `014b0c7` brings in `main` at `e3f2dcf` (*Bringing in
-  main*), `072ec10` records these here and in docs/HANDOFF.md, and the
-  commit after it says which rows dim while a save waits (cubic's
-  review of `072ec10`, in *Copilot's review*); the one after that
-  audits the Restore and recovery questions one kind at a time, each
-  at the question's end (*The audit's own moves*).
+  main*), and `072ec10` records these here and in docs/HANDOFF.md.
+  `ca44b46` says which rows dim while a save waits (cubic's review of
+  `072ec10`, in *Copilot's review*), `d128aa2` audits the Restore and
+  recovery questions one kind at a time, each at the question's end
+  (*The audit's own moves*), and the commit after it records the
+  iPad's Dynamic Type finding on the same run (*One text size missing
+  on CI's iPad*).
 
 ## Verified
 
@@ -2510,6 +2512,61 @@ kind could judge a moved list unnoticed. Bringing the end back after
 such a move takes about 20 held drags of at most 259 points on the
 iPhone, so the two tests at the largest text take longer; CI's run of
 this push is the first to time it.
+
+### One text size missing on CI's iPad
+
+On the same run of `072ec10`, UI test part 2 failed on the iPad in
+`testLongListsShowAPageAtATime`, in the Dynamic Type kind of the Move
+question's first audit (*the Move question of a full category*), and
+nowhere else in that part. Apple's check reported "Dynamic Type font
+sizes are partially unsupported" on all eight places showing, each about
+121 points tall, and on nothing else. The same test passed on the iPhone
+in the same run, and on both devices on `eb4d7a4`'s run; the app's only
+change between the two heads dims the rows that ask (*Copilot's
+review*), which are not on this screen. docs/HANDOFF.md, *Known gaps*,
+says what to read first when this finding comes back
+(docs/log/2026-12-19-step-4-dynamic-type-audit.md, *If it happens
+again*), and each step was read:
+
+1. **The screen recording.** The Dynamic Type sweep shows eleven text
+   sizes and then the default size again, from 491.3 to 499.1 seconds
+   into the test. Matched frame by frame with the text clipping sweep
+   of the same audit, which shows all twelve sizes, the missing one is
+   the eleventh, the second largest: the screen went from the tenth size
+   to the twelfth in one step, 1.1 seconds apart where the other steps
+   were 0.5 to 0.9. Every word the recording shows grew with each size
+   it shows.
+2. **The app's own output.** It has 18 lines "does not support these
+   font sizes", all within about 30 milliseconds at 18:54:29 UTC, the
+   moment the screen returned to the default size after that sweep, and
+   none anywhere else in the part.
+3. **The machine.** Its load was 48 to 52 on 3 processors, with
+   Brickson itself at 76 to 99 percent of one, and iOS's lock-screen
+   wallpaper extensions started in a burst during the sweep: two at
+   18:54:23 and two at 18:54:25 UTC, paused after 0.7 to 1.1 seconds of
+   processor time each.
+
+That is a second sample of the race the Step 4 record describes: the
+check measured one size before the app's redraw reached the screen, so
+every text showing looked unchanged at that size. It fits, as there,
+but is not proven; a burst of wallpaper extensions came during the sweep
+again, which strengthens that lead. Unlike Step 4's few lines, this
+screen redraws eight tall places of a person's words, two of them
+lines of colour emoji, so the app's own share of a late redraw on a
+starved machine is not ruled out either. Nothing found says a person
+using large text is affected; no device was measured (*Not verified*).
+The finding is not re-run away or excused, and no test changes for it:
+CI's run of the next push audits the same screen as part of its own
+run.
+
+Every other failure of that test followed from this one. Reporting the
+eight findings took about 31 seconds, so the second audit, of the
+places of family emoji, ran past Settings' 90-second idle reset: the
+last touch was the held drag that ended 479.4 seconds into the test,
+and the recording shows Settings' first screen from 570.7 seconds. The
+places were then gone after every kind, the question had built no
+places, and the move that followed found none. On every earlier
+passing run of this test both audits ended before the reset.
 
 ### Earlier verification
 

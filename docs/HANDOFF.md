@@ -1253,27 +1253,33 @@ release in docs/ROADMAP.md when no thread has it yet.
 - Apple's audit reported "Dynamic Type font sizes are partially
   unsupported" on almost every text of Set Up Step by Step's Step 4 on
   CI's iPad once, on 2026-12-15 (run 49434991681, attempt 1, on
-  `194c430`, iOS 27.2), and on no other screen
-  ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)).
-  The same commit passed on a second try, and Step 4 in `main`'s app
-  passed 20 checks on the owner's Mac (iOS 27.3), 9 of them through a
-  temporary test, idle and under load like CI's. Shown: in the failing
-  test's recording, Step 4's text-size sweep has no frame at the largest
-  of its twelve sizes, while every other sweep there, and six recorded
-  under load on the Mac, have all twelve.
-  The most likely reading, not seen directly: the check raced the app's
-  redraw on the fully busy CI machine, so at that one size every text
-  looked unchanged. What made the redraw late is not known; a burst of
-  lock-screen wallpaper extensions at that moment is a lead from one
-  sample. Nothing found says a person using large text is affected (no
-  device measured). No app or test change: the finding is never re-run
-  away. If it comes back, count each sweep's frames in the recording
-  first
+  `194c430`, iOS 27.2;
+  [issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)),
+  and once more on 2026-12-19, on all eight places showing in the Move
+  question of a full category (run 50513154410, on `072ec10`, pull
+  request #144). Step 4's commit passed on a second try, and Step 4 in
+  `main`'s app passed 20 checks on the owner's Mac (iOS 27.3), 9 of them
+  through a temporary test, idle and under load like CI's. Shown: in the
+  failing test's recording, Step 4's text-size sweep has no frame at the
+  largest of its twelve sizes, while every other sweep there, and six
+  recorded under load on the Mac, have all twelve; the Move question's
+  has none at the eleventh, and the app logged its font-size lines only
+  as that sweep ended
+  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
+  *One text size missing on CI's iPad*). The most likely reading, not
+  seen directly: the check raced the app's redraw on the fully busy CI
+  machine, so at that one size every text looked unchanged. What made
+  the redraw late is not known; a burst of lock-screen wallpaper
+  extensions during the sweep is a lead from both samples. Nothing found
+  says a person using large text is affected (no device measured). No
+  app or test change: the finding is never re-run away. If it comes
+  back, count each sweep's frames in the recording first
   ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
-  Keeping wallpaper extensions from starting during UI tests would remove
-  the lead's condition, untried; it changes `scripts/simulator-load.py`,
-  as #147 does. *(the owner decides whether this closes issue #149; the
-  next thread on CI, after #147, for the follow-up)*
+  Keeping wallpaper extensions from starting during UI tests would
+  remove the lead's condition, untried; it changes
+  `scripts/simulator-load.py`, as #147 does. *(issue #149 was closed on
+  2026-12-19 on the owner's decision, and the second sample is not on
+  it; the next thread on CI, after #147, for the follow-up)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound
