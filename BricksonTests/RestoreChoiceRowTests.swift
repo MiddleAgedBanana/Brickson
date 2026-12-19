@@ -178,25 +178,27 @@ struct RestoreChoiceRowTests {
         #expect(parts.refusal(of: 3) == .nothingToAdd)
     }
 
-    /// A part that saves changes the library, so a part refused for what
-    /// the library held is offered again, to be planned against the
+    /// A part that saves changes the library, so a part refused by the one
+    /// rule an add can lift is offered again, to be planned against the
     /// library as it now is: a part that alone would bring back the
     /// category Home's rest board shows with fewer than four phrases can
     /// be added once another part has brought back the rest of it
-    /// (`RestoreChoicesTests`). A refusal of what the file holds, or of a
-    /// part with nothing to add, stands, since an add brings in only what
-    /// fits and takes nothing away. Fails if a part refused for the library
-    /// stayed dimmed after a save, or if one refused for its own words
+    /// (`RestoreChoicesTests`). Every other refusal stands: an add only
+    /// brings words in, so a part that would grow a category past its
+    /// limit grows it past again (`RestoreChoicesTests`), and what the file
+    /// holds, or a part with nothing to add, is as it was. Fails if the
+    /// rest board's part stayed dimmed after a save, or if any other part
     /// were offered again only to be refused the same way.
-    @Test func aSaveOffersAgainEveryPartRefusedForTheLibrary() {
+    @Test func aSaveOffersAgainOnlyAPartAnotherAddCanLift() {
         for refusal in RestoreChoices.Refusal.examples(naming: "Family") {
             var parts = RecoveryPartOutcomes()
             parts.refuse(2, because: refusal)
             #expect(!parts.isEnabled(2, planning: false), "\(refusal)")
             parts.record(1, saved: true)
             let offeredAgain: Bool = switch refusal {
-            case .rejected, .wouldRemoveOwnWords, .alreadyTheSame: true
-            case .nameTooWide, .categoryNameTooLong, .symbolNameTooLong, .nothingToAdd, .damagedBackup, .phraseTooLong: false
+            case .rejected(.restBoardComesBackShort), .wouldRemoveOwnWords, .alreadyTheSame: true
+            case .rejected, .nameTooWide, .categoryNameTooLong, .symbolNameTooLong, .nothingToAdd,
+                 .damagedBackup, .phraseTooLong: false
             }
             #expect(parts.isEnabled(2, planning: false) == offeredAgain, "\(refusal)")
             #expect(parts.outcome(of: 2) == (offeredAgain ? .ready : RestoreChoiceRow.outcome(after: refusal)), "\(refusal)")

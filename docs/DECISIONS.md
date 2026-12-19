@@ -2314,13 +2314,17 @@ library" and "Backup file format".*
   Added**, or Already in Your Phrases where the part has nothing to add;
   dimmed, for that part, as the family pages away and back on that visit,
   and a refused part's reason comes back to the result line with it. A
-  part that saves changes the library, so a part refused for what the
-  library held is offered again, to be planned against the library as it
-  now is (`RestoreChoices.Refusal.standsAfterAnAdd`): a part that alone
-  would bring back the category Home's rest board shows with fewer than
-  four phrases fits once another part has brought back the rest of it. A
-  refusal of what the file holds, or of a part with nothing to add,
-  stands, since an add brings in only what fits and takes nothing away.
+  part that saves changes the library, so a part refused by the one rule
+  an add can lift is offered again, to be planned against the library as
+  it now is (`RestoreChoices.Refusal.standsAfterAnAdd`): a part that
+  alone would bring back the category Home's rest board shows with fewer
+  than four phrases fits once another part has brought back the rest of
+  it. Every other refusal stands, since an add only brings words in:
+  each count a rule compares only grows, so a part that would take a
+  category past 500 phrases, or Home past four everyday categories,
+  would again, and what the file holds, or a part with nothing to add,
+  is as it was. Chosen *over offering again every part a rule refused*,
+  which offered parts no add can lift, each to be refused the same way.
   A save the store refused leaves it on, to try again.
 - **A choice says what came of it** (`RestoreChoiceRow`,
   `RestoreQuestionOutcomes`, `RecoveryPartOutcomes`). *Why:* on the Mac's

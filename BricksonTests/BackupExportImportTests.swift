@@ -471,6 +471,54 @@ struct RestoreChoicesTests {
         #expect(second.changes.phrasesAdded == 1)
     }
 
+    /// A part refused because it would grow a category past
+    /// `LibraryRules.mostPhrasesInACategory` phrases stays refused once
+    /// another part of that category has been added: an add only grows
+    /// the category, so the part grows it past the limit again. The file's
+    /// Family is the library's, holding six fewer than the limit, and comes
+    /// in two parts: sixty-four phrases, refused, then six, which fit.
+    /// Fails if another part's add could lift a full category's refusal,
+    /// which `RecoveryPartOutcomes` relies on to keep such a part dimmed
+    /// (`RestoreChoices.Refusal.standsAfterAnAdd`).
+    @Test func aPartRefusedForAFullCategoryStaysRefusedOnceAnotherPartIsAdded() async throws {
+        let most = LibraryRules.mostPhrasesInACategory
+        let tail = 6
+        let family = LibrarySnapshot.Category(
+            id: F.id(410), name: "Family", symbolName: "person.2.fill", isEmergency: false,
+            phrases: (0..<(most - tail)).map { .init(id: F.id(41_000 + $0), text: "Own \($0).") }
+        )
+        let library = LibrarySnapshot(categories: F.library.categories + [family])
+        let source = LibrarySnapshot(categories: [
+            .init(
+                id: family.id, name: family.name, symbolName: family.symbolName, isEmergency: false,
+                phrases: (0..<(BackupRecovery.maximumPhrasesPerPart + tail)).map { .init(id: F.id(42_000 + $0), text: "Family \($0).") }
+            ),
+            // Over the limit, so the file opens in parts.
+            .init(
+                id: F.basicsID, name: "Basics", symbolName: "star.fill", isEmergency: false,
+                phrases: [.init(id: F.id(42_999), text: String(repeating: "a", count: MessageComposer.maximumLength + 1))]
+            ),
+        ])
+        guard case .recovery(let backup) = try BackupCodec.contents(BackupCodecTests.uncheckedData(source)) else {
+            Issue.record("Expected recovery for a phrase over the limit")
+            return
+        }
+        #expect(backup.position(of: 1)?.firstPhraseNumber == BackupRecovery.maximumPhrasesPerPart + 1)
+        #expect(backup.position(of: 1)?.lastPhraseNumber == BackupRecovery.maximumPhrasesPerPart + tail)
+
+        let recovery = await RecoveryRestore.prepare(id: F.id(985), backup: backup, baseline: library)
+        let full = await RestoreChoices.planRecoveryPart(0, from: recovery, library: library, restBoard: nil)
+        #expect(full == .failure(.rejected(.categoryFull)))
+
+        let fits = try await RestoreChoices.planRecoveryPart(1, from: recovery, library: library, restBoard: nil).get()
+        #expect(fits.changes.phrasesAdded == tail)
+        #expect(fits.after.categories.first { $0.id == family.id }?.phrases.count == most)
+
+        let again = await RestoreChoices.planRecoveryPart(0, from: recovery, library: fits.after, restBoard: nil)
+        #expect(again == .failure(.rejected(.categoryFull)))
+        #expect(RestoreChoices.Refusal.rejected(.categoryFull).standsAfterAnAdd)
+    }
+
     /// Fails if recovery's identities stop carrying the file's mark, if
     /// another file's or an ordinary identity carries it, or if two files
     /// that differ by one byte share a mark.

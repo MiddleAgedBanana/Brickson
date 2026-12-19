@@ -100,21 +100,49 @@ struct RestoreChoices {
         }
 
         /// Whether a part refused for this would still be refused once
-        /// another part has been added. A rule judged against the library
-        /// may no longer refuse it (`rejected`): a part that alone would
-        /// bring back the category Home's rest board shows with fewer than
-        /// four phrases fits once another part has brought back the rest
-        /// of it. Nor may Replace's comparisons with the library. What the
-        /// file holds stays as it is, and a part with nothing to add still
-        /// has nothing, since an add brings in only what fits and takes
-        /// nothing away; a name too wide for Home is refused in every part
-        /// that brings it, so no add brings it in.
+        /// another part has been added. Only the rest board's rule can lift
+        /// (`anAddCanLift`): a part that alone would bring back the category
+        /// Home's rest board shows with fewer than four phrases fits once
+        /// another part has brought back the rest of it. Replace's
+        /// comparisons with the library may change too, though a part never
+        /// meets them. What the file holds stays as it is, and a part with
+        /// nothing to add still has nothing, since an add brings in only
+        /// what fits and takes nothing away; a name too wide for Home is
+        /// refused in every part that brings it, so no add brings it in.
         var standsAfterAnAdd: Bool {
             switch self {
-            case .rejected, .wouldRemoveOwnWords, .alreadyTheSame:
+            case .rejected(let rule):
+                !Self.anAddCanLift(rule)
+            case .wouldRemoveOwnWords, .alreadyTheSame:
                 false
             case .nameTooWide, .categoryNameTooLong, .symbolNameTooLong, .nothingToAdd, .damagedBackup, .phraseTooLong:
                 true
+            }
+        }
+
+        /// Whether another part's add can lift `rule` from a part. An add
+        /// only brings phrases and categories in, so every count the rules
+        /// compare (a category's phrases, the everyday categories, the
+        /// backup's size) only grows: a part refused for growing one past
+        /// its limit grows it past again, and a rule against taking one down
+        /// never refuses an add. The rest board's is the one rule that
+        /// refuses for what the library lacks, and another part can bring
+        /// that back. Every case is listed, so a new rule is judged here
+        /// when it is added.
+        private static func anAddCanLift(_ rule: LibraryEditRejection) -> Bool {
+            switch rule {
+            case .restBoardComesBackShort:
+                true
+            case .emptyName, .categoryNameTooLong, .emptyText, .phraseTooLong, .characterTooLarge,
+                 .existingPhraseTooLongForRestore, .existingCategoryNameTooLongForRestore,
+                 .categoryFull, .existingCategoryFullForRestore, .existingSymbolNameTooLongForRestore,
+                 .duplicateCategoryName, .duplicatePhrase, .reservedCategoryName,
+                 .phraseNamedLikeASafetyControl, .unknownSymbol,
+                 .emergencyCategoryCannotBeDeleted, .emergencyCategoryNeedsAPhrase, .libraryNeedsACategory,
+                 .homeHasRoomForFour, .homeNeedsThree, .categoryKeepsFour, .emergencyKeepsFour,
+                 .homeNeedsAFullCategory, .emergencyShortOfFour, .restBoardShortOfFour,
+                 .notFound, .libraryNeedsRepair, .restoreExceedsResourceBudget:
+                false
             }
         }
 
@@ -560,12 +588,11 @@ nonisolated struct RestoreQuestionOutcomes: Equatable, Sendable {
 /// family pages away and back. A part that saved or was refused dims, and
 /// a refused part keeps its reason, which the question's result line says
 /// again when the family comes back to it. A part that saves changes the
-/// library, so every part refused for what the library held
+/// library, so every part refused by a rule an add can lift
 /// (`RestoreChoices.Refusal.standsAfterAnAdd`) is offered again, to be
-/// planned against the library as it now is; a refusal of what the file
-/// holds, or of a part with nothing to add, stands. A save the store
-/// refused wrote nothing, so the part can be tried again and every other
-/// part stands as it was.
+/// planned against the library as it now is; every other refusal stands.
+/// A save the store refused wrote nothing, so the part can be tried again
+/// and every other part stands as it was.
 nonisolated struct RecoveryPartOutcomes: Equatable, Sendable {
     private var saved: Set<Int> = []
     private var refusals: [Int: RestoreChoices.Refusal] = [:]
