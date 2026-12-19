@@ -378,6 +378,7 @@ like.
 # Any machine (CI runs them all):
 python3 scripts/test-docs.py && python3 scripts/test-hooks.py && python3 scripts/test-privacy.py && python3 scripts/test-forbidden-code.py
 python3 scripts/test-runner.py && python3 scripts/test-agent-bridge.py && python3 scripts/test-site.py && python3 scripts/test-select-xcode.py
+python3 scripts/test-copilot-review.py
 # On a Mac:
 scripts/test.sh  # generate the project, build, run the unit tests
 scripts/test.sh ui  # the UI tests on an iPad and an iPhone simulator
@@ -443,10 +444,9 @@ UI_TEST_PART=2 SIMULATOR_FAMILY=ipad scripts/test.sh ui  # one part, as CI runs 
   Before opening a pull request that changes code, run `codex review
   --base origin/main` where the Codex CLI is installed (the owner's Mac)
   and answer its findings, or say in the pull request that it could not
-  run; right after opening, ask for one Copilot review, only through
-  `request_copilot_review`. One that fails for lack of credits is said in
-  the pull request and thread and never retried; none is asked for until
-  the next month. Documents-only pull requests get none. Where Codex posts
+  run; right after opening, ask for Copilot's review only with
+  `scripts/request-copilot-review.py <number>`: it asks once, only for
+  code; say a decline it records in the thread. Where Codex posts
   an environment notice instead of a review, say so: a pull request that
   changes privacy or a workflow then waits for the owner's security review
   before it merges; whatever Codex posted, so does one whose privacy or
@@ -458,8 +458,8 @@ UI_TEST_PART=2 SIMULATOR_FAMILY=ipad scripts/test.sh ui  # one part, as CI runs 
 
 - The guard (`.claude/hooks/guard.py`, run by `.claude/settings.json`)
   refuses staging everything, force pushes, pushes to `main`, merging,
-  auto-merging or approving, a Copilot request other than the one review
-  through `request_copilot_review` (a mention or other GraphQL request is
+  auto-merging or approving, a Copilot request other than by
+  `scripts/request-copilot-review.py` (a mention or other GraphQL request is
   held by this rule alone), personal details in commits or GitHub text,
   and reading the private list. When it refuses, do not look for another
   way round: say what you needed. On the owner's Mac, git-ignored hooks

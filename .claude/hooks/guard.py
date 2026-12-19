@@ -5,8 +5,7 @@ Claude Code runs this before every Bash command and before the GitHub tools
 named in .claude/settings.json (AGENTS.md, "Guardrails for agents"). It reads
 the tool call as JSON on standard input and, for a forbidden call, prints a
 "deny" decision with the rule it breaks. Anything else passes through to the
-normal permission flow untouched. It also runs after a Copilot review
-request succeeds, to record it, and then prints nothing.
+normal permission flow untouched.
 
 It denies:
 - staging everything at once (git add -A, --all, -u, "." and all-tree commits),
@@ -14,15 +13,15 @@ It denies:
 - force pushes, and any push that would update main;
 - merging a pull request or turning on auto-merge, by gh, the GitHub API or
   a GitHub tool, and approving one;
-- a Copilot review or Copilot task asked for by a Copilot tool, gh, the
-  REST API, a GitHub tool's reviewer or assignee field or a GraphQL agent
-  assignment, because each one spends the owner's credits. The one
-  exception is a Copilot review asked for through its own GitHub tool
-  (request_copilot_review), which an agent uses once on a pull request
-  that changes code: a second request on the same pull request, from any
-  worktree of the same clone, is refused. Other GraphQL requests, an
-  @copilot mention, "changes code" and "the local Codex review first" are held
-  by AGENTS.md alone;
+- a Copilot review or Copilot task asked for by a Copilot tool (Copilot's
+  own review tool, request_copilot_review, included), gh, the REST API
+  (Copilot's review endpoint included), a GitHub tool's reviewer or
+  assignee field or a GraphQL agent assignment, because each one spends
+  the owner's credits. An agent asks for Copilot's review only with
+  scripts/request-copilot-review.py, which asks once, and only on a pull
+  request that changes code, from GitHub's own record; the guard does not
+  see inside it. Other GraphQL requests, an @copilot mention and "the
+  local Codex review first" are held by AGENTS.md alone;
 - a GitHub tool that writes a file straight onto main;
 - publishing a personal detail: before a commit, and before text goes to
   GitHub through gh, the GitHub API or a GitHub tool, it runs
@@ -56,19 +55,13 @@ import shlex
 import subprocess
 import sys
 import stat
-import tempfile
 import unicodedata
 import posixpath
 import functools
-from datetime import datetime, timezone
 try:
     import pwd
 except ImportError:  # not on macOS or Linux
     pwd = None
-try:
-    import fcntl
-except ImportError:  # not on macOS or Linux: the record is written unlocked
-    fcntl = None
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 
@@ -89,31 +82,11 @@ MERGE = ('Agents never merge, approve or auto-merge a pull request: the owner '
          'merges (AGENTS.md, "Branches and pull requests"). Say in the thread '
          'that the pull request is ready, and whether its reviews are answered.')
 COPILOT = ('Each Copilot review or Copilot task spends the owner\'s monthly AI '
-           'credits. An agent asks for Copilot\'s review only through the GitHub '
-           'tool request_copilot_review, once on a pull request that changes code, '
-           'right after opening it; every other Copilot action is the '
-           'owner\'s (AGENTS.md, "Build and test", "Reviews and updates on GitHub").')
-COPILOT_AGAIN = ('Copilot\'s review of {pull} was already requested from this clone '
-                 '({when}). An agent requests it once per pull request; if another '
-                 'review is needed, say so in the thread and the owner adds Copilot '
-                 'under Reviewers (AGENTS.md, "Reviews and updates on GitHub").')
-# Where a clone keeps the pull requests whose Copilot review an agent has
-# requested: inside its Git folder, shared by its worktrees, never committed.
-COPILOT_RECORD = 'brickson-copilot-reviews.json'
-COPILOT_UNREADABLE = ('The guard cannot tell which pull request this Copilot review request '
-                      'is for, so it could not hold it to one request per pull request. '
-                      'Request it through GitHub\'s request_copilot_review, naming owner, '
-                      'repo and pullNumber '
-                      '(AGENTS.md, "Reviews and updates on GitHub").')
-COPILOT_DAMAGED = ('The guard cannot read its record of Copilot review requests ({why}), so '
-                   'it cannot tell whether {pull} already had one. Say so in the thread; '
-                   'the owner reads brickson-copilot-reviews.json in the clone\'s Git folder '
-                   '(git rev-parse --git-common-dir) and moves it aside, and the record starts '
-                   'again (AGENTS.md, "Reviews and updates on GitHub").')
-COPILOT_UNRECORDED = ('Copilot\'s review of {pull} was requested, but the guard could not '
-                      'record it ({why}), so it cannot refuse a second request. Do not '
-                      'request it again on this pull request '
-                      '(AGENTS.md, "Reviews and updates on GitHub").')
+           'credits. An agent asks for Copilot\'s review only with '
+           'python3 scripts/request-copilot-review.py <number>, right after opening '
+           'a pull request: it asks once, and only when the pull request changes '
+           'code. Every other Copilot action is the owner\'s (AGENTS.md, '
+           '"Build and test", "Reviews and updates on GitHub").')
 UNKNOWN = ('The guard cannot inspect this push/sync destination or API request body. '
            'Use an explicit feature branch or a readable request file '
            '(AGENTS.md, "Guardrails for agents").')
@@ -2622,6 +2595,10 @@ def copilot_request(text, words=(), method='GET'):
                                 for path in paths):
         return True
     if any(path.endswith(('/requested_reviewers', '/assignees')) for path in paths) and 'copilot' in text.lower():
+        return True
+    # Copilot's own review endpoint: only scripts/request-copilot-review.py
+    # calls it, after reading whether a request is owed.
+    if any(path.rstrip('/').endswith('/copilot-code-review') for path in paths):
         return True
     # Issue create/update endpoints also accept assignees. Inspect that field
     # specifically: a body mentioning Copilot is not an assignment.
@@ -5245,9 +5222,11 @@ def check_github_tool(name, arguments):
     tool = name.rsplit('__', 1)[-1]
     if tool in ('merge_pull_request', 'enable_pr_auto_merge'):
         deny(MERGE)
-    # request_copilot_review is the one Copilot door agents may use (owner,
-    # 2026-11-08): main() holds it to one request per pull request.
-    if tool in ('assign_copilot_to_issue', 'create_pull_request_with_copilot'):
+    # Copilot's review tool skips the script's checks of "once" and "changes
+    # code", so agents ask with scripts/request-copilot-review.py instead
+    # (docs/DECISIONS.md, "Code review", 2026-12-19).
+    if tool in ('request_copilot_review', 'assign_copilot_to_issue',
+                'create_pull_request_with_copilot'):
         deny(COPILOT)
     if tool == 'assign_copilot_to_issue_with_intent' and arguments.get('is_suggestion') is not True:
         deny(COPILOT)
@@ -5265,124 +5244,6 @@ def check_github_tool(name, arguments):
             'copilot' in str(r).lower()
             for r in (reviewers if isinstance(reviewers, list) else [reviewers])):
         deny(COPILOT)
-
-
-def review_key(arguments):
-    """owner/repo#number of a Copilot review request, or None. The number
-    is a whole number above zero, given as a number or as its digits."""
-    owner, repo = arguments.get('owner'), arguments.get('repo')
-    number = arguments.get('pullNumber')
-    if not isinstance(owner, str) or not isinstance(repo, str) or not owner or not repo:
-        return None
-    if isinstance(number, bool):
-        return None
-    if isinstance(number, float):
-        if not number.is_integer():
-            return None
-    elif isinstance(number, str):
-        if not re.fullmatch(r'[0-9]+', number.strip()):
-            return None
-    elif not isinstance(number, int):
-        return None
-    try:
-        number = int(number)
-    except (ValueError, OverflowError):
-        return None
-    if number < 1:
-        return None
-    return f'{owner.strip().lower()}/{repo.strip().lower()}#{number}'
-
-
-def copilot_record_path(cwd):
-    """The clone's record of Copilot review requests: in the Git folder that
-    every worktree of the clone shares. The session's project comes first,
-    so a `cd` into another clone never moves the record; the working
-    directory only when no project is named. None outside any clone."""
-    for directory in (os.environ.get('CLAUDE_PROJECT_DIR'), cwd):
-        if not directory or not os.path.isdir(directory):
-            continue
-        common = git((directory, [], {}), 'rev-parse', '--path-format=absolute',
-                     '--git-common-dir')
-        if common and os.path.isabs(common):
-            return os.path.join(common, COPILOT_RECORD)
-    return None
-
-
-class DamagedRecord(Exception):
-    """The record exists but cannot be read: it may hold any pull request."""
-
-
-def read_copilot_record(path):
-    """The clone's record, empty when there is none yet. One that exists
-    but cannot be read raises DamagedRecord, naming the kind of failure:
-    read as empty, it would let a second request through, and the next
-    write would lose every earlier entry (Codex's local review)."""
-    try:
-        with open(path, encoding='utf-8') as file:
-            record = json.load(file)
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError, RecursionError, MemoryError) as error:
-        raise DamagedRecord(type(error).__name__) from None
-    if not isinstance(record, dict):
-        raise DamagedRecord('not a list of pull requests')
-    return record
-
-
-def check_copilot_again(arguments, cwd):
-    key = review_key(arguments)
-    if key is None:
-        # Nothing would record it, so it could be sent again and again.
-        deny(COPILOT_UNREADABLE)
-    path = copilot_record_path(cwd)
-    try:
-        record = read_copilot_record(path) if path else {}
-    except DamagedRecord as damage:
-        deny(COPILOT_DAMAGED.format(pull=key, why=damage))
-    if key in record:
-        deny(COPILOT_AGAIN.format(pull=key, when=record[key]))
-
-
-def record_copilot_review(arguments, cwd):
-    """After a request succeeded: remember it, so a second one is refused.
-    The request has already run, so a record that cannot be written is told
-    to the agent (exit 2 shows Claude the message after a tool ran) rather
-    than blocking anything. A lock beside the record keeps two sessions of
-    one clone from losing each other's entries."""
-    key = review_key(arguments)
-    if not key:
-        return
-    path = copilot_record_path(cwd)
-    if not path:
-        print(COPILOT_UNRECORDED.format(pull=key, why='no Git folder found'), file=sys.stderr)
-        sys.exit(2)
-    try:
-        with open(path + '.lock', 'a', encoding='utf-8') as lock:
-            if fcntl:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-            try:
-                record = read_copilot_record(path)
-            except DamagedRecord as damage:
-                # Kept as it is: overwriting it would lose its entries.
-                print(COPILOT_UNRECORDED.format(pull=key, why=f'its record cannot be read: {damage}'),
-                      file=sys.stderr)
-                sys.exit(2)
-            record[key] = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
-            handle, partial = tempfile.mkstemp(dir=os.path.dirname(path),
-                                               prefix=COPILOT_RECORD + '.')
-            try:
-                with os.fdopen(handle, 'w', encoding='utf-8') as file:
-                    json.dump(record, file, indent=1, sort_keys=True)
-                os.replace(partial, path)
-            except BaseException:
-                try:
-                    os.unlink(partial)
-                except OSError:
-                    pass
-                raise
-    except OSError as error:
-        print(COPILOT_UNRECORDED.format(pull=key, why=type(error).__name__), file=sys.stderr)
-        sys.exit(2)
 
 
 def privacy_module():
@@ -5473,13 +5334,9 @@ def main():
         arguments = {}
     cwd = call.get('cwd') or os.getcwd()
     event = call.get('hook_event_name')
-    review = (isinstance(name, str) and name.startswith('mcp__')
-              and name.rsplit('__', 1)[-1] == 'request_copilot_review')
     if event in ('PostToolUse', 'PostToolUseFailure'):
-        # After the call: only a Copilot review request that ran is recorded.
-        # Any other event, or none, is checked as a call about to run.
-        if event == 'PostToolUse' and review:
-            record_copilot_review(arguments, str(cwd))
+        # After a call there is nothing left to refuse. Any other event, or
+        # none, is checked as a call about to run.
         return
     if name == 'Bash':
         command = str(arguments.get('command', ''))
@@ -5498,8 +5355,6 @@ def main():
         check_file_tool(name, arguments, cwd)
     elif name.startswith('mcp__'):
         check_github_tool(name, arguments)
-        if review:
-            check_copilot_again(arguments, str(cwd))
         check_tool_privacy(name, arguments, cwd)
 
 

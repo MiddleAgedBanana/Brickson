@@ -74,12 +74,13 @@ fi
 # Claude Code guard in .claude/hooks still blocks what AGENTS.md forbids,
 # the privacy check still finds what it must (docs/DECISIONS.md,
 # "Personal details stay out of the repository"), the bridge to Codex
-# and agy still runs them safely, and the code holds nothing AGENTS.md
+# and agy still runs them safely, the code holds nothing AGENTS.md
 # forbids that a script can find (docs/DECISIONS.md, "A check for code
-# the app must never contain"). None needs a build or a simulator, so CI
-# runs them in a job of their own, "Script checks", at the same time as
-# the unit tests rather than before them (docs/DECISIONS.md, "Tests",
-# 2026-12-13). They run with the Mac's own Python, as they always have.
+# the app must never contain"), and the Copilot request asks once, only
+# for code (docs/DECISIONS.md, "Code review"). None needs a build or a
+# simulator, so CI runs them in a job of their own, "Script checks", at
+# the same time as the unit tests rather than before them
+# (docs/DECISIONS.md, "Tests", 2026-12-13). They run with the Mac's own Python, as they always have.
 # Every check runs even when an earlier one fails, so one run shows every
 # failure; the run then fails and names each one that did.
 if [ "$mode" = checks ]; then
@@ -93,6 +94,7 @@ if [ "$mode" = checks ]; then
     /usr/bin/python3 scripts/test-privacy.py || failed+=(scripts/test-privacy.py)
     /usr/bin/python3 scripts/test-agent-bridge.py || failed+=(scripts/test-agent-bridge.py)
     /usr/bin/python3 scripts/test-forbidden-code.py || failed+=(scripts/test-forbidden-code.py)
+    /usr/bin/python3 scripts/test-copilot-review.py || failed+=(scripts/test-copilot-review.py)
     if [ "${#failed[@]}" -gt 0 ]; then
         echo "These script checks failed: ${failed[*]}" >&2
         exit 1

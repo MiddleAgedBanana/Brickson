@@ -77,6 +77,18 @@ If the run is still going, report CI as pending and stop polling it.
 Continue through steps 4 and 5, including the final worktree comparison
 and every required report section. Never report a pending run as passing.
 
+Then, for a pull request that is open, check that its one Copilot request
+was made (AGENTS.md, "Reviews and updates on GitHub"). This asks nothing
+and changes nothing:
+
+```sh
+python3 scripts/request-copilot-review.py --check <number>
+```
+
+Report its line. When it exits 1, a request is owed and was never made:
+report that under **Problems found**, with the command the session runs
+to make it (`python3 scripts/request-copilot-review.py <number>`).
+
 ## 4. Compare the claims with the evidence
 
 For each claim from step 1, say which result supports it, or that nothing
@@ -106,7 +118,8 @@ Reply with exactly these headings, and keep it short:
 
 - **Where this ran**: machine, and whether it can build Swift.
 - **Ran here**: each command and its result line.
-- **CI**: run link, commit, each job's result, Xcode and simulator.
+- **CI**: run link, commit, each job's result, Xcode and simulator, and
+  the Copilot request check's line.
 - **Claims checked**: one line per claim, with its evidence or "not
   verified".
 - **Not verified**: what still needs a Mac, a simulator CI does not run,

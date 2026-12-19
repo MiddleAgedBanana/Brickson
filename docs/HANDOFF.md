@@ -1982,8 +1982,11 @@ settings, date) and summarise it here.
 - Codex reviews every push to a pull request; Copilot reviews a pull
   request that changes code once, when the agent asks right after
   opening it, its local Codex review answered (since 2026-11-08; AI
-  Scan is off since that day; Copilot has no credits until
-  2026-12-01);
+  Scan is off since that day), with
+  `python3 scripts/request-copilot-review.py <number>`, which every
+  agent can run and which asks nothing on a documents-only pull request
+  or a second time (since 2026-12-19,
+  [record](log/2026-12-19-copilot-request-script.md));
   Greptile reviews once, when a pull request opens; cubic reviews when
   one opens and after each push, and is asked with
   `@cubic-dev-ai review this PR` only if it has not reviewed; CodeRabbit
@@ -2161,8 +2164,9 @@ settings, date) and summarise it here.
   refuses `git add -A`, force pushes, pushes to `main`, merges, approvals
   and Copilot reviews and tasks asked for by a Copilot tool, `gh`, the
   REST API, a GitHub tool's reviewer or assignee field or a GraphQL agent
-  assignment, except one review per pull request through
-  `request_copilot_review`, which it records after it runs; an
+  assignment, Copilot's own review tool and review endpoint included:
+  agents ask with `scripts/request-copilot-review.py`, which asks once
+  per code pull request from GitHub's own record; an
   `@copilot` mention and other GraphQL requests are held by AGENTS.md
   alone. It also refuses a commit or a post that holds a
   personal detail, a push from a checkout whose pushes skip the privacy
