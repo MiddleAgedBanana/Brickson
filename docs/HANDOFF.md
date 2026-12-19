@@ -6,8 +6,11 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-18: `main` is at `71b1a33`, pull request #143,
-which requires reviewed commits before an agent's work is brought in
+**State as of 2026-12-19: `main` is at `ecb0bdd`, pull request #150,
+the move to Xcode 27.3
+([`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)),
+merged 2026-12-18, after #143 (`71b1a33`), which requires reviewed
+commits before an agent's work is brought in
 ([`log/2026-12-09-review-agent-work-before-integration.md`](log/2026-12-09-review-agent-work-before-integration.md)),
 merged 2026-12-15, after #148 (`51bd687`), which runs the Python checks
 in a CI job of their own beside the unit tests
@@ -39,9 +42,10 @@ merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
 #144 and #147, from Codex (bounded backup restores, and a cleanup of
-speech and layout code, source checks and reviewer settings); and the
-move to Xcode 27.3
-([`log/2026-12-18-xcode-27-3.md`](log/2026-12-18-xcode-27-3.md)).
+speech and layout code, source checks and reviewer settings); #151,
+agent skills in one place on the owner's Mac; and #152, the record of
+issue #149's Dynamic Type finding
+([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
 #143's pre-push hook keeps Python's isolated mode and #145's second
 argument, the push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
@@ -1072,6 +1076,29 @@ release in docs/ROADMAP.md when no thread has it yet.
   what the test's own note says measuring along the diagonal would give.
   Cause unknown; on #127 a second try did not clear it. *(the next
   thread on corners or CI)*
+- Apple's audit reported "Dynamic Type font sizes are partially
+  unsupported" on almost every text of Set Up Step by Step's Step 4 on
+  CI's iPad once, on 2026-12-15 (run 49434991681, attempt 1, on
+  `194c430`, iOS 27.2), and on no other screen
+  ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)).
+  The same commit passed on a second try, and `main` passed 20 checks
+  of Step 4 on the owner's Mac (iOS 27.3), idle and under load like
+  CI's. Shown: in the failing test's recording, Step 4's text-size sweep
+  has no frame at the largest of its twelve sizes, while every other
+  sweep there, and six recorded under load on the Mac, have all twelve.
+  The most likely reading, not seen directly: the check raced the app's
+  redraw on the fully busy CI machine, so at that one size every text
+  looked unchanged. What made the redraw late is not known; a burst of
+  lock-screen wallpaper extensions at that moment is a lead from one
+  sample. Nothing found says a person using large text is affected (no
+  device measured). No app or test change: the finding is never re-run
+  away. If it comes back, count each sweep's frames in the recording
+  first
+  ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
+  Keeping wallpaper extensions from starting during UI tests would remove
+  the lead's condition, untried; it changes `scripts/simulator-load.py`,
+  as #147 does. *(the owner decides whether this closes issue #149; the
+  next thread on CI, after #147, for the follow-up)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound
