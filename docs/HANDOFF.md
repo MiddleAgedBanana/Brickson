@@ -1081,11 +1081,12 @@ release in docs/ROADMAP.md when no thread has it yet.
   CI's iPad once, on 2026-12-15 (run 49434991681, attempt 1, on
   `194c430`, iOS 27.2), and on no other screen
   ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)).
-  The same commit passed on a second try, and `main` passed 20 checks
-  of Step 4 on the owner's Mac (iOS 27.3), idle and under load like
-  CI's. Shown: in the failing test's recording, Step 4's text-size sweep
-  has no frame at the largest of its twelve sizes, while every other
-  sweep there, and six recorded under load on the Mac, have all twelve.
+  The same commit passed on a second try, and Step 4 in `main`'s app
+  passed 20 checks on the owner's Mac (iOS 27.3), 9 of them through a
+  temporary test, idle and under load like CI's. Shown: in the failing
+  test's recording, Step 4's text-size sweep has no frame at the largest
+  of its twelve sizes, while every other sweep there, and six recorded
+  under load on the Mac, have all twelve.
   The most likely reading, not seen directly: the check raced the app's
   redraw on the fully busy CI machine, so at that one size every text
   looked unchanged. What made the redraw late is not known; a burst of

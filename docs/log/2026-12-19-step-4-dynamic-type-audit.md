@@ -237,16 +237,17 @@ passing attempt.
 - **A change to the app between the runs.** The app, its unit and UI
   tests, `project.yml` and the workflows are identical in `384c82c`
   (passed on CI), `194c430` (failed, then passed on CI) and `71b1a33`
-  (the Mac's 20 checks), so no code change explains why one run failed.
+  (the app the Mac checked 20 times), so no code change explains why
+  one run failed.
 - **Text that does not grow, or a size limit.** Every text grew at eleven
   sizes in the failing sweep, and at all twelve everywhere else. Step 4's
   text uses Apple's text styles (`.body`, `.body.weight(.semibold)`,
   `.title2.weight(.bold)`, in `SettingsHeading`, `SettingsParagraph` and
   `SettingsSteps`) inside `SettingsScreen`'s plain `ScrollView` and
-  `VStack`, and none of them sets a `.dynamicTypeSize(...)` limit. The
-  Next button's label is drawn by `FittedLabel`, which can limit its own
-  size (`LabelFont.swift`), but it was flagged together with every plain
-  text, not on its own, and Step 4 draws it large at the largest size.
+  `VStack`, and the Next button's label is a plain `Label` in
+  `.title3.weight(.semibold)` (`SettingsRowLabel`). None of them sets a
+  `.dynamicTypeSize(...)` limit, and Step 4 draws every one of them
+  large at the largest size.
 - **Another screen or state.** The trees match the one before the
   audit, and the screenshots show the same screen until the idle reset.
 - **The audit service timing out, and the test's retry.** Neither shows
@@ -260,7 +261,8 @@ passing attempt.
   audit read 46 texts on it and 48 on the Each Way guide, against 6 to
   31 elsewhere), and how long it takes to redraw at the largest size on
   a starved machine was not measured. The Mac's 20 checks ran the same
-  code, but on iOS 27.3, not CI's 27.2.
+  app, 9 of them through a temporary test, but on iOS 27.3, not CI's
+  27.2.
 - **Load as the cause on CI's machine.** At about CI's load per core,
   the Mac passed 5 of 5 runs and its 6 recorded Dynamic Type-only checks
   drew all 12 sizes, with the app at 58 to 83% of a core as on CI. That
@@ -273,7 +275,8 @@ passing attempt.
 Nothing found says so, from simulators only. Step 4 draws every kind of
 text large at the largest size, at launch and when the size changes with
 the screen open; it passed 22 Dynamic Type checks (20 on the Mac, 2 on
-CI). The one miss came on a CI machine with every processor busy, and
+CI), and again on this pull request's CI runs on `7379657` and
+`3d4568d` (Xcode 27.3, iOS 27.2). The one miss came on a CI machine with every processor busy, and
 nothing shows text that refuses to grow. The worst it suggests for a
 device is that a very busy device could take a moment longer to redraw
 this long screen at the largest size; that was not measured on a device.
@@ -316,9 +319,13 @@ those runs, so they say nothing about Step 4.
 
 - `7379657`: this record and its *Known gaps* entry, and the state line
   of `docs/HANDOFF.md` brought up to date after #150's merge.
-- The next commit, after review: what was ruled out is split from what
-  was only not reproduced; the steps for a recurrence say what backs a
-  reading up; *Verified* lists each check and its result.
+- `3d4568d`, after the first review: what was ruled out is split from
+  what was only not reproduced; the steps for a recurrence say what
+  backs a reading up; *Verified* lists each check and its result.
+- The commit that adds this line, after the verifier: the Next button's
+  label is named as what draws it (`SettingsRowLabel`, not
+  `FittedLabel`), the Mac's 20 checks say that 9 came through a
+  temporary test, and CI's result on `3d4568d` is added.
 
 ## Verified
 
@@ -327,7 +334,8 @@ those runs, so they say nothing about Step 4.
   `test-privacy.py` (163), `test-forbidden-code.py` (114),
   `test-runner.py` (156, 6 skipped), `test-site.py` (7) and
   `test-select-xcode.py` (23) passed. `test-agent-bridge.py` ran 297
-  tests with 3 failing subtests, all of
+  tests with 3 failing subtests (and 3 skipped, which need a file
+  system that treats capital and small letters alike), all of
   `test_a_codex_job_runs_a_clean_copy_of_the_guard`, which checks that
   a job cannot write its copy of the guard: this session runs as root,
   which can. The same 3 fail on unchanged `main`, and this pull request
@@ -341,6 +349,18 @@ those runs, so they say nothing about Step 4.
   bridge (all 297 tests, off root) and forbidden-code checks; the six UI
   test parts passed, among them Step 4's audit test on the iPad (iPad
   Pro 13-inch (M5), iOS Simulator 27.2, Xcode 27.3) in 59.7 s.
+- CI on `3d4568d`
+  ([run 50482105053](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50482105053)):
+  in its first attempt every job passed but "UI tests on iPhone, part 2
+  of 3", which stopped at the simulator's start check before any test
+  ran ("after 5 passes new processes were still appearing"). That job
+  was run again once and passed, so every job, among them "Unit tests"
+  and "UI tests", is green; Step 4's audit test passed on the iPad in
+  39.4 s.
+- A report-only verifier read the diff, the code this record cites, its
+  links and the CI runs it names. It found the Next button's label
+  credited to the wrong view, which the commit that adds this line
+  corrects.
 - Everything under *What was found* comes from the two CI result bundles
   of run 49434991681 and the Mac's runs on 2026-12-18 described above,
   read there with `xcrun xcresulttool` (activities, attachments and
