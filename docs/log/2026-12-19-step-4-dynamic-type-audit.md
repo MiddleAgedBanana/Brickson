@@ -61,11 +61,13 @@ same one.
 the already fully busy 3-processor CI machine, at the moment the largest
 size was due (*Wallpaper extensions during each sweep*).
 
-**Not ruled out:** the wallpaper burst; iOS 27.2 and Xcode 27.2, which CI
-used and the Mac does not have; a 3-processor machine's slowness beyond
-what a 14-core Mac imitates; a silent stretch of a few seconds in some
-audits, whose place moved between the two CI attempts and is
-unexplained; XCTest's recorder missing a frame on the starved machine.
+**Not ruled out:** the wallpaper burst; the app's own share in the late
+redraw on a starved machine; iOS 27.2 and Xcode 27.2, which CI used and
+the Mac does not have; a 3-processor machine's slowness beyond what a
+14-core Mac imitates; a silent stretch of a few seconds in some audits,
+whose place moved between the two CI attempts and is unexplained;
+XCTest's recorder missing a frame on the starved machine (*What was
+ruled out, and what was only not reproduced*).
 
 ### The runs on CI
 
@@ -228,10 +230,14 @@ extensions; the busiest-process lines name only PosterBoard, at up to
 also faster: the whole test took about 30 s there against 62 s on CI's
 passing attempt.
 
-### What was ruled out
+### What was ruled out, and what was only not reproduced
 
-- **A change in the app.** The same commit failed and then passed on
-  CI, and `main` passed 20 checks of Step 4 on the Mac.
+**Ruled out:**
+
+- **A change to the app between the runs.** The app, its unit and UI
+  tests, `project.yml` and the workflows are identical in `384c82c`
+  (passed on CI), `194c430` (failed, then passed on CI) and `71b1a33`
+  (the Mac's 20 checks), so no code change explains why one run failed.
 - **Text that does not grow, or a size limit.** Every text grew at eleven
   sizes in the failing sweep, and at all twelve everywhere else. Step 4's
   text uses Apple's text styles (`.body`, `.body.weight(.semibold)`,
@@ -245,8 +251,22 @@ passing attempt.
   audit, and the screenshots show the same screen until the idle reset.
 - **The audit service timing out, and the test's retry.** Neither shows
   in the runner's output.
-- **Load alone at CI's level per core, on this Mac.** 5 of 5 passed, and
-  6 recorded Dynamic Type-only checks drew all 12 sizes.
+
+**Not reproduced, so still open:**
+
+- **The app's own share in the late redraw.** A pass on the same
+  commit shows the failure comes and goes; it does not show the app
+  played no part. Step 4 is one of the two longest screens audited (the
+  audit read 46 texts on it and 48 on the Each Way guide, against 6 to
+  31 elsewhere), and how long it takes to redraw at the largest size on
+  a starved machine was not measured. The Mac's 20 checks ran the same
+  code, but on iOS 27.3, not CI's 27.2.
+- **Load as the cause on CI's machine.** At about CI's load per core,
+  the Mac passed 5 of 5 runs and its 6 recorded Dynamic Type-only checks
+  drew all 12 sizes, with the app at 58 to 83% of a core as on CI. That
+  shows only that load at that level did not cause it on a 14-core Mac
+  running iOS 27.3 with no wallpaper burst; it says nothing for CI's
+  3-processor machine.
 
 ### Is a person affected?
 
@@ -273,30 +293,54 @@ those runs, so they say nothing about Step 4.
    (14 days) and read the failing test's screen recording. Count the
    frames of each Dynamic Type sweep, a burst in which the text grows
    and then returns to the default size: twelve sizes, then the default.
-   A sweep with one size missing, and a finding on every text of that
-   screen at once, is this cause again; a finding on one view, or a
-   view that does not grow in the recording, is not.
+   A sweep with one size missing, together with a finding on every text
+   of that screen at once, fits this cause but does not prove it: the
+   recorder could itself have missed a frame. Steps 2 and 3 are what
+   back it up. A finding on one view, or a view that does not grow in
+   the recording, points elsewhere: look for a size limit or a text
+   that does not scale, and fix it test first.
 2. In the app's standard output (the bundle's exported diagnostics), find
    which audit logged "does not support these font sizes" lines and
-   when.
+   when. Lines on that sweep alone, at the moment its screen returns to
+   the default size, fit this cause; lines on other screens or at other
+   moments do not.
 3. In `simulator-load-<family>-part<n>.txt`, read which wallpaper
    extensions were paused around that sweep and how much processor time
-   each had used.
+   each had used, and the machine's load then. A second sample with a burst
+   on the sweep strengthens the lead; one without weakens it.
 4. Keep the finding open on its issue, as the rules require: never re-run
    it away or loosen the audit. Add the new sample to issue #149 and to
    *Known gaps*.
 
 ## Commits
 
-- This record and its *Known gaps* entry, and the state line of
-  `docs/HANDOFF.md` brought up to date after #150's merge.
+- `7379657`: this record and its *Known gaps* entry, and the state line
+  of `docs/HANDOFF.md` brought up to date after #150's merge.
+- The next commit, after review: what was ruled out is split from what
+  was only not reproduced; the steps for a recurrence say what backs a
+  reading up; *Verified* lists each check and its result.
 
 ## Verified
 
-- In this cloud thread: `python3 scripts/test-docs.py` and the other
-  checks listed in AGENTS.md, *Build and test*, that run on any machine;
-  `python3 scripts/privacy-check.py --outgoing --no-list` (no private
-  list here).
+- In this cloud thread, which can build and run nothing of the app:
+  `python3 scripts/test-docs.py` (84 tests), `test-hooks.py` (236),
+  `test-privacy.py` (163), `test-forbidden-code.py` (114),
+  `test-runner.py` (156, 6 skipped), `test-site.py` (7) and
+  `test-select-xcode.py` (23) passed. `test-agent-bridge.py` ran 297
+  tests with 3 failing subtests, all of
+  `test_a_codex_job_runs_a_clean_copy_of_the_guard`, which checks that
+  a job cannot write its copy of the guard: this session runs as root,
+  which can. The same 3 fail on unchanged `main`, and this pull request
+  changes no code.
+- `python3 scripts/privacy-check.py --outgoing --no-list` found nothing,
+  without the private list, so it is not a full pass (AGENTS.md,
+  *Guardrails for agents*).
+- CI on `7379657`
+  ([run 50477352252](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50477352252)):
+  every job passed. "Script checks" ran the docs, hooks, privacy, agent
+  bridge (all 297 tests, off root) and forbidden-code checks; the six UI
+  test parts passed, among them Step 4's audit test on the iPad (iPad
+  Pro 13-inch (M5), iOS Simulator 27.2, Xcode 27.3) in 59.7 s.
 - Everything under *What was found* comes from the two CI result bundles
   of run 49434991681 and the Mac's runs on 2026-12-18 described above,
   read there with `xcrun xcresulttool` (activities, attachments and
@@ -311,7 +355,8 @@ those runs, so they say nothing about Step 4.
 - The wallpaper lead was not reproduced: no local run had a burst during
   a sweep.
 - The cloud thread that wrote this record cannot build or run the app; it
-  ran no test, and it relies on the Mac's record for every number above.
+  ran none of the app's tests, and it relies on the Mac's record for
+  every number above.
 
 ## Follow-ups
 
