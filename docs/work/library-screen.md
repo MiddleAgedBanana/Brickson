@@ -149,7 +149,9 @@ Drawing it settled three points, taken into the spec below: each
 category screen keeps a result line at its top, as the Library does; a
 restore's result and refusals show in a line kept under Restore from a
 Backup, where the family is, not at the top of a Library that may be
-scrolled; and Emergency's example count is the starter library's six.
+scrolled (since moved just above it, with refusals said only on the
+question: docs/DECISIONS.md, "Exporting and restoring a backup"); and
+Emergency's example count is the starter library's six.
 
 ### Where it lives
 
@@ -201,7 +203,10 @@ a control that cannot act is dimmed in place, never removed.
    why it could not. Every control here only opens something.
 2. **A category** (titled with its name). A line kept for results at
    the top, as on the Library; **Add a Phrase**; then a row
-   per phrase, in Home's order, opening its editor; then **Rename**,
+   per phrase, in Home's order, opening its editor (past 64 phrases, 64
+   at a time, under a line such as "Phrases 65 through 128 of 500." and
+   **Previous Phrases** and **Next Phrases**: docs/DECISIONS.md, "Long
+   lists show a page at a time"); then **Rename**,
    **Change Picture**, **Move Category** and **Delete Category**. For
    Emergency the four category rows are replaced by passive words in
    their place ("Emergency is always one step away on Home, so it can't
@@ -247,15 +252,21 @@ a control that cannot act is dimmed in place, never removed.
    in one save and returns to the screen above the deleted item (the
    category, or the Library), whose controls only open screens; the
    result shows in its line ("Deleted "Hello."").
-7. **Move.** The words name what moves; then each other item as **Before
-   "Thank you."**, the item itself as **Leave "Hello." Here**, and **At
-   the End** (`LibraryEdit.movePhrase`/`moveCategory`, absolute places).
+7. **Move.** The words name what moves; then each item above it as
+   **Before "Thank you."**, the item itself as **Leave "Hello." Here**,
+   and each item below it as **After "Goodbye."**, the last going to the
+   end (`LibraryEdit.movePhrase`/`moveCategory`, absolute places).
    Choosing one moves it in one save and the screen stays, the list
    redrawn in the new order in the same frames, every place as tall as
-   the tallest (`LibraryEqualRowsLayout`): the moved item's own row
-   is where it now is, so a repeat on the spot meets either its Leave
-   row or the place it already has, and changes nothing
-   (docs/DECISIONS.md, "Editing the library": moves are absolute). Moving
+   the tallest and keeping room for both its looks
+   (`LibraryEqualRowsLayout`): the place chosen now reads Leave … Here,
+   up or down, so the result shows where it was chosen, and a repeat on
+   the spot meets that row and changes nothing (docs/DECISIONS.md,
+   "Editing the library": moves are absolute; "The Library's question
+   screens": a move shows where it went). Past 64 places the question
+   shows them 64 at a time, opening on the page that holds the item's
+   own place, with **Previous Places** and **Next Places** first among
+   its choices ("Long lists show a page at a time"). Moving
    a phrase to another category is left for later: today it means
    deleting and adding it again.
 8. **Change Picture.** The 32 pictures of `LibraryRules.symbolChoices`
@@ -265,8 +276,10 @@ a control that cannot act is dimmed in place, never removed.
    changes nothing.
 9. **Restore from a Backup.** The system file picker. The file is read
    through its security-scoped address, decoded by `BackupCodec` and
-   checked, without touching the library. Any refusal shows in the line
-   kept under Restore from a Backup, ending "Nothing was changed.". A readable
+   checked, without touching the library. A file that cannot be opened
+   says why in the line kept just above Restore from a Backup, ending
+   "Nothing was changed."; a refusal on the question says why there, and
+   the line above Restore says only the outcome. A readable
    backup opens the question screen (5): what the backup holds, what
    Add would bring in, and whether Replace can run. **Add to My Phrases**
    (`LibraryImport.merge`) only adds; **Replace My Phrases**

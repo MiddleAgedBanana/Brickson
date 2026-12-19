@@ -124,6 +124,9 @@
     "Add to My Phrases adds what this backup has that your phrases don't. It removes and moves nothing." : {
 
     },
+    "Added to My Phrases" : {
+
+    },
     "Added “%@” to %@." : {
 
     },
@@ -133,6 +136,9 @@
     "Added. New categories: %lld. New phrases: %lld. Nothing was removed or moved." : {
 
     },
+    "After “%@”" : {
+
+    },
     "Again" : {
       "comment" : "Repeats the last thing spoken."
     },
@@ -140,6 +146,9 @@
 
     },
     "Alert stopped" : {
+
+    },
+    "Already in Your Phrases" : {
 
     },
     "Another button on Home answers to some of these words too, so Voice Control may ask which one is meant." : {
@@ -167,9 +176,6 @@
 
     },
     "Assistive Access is on, so these steps are done after leaving it: triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access, and enter its passcode." : {
-
-    },
-    "At the End" : {
 
     },
     "Audio could not start. Speech and Get Attention may be silent. Try again." : {
@@ -650,6 +656,12 @@
     "Next Part" : {
 
     },
+    "Next Phrases" : {
+
+    },
+    "Next Places" : {
+
+    },
     "No" : {
 
     },
@@ -770,6 +782,12 @@
     "Part %lld of %lld. Category %lld of %lld. This category has no phrases." : {
 
     },
+    "Part Added" : {
+
+    },
+    "Part Not Added" : {
+
+    },
     "Paw Print" : {
 
     },
@@ -794,8 +812,20 @@
     "Phrase" : {
 
     },
+    "Phrase %lld of %lld." : {
+
+    },
     "Phrases" : {
       "comment" : "Shows the phrases instead of typing. Beside the message, above Type."
+    },
+    "Phrases %lld through %lld of %lld." : {
+
+    },
+    "Phrases Already Match" : {
+
+    },
+    "Phrases Replaced" : {
+
     },
     "Phrases and Categories" : {
 
@@ -809,7 +839,13 @@
     "Pills" : {
 
     },
+    "Place %lld of %lld." : {
+
+    },
     "Place the iPhone or iPad on a stable stand, about 1½ feet (45 cm) from the face." : {
+
+    },
+    "Places %lld through %lld of %lld." : {
 
     },
     "Premium" : {
@@ -819,6 +855,12 @@
 
     },
     "Previous Part" : {
+
+    },
+    "Previous Phrases" : {
+
+    },
+    "Previous Places" : {
 
     },
     "Privacy Policy" : {
@@ -1067,10 +1109,13 @@
     "This backup is damaged and couldn't be read. Nothing was changed." : {
 
     },
+    "This backup needs a newer version of the app. Nothing was changed." : {
+
+    },
     "This backup needs to be recovered in smaller parts. Nothing was changed." : {
 
     },
-    "This backup was made by a newer version of the app. Update the app, then try again. Nothing was changed." : {
+    "This backup wasn't restored. Nothing was changed." : {
 
     },
     "This backup would make your phrase library too large for one backup file. Nothing was changed." : {
@@ -1082,7 +1127,7 @@
     "This category isn't in your phrases any more." : {
 
     },
-    "This file couldn't be read. It may be damaged or not a phrase backup. Nothing was changed." : {
+    "This file couldn't be read. It may be damaged. Nothing was changed." : {
 
     },
     "This file is too large to be a phrase backup. Nothing was changed." : {
@@ -1110,6 +1155,9 @@
 
     },
     "This message is not being saved. It stays on screen, but it may be lost if the app closes." : {
+
+    },
+    "This part wasn't added. Nothing was changed." : {
 
     },
     "This was changed or deleted somewhere else. Go back and try again." : {

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftData
 import Synchronization
 import Testing
@@ -280,7 +281,7 @@ struct LibraryModelTests {
 
     /// A line said while a change saves is newer than the change, whether
     /// the change saves or is refused: a backup chosen while a restore
-    /// saves keeps its own line under Restore, and the restore's line,
+    /// saves keeps its own line above Restore, and the restore's line,
     /// saved or refused, is not said over it. Fails if a change's answer
     /// clears a line said since the change was asked, if its own line
     /// replaces that line, or if a change that saved keeps an older line
@@ -305,7 +306,7 @@ struct LibraryModelTests {
 
     /// A line a screen says again in the same words is said anew: the same
     /// backup failing twice, the second time while a Move waits in the
-    /// store's queue, keeps its line under Restore after the Move saves.
+    /// store's queue, keeps its line above Restore after the Move saves.
     /// Fails if a line a screen sets takes a turn only when its words
     /// change.
     @Test func aLineSaidAgainWhileAChangeWaitsOutlivesIt() throws {
@@ -724,6 +725,76 @@ struct LibraryModelTests {
             return
         }
         #expect(model.exportRefusal == nil)
+    }
+
+    /// The Move question's places are built once for each library kept and
+    /// each item, and handed out as the same array each time a screen
+    /// draws, so SwiftUI finds them unchanged without comparing every
+    /// place, and a full category's places are not built again for each
+    /// draw (docs/DECISIONS.md, "Large libraries stay responsive"). Fails
+    /// if each ask builds them afresh, or if another item, or the library
+    /// a save keeps, is given the places built before.
+    @Test func aMoveQuestionsPlacesAreBuiltOnceForEachLibraryKept() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        await model.refresh(container)
+        let hello = LibraryFixtures.id(101)
+        let read = try #require(model.snapshot)
+        let first = model.movePlaces(for: .phrase(hello))
+        #expect(first == LibraryMovePlace.places(movingPhrase: hello, in: read))
+        #expect(Self.shareStorage(first, model.movePlaces(for: .phrase(hello))))
+
+        let needs = model.movePlaces(for: .category(LibraryFixtures.needsID))
+        #expect(needs == LibraryMovePlace.places(movingCategory: LibraryFixtures.needsID, in: read))
+
+        let outcome = await model.perform(
+            .movePhrase(hello, category: LibraryFixtures.basicsID, before: nil), in: container, restBoard: nil
+        ).outcome
+        guard case .saved = outcome else {
+            Issue.record("the move was refused: \(outcome)")
+            return
+        }
+        let saved = try #require(model.snapshot)
+        let moved = model.movePlaces(for: .phrase(hello))
+        #expect(moved == LibraryMovePlace.places(movingPhrase: hello, in: saved))
+        #expect(moved != first)
+    }
+
+    /// A screen that reads the places is told when a save keeps a new
+    /// library, as one that reads the library is, also when they come
+    /// from those built before. Fails if the places built before are
+    /// handed out without reading the library kept.
+    @Test func placesBuiltBeforeStillFollowTheLibraryKept() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        await model.refresh(container)
+        let hello = LibraryFixtures.id(101)
+        _ = model.movePlaces(for: .phrase(hello))
+        let told = Noted(false)
+        withObservationTracking {
+            _ = model.movePlaces(for: .phrase(hello))
+        } onChange: {
+            told.value.withLock { $0 = true }
+        }
+
+        let outcome = await model.perform(
+            .movePhrase(hello, category: LibraryFixtures.basicsID, before: nil), in: container, restBoard: nil
+        ).outcome
+        guard case .saved = outcome else {
+            Issue.record("the move was refused: \(outcome)")
+            return
+        }
+        #expect(told.value.withLock { $0 })
+    }
+
+    /// Whether two arrays share one buffer, which lets Swift's `==` find
+    /// them equal without comparing their elements.
+    private static func shareStorage<Element>(_ first: [Element], _ second: [Element]) -> Bool {
+        first.withUnsafeBufferPointer { first in
+            second.withUnsafeBufferPointer { second in first.baseAddress == second.baseAddress }
+        }
     }
 }
 

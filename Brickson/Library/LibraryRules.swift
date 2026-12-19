@@ -61,11 +61,14 @@ nonisolated enum LibraryRules {
     static let mostPhrasesInACategory = 500
 
     /// The most tiles or rows a list lays out all at once. A longer list,
-    /// such as a category grown far past a communication board, lays out
-    /// only what scrolls into view (docs/DECISIONS.md, "Large libraries
-    /// stay responsive"). At this many or fewer the eager stacks stay,
-    /// whose accessibility audits pass at the largest text sizes where a
-    /// lazy stack's did not (docs/log/2026-10-21-ui-test-diagnosis.md).
+    /// such as a category grown far past a communication board, does not:
+    /// Home's grid lays out only the rows that scroll into view, and
+    /// Settings shows a category's phrases and the Move question's places
+    /// this many at a time (`LibraryPages`; docs/DECISIONS.md, "Large
+    /// libraries stay responsive" and "Long lists show a page at a time").
+    /// At this many or fewer the eager stacks stay, whose accessibility
+    /// audits pass at the largest text sizes where a lazy stack's did not
+    /// (docs/log/2026-10-21-ui-test-diagnosis.md).
     static let mostEagerRows = 64
 
     /// The fewest phrases a category holds for Home to show it: as many as

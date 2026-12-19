@@ -32,6 +32,13 @@ import Vision
 /// light, its words drawn whole on four lines with the icon beside "Go" cut
 /// by the button's rounded end, where the whole capture read every word
 /// but "Go" (gothrough-cut-icon.png).
+///
+/// And one from the Restore question's UI test on the owner's Mac (pull
+/// request #144): Add to My Phrases, dimmed, on an iPhone 17 at the
+/// largest text size in dark, its words drawn whole on two lines beside
+/// its icon inside the white outline Settings draws round a dimmed
+/// choice, where the whole capture read "OAddtoMy" and "Phrases"
+/// (addtomyphrases-outlined.png).
 struct RenderedWordsTests {
     // Accurate mode, a second language, language correction or supplied
     // words each fail this.
@@ -109,6 +116,8 @@ struct RenderedWordsTests {
         }
         let dark = try #require(image(capture(of: "GetAttention", state: "dark")))
         #expect(RenderedWords.band(of: dark) == nil)
+        let outlined = try #require(image(capture(of: "AddToMyPhrases", state: "outlined")))
+        #expect(RenderedWords.band(of: outlined) == nil)
     }
 
     /// A short first word beside a cut icon is read past the icon: fails
@@ -119,17 +128,34 @@ struct RenderedWordsTests {
         #expect(["Go", "Through", "Setup", "Again"].allSatisfy { RenderedWords.show($0, in: words) }, "recognized \(words)")
     }
 
+    /// Words of more than one line inside an outline round the whole
+    /// capture are read past their icon too: fails if the outline's marks
+    /// count as words, which joined Add to My Phrases' two lines into one,
+    /// so nothing was cut past its icon and the whole capture's
+    /// "OAddtoMy" was all that was read.
+    @Test func wordsInsideAnOutlineAreReadPastTheirIcon() async throws {
+        let words = try await RenderedWords.read(contentsOf: capture(of: "AddToMyPhrases", state: "outlined"))
+        #expect(["Add", "to", "My", "Phrases"].allSatisfy { RenderedWords.show($0, in: words) }, "recognized \(words)")
+    }
+
     /// The crop past the icon: on Go Through Setup Again, from midway
     /// across the gap between the icon, whose last marked column is 215
-    /// pixels in, and "Go", whose first is 262 in; on every other kept
-    /// capture, none, so each is read as it was. Fails if the crop cuts
-    /// into the word or leaves part of the icon, or crops one of the
-    /// others.
+    /// pixels in, and "Go", whose first is 262 in; on Add to My Phrases,
+    /// inside its outline, between the icon's last marked column, 240,
+    /// and "Add"'s first, 288; on every other kept capture drawn whole,
+    /// none, so each is read as it was. Fails if the crop cuts into the
+    /// word or leaves part of the icon, if an outline round the capture
+    /// counts as words (then Add to My Phrases has no crop), or if one of
+    /// the others is cropped.
     @Test func onlyWordsOfMoreThanOneLineAreCutPastTheirIcon() throws {
         let goThrough = try #require(image(capture(of: "GoThrough", state: "cut-icon")))
         let crop = try #require(RenderedWords.pastItsIcon(of: goThrough))
         #expect(crop.height == goThrough.height)
         #expect((216...261).contains(goThrough.width - crop.width), "cut \(goThrough.width - crop.width) pixels in")
+        let outlined = try #require(image(capture(of: "AddToMyPhrases", state: "outlined")))
+        let past = try #require(RenderedWords.pastItsIcon(of: outlined))
+        #expect(past.height == outlined.height)
+        #expect((241...287).contains(outlined.width - past.width), "cut \(outlined.width - past.width) pixels in")
         for label in ["Yes", "No", "Emergency", "Again"] {
             let whole = try #require(image(capture(of: label, state: "whole")))
             #expect(RenderedWords.pastItsIcon(of: whole) == nil, "\(label)")

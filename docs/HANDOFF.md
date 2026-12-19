@@ -168,13 +168,19 @@ Family Setup's Phrases and Categories opens the Library (2026-11-05):
 a family adds, changes, moves and deletes phrases and categories,
 changes a category's picture, exports a backup through the share sheet
 and restores one from the file picker, adding to the library or
-replacing it where that removes nothing the person wrote. Every v1 export
+replacing it where that removes nothing the person wrote; each choice
+says in its own row, dimmed, what came of it (Added to My Phrases,
+Phrases Replaced, Part Added, Part Not Added, Already in Your Phrases,
+Phrases Already Match), why a choice was refused is said on its
+question, and the Library's line just above Restore from a Backup says
+only short outcomes. Every v1 export
 up to 8 MiB opens in one step, including Replace on an untouched starter
 library. Only files outside the writer's limits need part-by-part recovery.
 A category holds at most 500 phrases (one saved with more by an earlier
 build keeps every phrase and may only shrink), and a character at most
-32 Unicode scalars. Past 64 rows, Home, a category's screen and the Move
-question lay out only the rows they show (not yet crossed with
+32 Unicode scalars. Past 64 rows, Home lays out only the rows it shows,
+and a category's screen and the Move question show 64 at a time, under
+a line that names them and Previous and Next (neither yet crossed with
 VoiceOver, Switch Control or Full Keyboard Access on a device: *Known
 gaps*), and a label draws at most 64 characters of one word, with an
 ellipsis; Settings shows a phrase over 120 characters by its start and
@@ -720,22 +726,26 @@ release in docs/ROADMAP.md when no thread has it yet.
   opens with no phrase row in view: the line kept for a save's result
   above Add a Phrase is 366 points tall (iPhone 17e, AX5, 2026-12-13,
   on `main` as well). *(the next library thread)*
-- At the largest text sizes a long Move question shows about one place
-  a screen. Every place is as tall as the tallest, whose 120-character
-  preview sets it: with the largest backup on the 11-inch iPad Pro
-  simulator at AX5 (2026-12-13), each place is about 730 points tall,
-  and reaching the second of about 500 took six slow drags (three on
-  the 11-inch iPad simulator, in a category of about 600). On an iPhone
-  17e simulator at AX5 each place is 2,030 points tall (271 at the
-  default size), its words centred, so a screen of it can show only a
-  place's fill. It is not new: before the 500-phrase limit the places
+- At the largest text sizes a long Move question shows about one place a
+  screen. Every place is as tall as the tallest on its page, whose
+  120-character preview sets it: with the largest backup on the 11-inch
+  iPad Pro simulator at AX5 (2026-12-13), each place is about 730 points
+  tall, and reaching the second of about 500 took six slow drags (three
+  on the 11-inch iPad simulator, in a category of about 600). On an
+  iPhone 17e simulator at AX5 each place is 2,030 points tall (271 at
+  the default size), its words centred, so a screen of it can show only
+  a place's fill. It is not new: before the 500-phrase limit the places
   showed whole phrases, so rows were taller still (129,690 points each
-  on `main` on the same iPhone at AX5).
-  Equal heights keep a held look from resting nearest another place
-  after a move (docs/DECISIONS.md, "The Library's question screens"), so
-  a shorter preview in this question, or another way to choose a place,
-  changes what the family sees and is a design question for its own
-  change. *(the owner, then a library thread)*
+  on `main` on the same iPhone at AX5). Equal heights keep a held look
+  from resting nearest another place after a move (docs/DECISIONS.md,
+  "The Library's question screens"), so a shorter preview in this
+  question, or another way to choose a place, changes what the family
+  sees and is a design question for its own change. The line naming a
+  long list's page is among the question's words, which the screen
+  keeps nearest the way back, so on the iPhone 17 simulator at AX5 it
+  stood 2,290 points above Previous Places (2026-12-19): after a turn,
+  only the places and a dimmed end show what changed. *(the owner, then
+  a library thread)*
 - The Move question has no resting space. On an iPhone 17e simulator
   with the largest backup at the default text size (`eb83f74`), a tap
   anywhere beside a place, out to the window's edge on either side,
@@ -753,23 +763,43 @@ release in docs/ROADMAP.md when no thread has it yet.
 - On a very long list, a press and drag within a few points of the
   trailing edge can take hold of the system's scroll indicator and
   scroll the list fast: on the Mac's simulator, 16 points of travel
-  moved a 500-place Move question about 4,140 points. It is the
+  moved a 500-place Move question about 4,140 points (on `35bebea`,
+  before the long lists showed 64 at a time). It is the
   system's behaviour on any long list, `main` included, but a pointer
   or dwell press and drag that lands there can carry someone far from
   where they were, so it belongs with the two observations above in
   the long lists' design. *(the owner, then a library thread)*
-- Past 64 rows, Home's phrases, a category's screen in Settings and the
-  Move question build their rows as they scroll into view, and how
-  VoiceOver, Switch Control and Full Keyboard Access cross them is not
-  yet checked on a device. None of the three runs in a simulator. On the
-  11-inch iPad Pro simulator with the largest library (`39e5f37`), the
-  accessibility tree held every place of the Move question, from the
-  first to the 500th, in order and with no gaps through 156 slow drags,
-  but XCTest's Tab presses moved no focus with Full Keyboard Access on.
-  Until device check B3 passes, nothing says these lists work with those
-  inputs, and no build goes to TestFlight
-  ([DEVICE-CHECKS.md](DEVICE-CHECKS.md), B3; docs/DECISIONS.md, "Large
-  libraries stay responsive"). *(the owner, with an agent for the build)*
+- The questions that Restore from a Backup opens (the restore question
+  and the recovery screen) first show an empty area under their title,
+  with the question's words last. Restore is the Library's last row, so
+  Cancel takes its place near the screen's foot, the choices sit just
+  above Cancel, and the words go just under it (`LibraryQuestionPlace`;
+  docs/DECISIONS.md, "The Library's question screens"). On an iPhone 17
+  simulator at the default text size the empty area was about 160
+  points tall; at the largest text the words, and on the recovery
+  screen the paging rows, were below what showed, with only Cancel in
+  view (2026-12-18). `main` places them the same way, and the Move
+  question too, from Move Phrase low in Edit Phrase: with the largest
+  backup on the iPhone 17 simulator at the default text size, about 370
+  points under its title were empty, and no place or Previous Places
+  showed before scrolling (2026-12-19). A placement that shows the
+  words first without bringing a choice nearer the spot just activated
+  is a design question for these screens. *(R0 item 9, then a library
+  thread)*
+- Past 64 rows, Home's phrases build their rows as they scroll into
+  view, and a category's screen in Settings and the Move question show
+  64 at a time with Previous and Next; how VoiceOver, Switch Control
+  and Full Keyboard Access cross them, and how VoiceOver reads a page
+  turn, is not yet checked on a device. None of the three runs in a
+  simulator. On an iPhone 17e simulator with the largest library
+  (`eb83f74`), 152 slow drags through Basics' 500 tiles on Home and
+  back saw every phrase, in order, but on the iPad simulator XCTest's
+  Tab presses moved no focus with Full Keyboard Access on. Until device
+  check B3 passes, nothing says these lists work with those inputs, and
+  no build goes to TestFlight ([DEVICE-CHECKS.md](DEVICE-CHECKS.md),
+  B3; docs/DECISIONS.md, "Large libraries stay responsive" and "Long
+  lists show a page at a time"). *(the owner, with an agent for the
+  build)*
 - The first time the software keyboard appears after launch, on the tap
   into the phrase editor's field, the screen is held 317 to 351 ms
   (worst 360) on the 11-inch iPad Pro simulator with the largest backup,
@@ -781,6 +811,34 @@ release in docs/ROADMAP.md when no thread has it yet.
   were Brickson's. Whether a device's first keyboard, or a real
   keyboard's disconnect, takes as long is the Hangs check in *Checks
   that need a real device*. *(the device check)*
+- Apple's 100 ms for an activation (docs/ROADMAP.md, *The quality bar*,
+  Q5; [DEVICE-CHECKS.md](DEVICE-CHECKS.md), A3) is not met even on the
+  Mac's simulator. On the 11-inch iPad Pro simulator, median at the
+  default and the largest text size, in ms, with the largest library
+  unless said: opening the Move question of a full category 135 and
+  124, and 118 and 214 on the iPhone 17e simulator, with its places
+  built once (2026-12-18; 238, 225, 222 and 316 before, the last over
+  250 ms, and 147 and 138 on the iPad before the Move wording);
+  Settings' first open 144 and 147, and 140 and 136
+  with only the starter library; typing in the phrase editor 134 and
+  134; Home showing a full category 90 to 93 and 135 to 145; Add's
+  stall 73 to 78 and 135 to 139; Replace's 74 and 131 (2026-12-13 and
+  2026-12-14). A
+  category's screen, 86 and 89, and opening the phrase editor, 89 and
+  84, are just under. The gate is a device check, which no simulator
+  can pass, and the oldest device is expected to be slower, so A3 is
+  expected to fail today. The work is R0 item 14 in docs/ROADMAP.md;
+  the Move question's opening is the large-library pull request's to
+  fix, so that it no longer grows with the category. *(R0 item 14)*
+- VoiceOver hears a Library result only when its words change
+  (`LibraryResultLine`). A picture chosen in Change Picture says Saved.
+  each time, an editor saved twice says Saved. or Added … twice, and a
+  refusal met again reads as before, so the second answer is announced
+  to no one, as a second Moved. was before the large-library pull
+  request. That pull request counts the Move question's answers
+  (`LibraryAnswer`); every other result line takes the same type next
+  (*Next steps, in order*). *(next after the large-library pull
+  request)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
@@ -824,6 +882,20 @@ release in docs/ROADMAP.md when no thread has it yet.
   and its words keep room from that corner at the standard text sizes
   (docs/DECISIONS.md, "Concentric corners").
   *(the next Settings thread)*
+- A person's colour emoji (a flag's red, for one) can stand under 3:1
+  on every fill the app draws: no one colour gives every emoji 3:1, and
+  nothing may recolour a person's words. Apple's contrast check passes
+  over them only on a control that shows a person's own words, as the
+  owner agreed on 2026-12-19 (docs/DECISIONS.md, "Colour emoji in a
+  person's words"), and is tried without the exception with each new
+  major iOS. *(each new major iOS)*
+- Apple's contrast check reads a person's words under the navigation
+  bar, which the system fades as a list scrolls beneath it, as failing;
+  an engineer at Apple reproduced it, with no fix to apply. The check
+  passes over them only on a control of a person's words that starts
+  under the bar, as the owner agreed on 2026-12-19 (docs/DECISIONS.md,
+  "Words under the navigation bar"), and is tried without it with each
+  new major iOS. *(each new major iOS)*
 - On windows under 345pt with Bold Text, the message beside Phrases and
   Type is too narrow for "understand.", which can break there; since
   typing came to Home (2026-10-24) this is Home's (docs/DECISIONS.md,
@@ -1808,6 +1880,13 @@ afterwards). After that, the stages in
 [`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one
 pull request each.
 
+Next after the large-library pull request (#144), ahead of tooling:
+**every result line says each answer once.** Every `LibraryResultLine`
+takes its words as a counted `LibraryAnswer`, as the Move question's
+does, so Change Picture's Saved., an editor's second save and a
+refusal met again are each announced, with a unit test of each line's
+answers and the UI checks that already read the words (*Known gaps*).
+
 ## Checks that need a real device
 
 Simulators cannot show these. Each row's step-by-step procedure, with
@@ -1835,6 +1914,7 @@ settings, date) and summarise it here.
 | Whether Snap to Item and Dwell pick a target by its nearest centre or its nearest edge, and which control a look resting on the message selects | What removes "Yes and No border the message" (docs/DECISIONS.md, "Settings on Home"), and "the top of Stop's well is nearest Again" ("Get Attention and Stop on Home") |
 | Whether a lingering look re-fires a dwell | How much repeat protection matters |
 | Whether Snap to Item ignores controls scrolled off screen, or wholly under the navigation bar | Whether scrolling can keep family controls out of reach, and whether the chain engine may keep scoring only the controls in the window and leave out a Library row the bar covers |
+| A look held on the bar over a row it partly covers, its centre hidden, on Phrases and Categories and Family Setup at AX5, by Eye Tracking and Head Tracking: does Snap to Item or Dwell reach the row? (before any TestFlight build) | Whether the chain tests may keep scoring a look only where a row shows; if not, placement or a cure as good for the Library and Voice Settings before release (docs/DECISIONS.md, "The Library's question screens") |
 | What the real software keyboard covers in each orientation (CI measures the simulator's on every UI run; a device, other languages and windowed iPads are not measured), that a third-party keyboard never appears in Brickson, and typing checks 1–8 in [`log/2026-10-21-typing-foundation.md`](log/2026-10-21-typing-foundation.md) | `KeyboardAllowance`'s references, the typing layout (docs/LESSONS.md, "Test with the real software keyboard"), the word row, Return under dwell, and whether Brickson needs its own keyboard |
 | Typing on Home by touch, Switch Control, Voice Control ("Tap Type"), Full Keyboard Access and Dwell with Snap to Item: Type brings the cursor and Apple's keyboard at once; Speak and Return say the message; Clear, then Put Back; Phrases puts the keyboard away and keeps the message; a look slipping off the keyboard's top row meets nothing that speaks or changes the message; Snap to Item stops on the dimmed phrase tiles and categories while typing; and, on an iPhone SE with Display Zoom and at AX3 without it, where Type is dimmed, whether the real keyboard would cover Speak or Get Attention | docs/DECISIONS.md, "Typing on Home" (*The keyboard's room, measured*; *Open: by centre, dimmed phrases border Clear and Put Back*) and "Return speaks" |
 | Get Attention heard from the next room, on the speaker and over Bluetooth | The alarm's sound and level, and the replacement tone |
@@ -1873,7 +1953,7 @@ settings, date) and summarise it here.
 | Export a Backup to Files, iCloud Drive, AirDrop and Mail, and restore it on the other device from iCloud Drive and the Files app; a `.json` file that is not a backup is refused; the share sheet left open past Settings' idle time changes nothing | The Library's backups (docs/DECISIONS.md, "Exporting and restoring a backup") |
 | With a phrase saved as "Again", or a restored "Help", "Yes" or category named "Yes": what Voice Control does on "Tap Again", "Tap Help" and "Tap Yes", with Flexible Item Names off and on, on "Tap Help" and "Tap Yes" while typing, that with only "Help me." and "Yes, please." showing each takes one command, and that "Tap Get Attention" still sounds the alarm at once | docs/DECISIONS.md, "Phrases named like Home's controls" |
 | Editing phrases and categories with Voice Control (pictures by name), Switch Control, Full Keyboard Access and Dwell with Snap to Item; a look held on Delete for Good, and resting under the lowest asking rows; and a look resting on a category dimmed on Home for having fewer than four phrases | The Library's question screens; docs/DECISIONS.md, "Four phrases in every category" |
-| Crossing a list of more than 64 rows (with the largest backup added: Home's phrases, a category's screen and the Move question) with Full Keyboard Access, VoiceOver and Switch Control, one item at a time from the first row through the 100th, then to the last and back; with Voice Control's numbers and Dwell with Snap to Item; and the 100th and last places chosen. Passes before any build goes to TestFlight | Whether the long lists stay lazy (docs/DECISIONS.md, "Large libraries stay responsive") |
+| Crossing a list of more than 64 rows (with the largest backup added: Home's phrases, then a category's screen and the Move question, page by page) with Full Keyboard Access, VoiceOver and Switch Control, one item at a time, Home from the first tile through the 100th, then to the last and back, and each page turn heard; with Voice Control's numbers and Dwell with Snap to Item; and a place on the second page and the last place chosen. Passes before any build goes to TestFlight | Whether Home's long grid stays lazy, and whether a page turn needs words of its own (docs/DECISIONS.md, "Large libraries stay responsive" and "Long lists show a page at a time") |
 
 ## Repository, CI and website
 

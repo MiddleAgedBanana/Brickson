@@ -76,7 +76,7 @@ sound").
 | First session | F1 Snap to Item and Dwell measured, then F2 the three dwell hazards, then F4 Settings by a stray dwell | Owner | Two to three hours with rests |
 | Second session | F3 the floors | Owner (the testers repeat its list in the pilot) | About two hours |
 | Then, in any order | Sound (S1 to S6), Personal Voice (P1 to P5), every input method (I1 to I7), windows (W1 to W4), Apple's doors (G1 to G5), look (L1 to L4) | Owner, some with an agent | A session each |
-| Before any TestFlight build | B3, long lists with VoiceOver, Switch Control and Full Keyboard Access | Owner, with an agent for the build | Two to three hours a device |
+| Before any TestFlight build | B3, long lists with VoiceOver, Switch Control and Full Keyboard Access; B4, held looks on rows the navigation bar covers | Owner, with an agent for the build | Two to three hours a device, and an hour for B4 |
 | On the release candidate | A2 to A4, M1 to M3 | Agent and owner | A day for M3 |
 | Through TestFlight | The long sessions (I7), H1 to H6 | Owner, then the testers | Weeks |
 
@@ -583,7 +583,10 @@ everything else on hardware.*
    set, a full category's screen in Settings and its Move question, and
    saves one edit (docs/DECISIONS.md, "Large libraries stay
    responsive"). Add's own save runs away from the main thread, so it
-   counts like any activation. In the same recording the owner's first
+   counts like any activation. The activations the Mac's simulator
+   already measured over 100 ms are listed in docs/HANDOFF.md, *Known
+   gaps*; measure those first, and record each one's time on the
+   device beside its simulator time. In the same recording the owner's first
    tap into the phrase editor's field after launch brings up the
    software keyboard for the first time (317 to 351 ms in the
    simulator, almost all UIKit's; docs/HANDOFF.md, *Known gaps*); then,
@@ -1403,8 +1406,9 @@ docs/DECISIONS.md.
    adds what the iPad did not have, then dims, with Done in Cancel's
    place.
 3. **Owner:** Restore from a Backup, and choose a `.json` file that is
-   not a Brickson backup. *Passes* when the line under the row says why,
-   ending "Nothing was changed.", and the library is as it was.
+   not a Brickson backup. *Passes* when the line just above the row says
+   why, ending "Nothing was changed.", Restore from a Backup stays where
+   it was, and the library is as it was.
 4. **Owner:** open Export a Backup and leave the share sheet open for
    more than 90 seconds, then close it. Note what shows: Settings'
    first screen behind the sheet is expected (the share sheet cannot
@@ -1443,18 +1447,32 @@ Library's question screens" and "Four phrases in every category".*
    a neighbour, record which: Home's dimming here and while typing
    assumes it stops on a dimmed control (docs/DECISIONS.md, "Four phrases
    in every category"), and the record goes to F2's owner question.
+4. **Owner:** with VoiceOver, in a phrase's Move question, choose a
+   place below the phrase, then the same place again, then a place above
+   it. Each time, write down everything VoiceOver says after the double
+   tap. *Passes* when each choice's result is heard once, in full:
+   Moved., It's already there., Moved. If VoiceOver also reads the
+   place's new words (the place chosen now reads Leave … Here, and
+   VoiceOver's focus is on it), *passes* only where those words neither
+   cut the result off nor sound like a second result; otherwise write
+   down what was heard, in order, and it goes to a thread
+   (docs/DECISIONS.md, "The Library's question screens": a move shows
+   where it went).
 
 ### B3. Long lists with VoiceOver, Switch Control and Full Keyboard Access
 
 *The row on crossing a long list; docs/DECISIONS.md, "Large libraries
-stay responsive", the long lists' device check.*
+stay responsive", Home's long grid's device check, and "Long lists show
+a page at a time".*
 
-Past 64 rows, Home's phrases, a category's screen in Settings and the
-Move question build their rows only as they scroll into view. No
-simulator can show how VoiceOver, Switch Control or Full Keyboard Access
-move into rows not yet built, so **B3 passes on a development build
-before any build goes to TestFlight**, internal or external (*The
-order*), and runs again on the build that ships with I3 to I5.
+Past 64 rows, Home's phrases build their rows only as they scroll into
+view, and a category's screen in Settings and the Move question show 64
+at a time, with a line naming them and Previous and Next above the
+page. No simulator can show how VoiceOver, Switch Control or Full
+Keyboard Access move into rows not yet built, or what VoiceOver says
+when a page turns, so **B3 passes on a development build before any
+build goes to TestFlight**, internal or external (*The order*), and
+runs again on the build that ships with I3 to I5.
 
 1. **Agent:** installs a debug build from the cable and launches it with
    `--fresh-test-storage --restore-largest-backup`, as in A3, step 3.
@@ -1466,34 +1484,91 @@ order*), and runs again on the build that ships with I3 to I5.
    Control's item scanning, cross three lists in turn: the first
    everyday category on Home; its screen in Settings (Family Setup >
    Phrases and Categories > the category); and the Move question of its
-   first phrase (Edit Phrase > Move Phrase). Move one item at a time
-   with the input's own next-item command (Tab, a swipe right, the
-   scan), using its own scroll command only where it does not scroll by
-   itself, from the first row through the 100th, then to the last row,
-   then back one at a time through the last 20 and on to the first.
-   Write down the number of each row where anything unexpected
-   happened. In the Move question, choose the 100th place and then the
-   last; the phrase moves to each.
+   65th phrase, the first of its second page (Edit Phrase > Move
+   Phrase). Move one item at a time with the input's own next-item
+   command (Tab, a swipe right, the scan), using its own scroll command
+   only where it does not scroll by itself. On Home, go from the first
+   tile through the 100th, then to the last, then back one at a time
+   through the last 20 and on to the first. On the category's screen
+   and the Move question, go through the page shown to its last row,
+   back up to Next and choose it, through the next page, then with Next
+   to the last page and through it, then with Previous back to the
+   first page. After each page turn, write down what VoiceOver says and
+   where the cursor, the scan or the focus is. Write down the number of
+   each row where anything unexpected happened. In the Move question,
+   choose a place on the page it opens on, then the last place; the
+   phrase moves to each.
 3. **Owner:** with Voice Control's Show Numbers, and with Dwell and Snap
-   to Item, scroll each list to its end and back, and choose the last
-   row. Note any row that shows without a number or an outline.
+   to Item, scroll each list, or each page, to its end and back, turn a
+   page with Next and Previous, and choose the last row. Note any row
+   that shows without a number or an outline.
 4. **Agent:** where `XCUIVoiceOverService` walks VoiceOver's order on
-   the device (I4, step 3), a UI test walks the long Move question the
-   same way and attaches what VoiceOver says for each place; until it
-   does, step 2's VoiceOver run is the owner's.
+   the device (I4, step 3), a UI test walks Home's long grid and a page
+   of the long Move question the same way and attaches what VoiceOver
+   says for each place and each page turn; until it does, step 2's
+   VoiceOver run is the owner's.
 
 *Fails* when, with any input, on any list, in either direction: a row is
-skipped or comes twice (the numbers do not follow one another); the
-focus, the scan or the cursor leaves the list or goes back to its start
-before the end; it rests on a row that is not on the screen and does
-not scroll into view; it stops at the last row built and cannot go on;
-a row says nothing, or other words than its own (a row that shows only
-a long phrase's start, ending in an ellipsis, says the phrase whole:
-that passes); or choosing a place moves the phrase anywhere else, or
-nowhere. A pause long enough to notice as rows are built is written down
-with its row, but is A3's to judge. *Passes* when none of these happens
-on the iPhone or the iPad. A fail goes to a thread with its row, input
-and list; docs/DECISIONS.md names what changes then.
+skipped or comes twice (the numbers do not follow one another, or a
+page's line names other rows than it shows); the focus, the scan or the
+cursor leaves the list or goes back to its start before the end; it
+rests on a row that is not on the screen and does not scroll into view;
+it stops at the last row built and cannot go on; after a page turn it
+rests anywhere but on the row chosen or the page's own rows; a row says
+nothing, or other words than its own (a row that shows only a long
+phrase's start, ending in an ellipsis, says the phrase whole: that
+passes); or choosing a place moves the phrase anywhere else, or
+nowhere. A pause long enough to notice as rows are built is written
+down with its row, but is A3's to judge. Where VoiceOver says nothing
+that tells a person the page turned, that is written down too and goes
+to a thread with what was heard, since the turn posts no announcement
+of its own. *Passes* when none of the fails happens on the iPhone or
+the iPad. A fail goes to a thread with its row, input and list;
+docs/DECISIONS.md names what changes then.
+
+### B4. Held looks on rows the navigation bar covers
+
+*The row on a look held where the navigation bar covers part of a row;
+docs/DECISIONS.md, "The Library's question screens" and "Voice Settings,
+reached with a held look".*
+
+The chain tests score a look only across the part of a row that shows,
+from the navigation bar's foot to the screen's. A look on a part the bar
+covers, the row's centre included, is reported with its chains and not
+failed on, since a tap there meets the bar; no simulator shows whether
+Dwell or Snap to Item can reach the row through the bar. The chain this
+answers for: Restore from a Backup with its centre under the bar, the
+Recover question's Back to Talking under the same look, then Home's No,
+which speaks. Scrolled to its end, the Library keeps Restore a gutter
+above the screen's foot, so Restore reaches under the bar only in a
+window shorter than Restore and a gutter; Voice Settings' row on a
+scrolled Family Setup is answered the same way. So **B4 passes before
+any build goes to TestFlight** (*The order*).
+
+1. **Owner:** the mounted iPhone, Eye Tracking calibrated, Snap to Item
+   on, text size AX5, as in F1, step 6. In Settings > Family Setup >
+   Phrases and Categories, scroll until the first everyday category's
+   row is about half under the navigation bar, its centre under the bar.
+   In Settings > Accessibility > Eye Tracking, turn Dwell Control off,
+   so a resting look selects without activating. Rest the look on the
+   bar over the row's hidden centre for five seconds, then on the bar
+   just above the part that shows; note what the pointer outlines each
+   time.
+2. **Owner:** the same on Family Setup, scrolled until the Voice
+   Settings row is about half under the bar.
+3. **Owner:** on the iPad, at AX5, make Brickson's window as short as
+   Stage Manager allows, open Phrases and Categories and scroll it to its
+   end. Note whether any part of Restore from a Backup lies under the
+   bar; if it does, repeat step 1 on it.
+4. **Owner:** repeat steps 1 and 2 with Head Tracking.
+
+*Passes* when, at every step, the pointer outlines a control of the
+bar, or nothing, and never the covered row. *Fails* when it outlines the
+covered row: the chain tests then score those looks, and placement, or a
+cure as good, becomes required for the Library and Voice Settings before
+release (docs/DECISIONS.md, "The Library's question screens"). Write
+down the device, iOS version, the settings as found, and what each step
+outlined.
 
 ## Coverage
 
@@ -1558,6 +1633,7 @@ first words:
 | With a phrase saved as "Again", or a restored "Help", "Yes" or category named "Yes": what Voice Control does | I2 |
 | Editing phrases and categories with Voice Control | B2 |
 | Crossing a list of more than 64 rows | B3 |
+| A look held on the bar over a row it partly covers | B4 |
 
 Every gate of docs/ROADMAP.md, *The quality bar*, that the owner checks
 or answers:

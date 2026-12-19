@@ -39,15 +39,24 @@ places Add under Restore and must detect a data-changing chain.
 Restoring the largest backup the writer allowed then froze Home for half
 a minute, so this pull request also keeps a large library responsive
 (docs/DECISIONS.md, "Large libraries stay responsive"). A category holds
-at most 500 phrases, and a character at most 32 Unicode scalars. Home and
-Settings lay out only the rows they show once a category passes 64
-phrases, a tile sets only the lines that can show, Settings shows a
-120-character preview of each phrase, and the library's reads and saves
-run on one queue away from the main thread, in the order asked. Restore's result lines no
-longer name words from the file, so their reserved space is a fixed list.
+at most 500 phrases, and a character at most 32 Unicode scalars. Once a
+category passes 64 phrases, Home lays out only the rows it shows, and
+Settings shows its phrases, and the Move question's places, 64 at a
+time (docs/DECISIONS.md, "Long lists show a page at a time"); a tile
+sets only the lines that can show, Settings shows a 120-character
+preview of each phrase, and the library's reads and saves run on one
+queue away from the main thread, in the order asked. Restore's result
+lines no longer name words from the file, so their reserved space is a
+fixed list.
 Every Settings row keeps a one-line row's corner however tall it grows,
 and its words keep room inside that corner, so no row's words or icon
 fall off its fill.
+Apple's contrast check passes over colour emoji in a person's own
+words, and nowhere else, because no fill gives every emoji 3:1
+(docs/DECISIONS.md, "Colour emoji in a person's words"), and over a
+person's words that start under the navigation bar, which the system
+fades (docs/DECISIONS.md, "Words under the navigation bar"); the owner
+agreed to both on 2026-12-19.
 
 ## Commits
 
@@ -166,8 +175,54 @@ fall off its fill.
   `295f82a`*), `ef94888` records the Mac's pictures and walk on the
   iPad and how much of the longest phrase the iPhone's row shows at
   the largest text size (*Settings' rows: one corner again*, *Home's
-  long categories in place*), and the merge commit that adds this
-  sentence brings in `main` at `71b1a33` (*Bringing in main*).
+  long categories in place*), and `f87c430` brings in `main` at
+  `71b1a33` (*Bringing in main*, *CI on `f87c430`*).
+- `635da8c` proposes the exception for colour emoji (*The owner's
+  decision on colour emoji*), and `2a30e5f` the one for words under
+  the bar (*The owner's decision on words under the bar*), each for
+  the owner to decide; the owner agreed to both on 2026-12-19.
+  `590d501` lets both audits pass whether Apple's check reports their
+  findings or not (*Exceptions that do not wait for a finding*), and
+  `effda5b` names the iOS and Xcode each was seen on. `14be0eb` runs
+  Apple's text-clipping check last, with Dynamic Type's. `dbacd00`
+  keeps the result line's tallest height only at the text size and
+  width it has now, takes back `14be0eb`'s change to the Move
+  question's audit and checks every kind of it strictly (*A text size
+  that comes back leaves no gap*), and `c8e0a2c` audits the places of
+  family emoji again, on every device (*Exceptions that do not wait
+  for a finding*).
+- `7af7182` says a restore's outcome just above Restore (*What the
+  Library says after a restore*) and scores looks only where a row
+  shows (*Looks only where a row shows*), `6f3348d` has the restore
+  choices say what came of them (*A choice says what came of it*),
+  `421eede` reads Home's tiles in the live window's space (*The review
+  of `ef94888`*), `64ccf24` records what is over Apple's 100 ms
+  (*Against Apple's 100 ms*), `5c81d68` shows where a move went in the
+  place chosen (*A move shows where it went*), and `0f41bea` records
+  the silent repeat on other result lines and the Move device step
+  (*A move shows where it went*).
+- `6b2bcd4` corrects three of the restore tests' own assumptions
+  (*Tests the Mac's run corrected*), and `2092a24` calls the Move test
+  by its new name (*Timing the responsive library on a Mac*).
+  `6a95490` builds the Move question's places once for each library
+  (*The Move question's places built once*). `22c021c` records the
+  empty area above the restore questions' choices as a known gap in
+  docs/HANDOFF.md, `d883743` brings those choices into view and reads
+  words inside an outline (*The restore choices, wholly in view*), and
+  `af2522f` records the Mac's run of them and of the places built once
+  (*The Mac's run of `d883743`*). `2769e72` measures a dimmed Settings
+  row's edge against the rows' corner, `1babea1` draws it with that
+  corner, and `1bbb5f6` records the Mac's check of it (*A dimmed row's
+  edge*).
+- `193b17d` shows a long category and its Move question a page at a
+  time (*Pages for long lists*), `9e428df` turns the long Move
+  question's page with Previous Places in view (*The Mac's run of the
+  pages*), `59f4b3f` keeps room under Previous and Next for a short
+  last page, and `31c4b0d` records the Mac's run of that and the
+  owner's yes to both contrast exceptions (*A turn to a short last
+  page*). The merge commit that adds this sentence brings these
+  commits onto this branch after `f87c430`, and the merge after it
+  brings in `main` at `ecb0bdd` (*Bringing in main*).
 
 ## Verified
 
@@ -516,9 +571,10 @@ What the profiles showed, and what this change does about each
 What makes the tests added for these fail. Checked by changing the code
 on Linux: `LibraryEditTests.aRejectionIsThePlansOwnAnswer` fails when
 the check ignores the rest board, and
-`LibraryMovePlaceTests.aMoveOnlyReordersThePlaces` fails when the item's
-own place names the item after it (two places then name one item, and a
-move changes what the stand-in measures).
+`LibraryMovePlaceTests.aMoveOnlyReordersThePlaces` (now
+`aMoveKeepsRoomForEveryLook`, *A move shows where it went*) fails when
+the item's own place names the item after it (two places then name one
+item, and a move changes what the stand-in measures).
 `OffTheMainThreadTests.workRunsAwayFromTheMainThread` fails when the
 work runs on the main thread; like the queue's test, it first checks
 that it starts there, which cannot hold on Linux, so only the simulator
@@ -1479,6 +1535,829 @@ a cloud session, which cannot build Swift: the documentation, hook,
 privacy, forbidden-code, runner, site and Xcode-selection tests pass on
 the merged tree, and the source check finds nothing.
 
+### CI on `f87c430`
+
+The unit tests passed in 38 minutes, in their own job now that the
+Python checks run in another (*Bringing in main*). Four of the six UI
+parts passed. Each second part failed on one finding of Apple's
+contrast check, and on nothing else: on the iPad, a colour emoji in a
+person's words in the Move question (*The owner's decision on colour
+emoji*); on the iPhone, a place of the Move question whose words
+started under the navigation bar (*The owner's decision on words under
+the bar*). `f87c430` came before both exceptions, which reach this
+branch in the merge after it.
+
+### The owner's decision on colour emoji
+
+This proposed, and the owner agreed on 2026-12-19, that Apple's
+contrast check may pass over colour emoji in a person's own words, and
+nowhere else
+(docs/DECISIONS.md, "Colour emoji in a person's words"). A test whose screen shows them says
+so, and its audit runs the contrast check alone first. There a finding
+is passed over only on a phrase tile, a Library phrase row or a place of
+the Move question whose words hold a colour emoji. Any other finding, or
+one on no element, still fails. The audit's other checks then run on the
+same screen with no exception.
+
+CI on `eb83f74` showed what the rule has to match. Apple reported the
+flags place on the iPhone on its words, an element with no identifier
+and the place's own frame, so the finding is matched by frame, to within
+half a point on every edge, to the buttons on screen as the audit
+starts. The same run passed the same place on the iPad, 1,000 points
+wide against the iPhone's 370, and the Mac's iPad later named it (*The
+crossing's speed*), so a rule that every declared audit excuse
+something would fail on some runs; it is not kept.
+
+The rule is one plain type, `ColourEmojiContrast`, in the UI tests'
+folder and compiled into the unit tests (`ColourEmojiContrastTests`).
+It was written test first with a Linux Swift toolchain: its tests failed
+against a stand-in, then passed, and each of these changes to it failed
+at least one of them: every emoji-capable character counted as colour;
+no variation-selector case; any text after a control's prefix; any
+digits rather than 0 to 9; any control matched; words with no colour
+emoji matched; a finding with no frame matched; only the frame's corner
+compared; any one edge allowed a point. The Move question is now also
+audited in full on the starter library, whose places are plain words, in
+light and dark (`auditTheScreens`). To make room for its index line, the
+lines of "Background audio" and "Reviews, updates and GitHub settings",
+two of the earliest decisions, moved to the archive (docs/DECISIONS.md,
+"When the index reaches its limit").
+
+### The owner's decision on words under the bar
+
+This proposed, and the owner agreed on 2026-12-19, that Apple's
+contrast check may also pass over a person's words under the navigation
+bar
+(docs/DECISIONS.md, "Words under the navigation bar"). CI's iPad on `eb83f74` reported the
+Move question's first place, which started 118 points above the bar's
+foot with its words under the bar, and passed every place whole below
+it. The list shows 64 points under the bar there and the places stand 16
+points apart, so no scrolled position keeps every place clear of it.
+The Mac's iPhone later reported a place under the bar as well (*The
+crossing's speed*), so the rule names no device. An audit that declares its list under the bar passes over a contrast
+finding only on a control of a person's words whose top is above the
+bar's foot, matched by frame like the colour emoji; the bar's own
+controls and every place below it are still judged.
+
+The rule is `BarCoveredContrast`, beside `ColourEmojiContrast`, with
+its tests in `BarCoveredContrastTests`, written test first on Linux:
+they failed against a stand-in, then passed, and each of these changes
+failed at least one of them: any control excused; any frame matched; a
+place whose top is at the bar's foot excused; one up to 30 points
+below it excused; no bar check; a bar assumed where none was declared.
+Both rules' tests hold each finding as each device reported it: the
+flags place as CI's iPhone and the Mac's iPad did, and a place under
+the bar as CI's iPad and the Mac's iPhone did; a rule that matched only
+one width fails them.
+To make room for its index line, the line of "App identity", one of the
+earliest decisions, moved to the archive.
+
+### Exceptions that do not wait for a finding
+
+`635da8c` also showed the place of family emoji after the audit and
+failed if Apple's check reported it, to show that the exception is not
+what lets a row of colour emoji through. That check is gone. Apple's
+check reports the same rows on some runs and not others (*The
+crossing's speed*), so it would have failed whenever Apple happened to
+report the family place, a row the decision says to excuse, and a test
+that fails at random gets retried or switched off. Both exceptions now
+pass whether Apple reports their findings or not, and stay narrow in
+what they may excuse: a contrast finding on a control of the person's
+words, matched by frame, whose words hold colour emoji or start under
+the bar. The Move question's own colours are audited with no exception
+on the starter library, in light and dark. What keeps the exceptions
+from outliving their reason is a record, not a test: each decision
+names the iOS it was seen on, and with each new major iOS the move to
+its Xcode runs the Move question's test without them
+(docs/ACCESSIBILITY.md, "Keeping this list current").
+
+With that check went the only audit of the place of family emoji in
+lines of their own (place 10) on an iPhone: on the Mac's iPhone 17 the
+audit's screen showed the place of flags whole and not place 10, where
+its iPad Pro 13-inch showed places 5 to 11. So the test brings the
+place of family emoji whole and runs every kind of Apple's audit again,
+the same exceptions allowed (`auditWhereItStands`). Words of family
+emoji are audited on both devices, every kind of check with no
+exception but the contrast check, where a finding on them passes as one
+on flags does.
+
+### A text size that comes back leaves no gap
+
+On the Mac's first run of `590d501` on an iPhone simulator, the Move
+question's contrast check passed with both exceptions used: the place
+under the bar excused as under the bar, the place of flags as colour
+emoji. Element detection, hit regions and element descriptions passed.
+Then the test failed: place 8 was gone after the text-clipping check
+(kind 131072). The Mac's screen recording showed that check growing
+the text through several sizes, as Dynamic Type's check does, with
+every row regrowing at each size. The test stopped there, since a
+failure stops it, though `auditWhereItStands` said each kind runs
+after another fails.
+
+The Mac then changed the text size to the largest and back by hand
+(`simctl ui content_size`) on an iPhone 17 simulator, on this branch
+with the largest backup (a list built as it shows), on this branch
+with the starter library (a list built at once) and on `main`
+(`1998fa4`) with the starter library. All three came back the same
+way. The list's offset came back exactly (Leave It Here at 142.7
+points before and after), but every place stood about 659 points
+lower than before: place 0 went from 473.3 to 1132.3, below the
+874-point screen, and was still there 13 seconds later; on `main`,
+unscrolled, from 910 to 1569. Opening the screen again put it back.
+
+The cause is the line above the choices that says what a change did
+(`LibraryResultLine`). It kept the tallest height it had had since its
+screen opened (`settingsKeepsItsTallestHeight()`): 42.3 points at the
+default size, 373.3 at the largest, and still 373.3 once the size came
+back. A question screen puts its choices far enough below the words
+that every point on them is nearer the way back
+(`LibraryQuestionPlace`), so the choices move about twice as far as the
+words grow: a copy of that layout code run on Linux moved them 661 to
+662 points for the line's 331. So what a person sees, on `main` too,
+is a blank band under the words of any Library question, and its
+choices pushed down, after the text size changes and comes back while
+it is open, until it is opened again. The same keeper holds Voice
+Settings' Personal Voice card.
+
+The kept height is now the tallest at the text size and width the view
+has now (`SettingsKeptHeight`). A new text size or a new width starts
+again from the view's next measurement, and until then the view takes
+its own height. At one text size and width it keeps its tallest height
+as before, so words that get shorter still pull nothing up under a
+resting pointer, the reason it is kept (docs/DECISIONS.md, "The
+Library in Settings" and "Voice Settings keeps its places while it is
+open"). Each measurement carries the text size it was taken at, so
+none is kept for another. The view fills its width, so the width
+measured is the room it is given, never its words' own; the three
+views that use it already filled theirs. The width counts as well as
+the text size because an iPad turned, or a window made narrower, makes
+the same words taller and leaves the same gap when it comes back.
+`SettingsKeptHeightTests` pins it; on Linux, with a copy of the type
+and Swift's default main-actor isolation, all eight tests passed, and
+each failed under the change its comment names. The Move question's
+equal rows (64 places or fewer) keep their tallest row too, per width
+(`LibraryEqualRowsLayout`); SwiftUI calls a layout's `updateCache`
+"when your layout or its subviews change", and its default makes the
+cache again
+([`updateCache(_:subviews:)`](https://developer.apple.com/documentation/swiftui/layout/updatecache(_:subviews:))),
+so their height starts again too, as the starter library's even drop
+above suggests.
+
+The Mac ran the fix (`dbacd00`) the same way on the iPhone 17
+simulator, and every frame came back exactly. With the largest backup
+the result line went from 42.3 points to 373.3 at the largest size and
+back to 42.3, and place 0 stood at 486.3 before and after, still there
+13 seconds later; with the starter library place 0 stood at 473.3
+before and after, and every row went from 78 points to 274.7 and back
+to 78, so the equal rows start again too. Voice Settings, scrolled half
+a screen, read the same before and after in every frame, the Personal
+Voice card included (the simulator has no Personal Voice, so the card
+showed its words for a device without one). On the iPad Pro 13-inch
+simulator, Move Phrase on the starter library came back to every frame
+after landscape, portrait and landscape again, at the default size and
+at `accessibility-extra-large`. There `main` kept the result line at
+its portrait height, 96 points instead of 48, and place 0 came back 90
+points lower, so a width that comes back left the same gap.
+
+The Move question's audit is strict again, and stricter than before:
+after every kind, the two that change the text size included, every
+place that showed whole must stand where it stood. Dynamic Type's check
+had been let off that check because it "has left the list scrolled
+elsewhere", which was this same gap. `14be0eb` had instead run the
+text-clipping check last and compared the places only with one
+another, which would have passed over the gap; that change is taken
+back. The audit still runs with `continueAfterFailure` on and puts it
+back after, so one run reports every kind, as its comment says.
+
+### Looks only where a row shows
+
+CI's iPhone at the largest text size failed the recovery's chain check
+on `ef94888` (run 49168677474). With the Library scrolled so that
+Restore from a Backup's centre lay under the navigation bar, a look
+there chose Restore; the Recover question's Back to Talking lay under
+the same look, and Home's No under that, which speaks. The chain engine
+took its looks across a control's whole frame, the part the bar covers
+included, though a tap there meets the bar.
+`LibraryChains.starts(in:showing:in:)` now splits them. A look across
+the part of a row that shows, from the bar's foot to the scroll view's,
+is scored as before, and so is every look on the bar's own Back and
+Back to Talking; a look on a covered part, a hidden centre included, is
+reported with its chains in the UI test's attachment and not failed on.
+Whether Dwell or Snap to Item can reach a row through the bar is
+unproven: the new device check B4 answers it before any build goes to
+TestFlight, and if a look can, placement or a cure as good is required
+for the Library and Voice Settings before release (docs/DECISIONS.md,
+"The Library's question screens"). That rule is the owner's to accept.
+`aLookIsScoredOnlyWhereARowShows` pins the split on a modelled Library
+with one row wholly under the bar, one half under it, one whole and one
+past the foot. On Linux it failed when every look was scored, when the
+bar's own controls lost theirs, and when a look outside the window was
+kept as unproven.
+
+### What the Library says after a restore
+
+The line that says what a restore did moved from under Restore from a
+Backup to just above it, its words at the line's foot beside the row,
+and it now keeps room only for short words (`LibraryBackupLines`): what
+a restore did, why a file could not be opened or read, a failed save's
+own short reason, and after a refusal on the question only the outcome,
+"This backup wasn't restored. Nothing was changed." or "This part
+wasn't added. Nothing was changed." Why a choice was refused, and the
+note on a name two of Home's controls now share, stay on the question.
+Two read failures were shortened so that no line is longer than Add's
+at its largest (docs/DECISIONS.md, "Exporting and restoring a backup",
+which lists both wordings and what is lost).
+
+Why: the line under Restore kept room for every refusal the question
+can give. At the largest text on CI's iPhone 17 that was 1,241 points
+of empty room, so the Library scrolled on until Restore lay under the
+bar, which is how a look met the chain above. Restore is now the
+Library's last content, so scrolled to its end the Library rests with
+Restore a gutter above the screen's foot (on CI's frames, from 479 to
+689 points down, the bar's foot at 241), and the question it opens
+takes its place there. Why not keep every refusal on the Library: a
+refusal on the question is in sight only when the question's words
+are; at the largest text they sit below its way back and run on past
+the screen's foot, far from its choices, so that line was the place a
+family read the reason after leaving. That reason is now read on the
+question, which VoiceOver announces at once; the owner decides whether
+that cost stands.
+
+`noLookOnRestoreEndsInSpeechAtAnyScroll` replays CI's frames at every
+half point of the Library's scroll that shows Restore, 482 positions,
+with Home and the Recover question placed from Restore: no look on
+Restore, scored or not, ends in speech, and no scored look in any
+hazard. Run with Restore free to scroll under the bar, as the old line
+let it, on Linux it failed at 26 positions with a look ending in
+speech (Restore's top 101 to 107 and 205 to 211 points down, every one
+a look on a part under the bar) and at 18 with a scored look on the
+question's words reaching a phrase on Home (its top 32 to 41).
+`LibraryBackupLineTests` fails if a line longer than Add's joins the
+Library's, if a refusal or the shared-name note comes back to it, if a
+line the Library can be left with is not reserved, or if a save the
+store refused with words it has no room for is passed through. The UI
+tests check, after Add on the sample backup and after a refused part
+and an added one on the recovery backup, that the words sit at the
+line's foot a row's gap above Restore and that the room between Export
+and Restore did not change, and that Restore at the Library's end is a
+gutter above the screen's foot.
+
+### A choice says what came of it
+
+On the Mac's simulators (2026-12-14), after Add This Part saved a part
+and was pressed again, nothing in sight said what had happened: the
+result line, "Everything in this part is already in your phrases.", lay
+below the screen on the iPhone and the iPad, at the default and the
+largest text, and so did the first save's "Added." line. The only sign
+in sight was the brief dimming of all three choices while it planned.
+
+So each restore choice now says, in its own row, what came of it on this
+visit: Add This Part reads Part Added, Part Not Added, or Already in
+Your Phrases; Add to My Phrases reads Added to My Phrases or Already in
+Your Phrases; Replace My Phrases reads Phrases Replaced or Phrases
+Already Match. Each is a standard `Button` in its standard dimmed state,
+so VoiceOver reads the new words and that the row is dimmed, while only
+the result line announces what happened. Each row lays out every label
+it can show, hidden and left out of the accessibility tree, so it is as
+tall as its longest label at every text size and nothing moves. A save
+the store refused wrote nothing, so the choices stand as they were, to
+try again (docs/DECISIONS.md, "Exporting and restoring a backup").
+
+`RestoreChoiceRowTests` pins which label each outcome shows, that each
+row lays out every label it can show, that a refusal when pressed shows
+what the same refusal shows at open, that a failed save leaves the
+choices as they were, and that each part shows its own outcome. The UI tests check, at the
+default text in light and the largest in dark: every label's words and
+dimming; that no element outside the row reads its words, with none
+of its hidden labels in the tree; that each row keeps one height in
+every state; that the drawn words are whole (`RenderedWords`); that
+every control keeps its place, relative to the question's words, as a
+choice saves, is refused, and as the family pages away and back; and
+Apple's audit in the saved, refused and paged states.
+
+An older observation, unchanged here: a choice refused when the
+question opens for any reason other than having nothing to do keeps
+today's form, its words dimmed with the reason beside it, and that
+reason is not always in sight. On the sample backup with Add refused
+("Everything in this backup is already in your phrases."), it was in
+sight only on the iPad at the default text; on the iPhone at both sizes
+and on the iPad at the largest it was below the screen. That refusal now
+reads Already in Your Phrases on the row itself; the other reasons stay
+as they were.
+
+### The review of `ef94888`
+
+CodeRabbit found that the test of Home's long categories read its tiles'
+frames from a snapshot and compared them with the grid's frame from a
+live query. On a windowed iPad a snapshot's frames can start from the
+window's own corner while a live query's start from the screen's, as
+`screenControls` and the phrase drag test already allow for, so a tile
+in plain sight could be left out and the test fail. Home's tile reader
+now moves each tile by the live window's corner, as `screenControls`
+does, so every frame the test compares is in the same space. On a
+full-screen simulator, as CI runs, both corners are the same and
+nothing changes.
+
+### Against Apple's 100 ms
+
+This pull request's timing bar has been Apple's 250 ms hang line, on the
+Mac's simulator: anything over it was fixed before the merge. The
+quality bar has a stricter number for the same gate (docs/DECISIONS.md,
+"Every release passes the quality bar", Q5): no activation keeps the
+main thread busy for more than 100 ms, measured by device check A3 with
+Instruments' Hangs instrument on the oldest device at hand, once with
+the starter library and once with the largest one-step backup, which
+includes a full category's screen and its Move question. A simulator
+cannot pass that gate, since simulator evidence never passes a gate the
+owner checks, and the oldest device is expected to be slower than the
+Mac. On 2026-12-14 the Mac timed opening the Move question again, on
+the commit before this pull request's restore labels, on the 11-inch
+iPad Pro simulator with the largest backup, six runs a size, the median
+of the first five with the worst in brackets: 147 (148) ms at the
+default text size and 138 (142) at the largest; the category's screen
+86 (88) and 89 (91); choosing a place 5 and 6; going back to the editor
+43 and 38. With the other readings above (*The Mac's timings of
+`39e5f37`* and *Timing the responsive library on a Mac*), these
+activations are over 100 ms even there: opening the Move question,
+Settings' first open (with the starter library too), typing in the
+phrase editor, Home showing a full category at the largest size, and
+Add's and Replace's stalls at the largest size. They are now listed in
+docs/HANDOFF.md, *Known gaps*, and in A3's third step, and the work to
+bring them under is R0 item 14 in docs/ROADMAP.md.
+
+The Move question's opening is this pull request's own: with 8 places
+it took 34 ms, with a full category about 140, so most of its time grows
+with the category. The long-list design chosen here has to open in the
+same time at any category size, with its places kept one height
+without measuring every place.
+
+### A move shows where it went
+
+The Move question stays after a move and redraws its places in the new
+order in the same frames, with Moved. in the line above them. Read from
+the code (2026-12-14), a move down left nothing in sight changed at the
+largest text size: the place chosen kept its words (Before “Y” stayed
+Before “Y”), and the item's own place, Leave … Here, came one row above
+it, off the screen where one place fills it. A move up put Leave … Here
+on the place chosen. `main` does the same; the long list did not
+cause it. It is the gap the restore choices had (*A choice says what
+came of it*).
+
+Places below the item now read After “…”, with a downward arrow, and
+the separate At the End place is gone, its place taken by After the
+last item. The rows are the same places in the same frames, one fewer,
+so the place chosen always becomes Leave … Here, with the pin, moving up
+or down, and a repeat there changes nothing (docs/DECISIONS.md, "The
+Library's question screens"). Each item is named once, above or below
+the pinned row, so no name reads both ways in one list. Each row keeps
+room for both its looks, hidden and left out of the accessibility tree,
+and the long list's stand-in measures every look of every place, so
+words trading sides move no row. That stand-in now measures about twice
+the labels it did, a cost the long-list design still to come has to
+pay down; every timing of the long Move question above was taken
+before it. Whether VoiceOver reads the place's new words as a second
+result is a new step of device check B2. The result line now counts its answers
+(`LibraryAnswer`): a second Moved. compared equal to the first, so
+SwiftUI saw no change and VoiceOver heard nothing.
+
+`LibraryMovePlaceTests` pins the places in both directions, that every
+place chosen leads to an order in which it is the item's own place, for
+every phrase of a category and every category, and that each item's
+room is the same in every order. On Linux, each test failed with the
+change it guards undone: After going where Before went, one look per
+row, and an answer compared by its words alone. `LibraryAnswerTests`
+pins the counted answers. `LibraryTallestPlaceRowTests` checks that a
+place is one height before and after the item moving and that the two
+looks alone differ somewhere, and the UI tests check the place chosen
+reads Leave … Here after a move up and after a move down in the full
+category. The chain model needs no change: the places keep their names
+and frames, each moves things, and a repeat on one changes nothing.
+
+### Tests the Mac's run corrected
+
+On the owner's Mac, on an iPhone 17 and an iPad Pro 13-inch (M5)
+simulator, the restore and recovery UI tests of `0f41bea` ran for the
+first time. They failed on three assumptions of their own, not on what
+the app did:
+
+- Each choice's words were found twice while it was on and three times
+  while dimmed, on both devices at both text sizes. XCUITest's tree
+  lists the elements inside a button as well as the button, and the
+  dimmed look draws the words again over the system's
+  (`SettingsRowButtonStyle`); VoiceOver reads a button as one element.
+  The tests now require that no element outside the choice reads its
+  words, keep every other check (the choice's words, its dimming, none
+  of its hidden labels anywhere in the tree), and print what is inside
+  each choice (`RESTORE-TREE`).
+- At the largest text on the iPhone, the Restore question's choices
+  start below what first shows: Restore is the Library's last row, and
+  where they do not fit above its place, `LibraryQuestionPlace` puts
+  them below every point down to the screen's foot. The check of drawn
+  words only swiped toward the top, so it captured them off screen and
+  read nothing. It now drags either way until each choice shows whole,
+  a gutter clear of the navigation bar and of the screen's foot.
+- On the iPad at the default text the whole Library shows without
+  scrolling, so Restore rests 127.5 points above the screen's foot
+  rather than a gutter above it: the Library ends where its content
+  does. Where the Library does not scroll, the test now requires only
+  that Restore shows whole, a gutter or more above the foot; where it
+  scrolls, the exact gutter, as before.
+
+One reading is not explained yet: after Replace, at the largest text in
+dark on the iPhone, the dimmed Add to My Phrases was read as "OAddtoMy"
+and "Phrases", its first line's words run together. Apple's audit of
+the same screen found no clipped text. A rerun with each choice wholly
+in view, and its capture, settles whether the capture's place or the
+drawing was at fault: neither was (*The restore choices, wholly in
+view*).
+
+### The Move question's places built once
+
+On 2026-12-18 the Mac timed opening the Move question of a full category
+again, with the Move wording (`0f41bea`), in a Debug build optimized as
+a whole module, under Time Profiler with the Hangs instrument at 33 ms,
+six openings at each text size, the median of the last five with the
+worst in brackets. On the 11-inch iPad Pro simulator it took 238 (241)
+ms at the default text size and 225 (226) at the largest; on the iPhone
+17e simulator, 222 (227) and 316 (319), the one reading over 250 ms.
+On the iPad, about 100 ms of each opening was SwiftUI's layout, about
+52 ms building the places, and about 50 ms Swift comparing strings,
+called from `LibraryMovePlace`'s `==` through `Array`'s, from
+AttributeGraph's comparison of a view's inputs. The question built its
+places again each time it drew (`LibraryMoveContent.places`) and handed
+the stand-in (`LibraryTallestPlaceRow`) a new array each time, so
+SwiftUI compared every place of the new array with the last one's to
+learn that nothing had changed.
+
+The places are now built once for each library kept and each item
+(`LibraryModel.movePlaces`), and handed out as the same array until a
+save keeps a new library. Two arrays that share their storage are equal
+at once: with the Linux toolchain, comparing an array of 1,000 elements
+with a copy of itself called the elements' `==` no times, and with an
+equal array built apart, 1,000 times. Each ask still reads the library
+kept, so the question draws again after a save. The rows now count
+through the places' indices, the same identities as before, where each
+draw made a copy of the places paired with their numbers.
+
+`LibraryModelTests.aMoveQuestionsPlacesAreBuiltOnceForEachLibraryKept`
+fails when each ask builds the places afresh, or when another item, or
+the library a save keeps, is given the places built before;
+`placesBuiltBeforeStillFollowTheLibraryKept` fails when places built
+before are handed out without reading the library kept. Both need
+SwiftData, so they run on CI and the Mac, not on Linux. A copy of the
+model's memo, built with the Linux toolchain outside the app, shared one
+array between asks, built again after a new library, and stopped telling
+its watcher of a new library once a hit skipped reading it.
+
+### The restore choices, wholly in view
+
+On 2026-12-18 the owner's Mac ran the four restore and recovery UI tests
+of `6b2bcd4` on an iPhone 17 and an iPad Pro 13-inch (M5) simulator.
+The words found more than once are gone on both: nothing outside a
+choice reads its words, and inside it they are read once while it is on
+and twice while dimmed (`RESTORE-TREE`). Each choice kept one height in
+every state: 78 points at the default text on both, and at the largest
+209.7 points on the iPhone and 80 on the iPad. All four tests passed on
+the iPad and three on the iPhone. The fourth, at the largest text in
+dark, failed nine times, in two ways:
+
+- Eight times a choice never came between the gutter under the
+  navigation bar and the one above the screen's foot: after 40 drags
+  each, the choices lay 2,844 to 3,661 points down a screen 874 points
+  tall, and their captures read nothing. Those drags were pressed 6
+  points from the trailing edge, so as to touch no row, which is where
+  a press can take hold of the system's scroll indicator (*Lists that
+  move only with the finger*). After Replace My Phrases was tapped,
+  which XCUITest does by first scrolling it into view, both choices
+  showed whole and Replace's words read whole. So the choices are within
+  a person's reach; how far a person scrolls to them at the largest
+  text is the empty area above them, a known gap in docs/HANDOFF.md.
+- Once, after Replace, the dimmed Add to My Phrases showed whole and its
+  capture drew every word whole, yet it read as "OAddtoMy" and
+  "Phrases". The dimmed look strokes an outline round the choice
+  (`SettingsRowButtonStyle`), and in dark mode the screen beyond it is
+  as black as the choice's fill, so the outline's marks lie inside every
+  row of the capture rather than at the row's ends, where
+  `RenderedWords` passes over a button's edge. They joined the two
+  lines of words into one, so the crop past the icon that reads words
+  of more than one line (`pastItsIcon(of:)`) was never taken, and the
+  whole capture ran the icon and the first line together.
+
+The choices are now brought into view as the Move question's places
+are: held drags down the middle of the list, each aimed at bringing the
+choice to the middle of the band and each requiring the choices and the
+way back to move only with the finger (`heldDrag`). At the largest
+text on the iPhone the first choice starts about 2,500 points from the
+band's middle, about ten drags of at most 259 points. A drag that moves
+the list chooses nothing wherever it starts (*Lists that move only with
+the finger*).
+
+`RenderedWords` now passes over an outline drawn round the whole
+capture: drawn pixels joined to each other, side to side or corner to
+corner, that reach across three quarters of its width and of its height
+(`outline(width:height:drawn:)`). The Mac's capture is kept as
+`BricksonTests/RenderedLabels/addtomyphrases-outlined.png`, its pixels
+and colour space as captured and its metadata left out.
+`RenderedWordsTests.wordsInsideAnOutlineAreReadPastTheirIcon` reads all
+four words from it, and `onlyWordsOfMoreThanOneLineAreCutPastTheirIcon`
+requires its crop between the icon's last marked column, 240, and
+"Add"'s first, 288. A copy of the crop's code built with the Linux
+toolchain, run on the pixels of every kept capture, found no crop on it
+without the outline rule and one 264 pixels in with it, and the same
+crop as before on every other kept capture drawn whole. On the clipped
+Again, inside an outline of its own, it now finds a crop 215 pixels in,
+past the icon, where before it found none; `aClippedLabelIsRejected`
+must still reject it. Built without optimization, the outline took that
+copy 20 to 180 ms more on each capture, about twice what the crop took
+before.
+
+### The Mac's run of `d883743`
+
+On 2026-12-18 the owner's Mac ran `d883743` on simulators. The word
+reader's eleven unit tests and the two tests of the places built once
+passed on an iPhone 17, `aClippedLabelIsRejected` among them for all
+four of its words. The four restore and recovery UI tests passed on the
+iPhone 17, and the one at the largest text in dark on an iPad Pro
+13-inch (M5). On the iPhone that test took 49 held drags to bring each
+choice into view, each moving the list 104.7 to 249.3 points with the
+finger, and every choice read whole. Each choice kept one height in
+every state, as on `6b2bcd4`.
+
+The Move question of a full category, timed as before (*The Move
+question's places built once*), now opens in 135 (135) ms at the
+default text size and 124 (125) at the largest on the 11-inch iPad Pro
+simulator, and in 118 (119) and 214 (214) on the iPhone 17e simulator,
+down from 238, 225, 222 and 316. In none of the 24 openings did a
+sample of Time Profiler fall inside a comparison of `LibraryMovePlace`
+values, where each opening had 48 to 56 before, and building the places
+took 0 to 5 samples, where it took about 52. What is left is SwiftUI's
+layout and measuring text, about 10 ms an opening at the default size
+and 29 on the iPhone 17e at the largest. Each opening is now under
+250 ms, and none under Apple's 100 ms (*Against Apple's 100 ms*).
+
+### A dimmed row's edge
+
+On 2026-12-18 the owner's Mac captured the dimmed Add to My Phrases at
+the largest text, 209.7 points tall on an iPhone 17 simulator. Its edge
+was drawn as a capsule, its icon within about 2 points of the curve,
+while the filled choice kept the rows' 39-point corner (*Settings'
+rows: one corner again*). The dimmed look stroked the system's border
+shape on its own (`ButtonBorderShape.roundedRectangle(radius:)`), which
+drew a capsule there; Apple's pages for the shape and its radius do not
+say how it draws outside a button. It now strokes a `RoundedRectangle`
+of the rows' radius (`SettingsRowButtonStyle.cornerRadius`), Apple's
+continuous curve, as the filled row has.
+`SettingsRowEdgeTests.aDimmedRowsEdgeHasTheRowsCorner` draws a dimmed
+row 160 points tall with `ImageRenderer`, as `CornerShapesTests` draws
+its shapes, and fails unless the edge matches a continuous corner
+within half a point of 39 better than a capsule or any other radius
+from 35 to 43. On the Mac's iPhone 17 simulator it failed on the commit
+before the fix, matching a capsule pixel for pixel, and passed with it.
+There the two restore tests passed again, and the dimmed choice's edge
+at the largest text followed the filled choice's corner to within a
+pixel on every row of the capture below its top two.
+
+### Pages for long lists
+
+On 2026-12-18 the owner chose to show a long category 64 phrases at a
+time (docs/DECISIONS.md, "Long lists show a page at a time"). A
+category's screen in Settings and the Move question of a phrase in it
+now show, past 64 rows, a line such as "Phrases 65 through 128 of
+500." (on the Move question, "Places"), Previous and Next above the
+page, and the page's rows, every one built at once. The Move question
+opens on the page that holds the phrase. Home, the starter library and
+every category of 64 or fewer are as they were. The stand-in that sized
+the long Move question's rows (`LibraryTallestPlaceRow`) is gone, and
+with it `SettingsRowLabelLook`, which only it used, so `SettingsRowLabel`
+differs from `main` only by its words' room.
+
+The lazy rows were given up because no way of keeping them in place
+through a change of text size held on the Mac's simulators, with the
+largest backup:
+
+- **As they were, on `dbacd00`** (a category's rows as tall as their
+  own words, the Move question's as tall as one stand-in measured in a
+  second pass), by hand on an iPhone 17: after a round trip to the
+  largest text and back, Basics' screen stood 271 points higher than
+  before; after one to the smallest, 476 points lower, and the Move
+  question's places 56 points lower.
+- **Each row sized by a stand-in in one pass**, a trial never part of
+  this pull request: by hand on the iPhone 17, the Move question came
+  back 249 points off from the smallest text, 1,179.7 from the largest,
+  and 510.6 further after a run of sizes; on the iPad Pro 13-inch (M5),
+  Apple's Dynamic Type and clipped-text checks did not finish in their
+  time.
+- **SwiftUI's `List`**, plain, with the same rows, another such trial:
+  the long-list test failed all three runs on the iPad Pro 13-inch,
+  with Basics' rows moved or gone after the Dynamic Type check and the
+  Move question's places gone after every audit kind, and its one run
+  on the iPhone 17, with Basics' rows 28 to 31 gone after the check.
+- **The lazy stack kept at its top row** (`ScrollPosition`,
+  `scrollPosition(_:anchor:)` and `scrollTargetLayout()`), a third:
+  the test failed on both devices, and by hand neither list stayed
+  put through one round trip: Basics' rows 221 points up, the Move
+  question's 413 points up and off the screen, and every row drawn 16
+  points left of its place afterwards.
+
+Home's grid is the one lazy list left. Its tiles take the layout
+engine's size before any is built, rather than growing with their
+words, and a scratch test on the same simulators ran Apple's Dynamic
+Type check on Home with a full Basics at its top and past its 200th
+phrase: no whole tile was gone or moved, of 40 on the iPad and 12 and
+then 9 on the iPhone.
+
+`LibraryPagesTests` pins each page's rows, its line (one row reads
+"Phrase 449 of 449.", not "449 through 449"), its ends, the page that
+holds a row, and the widest line the screen keeps room for. A move
+from another page brings the item's words onto the page and pushes one
+of its rows' items off, so the page's first row keeps hidden room for
+those looks (`LibraryMovePlace.room`);
+`aMoveFromAnotherPageKeepsThePagesHeight` tries every list of one to
+seven places, pages of one to three, every page, every place on it and
+every second move. `LibraryChainsTests.turningAPageChangesNothing`
+checks that Previous and Next leave the screen's state as it was. These
+ran with the Linux toolchain,
+outside the app, before the push, and each failed when the rule it pins
+was broken by hand: a list of 64 paged, pages counted without the empty
+list's one, lines counted from zero, a page's end taken from its own
+size, the page holding a row rounded up, Next past the end, Previous on
+the first page, no clamp, a narrower widest line, room missing the
+item's own look or the pushed-off item, room for every place off the
+page, and a page turn that changes the chain's state or moves things.
+`LibraryMovePlaceRowTests` now checks, with SwiftUI's renderer, that a
+row is as tall as the tallest look it keeps room for; it runs on CI and
+the Mac only.
+
+`testLongListsShowAPageAtATime` replaces
+`testTheLongestMoveQuestionBuildsOnlyTheRowsThatShow`. With the
+largest backup it opens Basics and turns through its eight pages and
+back, checking each page's line, that it shows exactly its own rows,
+that Previous and Next dim only at the ends, and that Add a Phrase,
+Previous, Next and each page's first row keep their frames. It crosses
+the second page to Rename by swiping and comes back with held drags
+(`crossThePage`), keeps a row of that page in its frame through Apple's
+Dynamic Type check, then opens the Move question of the 65th phrase,
+which must open on the second page with that phrase's own place
+reading Leave … Here. It moves the phrase within that page, turns to
+the first page, audits the places of flags and of family emoji where
+they stand, and moves the phrase there from the second page; each move
+keeps every place's name and frame, and the line says Moved. It then
+comes back to Basics on the page it left. It ran on no simulator before
+the push.
+
+### The Mac's run of the pages
+
+The owner's Mac ran the commit that brought pages on 2026-12-18 and 19,
+with the largest backup restored and added:
+
+- **Unit tests.** All 1,275 ran on the iPhone 17 simulator and none
+  failed, `LibraryMovePlaceRowTests` among them. The String Catalog did
+  not change.
+- **The long-list test on the iPad.** `testLongListsShowAPageAtATime`
+  passed three runs of three on the iPad Pro 13-inch (M5), each with
+  all 15 of its audits clean; in each contrast audit the test's handler
+  read one element, the place of flags, and nothing failed.
+- **The long-list test on the iPhone.** In its one run on the iPhone
+  17 it stopped at the turn to the Move question's first page: Next
+  Places stood 506 points higher than the test had read it. The turn
+  moved nothing. At the question's top on a phone, Previous Places
+  starts below what shows (`LibraryQuestionPlace`), so before tapping
+  it XCTest scrolled the list 506 points to bring it in, and the test
+  compared frames it had read before that scroll. XCTest's activity log
+  records the scroll before the tap, the point it tapped (y 645.3) is
+  Previous Places' centre after those 506 points, and the recording's
+  last frame shows the first page turned to. The
+  test now brings Previous Places into view with its own held drags,
+  reads Leave It Here, Previous and Next there, and then turns the
+  page, so it compares only what the turn did. No iPad run scrolled
+  there. So changed, it passed three runs of three on the iPhone 17,
+  the first to reach its end there, and one of one on the iPad Pro
+  13-inch (M5), each with all 15 of its audits clean; in each iPhone
+  run XCTest scrolled the list itself before a tap once, at the first
+  tap on Basics in the Library, and never before Previous Places.
+- **Timings.** With part I's method (Instruments, hangs from 33 ms),
+  the longest time each step held the screen, median of runs 2 to 6
+  of one launch, worst of those in brackets, in ms:
+
+  | step | iPad Pro 11-inch, default | iPad Pro 11-inch, largest | iPhone 17e, default | iPhone 17e, largest |
+  |---|---|---|---|---|
+  | Open Basics, its first page | 99 (107) | 124 (134) | 101 (102) | 130 (133) |
+  | Open the Move question on its second page | 124 (125) | 134 (135) | 118 (120) | 142 (144) |
+  | Next Phrases | 53 (55) | 64 (65) | 56 (57) | 80 (81) |
+  | Previous Phrases | 60 | 85 | 66 | 96 |
+
+  The first run of each launch was slower, at most 166 ms (the Move
+  question, iPhone 17e, largest text); no step reached 250 ms. Opening
+  Basics took longer than when its rows were built as they showed (62,
+  64, 52 and 36 ms in the same four places), since it now builds its
+  first page whole.
+- **Pictures.** On the iPhone 17 and the iPad Pro 13-inch, at the
+  default text in light and the largest in dark, every page line read
+  true, and the second page offered Leave … Here only on the 65th
+  phrase's own place. At the Move question's top the iPhone showed
+  Leave It Here in the place of Move Phrase, low on the screen, the
+  question's words under it, and no place or paging control: the
+  choices start below what shows, as on the restore questions
+  (`LibraryQuestionPlace`; docs/HANDOFF.md, *Known gaps*). At the
+  largest text the line naming the page stood 2,290 points above
+  Previous Places on the iPhone, so with Previous in view the line was
+  not.
+- **A round trip of text sizes, by hand.** With AXe and `simctl` on the
+  iPhone 17, the 95th phrase of Basics and the 95th place of its Move
+  question, both on the second page, came back to their frames to the
+  point after Large, the largest size and Large again. At the largest
+  size each was far below the screen, 41,643 and 28,356 points lower,
+  on the same page: the list kept how far it was scrolled (about 5,017
+  points on Basics at both sizes) while rows grew about 10 and 7 times
+  (docs/DECISIONS.md, "Long lists show a page at a time").
+- **Settings' idle reset** fired in no test or measured run; the
+  longest stretch without input in them was 32 seconds.
+
+### A turn to a short last page
+
+The largest backup's last page has 52 rows, so no run had turned to a
+short one. On 2026-12-19 the owner's Mac did, by hand with AXe, at the
+default text in light, on a build that filled Basics to 65 phrases:
+held drags brought Next's top to 30 points under the navigation bar's
+foot, where Next still showed whole, and Next was tapped there, so the
+page of one row showed.
+
+| screen | iPhone 17 | iPad Pro 13-inch (M5) |
+|---|---|---|
+| Basics' screen | nothing moved | everything above the page 247 points down |
+| its Move question | everything above the page 312 points down | everything above the page 701 points down |
+
+A scroll view keeps how far it is scrolled when its content shrinks
+only while that stays within the new end; past it, the list is brought
+back to its end. Previous and Next sit above the page, so a short page
+shortened what lay under them. The iPhone's Basics stayed still because
+its short page, with the rows under it, still reached 48 points past
+the foot of what showed. Where the finger had been there then lay Add a
+Phrase (the iPad's Basics), where a repeated activation would have
+opened New Phrase, or empty space (both Move questions). Previous then
+turned back to the first page and moved nothing, leaving the list where
+it had been pulled. Settings' idle reset fired in no run; the longest
+stretch without input was 31 seconds.
+
+So each page now keeps room under its turns (docs/DECISIONS.md, "Long
+lists show a page at a time"; `LibraryPages.roomUnderTheTurns`):
+everything under Next, the page's rows and what follows them, is at
+least as tall as the screen shows its content, plus a gutter, less the
+rows' gap. While any of Next shows, the list is scrolled at most a
+gutter past Next's foot, and with that much under Next its end lets it
+stay there. A full page is far taller, so only a short last page gains
+room, at the screen's end.
+
+- `LibraryPagesTests.aTurnToAShortPageKeepsTheListWhereItWas` works out,
+  on the screen's own frames (`SettingsScreenFrames`), how far the list
+  can be scrolled with no page, one row and five rows under Next, and
+  Next's foot 94, 450 and 2,000 points down: always as far as Next can
+  be chosen from, and not with no room. It fails if the room leaves out
+  the gutter or keeps the rows' gap.
+- `LaunchOptionsTests.theOnePastAPageSampleLeavesOneRowOnTheLastPage`
+  checks the new sample backup, `--restore-one-past-a-page`: the starter
+  library with its first everyday category, Basics, filled with short
+  numbered phrases to 65, which adds phrases and no category.
+- `testATurnToAOneRowPageMovesNothing` (UI) adds that backup and turns
+  to the page of one row on Basics' screen, then, after Previous Places,
+  on its Move question, each from Next with a strip of only 36 to 60
+  points of its foot showing under the bar: held drags bring the list
+  there, and the strip is tapped by its point, so XCTest scrolls nothing
+  first. Add a Phrase, Previous and Next, or Leave It Here, Previous and
+  Next, must keep their frames once the list comes to rest, and the
+  point chosen must lie on Next, dimmed.
+
+None of the three had run on any machine when they were pushed. The
+owner's Mac ran them on 2026-12-19, on the iPhone 17 and iPad Pro
+13-inch (M5) simulators:
+
+- **Unit tests.** All 1,277 ran on the iPhone 17 and none failed, the
+  two new ones among them. The String Catalog did not change.
+- **The new UI test** passed three runs of three on each device, in 22
+  to 25 seconds a run. Its held drags left 58 and 48 points of Next
+  showing on the iPhone and 42.5 to 47.5 on the iPad, and XCTest
+  scrolled the list itself before neither turn.
+- **Without the room.** With both screens put back as they were before
+  it, the test failed on both devices at its first turn, on Basics'
+  screen: Next Phrases moved 24.3 points down on the iPhone and 307.5 on
+  the iPad, the 247 points above plus the 60.5 by which the test's
+  drags start the list higher. The test stops at its first failure, so
+  that run did not reach the Move question.
+- **The long-list test** passed once on each device, with all 15 of its
+  audits clean.
+- **By hand, at the largest text in dark,** with AXe on both devices, a
+  tap on a third of Next showing turned to the page of one row on
+  Basics' screen and on the Move question, and Add a Phrase or Leave It
+  Here, Previous and Next moved 0.0 points; Next lay dimmed under the
+  point. On the iPhone's Basics the rows under the one phrase already
+  fill what shows at that size, so the room was not needed there; on
+  the other three screens it was, and the list's content then ended
+  exactly a screenful under Next. At the page's end 46 points of empty
+  room lay under Rename on the iPhone, as on a full page, and 585 on the
+  iPad; 238 and 969 points lay under the Move question's one place.
+- Settings' idle reset fired in no run; the longest stretch without
+  input was 32 seconds.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -1503,22 +2382,53 @@ before the responsive large library, and nothing in it was heard with a
 real voice. What the commit that adds *The Mac's timings of `32c88d8`*
 does for the Save tap was not run on a Mac before the push; the Mac
 times that hang again, with typing and opening the editor and Home.
-Past 64 rows, Home's grid, a category's list and the Move question
-are built as they show: how VoiceOver, Switch Control, Full Keyboard
-Access, Voice Control and Dwell move past the rows built so far is
-device check B3, which passes before any build goes to TestFlight (*The
-long lists with assistive input*), and how a real hardware keyboard and
+Past 64 rows, Home's grid is built as it shows, and a category's list
+and the Move question show a page at a time: how VoiceOver, Switch
+Control, Full Keyboard Access, Voice Control and Dwell move past the
+rows built so far, and across a page turn, and what VoiceOver says when
+a page turns, is device check B3, which passes before any build goes to
+TestFlight (*The long lists with assistive input*, *Pages for long
+lists*), and how a real hardware keyboard and
 Full Keyboard Access meet the editor is A3's. The held drags and the
 category's crossing (*Lists that move only with the finger*) first ran
 in the app on CI's run of `275f067` (*CI on `275f067`*). `53ae5e0`'s
 longer drags first ran in the app on the Mac after their push, and
 `243c0c4`'s faster swipes failed at the first swipe (*The crossing's
-speed*). Two quick-choice flows were not run in the app: a New
-Category screen opened again while the first one's save is under way,
-and "Leave … Here" chosen while a move waits to save. A save answers too
-quickly to act during one by hand, so the rules they rest on are pinned
-by `LibraryModelTests` and `LibraryMovePlaceTests`, and the screens only
-call them.
+speed*). The colour-emoji exception, the bar's exception and the
+Move question's full audit are checked only by CI; the rule under them
+ran on Linux, not on a Mac. `SettingsKeptHeight` ran on Linux only
+until the Mac's run (*A text size that comes back leaves no gap*), and
+the audit of the places of family emoji had not run in the app. Two
+quick-choice flows were not run in the app: a New Category screen opened again while
+the first one's save is under way, and "Leave … Here" chosen while a
+move waits to save. A save answers too quickly to act during one by
+hand, so the rules they rest on are pinned by `LibraryModelTests` and
+`LibraryMovePlaceTests`, and the screens only call them.
+The line above Restore, its shorter words and its UI checks had not run
+in the app when they were written; the Mac runs the changed UI tests,
+and measures the line and Restore at the default and largest text on
+an iPhone and an iPad (*What the Library says after a restore*). The
+replay of Restore at every scroll uses CI's frames from the old layout,
+with Restore's place at the Library's end worked out from them.
+The Move question's After places, the rows' room for both looks and the
+counted result line ran on Linux only, as pure types and unit tests,
+until the Mac's run (*A move shows where it went*); whether VoiceOver
+hears a second Moved. is a device check.
+The places built once, the restore choices' held drags and the
+reader's outline ran on the Mac after they were written (*The Mac's run
+of `d883743`*).
+The pages for long lists ran on Linux only, as pure types, unit tests
+and the chain model, when they were written, and then on the Mac (*The
+Mac's run of the pages*). The room under the turns, its unit test and
+`testATurnToAOneRowPageMovesNothing` ran on the Mac after they were
+pushed (*A turn to a short last page*); the test's half on the Move
+question has not been seen to fail without the room, since the run
+without it stopped at the turn on Basics' screen. No new chain sweep
+of real frames covers the paged screens: every control on them
+navigates or moves an item in place, the UI test checks that Previous,
+Next and everything above the page keep their frames, and the chain
+model scores Previous and Next; the sweep of real frames
+(`checkTheChains`) starts from a short category, which shows whole.
 
 ## Follow-ups
 
@@ -1529,5 +2439,8 @@ sizes, a design question for the owner, and the first software
 keyboard's load, a device check. That load, a hardware keyboard's
 disconnect and reconnect, and Full Keyboard Access through the Move
 question are steps of *A3. Hangs* in docs/DEVICE-CHECKS.md. B3 crosses
-the long lists with each input before any build goes to TestFlight. See the
+the long lists, and their page turns, with each input before any build
+goes to TestFlight. A recovery part of one phrase still reads "Phrases
+1 through 1 of 1."; the long lists' pages read "Phrase 449 of 449." in
+that case, and the recovery line could follow them in a later change. See the
 real-device checks in docs/HANDOFF.md for what still needs hardware.

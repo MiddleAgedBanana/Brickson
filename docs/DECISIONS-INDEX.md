@@ -6,7 +6,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Waiting on the owner": Only the owner settles name, bundle id, price, pronunciation and EU trader status.
 - "Brickson's code is all rights reserved": Chose all rights reserved over an open-source licence, so the owner controls reuse.
 - "Decided by default on 2026-10-21": Choices the owner left to the project, each reversible and recorded with its reason.
-- "App identity": One identity block in project.yml, because the bundle id is public and fixed after the first upload.
 - "Brand name and founder story": Chose the name Brickson and a short founder note over a longer backstory.
 - "Price not decided": No price is stated anywhere until the owner decides.
 - "App Store category": Chose Utilities over Medical, which asks for a regulated-device declaration.
@@ -29,7 +28,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "The screen stays awake": The screen stays on while Brickson is open (invariant 12).
 
 ## Speech and audio
-- "Background audio": Chose the .playback session and one coordinator, so speech goes on when the device locks.
 - "Get Attention": A start-only looping tone with a separate Stop, ducked under speech, not silenced.
 - "A phrase the system cuts off": An early finish counts as cut off only with an interruption within 3 s.
 - "A phrase that does not start": Chose a 15 s start limit over a watchdog, because an unheard phrase showed Speaking.
@@ -40,7 +38,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "The fold": Owner's call. A wider gap at the fold keeps controls off it; each control keeps its region and order.
 
 ## The library and backups
-- "Starter phrases": 34 neutral, practical phrases in five categories; if seeding fails, Home speaks them from memory.
 - "The emergency category is always there": Exactly one emergency category, always with a phrase; no edit or import empties it.
 - "Editing the library": Rules in LibraryRules and LibraryEdit.plan; names trimmed, distinct, never a Home control's.
 - "Importing a backup": Only through the system file picker in the family area; words kept byte for byte; Add only adds.
@@ -51,8 +48,9 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "The Library's question screens": Each delete, move or replace asks on its own screen, Keep where the asking row was.
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
-- "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery.
-- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget) and 32 scalars a character; lazy long lists (device check before TestFlight), Move rows sized by a stand-in; no whole-library check per draw; Home reads phrases once a draw (over a cache); no late line replaces a newer one; one off-main store queue in asked order (over an actor or main-thread saves), one library record per Settings visit.
+- "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery. Its line sits above Restore, outcomes only.
+- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget), 32 scalars a character; Home's long grid lazy (device check before TestFlight); no whole-library check per draw; Home reads phrases once a draw; no late line replaces a newer one; one off-main store queue in asked order (over an actor), one library record per Settings visit.
+- "Long lists show a page at a time": Owner's call: past 64 rows, a category's screen and Move question show 64 at a time (over lazy rows, which lost their place).
 
 ## Words people read
 - "Text people read is in American English": American English (MND in UK and Australian store text); a person's words are never respelled.
@@ -119,6 +117,8 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Colour tokens in four appearances": Chose asset-catalog colour sets over code colours, whose provider runs off the main thread.
 - "Concentric corners": One CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks; Settings rows: one-line row's corner, words clear of it.
 - "Show Borders and the Large Content Viewer on Home": A 2pt inner border under Show Borders and in dark mode; no Large Content Viewer on Home but Settings' gear, since a slow press then said nothing.
+- "Colour emoji in a person's words": Owner's call. Contrast audits excuse colour emoji only on a control of a person's words, by frame; no fill gives them 3:1.
+- "Words under the navigation bar": Owner's call. Contrast audits excuse a person's words starting under the bar, which fades them.
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 
 ## Tests and checks
@@ -132,7 +132,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Avery's decision of 2026-11-08": Avery's name, their brother's first name, Avery's emails and session links may be public; other family and private details stay out.
 
 ## Reviews and GitHub
-- "Reviews, updates and GitHub settings": The settings live on GitHub; this records what they are meant to be.
 - "Code review": Several reviewers, each set in its file; Greptile on open; cubic on open and each push; CodeRabbit on request, once an hour; Copilot once per code pull request, none for the rest of a month its credits ran out.
 - "Dependencies": No packages; actions pinned by commit in a lockfile; grouped monthly Dependabot after a 7-day wait.
 - "Code scanning": Chose CodeQL default setup for actions and Python over a Swift scan, which needs a Mac runner.
