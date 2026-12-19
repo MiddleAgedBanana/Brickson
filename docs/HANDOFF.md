@@ -193,8 +193,10 @@ ellipsis; Settings shows a phrase over 120 characters by its start and
 an ellipsis, while speech, VoiceOver and Voice Control keep every word
 and the phrase's editor and Home's message area show it whole; the
 Library's reads and saves run on one queue away from the main thread,
-the rows that open a question are dimmed while a save waits, and the
-Library opens once its read has answered. Home still fetches
+the rows that open a question about a phrase or a category are dimmed
+while a save waits (Restore from a Backup is not: a restore planned on
+a library that has changed since is refused), and the Library opens
+once its read has answered. Home still fetches
 every phrase on the main thread after a save (docs/DECISIONS.md, "Large
 libraries stay responsive").
 Category names and picture names have a shared 256-scalar limit, which

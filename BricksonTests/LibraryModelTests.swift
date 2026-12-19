@@ -590,11 +590,12 @@ struct LibraryModelTests {
         #expect(closed.snapshot == plan.after)
     }
 
-    /// The rows that open a question are dimmed while any change waits to
-    /// save, from this visit to Settings or one that closed, so no question
-    /// opens on a library a save is about to replace: its words and places
-    /// would redraw under a resting look as the save answered
-    /// (docs/DECISIONS.md, "The Library's question screens"). Each rename
+    /// The rows that open a question about a phrase or a category are
+    /// dimmed while any change waits to save, from this visit to Settings or
+    /// one that closed, so no such question opens on a library a save is
+    /// about to replace: its words and places would redraw under a resting
+    /// look as the save answered (docs/DECISIONS.md, "The Library's
+    /// question screens"). Each rename
     /// is held inside its read, so the first has not saved when the second
     /// is asked, and the second has not saved when the first answers. Fails
     /// if `isSaving` misses a change from the moment it is asked, a

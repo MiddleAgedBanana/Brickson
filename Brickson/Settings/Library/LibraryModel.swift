@@ -125,10 +125,10 @@ final class LibraryModel {
     }
 
     /// A change asked for in this visit to Settings, or in one that closed,
-    /// has not answered yet. The rows that open a question are dimmed until
-    /// every change has, so no question opens on a library a save is about
-    /// to replace (`LibraryAskingRow`; docs/DECISIONS.md, "The Library's
-    /// question screens").
+    /// has not answered yet. The rows that open a question about a phrase
+    /// or a category are dimmed until every change has, so no such question
+    /// opens on a library a save is about to replace (`LibraryAskingRow`;
+    /// docs/DECISIONS.md, "The Library's question screens").
     var isSaving: Bool { kept.changesWaiting > 0 }
 
     /// This visit has read the library and no read is under way, so a

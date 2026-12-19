@@ -1917,31 +1917,32 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   nearest the look that chose the place (invariant 10), and *over
   scrolling to the result*, which moves the list under a resting look or
   pointer.
-- **No question opens while a change waits to save.** *2026-12-19,
-  pull request #144: an objective fix of a defect that pull request
-  brought, reversible.* Since saves moved off the main thread (*Large
-  libraries stay responsive*), a screen answers while a save waits, so
-  Edit Phrase's Move Phrase could open while the phrase's own Save
-  waited; when the save answered, the question's words and places took
-  the saved words, and a phrase saved longer grew the words, and the
-  rows of equal height, under a look resting on a place (Copilot's
-  review). Every row that opens a question (`LibraryAskingRow`) is now
-  dimmed in place while any change of the library, from any screen and
-  any visit to Settings, has yet to answer (`LibraryModel.isSaving`,
-  counted in the record every visit shares), so a question shows only a
-  library no waiting save will replace, and a repeat on the row does
-  nothing until then. A question's own choices are not dimmed: its moves
-  and pictures are each planned in their turn. Restore from a Backup
-  stays on, since its question shows choices planned once, from the
-  library as the backup was chosen, that no save redraws, and a choice
-  planned on a library that changed since is refused (*Exporting and
-  restoring a backup*). Chosen *over dimming only Edit Phrase's two
-  rows*, Copilot's suggestion, which leaves Rename, Back and Move
-  Category, Leave It Here and Move Phrase again while a move saves, and
-  Back and a category's rows while a restore saves, each opening a
-  question that a save then redraws, and *over keeping a question's
-  words as first drawn*, as Delete's are, which leaves the places, whose
-  words a save changes too (`everyChangeUnderWayDimsTheRowsThatAsk`).
+- **Rows that ask about a phrase or category dim while saving.**
+  *2026-12-19, pull request #144: an objective fix of a defect that pull
+  request brought, reversible.* Since saves moved off the main thread
+  (*Large libraries stay responsive*), a screen answers while a save
+  waits, so Edit Phrase's Move Phrase could open while the phrase's own
+  Save waited; when the save answered, the question's words and places
+  took the saved words, and a phrase saved longer grew the words, and
+  the rows of equal height, under a look resting on a place (Copilot's
+  review). Every row that opens a question about a phrase or a category
+  (`LibraryAskingRow`) is now dimmed in place while any change of the
+  library, from any screen and any visit to Settings, has yet to answer
+  (`LibraryModel.isSaving`, counted in the record every visit shares),
+  so such a question shows only a library no waiting save will replace,
+  and a repeat on the row does nothing until then. A question's own
+  choices are not dimmed: its moves and pictures are each planned in
+  their turn. Restore from a Backup stays on, since its question shows
+  choices planned once, from the library as the backup was chosen, that
+  no save redraws, and a choice planned on a library that changed since
+  is refused (*Exporting and restoring a backup*). Chosen *over dimming
+  only Edit Phrase's two rows*, Copilot's suggestion, which leaves
+  Rename, Back and Move Category, Leave It Here and Move Phrase again
+  while a move saves, and Back and a category's rows while a restore
+  saves, each opening a question that a save then redraws, and *over
+  keeping a question's words as first drawn*, as Delete's are, which
+  leaves the places, whose words a save changes too
+  (`everyChangeUnderWayDimsTheRowsThatAsk`).
 - **Scored by the one chain engine** (`LibraryChains`): every control of
   every Library screen chosen, but for what the next item names, and a
   look resting across each question's words, under both nearest rules
@@ -2502,11 +2503,11 @@ now bounded and the library's saves run off the main thread:
   save stay in the field (a new category's name field takes no words
   until its save answers, since that save ends by opening the category),
   every editor, Move and Change Picture holds Settings' idle reset until
-  its save answers, every row that opens a question is dimmed until every
-  change has answered (*The Library's question screens*), and Restore's
-  and recovery's choices stay dim with "Saving…" until the save ends.
-  Add This Part reads the library again when the last read failed, and
-  says why where it still cannot. The
+  its save answers, every row that opens a question about a phrase or a
+  category is dimmed until every change has answered (*The Library's
+  question screens*), and Restore's and recovery's choices stay dim with
+  "Saving…" until the save ends. Add This Part reads the library again
+  when the last read failed, and says why where it still cannot. The
   queue numbers its steps as they run, which is the order asked, and the
   app keeps the library in one record for every visit to Settings
   (`LibraryModel.Kept`) that keeps only a later step's answer: a slow

@@ -45,11 +45,11 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Backup file format": Every v1 export up to 8 MiB opens in one step; names and picture names share a 256-scalar limit; a UTF-8 mark accepted, extra fields skipped; recovery marks its own phrases' identities.
 - "An unreadable library is reported, never replaced": Chose leaving the file untouched and speaking starter phrases over replacing it.
 - "The Library in Settings": Editing and backups live in Settings, Family Setup, never on Home.
-- "The Library's question screens": Each delete, move or replace asks on its own screen, Keep where the asking row was; none opens while saving.
+- "The Library's question screens": Each delete, move or replace asks on its own screen, Keep where the asking row was; asking rows dim while saving.
 - "Three or four everyday categories": Owner's call. An edit leaving other than three or four everyday categories is refused.
 - "Four phrases in every category": Owner's call. A floor of four, over empty grid cells beside controls.
 - "Exporting and restoring a backup": Plan Add and Replace off-main. Only files beyond writer limits use recovery. Its line sits above Restore, outcomes only.
-- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget), 32 scalars a character; Home's long grid lazy (device check before TestFlight); no whole-library check per draw; Home reads phrases once a draw; no late line replaces a newer one; one off-main store queue in asked order (over an actor), one library record per Settings visit.
+- "Large libraries stay responsive": At most 500 phrases a category (over a byte budget), 32 scalars a character; Home's long grid lazy (device check before TestFlight); no whole-library check per draw; Home reads phrases once a draw; no late line replaces a newer one; one off-main store queue in asked order (over an actor), one app-wide library record.
 - "Long lists show a page at a time": Owner's call: past 64 rows, a category's screen and Move question show 64 at a time (over lazy rows, which lost their place).
 
 ## Words people read

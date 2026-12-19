@@ -232,8 +232,9 @@ agreed to both on 2026-12-19.
   `45af00d` checks Home's long grid each time it comes to rest, and
   `29403d7` says which result lines count their answers (*Copilot's
   review*); `014b0c7` brings in `main` at `e3f2dcf` (*Bringing in
-  main*), and the commit after it records these here and in
-  docs/HANDOFF.md.
+  main*), `072ec10` records these here and in docs/HANDOFF.md, and the
+  commit after it says which rows dim while a save waits (cubic's
+  review of `072ec10`, in *Copilot's review*).
 
 ## Verified
 
@@ -2416,9 +2417,11 @@ checked against the code, found right and fixed:
   Move Phrase while it saves. The fix covers every path: the model
   counts each change asked for, in this visit or one that closed, until
   it answers (`LibraryModel.isSaving`), and every row that opens a
-  question is dimmed while any has yet to answer (docs/DECISIONS.md,
-  "The Library's question screens", *No question opens while a change
-  waits to save*). `everyChangeUnderWayDimsTheRowsThatAsk` holds two
+  question about a phrase or a category is dimmed while any has yet to
+  answer (docs/DECISIONS.md, "The Library's question screens", *Rows
+  that ask about a phrase or category dim while saving*). Restore from a
+  Backup stays on: a restore planned on a library that has changed since
+  is refused. `everyChangeUnderWayDimsTheRowsThatAsk` holds two
   renames inside their reads, one from a visit that closed, then replays
   a plan the store has moved past. On Linux it failed against a model
   that never dims, and against a count that never comes down, one that
@@ -2437,6 +2440,15 @@ checked against the code, found right and fixed:
   Move question counts its answers; the other result lines are said as
   their words change, so a repeat with the same words is not said, as
   docs/HANDOFF.md's *Known gaps* records. The row now says so.
+
+cubic's review of `072ec10` found that docs/HANDOFF.md said every row
+that opens a question is dimmed while a save waits, though Restore from
+a Backup, which opens one too, stays on. It was right, and the decision,
+its line in docs/DECISIONS-INDEX.md, these notes and the two comments in
+the code said the same: each now says the rows that ask about a phrase
+or a category. The same index line's neighbour said the app keeps one
+library record for each visit to Settings; it keeps one for every visit
+(`LibraryModel.Kept.app`), and the line now says so.
 
 ### Earlier verification
 
