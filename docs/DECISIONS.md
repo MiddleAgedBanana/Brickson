@@ -2714,12 +2714,13 @@ now bounded and the library's saves run off the main thread:
   compared with the one in its place, largest first, not by their total.
   A phrase saves only with every character within the limit
   (`LibraryRules.phraseText`): an older phrase holding one keeps it until
-  the family edits it, and that edit's save asks them to remove it ("A
-  character in this phrase has too many parts. Remove it, then save.").
-  Chosen *over saving a phrase that keeps or shrinks one*, which would
-  keep a phrase Export, Add and Replace refuse, so the library could not
-  be backed up; no phrase Brickson has saved holds one, since typing
-  never adds one and restore refuses them. An older phrase holding one
+  the family edits it, and that edit saves once the character is within
+  the limit, asking otherwise that they remove it ("A character in this
+  phrase has too many parts. Remove it, then save."). Chosen *over saving
+  a phrase that still holds one, kept or shrunk*, which would keep a
+  phrase Export, Add and Replace refuse, so the library could not be
+  backed up; no phrase Brickson has saved holds one, since typing never
+  adds one and restore refuses them. An older phrase holding one
   shows the words before it with an ellipsis and speaks whole; its
   accessibility label keeps every word, with "…" in place of each run of
   such characters (`HomePhraseLabel.accessibleText`).

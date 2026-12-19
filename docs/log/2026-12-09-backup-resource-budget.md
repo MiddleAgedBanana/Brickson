@@ -2660,7 +2660,8 @@ was checked against the code and found right:
   brings in only what fits and takes nothing away.
   `aPartRefusedForTheLibraryIsAddedOnceAnotherPartChangesIt` follows
   the family's steps through the planner, which needed no change, and
-  `aSaveOffersAgainEveryPartRefusedForTheLibrary` checks every refusal.
+  `aSaveOffersAgainEveryPartRefusedForTheLibrary` checked every refusal
+  (narrowed after cubic's review of `96ba297`, below).
 - **A refused part's reason was gone when the family paged back.**
   Paging cleared the result line, so the part showed Part Not Added,
   dimmed, with nothing to say why. Each part now keeps its refusal
@@ -2683,6 +2684,41 @@ was checked against the code and found right:
 - **The work file's preview rule left out the character limit.**
   docs/work/library-screen.md now says a phrase holding a character of
   more than 32 Unicode scalars also gets shortened previews.
+
+### cubic's review of `96ba297`
+
+cubic reviewed `96ba297` on 2026-12-19 with three findings. Each was
+checked against the code and found right:
+
+- **A save offered again parts no add can lift.** `96ba297` offered
+  again every part a rule of the edit had refused once another part
+  saved, but only the rest board's rule refuses for what the library
+  lacks. Every other rule refuses a count past its limit (a category's
+  500 phrases, Home's four everyday categories, a backup's size), which
+  an add only grows further, or a count taken down, which an add never
+  does; so a part refused for a full category was offered again only to
+  be refused the same way. `RestoreChoices.Refusal.standsAfterAnAdd` now
+  lifts only `restBoardComesBackShort`, through a switch that names every
+  rule, so a new rule is judged when it is added.
+  `aPartRefusedForAFullCategoryStaysRefusedOnceAnotherPartIsAdded`
+  follows a full category through the planner: a part of sixty-four is
+  refused, a part of six is added, and the first is refused again.
+  `aSaveOffersAgainOnlyAPartAnotherAddCanLift` checks every refusal; on
+  Linux it failed before the change for each rule it had offered again.
+- **B3 had the owner delete Brickson without checking the backup.**
+  Export refuses, with a reason, a library a backup cannot hold, and
+  deleting Brickson then loses it. B3 now goes on only once Files shows
+  the backup and Restore from a Backup opens it.
+- **The decision on oversized characters read as if a phrase that
+  shrinks one never saves.** It now says the edit saves once the
+  character is within the limit, and that the choice was over saving a
+  phrase that still holds one.
+
+These came after the pull request's last planned push. One more push
+carries them, chosen over merging with them open, because the first
+corrects a fault the push before it brought in and the second keeps the
+device's own library safe before B3 runs; the third rides with them. The
+cost is one more full CI run.
 
 ### Earlier verification
 
@@ -2768,7 +2804,8 @@ fixes for CodeRabbit's review of `07e401e` ran on Linux as pure types and
 unit tests before their push; no run has seen Previous Places or Next
 Places dimmed while a move saves, since no save can be held open in the
 app, or a recovery part offered again after another part saved, which
-needs the steps that test follows.
+needs the steps that test follows. The narrowing after cubic's review of
+`96ba297` ran on Linux in the same way.
 
 ## Follow-ups
 

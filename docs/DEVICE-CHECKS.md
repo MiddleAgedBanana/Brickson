@@ -1483,10 +1483,14 @@ runs again on the build that ships with I3 to I5.
    build that ships reads no launch arguments, so for its run the same
    library comes from a file. **Owner:** on the debug build, after the
    Add, Export a Backup to Files (the library fits in a backup, about
-   5.7 MB of the 8 MiB one holds). On the device for the build that
-   ships, export first any library there worth keeping, then delete
-   Brickson, install the build that ships, and add the exported file
-   with Restore from a Backup and Add to My Phrases. After its run,
+   5.7 MB of the 8 MiB one holds) and see the file there. On the device
+   for the build that ships, export first any library there worth
+   keeping, and go on only once Files shows that backup and Restore from
+   a Backup opens it and offers its choices (leave with Cancel): Export
+   refuses, with a reason, a library a backup cannot hold, and deleting
+   Brickson without its backup loses it. Then delete Brickson, install
+   the build that ships, and add the exported file with Restore from a
+   Backup and Add to My Phrases. After its run,
    delete Brickson again, since Replace never removes words a family
    added, install it again and bring the kept library back with Replace
    My Phrases.
