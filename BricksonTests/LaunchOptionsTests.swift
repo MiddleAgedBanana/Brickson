@@ -149,7 +149,10 @@ struct LaunchOptionsTests {
                 #expect(options.unrecognized.isEmpty)
             }
         }
-        let typos = ["--restore-sample-backup=yes", "--restore-sample", "--restore-recovery-backup=yes", "--restore-largest-backup=yes"]
+        let typos = [
+            "--restore-sample-backup=yes", "--restore-sample", "--restore-recovery-backup=yes", "--restore-largest-backup=yes",
+            "--restore-one-past-a-page=yes",
+        ]
         let options = LaunchOptions.parse(["--test-storage"] + typos)
         #expect(options.restoreFixture == nil)
         #expect(options.unrecognized == typos)
@@ -205,6 +208,37 @@ struct LaunchOptionsTests {
         #expect(plan.changes.phrasesAdded == added)
         #expect(plan.changes.categoriesAdded == 0)
         #expect(plan.after.categories.allSatisfy { $0.phrases.count == LibraryRules.mostPhrasesInACategory })
+    }
+
+    /// Fails if the one-past-a-page sample stops being a one-step restore,
+    /// leaves Basics with other than one phrase on its last page, moves a
+    /// starter phrase, adds a phrase Home could not show, or can no longer
+    /// be added: the UI test that turns to that page would then check no
+    /// short page at all (docs/DECISIONS.md, "Long lists show a page at a
+    /// time").
+    @Test func theOnePastAPageSampleLeavesOneRowOnTheLastPage() async throws {
+        let starter = try StarterLibrary.bundled()
+        let contents = try await LaunchOptions.RestoreFixture.onePastAPage.read(from: starter).get()
+        guard case .ordinary(let backup) = contents else {
+            Issue.record("Expected a one-step restore")
+            return
+        }
+        #expect(backup.categories.map(\.id) == starter.categories.map(\.id))
+        let first = try #require(starter.categories.firstIndex(where: { !$0.isEmergency }))
+        for (index, (category, before)) in zip(backup.categories, starter.categories).enumerated() {
+            #expect(Array(category.phrases.prefix(before.phrases.count)) == before.phrases)
+            #expect(category.phrases.count == (index == first ? LibraryRules.mostEagerRows + 1 : before.phrases.count))
+        }
+        let filled = backup.categories[first].phrases
+        #expect(Set(filled.map(\.text)).count == filled.count)
+        #expect(filled.allSatisfy { MessageComposer.fits($0.text) })
+        let pages = LibraryPages(rows: filled.count)
+        #expect(pages.count == 2)
+        #expect(pages.rows(of: 1).count == 1)
+        let choices = await RestoreChoices.prepare(backup: backup, library: starter, starter: starter, restBoard: nil)
+        let plan = try await choices.plan(for: .add).get()
+        #expect(plan.changes.phrasesAdded == LibraryRules.mostEagerRows + 1 - starter.categories[first].phrases.count)
+        #expect(plan.changes.categoriesAdded == 0)
     }
 
     // A check-in is made due only in a UI test: reaching a person's launch,

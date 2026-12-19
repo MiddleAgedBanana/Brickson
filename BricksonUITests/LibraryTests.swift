@@ -443,7 +443,7 @@ final class LibraryTests: XCTestCase {
     @MainActor
     func testTheLargestBackupLeavesHomeResponsive() throws {
         let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
-        addTheLargestBackup(in: app)
+        addTheBackup(in: app)
         closeSettings(in: app)
 
         // A full category's first tile, in its starter place, speaks on
@@ -531,7 +531,7 @@ final class LibraryTests: XCTestCase {
     @MainActor
     func testLongListsShowAPageAtATime() throws {
         let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
-        addTheLargestBackup(in: app)
+        addTheBackup(in: app)
         open("libraryCategory0", leaving: "libraryAddCategory", in: app)
         waitToAppear(app.navigationBars["Basics"], "Basics did not open")
         let window = app.windows.firstMatch.frame
@@ -622,6 +622,71 @@ final class LibraryTests: XCTestCase {
         waitToAppear(app.navigationBars["Edit Phrase"], "Leave It Here did not return to Edit Phrase")
         back(to: "Basics", in: app)
         try expectPhrasePage(1, in: app, window: window, "back from Move Phrase")
+    }
+
+    /// A turn to a page of one row, from Next chosen with only a strip of
+    /// its foot showing under the navigation bar: as far down the page as
+    /// a person can scroll with Next still in reach, on Basics' screen and
+    /// on its Move question. Fails if Add a Phrase, Previous Phrases or
+    /// Next Phrases moves on Basics' screen, or Leave It Here, Previous
+    /// Places or Next Places on the Move question, or if the point chosen
+    /// then lies anywhere but on Next, dimmed, where a repeated activation
+    /// does nothing. Before each page kept room under its turns
+    /// (`LibraryPages.roomUnderTheTurns`), the screen pulled its list down
+    /// to the short page's end, by up to 701 points on the Mac's
+    /// simulators, and the point chosen met Add a Phrase or empty space
+    /// (docs/log/2026-12-09-backup-resource-budget.md, *A turn to a short
+    /// last page*; docs/DECISIONS.md, "Long lists show a page at a time").
+    @MainActor
+    func testATurnToAOneRowPageMovesNothing() throws {
+        let app = launchedApp(arguments: ["--restore-one-past-a-page"], shortTimeouts: false)
+        addTheBackup(in: app)
+        open("libraryCategory0", leaving: "libraryAddCategory", in: app)
+        waitToAppear(app.navigationBars["Basics"], "Basics did not open")
+        let window = app.windows.firstMatch.frame
+        let total = Self.pageSize + 1
+        waitToAppear(
+            shownText("Phrases 1 through \(Self.pageSize) of \(total).", in: app),
+            "Basics does not show the first page of \(total) phrases"
+        )
+        try turnWithOnlyTheFootShowing(
+            of: app.buttons[LibraryChains.nextPhrases], to: "Phrase \(total) of \(total).",
+            in: app.scrollViews.containing(.button, identifier: "libraryRename").firstMatch, app: app,
+            keeping: ["libraryAddPhrase", LibraryChains.previousPhrases, LibraryChains.nextPhrases], "Basics' screen"
+        ) {
+            try categoryRows(in: app, window: window)
+        }
+
+        // The last page's one phrase opens its Move question on that page.
+        // Previous Places, brought into view first, turns to the first page
+        // and moves nothing, since the page grows under it; Next Places
+        // then turns back as Next Phrases did.
+        open("libraryPhrase\(Self.pageSize)", leaving: "libraryAddPhrase", in: app)
+        waitToAppear(app.navigationBars["Edit Phrase"], "the last page's phrase did not open its editor")
+        let moveRow = app.buttons["libraryMovePhrase"]
+        waitToAppear(moveRow, "Move Phrase does not show as Edit Phrase opens")
+        moveRow.tap()
+        waitToAppear(app.buttons[LibraryChains.wayBack], "Move Phrase did not ask")
+        waitToAppear(
+            shownText("Place \(total) of \(total).", in: app), "the Move question did not open on the page holding the phrase"
+        )
+        try showWhole(LibraryChains.previousPlaces, in: app, window: window)
+        let reached = try questionTop(in: app, window: window)
+        app.buttons[LibraryChains.previousPlaces].tap()
+        waitToAppear(
+            shownText("Places 1 through \(Self.pageSize) of \(total).", in: app), "Previous Places did not turn to the first page"
+        )
+        try expectQuestionTop(reached, in: app, window: window, "turning to the first page")
+        let kept: Set = [LibraryChains.wayBack, LibraryChains.previousPlaces, LibraryChains.nextPlaces]
+        try turnWithOnlyTheFootShowing(
+            of: app.buttons[LibraryChains.nextPlaces], to: "Place \(total) of \(total).",
+            in: app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch, app: app,
+            keeping: kept, "the Move question"
+        ) {
+            try screenControls(in: app, window: window).filter {
+                $0.name.hasPrefix(LibraryChains.movePlacePrefix) || kept.contains($0.name)
+            }
+        }
     }
 
     /// Fails if a held look can add a part, paging moves Add, or the
@@ -1192,10 +1257,13 @@ final class LibraryTests: XCTestCase {
         )
     }
 
-    /// Adds the largest backup a family can restore in one step
-    /// (`--restore-largest-backup`) from the Library, and comes back to it.
+    /// Adds the backup the app was launched to restore, from the Library,
+    /// and comes back to it: the largest a family can restore in one step
+    /// (`--restore-largest-backup`) or one category a row past a page
+    /// (`--restore-one-past-a-page`). Both fill the starter's own
+    /// categories and add none.
     @MainActor
-    private func addTheLargestBackup(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    private func addTheBackup(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         openLibrary(in: app, file: file, line: line)
         let restore = app.buttons["libraryRestore"]
         waitToAppear(restore, "the Library has no Restore from a Backup", file: file, line: line)
@@ -1205,7 +1273,7 @@ final class LibraryTests: XCTestCase {
         restore.tap()
         let add = app.buttons["libraryRestoreAdd"]
         waitToAppear(add, "Restore from a Backup did not ask", file: file, line: line)
-        waitUntil(add, "isEnabled == true", "Add to My Phrases is off for the largest backup", file: file, line: line)
+        waitUntil(add, "isEnabled == true", "Add to My Phrases is off for the backup", file: file, line: line)
         add.tap()
         waitForLine("libraryQuestionResult", saying: "Added. New categories: 0.", in: app, file: file, line: line)
         let wayBack = app.buttons["libraryWayBack"]
@@ -1430,6 +1498,108 @@ final class LibraryTests: XCTestCase {
         }
     }
 
+    /// Turns a long list's page with `next`, chosen with only a strip of
+    /// its foot showing under the navigation bar (`footShowing`): as far
+    /// down the page as a person can scroll with Next still in reach.
+    /// Held drags, which choose nothing, bring the list there, and the
+    /// strip is tapped where it lies, so XCTest scrolls nothing first.
+    /// Fails unless the page turns to the one `words` names, every control
+    /// `kept` names is in its frame from before the turn once the list
+    /// comes to rest, and the point chosen then lies on `next`, dimmed at
+    /// the list's last page, so a repeated activation there does nothing.
+    /// `read` finds the controls each held drag compares. Prints
+    /// `SHORT-PAGE-TURN` with the drags taken, the strip and the point, for
+    /// the log (docs/log/).
+    @MainActor
+    private func turnWithOnlyTheFootShowing(
+        of next: XCUIElement, to words: String, in list: XCUIElement, app: XCUIApplication,
+        keeping kept: Set<String>, _ context: String, file: StaticString = #filePath, line: UInt = #line,
+        reading read: () throws -> [ScreenControl]
+    ) throws {
+        let bar = app.navigationBars.firstMatch.frame.maxY
+        let top = bar + Self.gutter
+        let bottom = list.frame.maxY - Self.gutter
+        let longest = Self.longestHeldDrag(between: top, and: bottom)
+        let aim = (Self.footShowing.lowerBound + Self.footShowing.upperBound) / 2
+        // How much less than the finger the list moved in the last drag: a
+        // drag's first points go to the system deciding it is a drag.
+        var lag: CGFloat = 0
+        var drags = 0
+        while !Self.footShowing.contains(next.frame.maxY - bar) {
+            guard drags < Self.mostDragsToAFoot else {
+                XCTFail(
+                    "\(drags) held drags did not bring \(next.identifier)'s foot to between \(Self.footShowing.lowerBound) and \(Self.footShowing.upperBound) points under the navigation bar's foot at \(bar): at \(next.frame) (\(context))",
+                    file: file, line: line
+                )
+                return
+            }
+            // Positive while Next's foot lies too low: the finger moves up.
+            let needed = next.frame.maxY - bar - aim
+            let length = abs(needed) + lag
+            // A drag too short to hold goes the other way first, and the
+            // next one comes back the whole way.
+            let distance: CGFloat = length < Self.leastHeldDrag
+                ? (needed > 0 ? -Self.leastHeldDrag : Self.leastHeldDrag)
+                : (needed > 0 ? min(length, longest) : -min(length, longest))
+            let foot = next.frame.maxY
+            try heldDrag(
+                in: list, between: top, and: bottom, by: distance, "bringing up \(next.identifier)'s foot, \(context)",
+                file: file, line: line, reading: read
+            )
+            lag = min(max(abs(distance) - abs(next.frame.maxY - foot), 0), Self.leastHeldDrag / 2)
+            drags += 1
+        }
+        let showing = next.frame.maxY - bar
+        let before = try settled(context, "before \(next.identifier) is chosen", file: file, line: line, reading: read)
+            .filter { kept.contains($0.name) }
+        XCTAssertEqual(
+            Set(before.map(\.name)), kept, "the controls kept in place were not all read before the turn (\(context)): \(before)",
+            file: file, line: line
+        )
+        // The middle of the strip showing, below the bar's foot.
+        let point = CGPoint(x: next.frame.midX, y: bar + showing / 2)
+        print("SHORT-PAGE-TURN \(context): \(drags) held drags, \(showing) points of \(next.identifier) showing, chosen at \(point)")
+        list.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: point.x - list.frame.minX, dy: point.y - list.frame.minY)
+        ).tap()
+        waitToAppear(
+            shownText(words, in: app),
+            "\(next.identifier), chosen at \(point) with \(showing) points of it showing, did not turn to “\(words)” (\(context))",
+            file: file, line: line
+        )
+        waitUntil(next, "isEnabled == false", "\(next.identifier) is not dimmed on the last page (\(context))", file: file, line: line)
+        let after = try settled(context, "after \(next.identifier) turned to the last page", file: file, line: line, reading: read)
+        for control in before {
+            guard let same = after.first(where: { $0.name == control.name }) else {
+                XCTFail("\(control.name) was gone after the turn to the last page (\(context)): \(after)", file: file, line: line)
+                continue
+            }
+            expectSameFrame(
+                same.frame, control.frame,
+                "\(control.name) moved as \(next.identifier), chosen with \(showing) points of it showing, turned to the last page (\(context))",
+                file: file, line: line
+            )
+        }
+        XCTAssertTrue(
+            next.frame.contains(point),
+            "the point chosen, \(point), is not on \(next.identifier) at \(next.frame) after the turn, so a repeated activation there meets something else (\(context))",
+            file: file, line: line
+        )
+    }
+
+    /// How much of Next shows under the navigation bar, in points, when
+    /// `turnWithOnlyTheFootShowing` chooses it: a strip of its foot, less
+    /// than a row, so the list is scrolled nearly as far as it can be with
+    /// Next still in reach, where a turn to a short page pulled the list
+    /// down furthest.
+    private static let footShowing: ClosedRange<CGFloat> = 36...60
+
+    /// The most held drags `turnWithOnlyTheFootShowing` takes to bring
+    /// Next's foot into `footShowing`. Each comes within a few points of
+    /// it, or goes back a short way to come at it with a drag long enough
+    /// to hold (`leastHeldDrag`).
+    private static let mostDragsToAFoot = 8
+
     /// Fails unless Basics' screen keeps its place while Apple's Dynamic
     /// Type check takes the text through other sizes and back, as a person
     /// who cannot read the list changes the text size: scrolled down to
@@ -1564,15 +1734,28 @@ final class LibraryTests: XCTestCase {
     private func settledCategoryRows(
         in app: XCUIApplication, window: CGRect, _ context: String, file: StaticString = #filePath, line: UInt = #line
     ) throws -> [ScreenControl] {
-        var previous = try categoryRows(in: app, window: window)
+        try settled("Basics' rows", context, file: file, line: line) {
+            try categoryRows(in: app, window: window)
+        }
+    }
+
+    /// What `read` finds once two looks in a row find the same controls in
+    /// the same frames: a scroll or a page turn has come to rest. Fails,
+    /// naming `what`, if they never do.
+    @MainActor
+    private func settled(
+        _ what: String, _ context: String, file: StaticString = #filePath, line: UInt = #line,
+        reading read: () throws -> [ScreenControl]
+    ) throws -> [ScreenControl] {
+        var previous = try read()
         var latest = previous
         let report = look(.response) {
-            guard let rows = try? categoryRows(in: app, window: window) else { return false }
-            (previous, latest) = (latest, rows)
+            guard let controls = try? read() else { return false }
+            (previous, latest) = (latest, controls)
             return !latest.isEmpty && latest.map(\.description) == previous.map(\.description)
         }
         if !report.held {
-            XCTFail("Basics' rows did not come to rest (\(context)): \(latest); \(report.description)", file: file, line: line)
+            XCTFail("\(what) did not come to rest (\(context)): \(latest); \(report.description)", file: file, line: line)
         }
         return latest
     }

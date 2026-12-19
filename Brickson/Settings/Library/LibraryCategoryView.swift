@@ -36,6 +36,7 @@ private struct LibraryCategoryContent: View {
     @Environment(LibraryModel.self) private var library
     @Environment(SetupStore.self) private var setup
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
+    @Environment(\.settingsScreenFrames) private var frames
 
     /// The page of a long category showing, from zero. Kept while the
     /// screen is in the stack, so coming back from a phrase shows the same
@@ -82,41 +83,64 @@ private struct LibraryCategoryContent: View {
                 .disabled(!pages.hasPage(after: shown))
                 .accessibilityIdentifier("libraryNextPhrases")
             }
-            phraseRows(category, pages.rows(of: shown))
-
-            // Why Home dims a category with too few phrases, or shows
-            // Emergency with empty spaces, and how many more it needs
-            // (docs/DECISIONS.md, "Four phrases in every category"). Like
-            // the Emergency paragraph below, passive words beside rows that
-            // only open something.
-            if let note = LibraryRules.shortNote(for: category) {
-                SettingsParagraph(verbatim: note)
-                    .accessibilityIdentifier("libraryShortNote")
+            // The page and everything under it, which keep room under
+            // Previous and Next for a short last page, so a turn never
+            // pulls the list down under them (`LibraryPages.roomUnderTheTurns`).
+            VStack(alignment: .leading, spacing: SettingsMetrics.rowSpacing) {
+                rowsAndFoot(category, pages.rows(of: shown))
             }
-
-            if category.isEmergency {
-                SettingsParagraph("Emergency is always one step away on Home, so it can't be renamed, moved or deleted. You can change its phrases.")
-            } else {
-                let deleteRefusal = self.deleteRefusal
-                LibraryAskingRow(title: "Change Picture", systemImage: "photo.fill", route: .categoryPicture(categoryID), path: $path)
-                    .accessibilityIdentifier("libraryChangePicture")
-                LibraryAskingRow(title: "Move Category", systemImage: "arrow.up.arrow.down", route: .moveCategory(categoryID), path: $path)
-                    .accessibilityIdentifier("libraryMoveCategory")
-                LibraryAskingRow(title: "Delete Category", systemImage: "trash.fill", route: .deleteCategory(categoryID), path: $path)
-                    .disabled(deleteRefusal != nil)
-                    .accessibilityIdentifier("libraryDeleteCategory")
-                // Last, so a look resting under the rows meets a screen
-                // where nothing changes until words are typed
-                // (docs/DECISIONS.md, "The Library's question screens").
-                NavigationLink(value: SettingsRoute.categoryName(categoryID)) {
-                    SettingsRowLabel(title: "Rename", systemImage: "pencil")
-                }
-                .settingsRowStyle()
-                .accessibilityIdentifier("libraryRename")
-                LibraryResultLine(text: deleteRefusal, alternatives: [deleteRefusal].compactMap { $0 }, identifier: "libraryDeleteReason")
-            }
+            .frame(maxWidth: .infinity, minHeight: pages.isPaged ? roomUnderTheTurns : nil, alignment: .topLeading)
         } else {
             SettingsParagraph("This category isn't in your phrases any more.")
+        }
+    }
+
+    /// The least height the page and what follows it keep, once the
+    /// screen knows how much of it shows; nil until then.
+    private var roomUnderTheTurns: CGFloat? {
+        frames.map {
+            LibraryPages.roomUnderTheTurns(
+                shown: $0.content.height, gutter: SettingsMetrics.gutter, spacing: SettingsMetrics.rowSpacing
+            )
+        }
+    }
+
+    /// The rows `shown` numbers, then the short note and the rows that
+    /// ask about the whole category.
+    @ViewBuilder
+    private func rowsAndFoot(_ category: LibrarySnapshot.Category, _ shown: Range<Int>) -> some View {
+        phraseRows(category, shown)
+
+        // Why Home dims a category with too few phrases, or shows
+        // Emergency with empty spaces, and how many more it needs
+        // (docs/DECISIONS.md, "Four phrases in every category"). Like
+        // the Emergency paragraph below, passive words beside rows that
+        // only open something.
+        if let note = LibraryRules.shortNote(for: category) {
+            SettingsParagraph(verbatim: note)
+                .accessibilityIdentifier("libraryShortNote")
+        }
+
+        if category.isEmergency {
+            SettingsParagraph("Emergency is always one step away on Home, so it can't be renamed, moved or deleted. You can change its phrases.")
+        } else {
+            let deleteRefusal = self.deleteRefusal
+            LibraryAskingRow(title: "Change Picture", systemImage: "photo.fill", route: .categoryPicture(categoryID), path: $path)
+                .accessibilityIdentifier("libraryChangePicture")
+            LibraryAskingRow(title: "Move Category", systemImage: "arrow.up.arrow.down", route: .moveCategory(categoryID), path: $path)
+                .accessibilityIdentifier("libraryMoveCategory")
+            LibraryAskingRow(title: "Delete Category", systemImage: "trash.fill", route: .deleteCategory(categoryID), path: $path)
+                .disabled(deleteRefusal != nil)
+                .accessibilityIdentifier("libraryDeleteCategory")
+            // Last, so a look resting under the rows meets a screen
+            // where nothing changes until words are typed
+            // (docs/DECISIONS.md, "The Library's question screens").
+            NavigationLink(value: SettingsRoute.categoryName(categoryID)) {
+                SettingsRowLabel(title: "Rename", systemImage: "pencil")
+            }
+            .settingsRowStyle()
+            .accessibilityIdentifier("libraryRename")
+            LibraryResultLine(text: deleteRefusal, alternatives: [deleteRefusal].compactMap { $0 }, identifier: "libraryDeleteReason")
         }
     }
 

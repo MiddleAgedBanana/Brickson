@@ -192,6 +192,7 @@ private struct LibraryMoveContent: View {
     @Environment(SetupStore.self) private var setup
     @Environment(SettingsActivity.self) private var activity: SettingsActivity?
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.settingsScreenFrames) private var frames
     /// What the last choice came to. Counted, so a second move that reads
     /// "Moved." as the first did is heard too (`LibraryAnswer`).
     @State private var answer = LibraryAnswer()
@@ -255,15 +256,29 @@ private struct LibraryMoveContent: View {
             // place can take, so words that trade rows move none of them.
             // A page also keeps room, in its first row, for what a move
             // from another page can bring onto it or push off it
-            // (`LibraryMovePlace.room`).
+            // (`LibraryMovePlace.room`), and room under Previous and Next
+            // for a short last page, so a turn never pulls the list down
+            // under them (`LibraryPages.roomUnderTheTurns`).
             let room = pages.isPaged ? LibraryMovePlace.room(onPage: rows, of: places, turnedTo: turnedTo) : []
             LibraryEqualRowsLayout(spacing: SettingsMetrics.rowSpacing) {
                 ForEach(rows, id: \.self) { index in
                     row(index, places[index], room: index == rows.lowerBound ? room : [])
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: pages.isPaged ? roomUnderTheTurns : nil, alignment: .topLeading)
         }
         .holdsSettingsIdleReset(saving > 0)
+    }
+
+    /// The least height the page's places keep, once the screen knows how
+    /// much of it shows; nil until then. Nothing follows the places on
+    /// this screen.
+    private var roomUnderTheTurns: CGFloat? {
+        frames.map {
+            LibraryPages.roomUnderTheTurns(
+                shown: $0.content.height, gutter: SettingsMetrics.gutter, spacing: SettingsMetrics.rowSpacing
+            )
+        }
     }
 
     /// Shows `page`, if the list has it, and notes the items it shows. A

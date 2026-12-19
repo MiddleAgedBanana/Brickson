@@ -2739,6 +2739,36 @@ lazy rows ("Large libraries stay responsive").
   heads the second page). A page turn posts no announcement, as a
   part's turn posts none; how VoiceOver reads a turn is part of device
   check B3 ([DEVICE-CHECKS.md](DEVICE-CHECKS.md)).
+- **A short last page keeps room under the turns.** A scroll view
+  keeps how far it is scrolled when its content shrinks only while that
+  stays within the new end; past it, the list is brought back to its
+  end. Previous and Next sit above the page, so a short page shortens
+  what lies under them: on the Mac's simulators, a turn to a page of one
+  row from Next with its top 30 points under the navigation bar pulled
+  everything above the page down 312 points on the iPhone 17's Move
+  question, and 247 and 701 points on the iPad Pro 13-inch's category
+  screen and Move question, and the spot just activated then lay on Add
+  a Phrase or empty space (the log's *A turn to a short last page*). So
+  everything under Next, the page's rows and what follows them, keeps
+  at least the height the screen shows of its content, plus a gutter,
+  less the rows' gap (`LibraryPages.roomUnderTheTurns`): while any of
+  Next shows, the list is scrolled at most a gutter past Next's foot,
+  and with that much under Next its end lets it stay there, so a turn
+  keeps every place from which Next can be chosen, and a repeated
+  activation meets Next, dimmed. A full page is far taller, so only a
+  short last page gains room, at the screen's end: under Rename, as
+  under a short category, or under the last place, as under a short
+  Move question, whose places have no resting space beside or under
+  them (docs/HANDOFF.md, *Known gaps*).
+  Chosen *over pages of even size*, which would change the 64 the owner
+  chose, and which phrase heads each page whenever one is added; *over
+  Previous and Next in a bar outside the list*, a new design that would
+  put controls along the screen's edge; *over scrolling after a turn*,
+  which moves the list under a resting look, as scrolling to a move's
+  result would ("The Library's question screens"); *over room measured
+  from how far the list is scrolled at each turn*, whose frames would
+  depend on the scroll; and *over leaving it*, which breaks AGENTS.md,
+  "Controls keep their frames across every state of a screen".
 - **A move from another page moves no row.** On one page a move only
   trades words between rows that keep room for each other's looks ("The
   Library's question screens"). A move onto the page from another
@@ -2771,6 +2801,9 @@ lazy rows ("Large libraries stay responsive").
   and by hand on the iPhone 17 a row of each screen's second page came
   back to its frame, to the point, after a round trip to the largest
   text (the log's *The Mac's run of the pages*).
+  `testATurnToAOneRowPageMovesNothing` turns to a page of one row on
+  both screens from Next with only a strip of its foot showing, and
+  `LibraryPagesTests` pins the room under the turns.
 - **At the new text size the list keeps its offset.** A scroll view
   keeps how far it is scrolled in points while its rows grow, so at the
   largest text that row was far below the screen (rows about 10 and 7

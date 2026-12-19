@@ -58,6 +58,9 @@ import SwiftData
 ///   backup that restores in one step (`largestBackup(from:)`): every
 ///   category full of phrases as long as a phrase can be, the slowest
 ///   to draw first.
+/// - `--restore-one-past-a-page`: with test storage only, read a backup
+///   whose first everyday category holds one phrase more than a page
+///   (`onePastAPageBackup(from:)`), so its last page shows one row.
 /// - `--check-in-due`: with test storage only, the setup record is made
 ///   due for a check-in at launch (`CheckInPolicy.makeDue`), so UI tests
 ///   reach Family Setup's check-in card without waiting three months.
@@ -277,10 +280,11 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
         case sample = "restore-sample-backup"
         case recovery = "restore-recovery-backup"
         case largest = "restore-largest-backup"
+        case onePastAPage = "restore-one-past-a-page"
 
-        /// Only the file picker is replaced. The recovery and largest
-        /// samples go through the same classifier and planner as a
-        /// selected file.
+        /// Only the file picker is replaced. The recovery, largest and
+        /// one-past-a-page samples go through the same classifier and
+        /// planner as a selected file.
         @concurrent
         func read(from starter: LibrarySnapshot) async -> Result<BackupContents, BackupDecodeError> {
             switch self {
@@ -288,6 +292,8 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
                 return .success(.ordinary(LaunchOptions.sampleBackup(from: starter)))
             case .largest:
                 return LaunchOptions.contents(of: LaunchOptions.largestBackup(from: starter))
+            case .onePastAPage:
+                return LaunchOptions.contents(of: LaunchOptions.onePastAPageBackup(from: starter))
             case .recovery:
                 let limit = MessageComposer.maximumLength
                 let whole = String(String(repeating: "Read ", count: limit).prefix(limit - 1)) + "."
@@ -339,6 +345,24 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
                 let label = "\(index + 1).\(number + 1)"
                 let text = slowestPhrase(number - kept, label: label) ?? longestPhrase(label)
                 backup.categories[index].phrases.append(LibrarySnapshot.Phrase(id: UUID(), text: text))
+            }
+        }
+        return backup
+    }
+
+    /// What `--restore-one-past-a-page` restores: the starter library with
+    /// its first everyday category filled to one phrase more than a page
+    /// shows (`LibraryRules.mostEagerRows`), so its screen and its Move
+    /// question have two pages, the second of one row: the shortest page
+    /// there can be under Previous and Next (docs/DECISIONS.md, "Long lists
+    /// show a page at a time"). The phrases it adds are short and
+    /// numbered, so every row is as short as a row can be.
+    static func onePastAPageBackup(from starter: LibrarySnapshot) -> LibrarySnapshot {
+        var backup = starter
+        if let index = backup.categories.firstIndex(where: { !$0.isEmergency }) {
+            let kept = backup.categories[index].phrases.count
+            for number in kept..<(LibraryRules.mostEagerRows + 1) {
+                backup.categories[index].phrases.append(LibrarySnapshot.Phrase(id: UUID(), text: "Phrase \(number + 1)."))
             }
         }
         return backup
