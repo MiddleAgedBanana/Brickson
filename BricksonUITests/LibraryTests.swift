@@ -435,11 +435,11 @@ final class LibraryTests: XCTestCase {
     /// (every category full, every added phrase as long as a phrase can be)
     /// leaves Home slow to answer or a tile out of its place: after it,
     /// Home must show a full category, speak a phrase from it on the first
-    /// tap, put every tile it builds as the category scrolls where the
-    /// whole grid would, and switch to Emergency's full set within the
-    /// waits of an ordinary library. Before "Large libraries stay
-    /// responsive" (docs/DECISIONS.md), Home took about half a minute to
-    /// lay out one such category.
+    /// tap, put every tile it has built, each time the category comes to
+    /// rest as it scrolls, where the whole grid would, and switch to
+    /// Emergency's full set within the waits of an ordinary library. Before
+    /// "Large libraries stay responsive" (docs/DECISIONS.md), Home took
+    /// about half a minute to lay out one such category.
     @MainActor
     func testTheLargestBackupLeavesHomeResponsive() throws {
         let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
@@ -460,21 +460,21 @@ final class LibraryTests: XCTestCase {
         // view, so each must still sit where the whole grid puts it
         // (invariants 8 and 11): every tile one size and in its lane, rows
         // one pitch apart, each phrase in its own place counted from the
-        // first, the short last row in the first lanes, and the first rows
-        // back in their frames after the grid scrolls to its end and back
-        // and after the iPad turns and turns back.
+        // first and the short last row in the first lanes, each time the
+        // grid comes to rest on its way to the end and back; then the first
+        // rows back in their frames, and again after the iPad turns and
+        // turns back.
         let top = try settledHomeTiles(in: app, "with Basics' first rows showing")
         XCTAssertLessThan(top.count, Self.fullCategory, "Home built every tile of a full category at once")
         let grid = expectOneGrid(top, "with Basics' first rows showing")
         let gridFrame = app.scrollViews.containing(.button, identifier: "phraseTile").firstMatch.frame
         let shown = top.filter { gridFrame.contains($0.frame) }
         let firstShown = try XCTUnwrap(shown.first, "no tile shows whole in Home's grid \(gridFrame): \(top)")
-        let end = try swipeHomeGrid(onward: true, in: app, "at the end of Basics") { tiles in
+        let end = try swipeHomeGrid(onward: true, like: grid, in: app, "on the way to the end of Basics") { tiles in
             tiles.contains { $0.number?.place == Self.fullCategory }
         }
         XCTAssertEqual(end.last?.number?.place, Self.fullCategory, "Basics' last phrase is not its last tile: \(end)")
-        expectOneGrid(end, like: grid, "at the end of Basics")
-        let back = try swipeHomeGrid(onward: false, in: app, "back at the top of Basics") { tiles in
+        let back = try swipeHomeGrid(onward: false, like: grid, in: app, "on the way back to the top of Basics") { tiles in
             tiles.contains { $0.words == firstShown.words && $0.frame.minY >= firstShown.frame.minY - 0.5 }
         }
         expectSameTiles(shown, in: back, "after Basics scrolled to its end and back")
@@ -2082,23 +2082,32 @@ final class LibraryTests: XCTestCase {
     }
 
     /// Swipes Home's phrase grid onward, toward its end, or back, until
-    /// `reached` holds for the tiles built, and returns them once they have
-    /// come to rest.
+    /// `reached` holds for the tiles built, and returns them. Each time the
+    /// grid comes to rest, before `reached` is asked and before the next
+    /// swipe, every tile built must sit as `grid` lays them out
+    /// (`expectOneGrid`), so the rows built on the way, gone again by the
+    /// end, are checked too.
     @MainActor
     private func swipeHomeGrid(
-        onward: Bool, in app: XCUIApplication, _ context: String, file: StaticString = #filePath, line: UInt = #line,
-        until reached: ([HomeTile]) -> Bool
+        onward: Bool, like grid: HomeGrid?, in app: XCUIApplication, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line, until reached: ([HomeTile]) -> Bool
     ) throws -> [HomeTile] {
-        let grid = app.scrollViews.containing(.button, identifier: "phraseTile").firstMatch
-        for _ in 0..<60 {
-            if (try? homeTiles(in: app)).map(reached) == true {
-                return try settledHomeTiles(in: app, context, file: file, line: line)
+        let scroller = app.scrollViews.containing(.button, identifier: "phraseTile").firstMatch
+        var swipes = 0
+        while true {
+            let place = swipes == 0 ? context : "\(context), after \(swipes) swipes"
+            let tiles = try settledHomeTiles(in: app, place, file: file, line: line)
+            expectOneGrid(tiles, like: grid, place, file: file, line: line)
+            if reached(tiles) {
+                return tiles
             }
-            if onward { grid.swipeUp(velocity: .fast) } else { grid.swipeDown(velocity: .fast) }
+            if swipes == 60 {
+                XCTFail("60 swipes did not reach the grid's place (\(context)): \(tiles)", file: file, line: line)
+                return tiles
+            }
+            if onward { scroller.swipeUp(velocity: .fast) } else { scroller.swipeDown(velocity: .fast) }
+            swipes += 1
         }
-        let tiles = try homeTiles(in: app)
-        XCTFail("60 swipes did not reach the grid's place (\(context)): \(tiles)", file: file, line: line)
-        return tiles
     }
 
     /// Fails unless `tiles` sit as one grid lays them out (invariants 8
