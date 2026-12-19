@@ -7670,7 +7670,11 @@ review setup does not quietly break them.
     in one clone's Git folder knew only that clone's requests, so it and
     its hook after the tool are gone; a
     `.git/brickson-copilot-reviews.json` left in a clone is no longer
-    read and can be deleted.
+    read and can be deleted. Two runs at the same moment are not locked
+    against each other, a review finding declined on purpose: only the
+    session that opens a pull request asks, GitHub answers 409 while a
+    request is pending, and a lock every machine shares would need a
+    server.
   - When GitHub declines (a 422 with its reason, such as no credits left,
     or a 403 `ACTOR_FLAGGED`), the script leaves one comment on the pull
     request saying so, and the agent says so in its thread: never asked

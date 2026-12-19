@@ -92,21 +92,27 @@ review", 2026-12-19):
 
 ## Commits
 
-- The commit that adds this record: the script and its tests, the guard
-  and its settings and tests, the runner's checks, the verifier, the
-  pull request template and the documents.
-- The first review round's fixes: the script reads a pull request's
-  whole history before it concludes Copilot was never asked, trusts only
-  its own decline record from someone who can write, asks again when
-  that record could not be left (and still reports the decline when
-  the call fails outright), `--check` tells a read failure from a
-  missed request, every call goes to github.com whatever `GH_HOST`
-  says, and every command form names `python3`, as the script is not
-  executable.
-- The second review round's fixes: an answer that never came back, or
-  GitHub's own failure, is reported as not known rather than as nothing
-  requested or a record not left, and docs/SDLC.md says the script
-  refuses a repeat only once GitHub shows Copilot was asked or declined.
+- `de876a0`: the script and its tests, the guard and its settings and
+  tests, the runner's checks, the verifier, the pull request template
+  and the documents, with this record.
+- `28b8df8`: the script reads a pull request's whole history before it
+  concludes Copilot was never asked, and asks nothing on a history it
+  cannot read whole.
+- `36e848f`: `main` merged in, with the handoff's new lines.
+- `f7be8cc`: the script trusts only its own decline record from someone
+  who can write, asks again when that record could not be left, and
+  `--check` tells a read failure from a missed request.
+- `200ff98`: every call goes to github.com whatever `GH_HOST` says, the
+  decline is still reported when its record cannot even be sent, and
+  every command form names `python3`, as the script is not executable.
+- `3cf2898`: this record's request command names `python3` too.
+- `a69d5a7`: an answer that never came back, or GitHub's own failure, is
+  reported as not known rather than as nothing requested or a record
+  not left, and docs/SDLC.md says the script refuses a repeat only once
+  GitHub shows Copilot was asked or declined.
+- The commit that adds this line names each commit above by its hash,
+  adds CI's result for `a69d5a7`, and records in docs/DECISIONS.md
+  why two runs at the same moment are not locked against each other.
 
 ## Verified
 
@@ -146,6 +152,10 @@ app's code is untouched):
   `python3 scripts/request-copilot-review.py 153` got 201 from GitHub,
   the pull request's timeline then showed Copilot's review requested,
   and a second run and `--check 153` both said none is owed.
+- CI on `a69d5a7` passed every job: "Script checks" (this suite and the
+  others, with the Mac runner's `python3`), "Unit tests" and all six UI
+  test parts. The iPad part whose simulator timed out launching the app
+  on `200ff98` passed; this change touches no app or test code.
 
 ## Not verified
 
