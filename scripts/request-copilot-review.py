@@ -17,17 +17,19 @@ It decides from GitHub's own record, which every session reads alike:
 - one that Copilot was already asked to review, or has reviewed, gets
   none again;
 - one where GitHub declined an earlier request gets none again: the
-  script left a comment saying so, with a hidden marker it reads.
+  script left a comment saying so, which counts only word for word and
+  only from the repository's owner or someone it lets write.
 Otherwise it asks through GitHub's endpoint for Copilot code review,
 POST /repos/{owner}/{repo}/pulls/{number}/copilot-code-review.
 
 Exit status: 0 when nothing more is owed (asked now, asked before,
 documents only, or declined before); 3 when GitHub declined the request
-just now (the comment is left; say so in the thread); 1 when nothing
-could be asked or read, or the history is too long to read whole (nothing
-was spent: say so, or run it again later); 2 for a wrong command line.
-With --check: 0 when nothing is owed, 1 when a request is owed or the
-record could not be read.
+just now (say so in the thread; if the comment could not be left, run it
+again later: a decline spends nothing); 1 when nothing could be asked or
+read, or the history is too long to read whole (nothing was spent: say
+so, or run it again later); 2 for a wrong command line. With --check: 0
+when nothing is owed, 1 when a request is owed, 4 when GitHub's record
+could not be read, so nobody can tell.
 """
 
 import argparse
@@ -56,6 +58,14 @@ DECLINED_COMMENT = (
     '`{reason}` (HTTP {status}). An agent asks once per pull request, so '
     'it is not asked for again here (docs/DECISIONS.md, "Code review").\n\n'
     'Posted by `scripts/request-copilot-review.py`.\n\n' + MARKER + '\n')
+REASON = r'[A-Z][A-Z0-9_]{0,63}'
+# Anyone can comment on a public pull request, so only the script's own
+# comment, word for word, counts as the record of a decline, and only
+# when the repository's owner or someone it lets write left it.
+DECLINE_RECORD = re.compile(re.escape(DECLINED_COMMENT.strip())
+                            .replace(re.escape('{reason}'), REASON)
+                            .replace(re.escape('{status}'), '[0-9]{3}'))
+RECORDERS = {'OWNER', 'MEMBER', 'COLLABORATOR'}
 
 
 class GitHubError(Exception):
@@ -151,6 +161,17 @@ def cut_short(kind):
                        f'too long to be sure Copilot was never asked')
 
 
+def decline_record(comment):
+    """Whether a comment is the script's record of a decline, left by
+    someone the repository lets write."""
+    if not isinstance(comment, dict) or not isinstance(comment.get('user'), dict):
+        return False
+    body = str(comment.get('body', '')).replace('\r\n', '\n').strip()
+    return (comment['user'].get('type') == 'User'
+            and comment.get('author_association') in RECORDERS
+            and DECLINE_RECORD.fullmatch(body) is not None)
+
+
 def earlier_answer(number):
     """Why no request is owed because of an earlier one, or None. An
     answer counts wherever it is read; its absence counts only once the
@@ -166,11 +187,8 @@ def earlier_answer(number):
     if not whole:
         raise cut_short('timeline')
     comments, whole = history(number, 'comments')
-    for comment in comments:
-        if (isinstance(comment, dict) and MARKER in str(comment.get('body', ''))
-                and isinstance(comment.get('user'), dict)
-                and comment['user'].get('type') == 'User'):
-            return 'GitHub declined an earlier request, said in a comment on it'
+    if any(decline_record(comment) for comment in comments):
+        return 'GitHub declined an earlier request, said in a comment on it'
     if not whole:
         raise cut_short('comments')
     return None
@@ -193,7 +211,7 @@ def owed(number, asking):
 
 def failure_reason(data):
     reason = data.get('failure_reason') if isinstance(data, dict) else None
-    if isinstance(reason, str) and re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}', reason):
+    if isinstance(reason, str) and re.fullmatch(REASON, reason):
         return reason
     return None
 
@@ -220,8 +238,9 @@ def ask(number):
     print(f'GitHub declined Copilot\'s review of #{number}: {reason} (HTTP {status}). '
           f'Say so in the thread; it is not asked for again on this pull request.')
     if comment_status != 201:
-        print(f'The comment that records it could not be left (HTTP {comment_status}): '
-              f'say in the pull request too that Copilot declined.', file=sys.stderr)
+        print(f'The comment that records it could not be left (HTTP {comment_status}), '
+              f'so --check still says it is owed: run this again later. A declined request '
+              f'spends nothing, so it asks once more and records the answer.', file=sys.stderr)
     return 3
 
 
@@ -249,6 +268,10 @@ def main(argv=None):
             return 1
         return ask(arguments.number)
     except GitHubError as error:
+        if arguments.check:
+            print(f'Could not tell whether Copilot\'s review of #{arguments.number} is owed: '
+                  f'{error}.', file=sys.stderr)
+            return 4
         print(f'Nothing was requested for #{arguments.number}: {error}.', file=sys.stderr)
         return 1
 

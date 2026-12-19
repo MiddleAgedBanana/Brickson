@@ -87,7 +87,9 @@ python3 scripts/request-copilot-review.py --check <number>
 
 Report its line. When it exits 1, a request is owed and was never made:
 report that under **Problems found**, with the command the session runs
-to make it (`python3 scripts/request-copilot-review.py <number>`).
+to make it (`python3 scripts/request-copilot-review.py <number>`). When
+it exits 4, GitHub's record could not be read: report that under **Not
+verified**, never as a missed request.
 
 ## 4. Compare the claims with the evidence
 

@@ -7673,15 +7673,20 @@ review setup does not quietly break them.
     read and can be deleted.
   - When GitHub declines (a 422 with its reason, such as no credits left,
     or a 403 `ACTOR_FLAGGED`), the script leaves one comment on the pull
-    request saying so, with a hidden marker it reads next time, and the
-    agent says so in its thread: never asked again on that pull request.
+    request saying so, and the agent says so in its thread: never asked
+    again on that pull request. Anyone can comment on a public pull
+    request, so only that comment word for word, left by the owner or
+    someone the repository lets write, counts. If it cannot be left,
+    running the script again asks once more, which a decline makes free,
+    and records the answer.
     Anything else (409 pending, 429, 503, a token without the right)
     spends nothing and records nothing, so it can be run again. The
     2026-11-26 rule that none is asked for until the next month after a
     decline ends: by the owner's direction every code pull request is
     asked, and a decline costs nothing.
-  - A missed request is caught: `--check <number>` asks nothing and fails
-    while a request is owed; the verifier (`.claude/agents/verifier.md`)
+  - A missed request is caught: `--check <number>` asks nothing and exits
+    1 while a request is owed (4 when GitHub cannot be read, which is
+    not a miss); the verifier (`.claude/agents/verifier.md`)
     runs it before any pull request is called ready, and the pull
     request template asks about it. `scripts/test-copilot-review.py`
     runs in CI's "Script checks".

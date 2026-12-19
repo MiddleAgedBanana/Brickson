@@ -59,14 +59,24 @@ review", 2026-12-19):
 4. **A request GitHub declines is recorded on the pull request.** When
    GitHub answers 422 with a reason (no credits left, not eligible) or
    403 `ACTOR_FLAGGED`, the script leaves one comment saying so, with a
-   hidden marker it reads next time, and the pull request goes on
-   without Copilot: never asked again. A 429, a 503, or any other
+   hidden marker, and the pull request goes on without Copilot: never
+   asked again. Anyone can comment on a public pull request, so only
+   that comment word for word, left by the owner or someone the
+   repository lets write (GitHub's `author_association`), counts; a
+   quote of it, a bot or a passer-by does not (Copilot's review of this
+   pull request found the first version trusted any person's comment
+   holding the marker). If the comment cannot be left, the next run asks
+   once more, which a decline makes free, and records the answer; the
+   first version told the agent to write it in the pull request, which
+   the script never reads (also Copilot's finding). A 429, a 503, or any other
    failure spends nothing and records nothing, so the script can be run
    again. The 2026-11-26 rule "none is asked for until the next month"
    ends: by the owner's direction every code pull request is asked, and
    a decline costs nothing.
-5. **A miss is caught.** `--check <number>` asks nothing and fails when
-   a request is still owed. The verifier
+5. **A miss is caught.** `--check <number>` asks nothing and exits 1
+   when a request is still owed, and 4 when GitHub cannot be read, so a
+   read failure is reported as not verified, never as a miss (Copilot's
+   finding on this pull request). The verifier
    (`.claude/agents/verifier.md`) runs it before any pull request is
    called ready, and the pull request template has a line for it.
 6. **The guard keeps the one door.** It now refuses the GitHub tool
@@ -81,8 +91,11 @@ review", 2026-12-19):
 - The commit that adds this record: the script and its tests, the guard
   and its settings and tests, the runner's checks, the verifier, the
   pull request template and the documents.
-- The first review round's fix: the script reads a pull request's whole
-  history before it concludes Copilot was never asked.
+- The first review round's fixes: the script reads a pull request's
+  whole history before it concludes Copilot was never asked, trusts only
+  its own decline record from someone who can write, asks again when
+  that record could not be left, and `--check` tells a read failure
+  from a missed request.
 
 ## Verified
 
@@ -90,14 +103,17 @@ In a Claude Code cloud session on Linux, which cannot build Swift (the
 app's code is untouched):
 
 - `python3 scripts/test-copilot-review.py`: 19 tests pass. Each of
-  eleven changes to the script was tried and made a test fail: treating a
+  fifteen changes to the script was tried and made a test fail: treating a
   `docs/` folder deeper in the tree as documents, matching any name
   with "copilot" in it, skipping the timeline, trusting a file list cut
   short, trusting a bot's comment with the marker, asking on a closed
   pull request, taking a 403 without `ACTOR_FLAGGED` as a decline,
   reading only a renamed file's new name, asking on a timeline cut
-  short, asking on a comment list cut short, and stopping the history
-  at the file list's 3,000.
+  short, asking on a comment list cut short, stopping the history at
+  the file list's 3,000, trusting a commenter who cannot write, trusting
+  the marker without the whole record, refusing a record with Windows
+  line endings, and `--check` giving a read failure the exit of a
+  missed request.
 - `python3 scripts/test-hooks.py`, `test-docs.py`, `test-privacy.py`,
   `test-forbidden-code.py`, `test-runner.py`, `test-agent-bridge.py`,
   `test-site.py` and `test-select-xcode.py` pass.

@@ -57,6 +57,15 @@ def reviewed(name='Copilot'):
     return {'event': 'reviewed', 'user': {'login': name, 'type': 'Bot'}, 'state': 'commented'}
 
 
+def record(body=None, association='OWNER', kind='User'):
+    """A comment on the pull request; by default the script's own record
+    of a decline, left by the repository's owner."""
+    if body is None:
+        body = load().DECLINED_COMMENT.format(reason='QUOTA_EXCEEDED', status=422)
+    return {'body': body, 'user': {'login': 'someone', 'type': kind},
+            'author_association': association}
+
+
 class FakeGitHub:
     """A made-up pull request #12, answering `gh api` as GitHub would."""
 
@@ -97,8 +106,7 @@ class FakeGitHub:
             return self.answer
         if method == 'POST' and route == f'{REPO}/issues/12/comments':
             if self.comment_answer == 201:
-                self.comments.append({'body': fields['body'], 'user': {'login': 'someone',
-                                                                       'type': 'User'}})
+                self.comments.append(record(fields['body']))
             return self.comment_answer, {}
         return 404, {'message': 'Not Found'}
 
@@ -200,15 +208,14 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(self.run_script(github)[0], 0)
         self.assertEqual(github.posts(), [])
         self.module.HISTORY_PAGES = 2
-        talk = [{'body': 'hello', 'user': {'login': 'someone', 'type': 'User'}}] * 200
-        marked = {'body': self.module.MARKER, 'user': {'login': 'someone', 'type': 'User'}}
-        for argv in ((), ('--check',)):
+        talk = [record(body='hello')] * 200
+        for argv, expected in (((), 1), (('--check',), 4)):
             for case in (dict(timeline=filler[:200] + [requested()]),
-                         dict(comments=talk + [marked])):
+                         dict(comments=talk + [record()])):
                 with self.subTest(argv=argv, case=sorted(case)):
                     github = FakeGitHub(**case)
                     code, _, error = self.run_script(github, *argv)
-                    self.assertEqual(code, 1)
+                    self.assertEqual(code, expected)
                     self.assertEqual(github.posts(), [])
                     self.assertIn('too long to be sure', error)
         github = FakeGitHub(timeline=[requested()] + filler[:300])
@@ -251,16 +258,32 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(self.run_script(flagged)[0], 3)
         self.assertEqual(len(flagged.posts()), 2)
 
-    # A marker only counts in a comment a person's account left: a bot
-    # quoting it does not stop the request. Trusting any comment fails
+    # Anyone can comment on a public pull request, so only the script's
+    # own record, word for word, left by the owner or someone the
+    # repository lets write, stops the request. Trusting the marker alone,
+    # a quote of the record, a bot, or a commenter who cannot write fails
     # this test.
-    def test_a_marker_a_bot_quotes_does_not_count(self):
-        marker = load().MARKER
-        github = FakeGitHub(comments=[{'body': 'quoting ' + marker,
-                                       'user': {'login': 'coderabbitai[bot]', 'type': 'Bot'}},
-                                      {'body': 'no marker', 'user': {'type': 'User'}}])
-        self.run_script(github)
-        self.assertEqual(len(self.asked(github)), 1)
+    def test_only_the_scripts_own_record_from_a_writer_counts(self):
+        exact = record()['body']
+        marker = self.module.MARKER
+        for comment in (record(association='NONE'), record(association='CONTRIBUTOR'),
+                        record(association='FIRST_TIME_CONTRIBUTOR'), record(kind='Bot'),
+                        record(body=marker), record(body='quoting ' + exact),
+                        record(body='> ' + exact.replace('\n', '\n> ')),
+                        record(body=exact.replace('QUOTA_EXCEEDED', 'quota <b>')),
+                        {'body': exact, 'user': 'someone', 'author_association': 'OWNER'},
+                        'not a comment'):
+            with self.subTest(comment=str(comment)[:40]):
+                github = FakeGitHub(comments=[comment])
+                self.run_script(github)
+                self.assertEqual(len(self.asked(github)), 1)
+        for comment in (record(), record(association='COLLABORATOR'),
+                        record(association='MEMBER'),
+                        record(body=exact.replace('\n', '\r\n'))):
+            with self.subTest(association=comment['author_association']):
+                github = FakeGitHub(comments=[comment])
+                self.assertEqual(self.run_script(github)[0], 0)
+                self.assertEqual(github.posts(), [])
 
     # Only GitHub's own kind of reason (capitals and underscores) counts
     # as a decline, and only such a reason is written into a comment; a
@@ -292,13 +315,23 @@ class RequestTests(unittest.TestCase):
                 self.assertEqual(len(github.posts()), 1)
                 self.assertIn('nothing was spent', error)
 
-    # A declined request whose comment cannot be left is still said, so
-    # the agent writes it in the pull request itself.
-    def test_a_comment_that_cannot_be_left_is_said(self):
+    # A declined request whose comment cannot be left is said, --check
+    # still finds it owed, and running the script again asks once more
+    # (a decline spends nothing) and records the answer. Saying nothing,
+    # or leaving no way to record it, fails this test.
+    def test_a_comment_that_cannot_be_left_is_said_and_mended(self):
         github = FakeGitHub(answer=(422, {'failure_reason': 'NOT_ELIGIBLE'}), comment_answer=403)
         code, _, error = self.run_script(github)
         self.assertEqual(code, 3)
         self.assertIn('could not be left', error)
+        self.assertIn('run this again later', error)
+        self.assertEqual(self.run_script(github, '--check')[0], 1)
+        github.comment_answer = 201
+        self.assertEqual(self.run_script(github)[0], 3)
+        self.assertEqual(len(self.asked(github)), 2)
+        self.assertEqual(self.run_script(github, '--check')[0], 0)
+        self.assertEqual(self.run_script(github)[0], 0)
+        self.assertEqual(len(self.asked(github)), 2)
 
     # A closed pull request is never asked for, and nothing is asked when
     # GitHub cannot be read. Asking anyway fails this test.
@@ -315,16 +348,19 @@ class RequestTests(unittest.TestCase):
                 self.assertEqual(github.posts(), [])
                 self.assertIn('Nothing was requested', error)
 
-    # --check asks nothing, and fails only while a request is owed: on a
-    # code pull request that was never asked for. Asking from --check, or
-    # passing a pull request that is owed one, fails this test.
+    # --check asks nothing, exits 1 only while a request is owed (a code
+    # pull request never asked for), and 4 when GitHub cannot be read, so
+    # a read failure is never reported as a missed request. Asking from
+    # --check, passing a pull request that is owed one, or mixing the two
+    # failures fails this test.
     def test_check_fails_only_while_a_request_is_owed(self):
         cases = [(FakeGitHub(), 1),
                  (FakeGitHub(state='closed'), 1),
                  (FakeGitHub(files=[file('docs/a.md')]), 0),
                  (FakeGitHub(timeline=[requested()]), 0),
-                 (FakeGitHub(comments=[{'body': load().MARKER, 'user': {'type': 'User'}}]), 0),
-                 (FakeGitHub(broken={f'{REPO}/issues/12/timeline'}), 1)]
+                 (FakeGitHub(comments=[record()]), 0),
+                 (FakeGitHub(broken={f'{REPO}/issues/12/timeline'}), 4),
+                 (FakeGitHub(broken={f'{REPO}/pulls/12'}), 4)]
         for github, expected in cases:
             with self.subTest(expected=expected):
                 code, output, _ = self.run_script(github, '--check')
@@ -400,6 +436,9 @@ sys.exit(0 if status < 400 else 1)
         self.assertEqual(self.run_program(self.answers([201, {}]), '--check')[0], 1)
         self.assertEqual(self.run_program(self.answers([422, {'failure_reason': 'NO_QUOTA'}]))[0], 3)
         self.assertEqual(self.run_program(self.answers([503, {}]))[0], 1)
+        unreadable = dict(self.answers([201, {}]))
+        unreadable[f'GET {REPO}/issues/12/timeline'] = [502, {}]
+        self.assertEqual(self.run_program(unreadable, '--check')[0], 4)
 
 
 class RuleTests(unittest.TestCase):
