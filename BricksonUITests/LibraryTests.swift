@@ -411,7 +411,7 @@ final class LibraryTests: XCTestCase {
             expectSameFrame(now, then, "\(control.identifier) moved when Replace saved (\(setting))")
         }
         try await expectDrawnWhole([add, replace], context, in: app)
-        try audit(app, context)
+        try auditTheQuestion(app, context, showing: replace, keeping: controls)
         wayBack.tap()
         waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library (\(setting))")
 
@@ -428,7 +428,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(replace.frame.height, heights.replace, accuracy: 0.5, "Replace's row changed height with its label (\(setting))")
         print("RESTORE-ROWS \(setting): Add \(heights.add) points, Replace \(heights.replace) points, in every state")
         try await expectDrawnWhole([add, replace], context, in: app)
-        try audit(app, context)
+        try auditTheQuestion(app, context, showing: replace, keeping: controls)
     }
 
     /// Fails if adding the largest backup a family can restore in one step
@@ -798,14 +798,14 @@ final class LibraryTests: XCTestCase {
         waitUntil(addPart, "label == 'Part Not Added'", "Add This Part did not say its part was not added")
         expectRestoreChoice(addPart, reads: "Part Not Added", enabled: false, "after its part was refused", in: app)
         expectKept("Refusing a part moved a control")
-        try audit(app, "recovery, its last part refused")
+        try auditTheQuestion(app, "recovery, its last part refused", showing: next, keeping: controls)
         // Paging away shows the other part's own state, and paging back
         // the refused part's again, each in the same frames.
         previous.tap()
         waitUntil(addPart, "label == 'Add This Part'", "Paging away from the refused part kept its outcome")
         expectRestoreChoice(addPart, reads: "Add This Part", enabled: true, "at the middle part, the last refused", in: app)
         expectKept("Paging away from a refused part moved a control")
-        try audit(app, "recovery, paged away from its refused part")
+        try auditTheQuestion(app, "recovery, paged away from its refused part", showing: next, keeping: controls)
         next.tap()
         waitUntil(addPart, "label == 'Part Not Added'", "Paging back did not show the part's refusal")
         expectRestoreChoice(addPart, reads: "Part Not Added", enabled: false, "paged back to the refused part", in: app)
@@ -833,7 +833,7 @@ final class LibraryTests: XCTestCase {
         waitUntil(addPart, "label == 'Part Added'", "Add This Part did not say its part was added")
         expectRestoreChoice(addPart, reads: "Part Added", enabled: false, "after its part was added", in: app)
         expectKept("Adding a part moved a control")
-        try audit(app, "recovery, its middle part added")
+        try auditTheQuestion(app, "recovery, its middle part added", showing: next, keeping: controls)
         wayBack.tap()
         waitToAppear(app.navigationBars["Phrases and Categories"], "Done did not return to the Library")
         expectLineAboveRestore(saying: line, gap: gap, in: app)
@@ -990,6 +990,76 @@ final class LibraryTests: XCTestCase {
         )
     }
 
+    /// Apple's audit of the Restore or the recovery question, one kind at
+    /// a time, each on the question resting with `last`, its last choice,
+    /// whole: at its end, wherever it scrolls, brought there by held
+    /// drags (`showWhole`). At the largest text size a question is
+    /// thousands of points long, and Apple's whole audit moved it: on
+    /// CI's iPhone on 2026-12-19 the recovery question's choices rested
+    /// about 5,000 points lower when its contrast check reported than
+    /// just before the audit began, the question's own words under the
+    /// navigation bar, so that check judged a screen the audit had moved
+    /// itself, not the one the test had left. The two kinds that change
+    /// the text size while they run shorten the question for a moment,
+    /// which can leave the list nearer its top once the text comes back
+    /// (docs/log/2026-12-09-backup-resource-budget.md, *The audit's own
+    /// moves*). Every kind fails if any of `controls` moved or went while
+    /// it ran, except those two, which run last (`auditKinds`): their
+    /// moves are printed (`AUDIT-MOVED`), and held drags bring the end
+    /// back before the next kind and once more after the last, so the
+    /// test goes on from the question's end. Each kind runs even after
+    /// another fails, so one run reports them all; every finding stays a
+    /// failure.
+    @MainActor
+    private func auditTheQuestion(
+        _ app: XCUIApplication, _ context: String, showing last: XCUIElement, keeping controls: [XCUIElement],
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let continued = continueAfterFailure
+        continueAfterFailure = true
+        defer { continueAfterFailure = continued }
+        let question = app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch
+        let names = Set(controls.map(\.identifier))
+        func read() throws -> [ScreenControl] {
+            try screenControls(in: app).filter { names.contains($0.name) }
+        }
+        for (index, kind) in Self.auditKinds.enumerated() {
+            let kindContext = "\(context), audit kind \(kind.rawValue)"
+            try showWhole(last, in: question, app: app, "before \(kindContext)", file: file, line: line, reading: read)
+            if index == 0 {
+                attachCapture(app, name: "library-\(context)".replacingOccurrences(of: ", ", with: "-"))
+            }
+            let before = try read()
+            XCTAssertEqual(
+                Set(before.map(\.name)), names, "not every control is built for the audit (\(kindContext))",
+                file: file, line: line
+            )
+            do {
+                try assertPassesAccessibilityAudit(app, context: kindContext, types: kind, file: file, line: line)
+            } catch {
+                XCTFail("Apple's audit stopped (\(kindContext)): \(error)", file: file, line: line)
+            }
+            let after = try read()
+            for control in before {
+                guard let now = after.first(where: { $0.name == control.name }) else {
+                    XCTFail("\(control.name) was gone after audit kind \(kind.rawValue) (\(context))", file: file, line: line)
+                    continue
+                }
+                if Self.kindsThatChangeTheTextSize.contains(kind) {
+                    if abs(now.frame.minY - control.frame.minY) > 1 {
+                        print("AUDIT-MOVED \(control.name) from \(control.frame) to \(now.frame) (\(kindContext))")
+                    }
+                } else {
+                    expectSameFrame(
+                        now.frame, control.frame, "\(control.name) moved during audit kind \(kind.rawValue) (\(context))",
+                        file: file, line: line
+                    )
+                }
+            }
+        }
+        try showWhole(last, in: question, app: app, "after \(context)'s audit", file: file, line: line, reading: read)
+    }
+
     /// The Move question's places that show whole between the navigation
     /// bar and the foot of the list, from one snapshot.
     @MainActor
@@ -1001,10 +1071,20 @@ final class LibraryTests: XCTestCase {
 
     /// Every kind of issue Apple's audit checks on iOS
     /// (`XCUIAccessibilityAuditType`'s documentation, read 2026-11-05;
-    /// `action` and `parentChild` are macOS only).
+    /// `action` and `parentChild` are macOS only), with the two that
+    /// change the text size while they run last
+    /// (`kindsThatChangeTheTextSize`), so that every other kind judges a
+    /// screen no change of text size has been through
+    /// (`auditTheQuestion`).
     private static let auditKinds: [XCUIAccessibilityAuditType] = [
-        .contrast, .dynamicType, .elementDetection, .hitRegion, .sufficientElementDescription, .textClipped, .trait,
+        .contrast, .elementDetection, .hitRegion, .sufficientElementDescription, .trait, .dynamicType, .textClipped,
     ]
+
+    /// The kinds of Apple's audit that grow and shrink the text while
+    /// they run: Dynamic Type's and text clipping's (the Mac's screen
+    /// recording, docs/log/2026-12-09-backup-resource-budget.md, *A text
+    /// size that comes back leaves no gap*).
+    private static let kindsThatChangeTheTextSize: [XCUIAccessibilityAuditType] = [.dynamicType, .textClipped]
 
     // MARK: Chains
 

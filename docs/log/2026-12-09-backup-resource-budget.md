@@ -234,7 +234,9 @@ agreed to both on 2026-12-19.
   review*); `014b0c7` brings in `main` at `e3f2dcf` (*Bringing in
   main*), `072ec10` records these here and in docs/HANDOFF.md, and the
   commit after it says which rows dim while a save waits (cubic's
-  review of `072ec10`, in *Copilot's review*).
+  review of `072ec10`, in *Copilot's review*); the one after that
+  audits the Restore and recovery questions one kind at a time, each
+  at the question's end (*The audit's own moves*).
 
 ## Verified
 
@@ -2450,6 +2452,65 @@ or a category. The same index line's neighbour said the app keeps one
 library record for each visit to Settings; it keeps one for every visit
 (`LibraryModel.Kept.app`), and the line now says so.
 
+### The audit's own moves
+
+On CI's run of `072ec10` on 2026-12-19, `testRecoveryAtTheLargestTextInDark`
+failed on the iPhone's iOS 27.2 simulator: Apple's contrast check,
+auditing the recovery question paged away from its refused part,
+named the question's own words "Brickson saves backups up to 8 MiB.
+Each phrase can have up to 2,000 characters and 64 KiB of text." The
+test had passed on `eb4d7a4`'s run, and nothing on that screen changed
+between the two. The result bundle shows what the check judged:
+
+- The test's capture just before the audit has the question where
+  XCTest had scrolled it to tap Previous Part: Previous Part at 440.3
+  points, Add This Part cut off by the screen's foot at 705, the
+  question's words about 4,900 points above the screen and nothing under
+  the navigation bar. On `eb4d7a4`'s run every control stood in the
+  same place.
+- When the contrast check reported, about 2.5 seconds later, with
+  nothing done by the test in between, the list rested about 4,990
+  points nearer its top: Cancel at -364.3 points where it had been at
+  -5,356, and Previous Part at 5,432. The words it named start at 64.7
+  points, above the top of Settings' screen at 177, and run under the
+  navigation bar, whose edge effect fades them; its screenshot shows
+  "MiB. Each" faded there. *Words under the navigation bar* in
+  docs/DECISIONS.md excuses only a person's own words, so nothing was
+  excused.
+
+So the audit judged a screen it had moved itself, not the one the test
+had left. At the largest text the recovery question is about 6,500
+points long, most of it the room kept above its choices
+(`LibraryQuestionPlace`; docs/HANDOFF.md, *Known gaps*). The likely
+cause is the two kinds of the audit that change the text size while
+they run, Dynamic Type's and text clipping's (*A text size that comes
+back leaves no gap*): at a smaller size the question is far shorter,
+so the list cannot stay that far down, and when the text comes back it
+rests where the shorter question left it. The bundle cannot say which
+kind moved it, and whether the contrast check judges before or after
+the move varies by run, so on earlier runs it may never have judged the
+choices at this size, here or on the Restore question, whose test
+audits the same way.
+
+The fix follows the Move question's (*CI on `35bebea`*). Both questions
+are now audited one kind at a time (`auditTheQuestion`), each kind on the
+question resting at its end, its last choice whole, brought there by
+held drags (`showWhole`). There, on the iPhone at the largest text, only
+the top of Previous Part's row reaches under the bar, not its words. The
+two kinds that change the text size run last (`auditKinds`). Every other
+kind fails if a choice or the way back moves or goes while it runs, so
+none can judge a moved screen; after each of those two the move is
+printed (`AUDIT-MOVED`), and held drags bring the end back, before the
+next kind and once more after the last, so the test goes on from the
+question's end. No kind runs twice and no finding is excused: each kind
+runs once on the screen the test set up, and every finding fails as
+before. One call over every kind, as `audit` makes, would let the
+contrast check judge the moved list again; without the frame check, a
+kind could judge a moved list unnoticed. Bringing the end back after
+such a move takes about 20 held drags of at most 259 points on the
+iPhone, so the two tests at the largest text take longer; CI's run of
+this push is the first to time it.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -2525,7 +2586,11 @@ The rows that ask are dimmed while a change waits to save by a rule
 `LibraryModelTests` pins on Linux; no run has seen a row dimmed in the
 app, since no save can be held open there (*Copilot's review*). The
 Home grid's check at every rest had not run when it was written: CI's
-run of the push that adds it is its first.
+run of the push that adds it is its first. Nor had the Restore and
+recovery questions' audits one kind at a time, at their end, with the
+frame check after each kind and the held drags back to the end (*The
+audit's own moves*): CI's run of their push is their first, and its
+`AUDIT-MOVED` lines say which kind moves the list.
 
 ## Follow-ups
 
