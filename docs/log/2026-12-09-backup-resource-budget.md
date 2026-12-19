@@ -228,6 +228,12 @@ agreed to both on 2026-12-19.
   short last page*) and the owner's yes to reporting, not failing,
   looks on the part of a row the bar covers (*Looks only where a row
   shows*).
+- `62a391e` dims the rows that ask while a change waits to save,
+  `45af00d` checks Home's long grid each time it comes to rest, and
+  `29403d7` says which result lines count their answers (*Copilot's
+  review*); `014b0c7` brings in `main` at `e3f2dcf` (*Bringing in
+  main*), and the commit after it records these here and in
+  docs/HANDOFF.md.
 
 ## Verified
 
@@ -1549,6 +1555,13 @@ the merge says `main` is at `ecb0bdd` with #150 merged, and lists #137,
 `docs/DECISIONS-INDEX.md` merged at 15,331 of its 15,360 bytes, and
 `AGENTS.md` at 32,765 of its 32,768.
 
+`main` then moved to `e3f2dcf` with #151, which records that agent
+skills now live once on the owner's Mac, and #152, the record of issue
+#149's Dynamic Type finding. Both change documents only. The only
+conflict was the same state line and list: the merge says `main` is at
+`e3f2dcf` with both merged, and lists #137, #144 and #147 as open, as
+GitHub showed them on 2026-12-19.
+
 ### CI on `f87c430`
 
 The unit tests passed in 38 minutes, in their own job now that the
@@ -2382,6 +2395,49 @@ owner's Mac ran them on 2026-12-19, on the iPhone 17 and iPad Pro
 - Settings' idle reset fired in no run; the longest stretch without
   input was 32 seconds.
 
+### Copilot's review
+
+Copilot reviewed `eb4d7a4` on 2026-12-19 with three findings. Each was
+checked against the code, found right and fixed:
+
+- **A question could open on a library a save was about to replace.**
+  Since saves wait their turn off the main thread (*Large libraries stay
+  responsive* in docs/DECISIONS.md), a screen answers while its save
+  waits. Move Phrase, chosen right after Edit Phrase's Save, opened the
+  question on the phrase's old words; when the save answered, the
+  question's words and its places took the saved words, and a phrase
+  saved longer grew them under a look resting on a place. The same could
+  happen after Rename and Back, to Move Category, Delete Category or
+  Change Picture, whose words name the category; to Leave It Here or
+  Move Phrase again while a move waited; and to any question opened
+  while a restore that a closed visit chose still waited. On `main` none
+  of this could happen, since every save held the screen until it was
+  done: it came with the queue. Copilot suggested dimming Edit Phrase's
+  Move Phrase while it saves. The fix covers every path: the model
+  counts each change asked for, in this visit or one that closed, until
+  it answers (`LibraryModel.isSaving`), and every row that opens a
+  question is dimmed while any has yet to answer (docs/DECISIONS.md,
+  "The Library's question screens", *No question opens while a change
+  waits to save*). `everyChangeUnderWayDimsTheRowsThatAsk` holds two
+  renames inside their reads, one from a visit that closed, then replays
+  a plan the store has moved past. On Linux it failed against a model
+  that never dims, and against a count that never comes down, one that
+  leaves out a restore's save, one counted only once the save answers,
+  and a yes-or-no flag in place of a count. No UI test holds a save open,
+  since nothing in the app can delay one; the UI tests that tap a row
+  that asks after a save already wait for the save's result line or the
+  next screen, by which time nothing waits.
+- **The long Home grid was checked only at its ends.**
+  `testTheLargestBackupLeavesHomeResponsive` checked the tiles at the
+  end of Basics and back at its top, not each time the grid came to rest
+  on the way. `swipeHomeGrid` now checks every tile built, at every
+  rest, against the whole grid's frames before it swipes again.
+- **docs/ACCESSIBILITY.md said too much.** Its row for announcements
+  said every Library result line is said once for each answer. Only the
+  Move question counts its answers; the other result lines are said as
+  their words change, so a repeat with the same words is not said, as
+  docs/HANDOFF.md's *Known gaps* records. The row now says so.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -2453,6 +2509,11 @@ navigates or moves an item in place, the UI test checks that Previous,
 Next and everything above the page keep their frames, and the chain
 model scores Previous and Next; the sweep of real frames
 (`checkTheChains`) starts from a short category, which shows whole.
+The rows that ask are dimmed while a change waits to save by a rule
+`LibraryModelTests` pins on Linux; no run has seen a row dimmed in the
+app, since no save can be held open there (*Copilot's review*). The
+Home grid's check at every rest had not run when it was written: CI's
+run of the push that adds it is its first.
 
 ## Follow-ups
 
