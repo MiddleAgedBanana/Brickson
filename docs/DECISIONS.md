@@ -1939,7 +1939,9 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   Held looks on rows the navigation bar covers", answers, before any build
   goes to TestFlight, for these screens and Voice Settings alike. If a
   look can reach a covered row, placement or an equal cure becomes
-  required on both before release.
+  required on both before release. The owner accepted this rule on
+  2026-12-19, asked "Let the dwell-safety tests report, not fail, looks
+  on the top bar?" and answering "Yes, list them".
 - **Not scored:** what lies past the system's share sheet and file
   picker; where a look rests after the file picker closes on the Restore
   question, which is the system's screen; controls that show only once
@@ -6279,7 +6281,8 @@ invariant 10). So the screen is placed from the row:
   the navigation bar or past the screen's foot is left out; whether a
   dwell can rest there is unproven until docs/DEVICE-CHECKS.md, "B4.
   Held looks on rows the navigation bar covers", answers (*The Library's
-  question screens*).
+  question screens*, whose rule for these looks the owner accepted on
+  2026-12-19).
 - **Not scored:** iOS's Personal Voice question, which shows only under
   `PersonalVoiceAskPolicy.fromSettings` ("Personal Voice permission is
   asked at launch, for now") and only on a device that supports Personal

@@ -222,10 +222,12 @@ agreed to both on 2026-12-19.
   owner's yes to both contrast exceptions (*A turn to a short last
   page*). The merge commit that adds this sentence brings these
   commits onto this branch after `f87c430`, and the merge after it
-  brings in `main` at `ecb0bdd` (*Bringing in main*). The commit
-  after those merges records the Mac's run of the short-page test with
-  only the Move question's room taken out (*A turn to a short last
-  page*).
+  brings in `main` at `ecb0bdd` (*Bringing in main*). The two
+  commits after those merges record the Mac's run of the short-page
+  test with only the Move question's room taken out (*A turn to a
+  short last page*) and the owner's yes to reporting, not failing,
+  looks on the part of a row the bar covers (*Looks only where a row
+  shows*).
 
 ## Verified
 
@@ -1759,7 +1761,8 @@ Whether Dwell or Snap to Item can reach a row through the bar is
 unproven: the new device check B4 answers it before any build goes to
 TestFlight, and if a look can, placement or a cure as good is required
 for the Library and Voice Settings before release (docs/DECISIONS.md,
-"The Library's question screens"). That rule is the owner's to accept.
+"The Library's question screens"). The owner accepted that rule on
+2026-12-19.
 `aLookIsScoredOnlyWhereARowShows` pins the split on a modelled Library
 with one row wholly under the bar, one half under it, one whole and one
 past the foot. On Linux it failed when every look was scored, when the
