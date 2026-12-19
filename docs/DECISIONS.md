@@ -2803,7 +2803,12 @@ lazy rows ("Large libraries stay responsive").
   text (the log's *The Mac's run of the pages*).
   `testATurnToAOneRowPageMovesNothing` turns to a page of one row on
   both screens from Next with only a strip of its foot showing, and
-  `LibraryPagesTests` pins the room under the turns.
+  `LibraryPagesTests` pins the room under the turns. On the Mac's iPhone
+  17 and iPad Pro 13-inch the test passed three runs of three on each;
+  with the room taken out it failed at its first turn on both, Basics'
+  screen moving 24.3 and 307.5 points; and by hand at the largest text
+  in dark nothing above either screen's page moved (the log's *A turn
+  to a short last page*).
 - **At the new text size the list keeps its offset.** A scroll view
   keeps how far it is scrolled in points while its rows grow, so at the
   largest text that row was far below the screen (rows about 10 and 7
@@ -6937,9 +6942,12 @@ of 0.2 s.
 
 ## Colour emoji in a person's words
 
-*2026-12-13. Proposed, and it waits for the owner's decision, because it adds
-an exception to how invariant 6 is checked (`AGENTS.md`, Code Review
-Rules; [`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
+*Owner's call, 2026-12-19, pull request #144: asked "Allow Apple's
+contrast check to pass over two unfixable findings?", this one and
+"Words under the navigation bar", the owner answered "Yes, allow both".
+Proposed on 2026-12-13, because it adds an exception to how invariant 6
+is checked (`AGENTS.md`, Code Review Rules;
+[`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
 
 **Decision.** A UI test whose screen shows a person's own words with
 colour emoji says so (`colourEmojiShowing:`), and its accessibility
@@ -7021,9 +7029,12 @@ audited.
 
 ## Words under the navigation bar
 
-*2026-12-13. Proposed, and it waits for the owner's decision, because it adds
-an exception to how invariant 6 is checked (`AGENTS.md`, Code Review
-Rules; [`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
+*Owner's call, 2026-12-19, pull request #144: asked "Allow Apple's
+contrast check to pass over two unfixable findings?", this one and
+"Colour emoji in a person's words", the owner answered "Yes, allow
+both". Proposed on 2026-12-13, because it adds an exception to how
+invariant 6 is checked (`AGENTS.md`, Code Review Rules;
+[`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
 
 **Decision.** A UI test whose audit runs with a list scrolled under the
 navigation bar says so (`listUnderTheBar:`), and its audit then runs

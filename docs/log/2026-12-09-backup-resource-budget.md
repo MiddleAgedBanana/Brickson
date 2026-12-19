@@ -53,7 +53,10 @@ and its words keep room inside that corner, so no row's words or icon
 fall off its fill.
 Apple's contrast check passes over colour emoji in a person's own
 words, and nowhere else, because no fill gives every emoji 3:1
-(docs/DECISIONS.md, "Colour emoji in a person's words").
+(docs/DECISIONS.md, "Colour emoji in a person's words"), and over a
+person's words that start under the navigation bar, which the system
+fades (docs/DECISIONS.md, "Words under the navigation bar"); the owner
+agreed to both on 2026-12-19.
 
 ## Commits
 
@@ -171,7 +174,8 @@ words, and nowhere else, because no fill gives every emoji 3:1
   speed*). `635da8c` proposes the exception for colour emoji (*The
   owner's decision on colour emoji*), and `2a30e5f` the one for words
   under the bar (*The owner's decision on words under the bar*), each
-  for the owner to decide. `590d501` lets both audits pass whether
+  for the owner to decide; the owner agreed to both on 2026-12-19.
+  `590d501` lets both audits pass whether
   Apple's check reports their findings or not (*Exceptions that do not
   wait for a finding*). `dbacd00` keeps the result line's tallest
   height only at the text size and width it has now, takes back
@@ -1413,8 +1417,9 @@ is not known.
 
 ### The owner's decision on colour emoji
 
-This proposes, for the owner to decide, that Apple's contrast check may
-pass over colour emoji in a person's own words, and nowhere else
+This proposed, and the owner agreed on 2026-12-19, that Apple's
+contrast check may pass over colour emoji in a person's own words, and
+nowhere else
 (docs/DECISIONS.md, "Colour emoji in a person's words"). A test whose screen shows them says
 so, and its audit runs the contrast check alone first. There a finding
 is passed over only on a phrase tile, a Library phrase row or a place of
@@ -1448,8 +1453,9 @@ two of the earliest decisions, moved to the archive (docs/DECISIONS.md,
 
 ### The owner's decision on words under the bar
 
-This proposes, for the owner to decide, that Apple's contrast check may
-also pass over a person's words under the navigation bar
+This proposed, and the owner agreed on 2026-12-19, that Apple's
+contrast check may also pass over a person's words under the navigation
+bar
 (docs/DECISIONS.md, "Words under the navigation bar"). CI's iPad on `eb83f74` reported the
 Move question's first place, which started 118 points above the bar's
 foot with its words under the bar, and passed every place whole below
@@ -2187,12 +2193,38 @@ room, at the screen's end.
   there, and the strip is tapped by its point, so XCTest scrolls nothing
   first. Add a Phrase, Previous and Next, or Leave It Here, Previous and
   Next, must keep their frames once the list comes to rest, and the
-  point chosen must lie on Next, dimmed. With the room taken out it
-  should fail on the iPad's Basics, by the Mac's readings above, and
-  on both Move questions.
+  point chosen must lie on Next, dimmed.
 
-None of the three had run on any machine when they were pushed: the
-Mac runs the UI test with and without the room, and times it.
+None of the three had run on any machine when they were pushed. The
+owner's Mac ran them on 2026-12-19, on the iPhone 17 and iPad Pro
+13-inch (M5) simulators:
+
+- **Unit tests.** All 1,277 ran on the iPhone 17 and none failed, the
+  two new ones among them. The String Catalog did not change.
+- **The new UI test** passed three runs of three on each device, in 22
+  to 25 seconds a run. Its held drags left 58 and 48 points of Next
+  showing on the iPhone and 42.5 to 47.5 on the iPad, and XCTest
+  scrolled the list itself before neither turn.
+- **Without the room.** With both screens put back as they were before
+  it, the test failed on both devices at its first turn, on Basics'
+  screen: Next Phrases moved 24.3 points down on the iPhone and 307.5 on
+  the iPad, the 247 points above plus the 60.5 by which the test's
+  drags start the list higher. The test stops at its first failure, so
+  that run did not reach the Move question.
+- **The long-list test** passed once on each device, with all 15 of its
+  audits clean.
+- **By hand, at the largest text in dark,** with AXe on both devices, a
+  tap on a third of Next showing turned to the page of one row on
+  Basics' screen and on the Move question, and Add a Phrase or Leave It
+  Here, Previous and Next moved 0.0 points; Next lay dimmed under the
+  point. On the iPhone's Basics the rows under the one phrase already
+  fill what shows at that size, so the room was not needed there; on
+  the other three screens it was, and the list's content then ended
+  exactly a screenful under Next. At the page's end 46 points of empty
+  room lay under Rename on the iPhone, as on a full page, and 585 on the
+  iPad; 238 and 969 points lay under the Move question's one place.
+- Settings' idle reset fired in no run; the longest stretch without
+  input was 32 seconds.
 
 ### Earlier verification
 
@@ -2256,8 +2288,10 @@ of `6251e2e`*).
 The pages for long lists ran on Linux only, as pure types, unit tests
 and the chain model, when they were written, and then on the Mac (*The
 Mac's run of the pages*). The room under the turns, its unit test and
-`testATurnToAOneRowPageMovesNothing` had run on no machine when they
-were pushed (*A turn to a short last page*). No new chain sweep
+`testATurnToAOneRowPageMovesNothing` ran on the Mac after they were
+pushed (*A turn to a short last page*); the test's half on the Move
+question has not been seen to fail without the room, since the run
+without it stopped at the turn on Basics' screen. No new chain sweep
 of real frames covers the paged screens: every control on them
 navigates or moves an item in place, the UI test checks that Previous,
 Next and everything above the page keep their frames, and the chain

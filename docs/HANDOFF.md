@@ -856,17 +856,17 @@ release in docs/ROADMAP.md when no thread has it yet.
 - A person's colour emoji (a flag's red, for one) can stand under 3:1
   on every fill the app draws: no one colour gives every emoji 3:1, and
   nothing may recolour a person's words. Apple's contrast check passes
-  over them only on a control that shows a person's own words, if the
-  owner agrees (docs/DECISIONS.md, "Colour emoji in a person's words"),
-  and is tried without the exception with each new major iOS.
-  *(waits for the owner's decision)*
+  over them only on a control that shows a person's own words, as the
+  owner agreed on 2026-12-19 (docs/DECISIONS.md, "Colour emoji in a
+  person's words"), and is tried without the exception with each new
+  major iOS. *(each new major iOS)*
 - Apple's contrast check reads a person's words under the navigation
   bar, which the system fades as a list scrolls beneath it, as failing;
   an engineer at Apple reproduced it, with no fix to apply. The check
   passes over them only on a control of a person's words that starts
-  under the bar, if the owner agrees (docs/DECISIONS.md, "Words under
-  the navigation bar"), and is tried without it with each new major
-  iOS. *(waits for the owner's decision)*
+  under the bar, as the owner agreed on 2026-12-19 (docs/DECISIONS.md,
+  "Words under the navigation bar"), and is tried without it with each
+  new major iOS. *(each new major iOS)*
 - On windows under 345pt with Bold Text, the message beside Phrases and
   Type is too narrow for "understand.", which can break there; since
   typing came to Home (2026-10-24) this is Home's (docs/DECISIONS.md,
