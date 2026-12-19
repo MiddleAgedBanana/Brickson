@@ -7679,8 +7679,11 @@ review setup does not quietly break them.
     someone the repository lets write, counts. If it cannot be left,
     running the script again asks once more, which a decline makes free,
     and records the answer.
-    Anything else (409 pending, 429, 503, a token without the right)
-    spends nothing and records nothing, so it can be run again. The
+    Anything else (409 pending, 429, a token without the right)
+    spends nothing and records nothing, so it can be run again. An
+    answer that never came back, or GitHub's own failure (5xx), may hide
+    a request or record GitHub took: the script says it is not known,
+    and running it again reads the history first. The
     2026-11-26 rule that none is asked for until the next month after a
     decline ends: by the owner's direction every code pull request is
     asked, and a decline costs nothing.

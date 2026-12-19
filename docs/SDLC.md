@@ -235,9 +235,9 @@ which agents also act through, can bypass it (*Deploy*).
   (p38). The agent that opened the pull request answers every finding,
   fixing it or saying why not, and says in its ready message whether the
   findings are handled. **The owner merges.** Agents never merge, never
-  push to `main`, and never ask for Copilot a second time on the same
-  pull request, which the script refuses (AGENTS.md, "Reviews and
-  updates on GitHub").
+  push to `main`, and never ask for Copilot again on a pull request
+  where GitHub shows it was asked or declined, which the script refuses
+  (AGENTS.md, "Reviews and updates on GitHub").
 - **The website** publishes itself from `site/` after each merge to
   `main` ("Publish website", `.github/workflows/pages.yml`).
 - **The app.** The owner archives a build on the Mac with the current

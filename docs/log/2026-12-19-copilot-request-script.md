@@ -68,9 +68,13 @@ review", 2026-12-19):
    holding the marker). If the comment cannot be left, the next run asks
    once more, which a decline makes free, and records the answer; the
    first version told the agent to write it in the pull request, which
-   the script never reads (also Copilot's finding). A 429, a 503, or any other
-   failure spends nothing and records nothing, so the script can be run
-   again. The 2026-11-26 rule "none is asked for until the next month"
+   the script never reads (also Copilot's finding). A 429, a token
+   without the right, or any other refusal spends nothing and records
+   nothing, so the script can be run again. An answer that never came
+   back, or GitHub's own failure (5xx), may hide a request or a record
+   GitHub took, so the script says it is not known, never "nothing was
+   requested", and the next run reads the history first (CodeRabbit's
+   second review). The 2026-11-26 rule "none is asked for until the next month"
    ends: by the owner's direction every code pull request is asked, and
    a decline costs nothing.
 5. **A miss is caught.** `--check <number>` asks nothing and exits 1
@@ -99,15 +103,19 @@ review", 2026-12-19):
   missed request, every call goes to github.com whatever `GH_HOST`
   says, and every command form names `python3`, as the script is not
   executable.
+- The second review round's fixes: an answer that never came back, or
+  GitHub's own failure, is reported as not known rather than as nothing
+  requested or a record not left, and docs/SDLC.md says the script
+  refuses a repeat only once GitHub shows Copilot was asked or declined.
 
 ## Verified
 
 In a Claude Code cloud session on Linux, which cannot build Swift (the
 app's code is untouched):
 
-- `python3 scripts/test-copilot-review.py`: 19 tests pass. Each of
-  seventeen changes to the script was tried and made a test fail: treating a
-  `docs/` folder deeper in the tree as documents, matching any name
+- `python3 scripts/test-copilot-review.py`: 20 tests pass. Each of
+  twenty-one changes to the script was tried and made a test fail:
+  treating a `docs/` folder deeper in the tree as documents, matching any name
   with "copilot" in it, skipping the timeline, trusting a file list cut
   short, trusting a bot's comment with the marker, asking on a closed
   pull request, taking a 403 without `ACTOR_FLAGGED` as a decline,
@@ -116,8 +124,12 @@ app's code is untouched):
   the file list's 3,000, trusting a commenter who cannot write, trusting
   the marker without the whole record, refusing a record with Windows
   line endings, `--check` giving a read failure the exit of a missed
-  request, leaving the host to `GH_HOST`, and reporting a decline as
-  nothing requested when the call that records it fails. The suite's
+  request, leaving the host to `GH_HOST`, reporting a decline as
+  nothing requested when the call that records it fails, taking
+  GitHub's own failure (5xx) as a refusal, letting a lost answer to the
+  request read as "Nothing was requested", calling a lost answer to the
+  record a failure, and exiting 0 when the request's outcome is not
+  known. The suite's
   stand-in for `gh` also ran from a folder whose path has a space.
 - `python3 scripts/test-hooks.py`, `test-docs.py`, `test-privacy.py`,
   `test-forbidden-code.py`, `test-runner.py`, `test-site.py` and

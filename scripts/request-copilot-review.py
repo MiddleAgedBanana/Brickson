@@ -24,10 +24,13 @@ POST /repos/{owner}/{repo}/pulls/{number}/copilot-code-review.
 
 Exit status: 0 when nothing more is owed (asked now, asked before,
 documents only, or declined before); 3 when GitHub declined the request
-just now (say so in the thread; if the comment could not be left, run it
-again later: a decline spends nothing); 1 when nothing could be asked or
-read, or the history is too long to read whole (nothing was spent: say
-so, or run it again later); 2 for a wrong command line. With --check: 0
+just now (say so in the thread; if the comment could not be left, or it
+is not known whether it was, run it again later: a decline spends
+nothing); 1 when nothing could be asked or read, or the history is too
+long to read whole (nothing was spent: say so, or run it again later),
+or GitHub's answer to the request was lost or was its own failure, so it
+is not known whether it took the request (run it again later: it reads
+the history first); 2 for a wrong command line. With --check: 0
 when nothing is owed, 1 when a request is owed, 4 when GitHub's record
 could not be read, so nobody can tell.
 """
@@ -218,9 +221,25 @@ def failure_reason(data):
     return None
 
 
+def unknown(status):
+    """Whether a POST's answer leaves it unknown if GitHub acted on it: no
+    status at all (a lost answer, a timeout) or GitHub's own failure (5xx)."""
+    return status is None or status >= 500
+
+
 def ask(number):
     """Ask once, and say what happened; the exit status."""
-    status, data = api(f'repos/{REPOSITORY}/pulls/{number}/copilot-code-review', 'POST')
+    try:
+        status, data = api(f'repos/{REPOSITORY}/pulls/{number}/copilot-code-review', 'POST')
+        lost = ''
+    except GitHubError as error:
+        status, data, lost = None, None, str(error)
+    if unknown(status):
+        print(f'It is not known whether GitHub took the request for Copilot\'s review of '
+              f'#{number} ({lost or f"HTTP {status}"}). Run this again later: it reads the '
+              f'pull request\'s history first and asks only if no request shows there.',
+              file=sys.stderr)
+        return 1
     if status == 201:
         print(f'Copilot\'s review of #{number} is requested.')
         return 0
@@ -245,6 +264,11 @@ def ask(number):
         comment_status, left = None, str(error)
     if comment_status == 201:
         print('A comment on the pull request records it, so it is not asked for again.')
+    elif unknown(comment_status):
+        print(f'It is not known whether the comment that records it was left ({left}): '
+              f'run this again later. If the record is there, it asks nothing; if not, it '
+              f'asks once more, which a decline makes free, and records the answer.',
+              file=sys.stderr)
     else:
         print(f'The comment that records it could not be left ({left}), '
               f'so --check still says it is owed: run this again later. A declined request '

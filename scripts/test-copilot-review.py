@@ -72,11 +72,11 @@ class FakeGitHub:
 
     def __init__(self, files=(file('Brickson/App.swift'),), changed=None, timeline=(),
                  comments=(), state='open', answer=(201, {'state': 'PENDING'}),
-                 comment_answer=201, broken=()):
+                 comment_answer=201, broken=(), lost=()):
         self.files, self.timeline, self.comments = list(files), list(timeline), list(comments)
         self.changed = len(self.files) if changed is None else changed
         self.state, self.answer, self.comment_answer = state, answer, comment_answer
-        self.broken = set(broken)
+        self.broken, self.lost = set(broken), set(lost)
         self.calls = []
 
     def posts(self):
@@ -93,6 +93,8 @@ class FakeGitHub:
         if route in self.broken or f'{method} {route}' in self.broken:
             return 1, '', 'gh: could not connect'
         status, body = self.route(method, route, dict(parse_qsl(query)), fields)
+        if f'{method} {route}' in self.lost:  # GitHub acted; its answer never came back
+            return 1, '', 'gh: connection reset'
         return (0 if status < 400 else 1), response(status, body), ''
 
     def route(self, method, route, query, fields):
@@ -307,16 +309,16 @@ class RequestTests(unittest.TestCase):
                 self.assertEqual(len(github.posts()), 1)
                 self.assertIn('nothing was spent', error)
 
-    # A pending request (409), too many requests (429), GitHub being
-    # unavailable (503), a token without the right (403 with no reason)
-    # and an unknown answer spend nothing and record nothing, so a later
-    # run can ask. Recording them as declined fails this test.
+    # A pending request (409), too many requests (429), a token without
+    # the right (403 with no reason) and an unknown refusal spend nothing
+    # and record nothing, so a later run can ask. Recording them as
+    # declined fails this test.
     def test_a_failure_that_spent_nothing_is_not_recorded(self):
         github = FakeGitHub(answer=(409, {'message': 'pending'}))
         self.assertEqual(self.run_script(github)[0], 0)
         self.assertEqual(len(github.posts()), 1)
-        for answer in [(429, {'failure_reason': 'RATE_LIMITED'}), (503, None),
-                       (403, {'message': 'Resource not accessible'}), (404, None), (500, None)]:
+        for answer in [(429, {'failure_reason': 'RATE_LIMITED'}),
+                       (403, {'message': 'Resource not accessible'}), (404, None)]:
             with self.subTest(status=answer[0]):
                 github = FakeGitHub(answer=answer)
                 code, _, error = self.run_script(github)
@@ -346,8 +348,48 @@ class RequestTests(unittest.TestCase):
         code, output, error = self.run_script(unreachable)
         self.assertEqual(code, 3)
         self.assertIn('NOT_ELIGIBLE', output)
-        self.assertIn('could not be left (gh gave no HTTP status', error)
+        self.assertIn('not known whether the comment that records it was left '
+                      '(gh gave no HTTP status', error)
         self.assertNotIn('Nothing was requested', error)
+
+    # A request or record whose answer was lost, or was GitHub's own
+    # failure (5xx), may have been taken: it is said to be unknown, never
+    # "nothing was requested", and running the script again reads the
+    # history first, so a request GitHub took is not asked for twice.
+    # Claiming nothing was requested, or asking again over a request that
+    # shows, fails this test.
+    def test_an_answer_that_never_came_is_called_unknown(self):
+        for answer in [(500, None), (502, None), (503, None)]:
+            with self.subTest(status=answer[0]):
+                github = FakeGitHub(answer=answer)
+                code, _, error = self.run_script(github)
+                self.assertEqual(code, 1)
+                self.assertIn('not known whether GitHub took the request', error)
+                self.assertIn(f'HTTP {answer[0]}', error)
+                self.assertNotIn('nothing was spent', error)
+                self.assertEqual(github.comments, [])
+        github = FakeGitHub(lost={f'POST {REPO}/pulls/12/copilot-code-review'})
+        code, _, error = self.run_script(github)
+        self.assertEqual(code, 1)
+        self.assertIn('not known whether GitHub took the request', error)
+        self.assertIn('connection reset', error)
+        self.assertNotIn('Nothing was requested', error)
+        self.assertEqual(self.run_script(github, '--check')[0], 0)
+        self.assertEqual(self.run_script(github)[0], 0)
+        self.assertEqual(len(self.asked(github)), 1)
+        github = FakeGitHub(answer=(422, {'failure_reason': 'NOT_ELIGIBLE'}),
+                            lost={f'POST {REPO}/issues/12/comments'})
+        code, _, error = self.run_script(github)
+        self.assertEqual(code, 3)
+        self.assertIn('not known whether the comment that records it was left', error)
+        self.assertNotIn('could not be left', error)
+        self.assertEqual(self.run_script(github, '--check')[0], 0)
+        self.assertEqual(self.run_script(github)[0], 0)
+        self.assertEqual(len(self.asked(github)), 1)
+        github = FakeGitHub(answer=(422, {'failure_reason': 'NOT_ELIGIBLE'}), comment_answer=502)
+        code, _, error = self.run_script(github)
+        self.assertEqual(code, 3)
+        self.assertIn('not known whether the comment that records it was left (HTTP 502)', error)
 
     # A closed pull request is never asked for, and nothing is asked when
     # GitHub cannot be read. Asking anyway fails this test.
