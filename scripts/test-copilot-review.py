@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import pty
 import shlex
 import stat
 import subprocess
@@ -443,8 +444,8 @@ class RequestTests(unittest.TestCase):
 
 class ProgramTests(unittest.TestCase):
     """The script as an agent runs it, with a stand-in `gh` first on the
-    path: it gets `gh api --include` with no terminal, and its exit status
-    says what happened."""
+    path: it gets `gh api --include` with no terminal, even when the
+    script has one, and its exit status says what happened."""
 
     FAKE = '''import json, os, sys
 with open(os.environ['FAKE_GH_LOG'], 'a') as log:
@@ -471,8 +472,17 @@ sys.exit(0 if status < 400 else 1)
             log = Path(folder) / 'log'
             env = dict(os.environ, PATH=folder + os.pathsep + os.environ.get('PATH', ''),
                        FAKE_GH_LOG=str(log), FAKE_GH_ANSWERS=json.dumps(answers))
-            done = subprocess.run([sys.executable, str(SCRIPT)] + list(argv) + ['12'],
-                                  capture_output=True, text=True, env=env, timeout=60)
+            # The script itself runs on a terminal of its own, as on an
+            # agent's machine, so `gh` would inherit one unless the script
+            # takes it away: CI has no terminal to give it.
+            terminal, script_side = pty.openpty()
+            try:
+                done = subprocess.run([sys.executable, str(SCRIPT)] + list(argv) + ['12'],
+                                      stdin=script_side, capture_output=True, text=True,
+                                      env=env, timeout=60)
+            finally:
+                os.close(script_side)
+                os.close(terminal)
             calls = [json.loads(line) for line in log.read_text().splitlines()] \
                 if log.exists() else []
         return done.returncode, done.stdout + done.stderr, calls

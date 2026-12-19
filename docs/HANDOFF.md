@@ -2235,8 +2235,9 @@ settings, date) and summarise it here.
   docs/DECISIONS.md. Record: [the change](log/2026-11-12-agents-md-trim.md).
   `scripts/test.sh checks` runs the docs cross-reference check
   (`scripts/test-docs.py`), the guard's tests, the privacy check's tests
-  (`scripts/test-privacy.py`), the agent bridge's tests and the check for
-  code the app must never contain (`scripts/test-forbidden-code.py`);
+  (`scripts/test-privacy.py`), the agent bridge's tests, the check for
+  code the app must never contain (`scripts/test-forbidden-code.py`) and
+  the Copilot request script's tests (`scripts/test-copilot-review.py`);
   CI runs it in the "Script checks" job, beside the unit tests, and
   "UI tests" fails unless it passed (docs/DECISIONS.md, "Tests",
   2026-12-13; [record](log/2026-12-13-script-checks-job.md)). That check

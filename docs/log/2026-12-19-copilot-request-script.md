@@ -110,9 +110,14 @@ review", 2026-12-19):
   reported as not known rather than as nothing requested or a record
   not left, and docs/SDLC.md says the script refuses a repeat only once
   GitHub shows Copilot was asked or declined.
-- The commit that adds this line names each commit above by its hash,
-  adds CI's result for `a69d5a7`, and records in docs/DECISIONS.md
-  why two runs at the same moment are not locked against each other.
+- `c0905e2`: names each commit above by its hash, adds CI's result for
+  `a69d5a7`, and records in docs/DECISIONS.md why two runs at the same
+  moment are not locked against each other.
+- The commit that adds this line, after the verifier: the suite's
+  program tests run the script on a terminal of its own, so the test
+  that `gh` never gets one can fail in CI too; docs/HANDOFF.md names the
+  new suite among what `scripts/test.sh checks` runs; and the CI result
+  above names every job.
 
 ## Verified
 
@@ -120,7 +125,7 @@ In a Claude Code cloud session on Linux, which cannot build Swift (the
 app's code is untouched):
 
 - `python3 scripts/test-copilot-review.py`: 20 tests pass. Each of
-  twenty-one changes to the script was tried and made a test fail:
+  twenty-two changes to the script was tried and made a test fail:
   treating a `docs/` folder deeper in the tree as documents, matching any name
   with "copilot" in it, skipping the timeline, trusting a file list cut
   short, trusting a bot's comment with the marker, asking on a closed
@@ -134,8 +139,8 @@ app's code is untouched):
   nothing requested when the call that records it fails, taking
   GitHub's own failure (5xx) as a refusal, letting a lost answer to the
   request read as "Nothing was requested", calling a lost answer to the
-  record a failure, and exiting 0 when the request's outcome is not
-  known. The suite's
+  record a failure, exiting 0 when the request's outcome is not
+  known, and letting `gh` inherit the script's terminal. The suite's
   stand-in for `gh` also ran from a folder whose path has a space.
 - `python3 scripts/test-hooks.py`, `test-docs.py`, `test-privacy.py`,
   `test-forbidden-code.py`, `test-runner.py`, `test-site.py` and
@@ -152,9 +157,10 @@ app's code is untouched):
   `python3 scripts/request-copilot-review.py 153` got 201 from GitHub,
   the pull request's timeline then showed Copilot's review requested,
   and a second run and `--check 153` both said none is owed.
-- CI on `a69d5a7` passed every job: "Script checks" (this suite and the
-  others, with the Mac runner's `python3`), "Unit tests" and all six UI
-  test parts. The iPad part whose simulator timed out launching the app
+- CI on `a69d5a7` passed every job: "Privacy check", "Script checks"
+  (this suite and the others, with the Mac runner's `python3`), "Unit
+  tests", all six UI test parts and the "UI tests" gate, CodeQL,
+  "Dependency review" and "Verify lockfile". The iPad part whose simulator timed out launching the app
   on `200ff98` passed; this change touches no app or test code.
 
 ## Not verified
