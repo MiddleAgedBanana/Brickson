@@ -7923,9 +7923,9 @@ review setup does not quietly break them.
     request that fails that way is said in the pull request and the
     thread and never retried, and none is asked for until the 1st of the
     next month: GitHub's Copilot billing documentation says the
-    allowance resets on the 1st of each month at 00:00 UTC. *Until
-    2026-12-19: every code pull request is asked now, since a decline
-    costs nothing (the 2026-12-19 bullet above).*
+    allowance resets on the 1st of each month at 00:00 UTC. *This held
+    until 2026-12-19; since then every code pull request is asked, as a
+    decline costs nothing (the 2026-12-19 bullet above).*
   - **Gitar** still comments as pushes arrive, but its trial ends about
     2026-11-29 (its footer on #135, 2026-11-25: "Your trial ends in 4
     days"); after that it gives summaries only. Auto-apply stays off.

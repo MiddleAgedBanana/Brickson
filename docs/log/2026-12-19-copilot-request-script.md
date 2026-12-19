@@ -94,8 +94,11 @@ review", 2026-12-19):
 - The first review round's fixes: the script reads a pull request's
   whole history before it concludes Copilot was never asked, trusts only
   its own decline record from someone who can write, asks again when
-  that record could not be left, and `--check` tells a read failure
-  from a missed request.
+  that record could not be left (and still reports the decline when
+  the call fails outright), `--check` tells a read failure from a
+  missed request, every call goes to github.com whatever `GH_HOST`
+  says, and every command form names `python3`, as the script is not
+  executable.
 
 ## Verified
 
@@ -103,7 +106,7 @@ In a Claude Code cloud session on Linux, which cannot build Swift (the
 app's code is untouched):
 
 - `python3 scripts/test-copilot-review.py`: 19 tests pass. Each of
-  fifteen changes to the script was tried and made a test fail: treating a
+  seventeen changes to the script was tried and made a test fail: treating a
   `docs/` folder deeper in the tree as documents, matching any name
   with "copilot" in it, skipping the timeline, trusting a file list cut
   short, trusting a bot's comment with the marker, asking on a closed
@@ -112,11 +115,17 @@ app's code is untouched):
   short, asking on a comment list cut short, stopping the history at
   the file list's 3,000, trusting a commenter who cannot write, trusting
   the marker without the whole record, refusing a record with Windows
-  line endings, and `--check` giving a read failure the exit of a
-  missed request.
+  line endings, `--check` giving a read failure the exit of a missed
+  request, leaving the host to `GH_HOST`, and reporting a decline as
+  nothing requested when the call that records it fails. The suite's
+  stand-in for `gh` also ran from a folder whose path has a space.
 - `python3 scripts/test-hooks.py`, `test-docs.py`, `test-privacy.py`,
-  `test-forbidden-code.py`, `test-runner.py`, `test-agent-bridge.py`,
-  `test-site.py` and `test-select-xcode.py` pass.
+  `test-forbidden-code.py`, `test-runner.py`, `test-site.py` and
+  `test-select-xcode.py` pass. `test-agent-bridge.py` passes but for one
+  check: `test_a_codex_job_runs_a_clean_copy_of_the_guard` asserts the
+  guard's copy is read-only with `os.access`, which says writable to
+  root, and this cloud session runs as root. CI's "Script checks" runs
+  the suite as an ordinary user.
 - The guard, run by hand: `python3 scripts/request-copilot-review.py 12`
   and `--check 12` pass through; `gh api -X POST
   .../pulls/12/copilot-code-review` is refused with the message naming

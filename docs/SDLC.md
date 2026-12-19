@@ -228,8 +228,8 @@ which agents also act through, can bypass it (*Deploy*).
   CodeRabbit reviews when a comment asks (`@coderabbitai review`); and
   Copilot reviews once on a pull request that changes code, when the
   agent asks right after opening it, its local Codex review answered
-  (`scripts/request-copilot-review.py <number>`, which asks nothing on
-  one that changes only documents).
+  (`python3 scripts/request-copilot-review.py <number>`, which asks
+  nothing on one that changes only documents).
   Reviewers review and never write the code. Their
   findings inform the owner; they never approve or block on their own
   (p38). The agent that opened the pull request answers every finding,

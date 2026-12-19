@@ -2013,7 +2013,7 @@ settings, date) and summarise it here.
   Scan is off since that day), with
   `python3 scripts/request-copilot-review.py <number>`, which every
   agent can run and which asks nothing on a documents-only pull request
-  or a second time (since 2026-12-19,
+  or once GitHub shows Copilot was asked or declined (since 2026-12-19,
   [record](log/2026-12-19-copilot-request-script.md));
   Greptile reviews once, when a pull request opens; cubic reviews when
   one opens and after each push, and is asked with

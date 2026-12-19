@@ -39,6 +39,8 @@ import subprocess
 import sys
 
 REPOSITORY = 'MiddleAgedBanana/Brickson'
+# Every call goes to github.com, whatever GH_HOST says.
+HOST = 'github.com'
 # How Copilot's reviewer shows on GitHub: "Copilot" in a pull request's
 # timeline, the bot's own name in its list of reviews.
 COPILOT_LOGINS = {'copilot', 'copilot-pull-request-reviewer',
@@ -86,10 +88,10 @@ def run_gh(arguments):
 
 
 def api(path, method='GET', fields=()):
-    """One REST call through `gh api --include`: (HTTP status, decoded
-    JSON body or None). `gh` exits 1 on any status of 400 or more, so the
-    status line it prints is what counts."""
-    arguments = ['api', '--include', '--method', method, path]
+    """One REST call to github.com through `gh api --include`: (HTTP
+    status, decoded JSON body or None). `gh` exits 1 on any status of 400
+    or more, so the status line it prints is what counts."""
+    arguments = ['api', '--hostname', HOST, '--include', '--method', method, path]
     for name, value in fields:
         arguments += ['--raw-field', f'{name}={value}']
     code, output, error = run_gh(arguments)
@@ -233,12 +235,18 @@ def ask(number):
               f'requested for #{number} and nothing was spent. Run this again later; if it '
               f'keeps failing, say so in the thread.', file=sys.stderr)
         return 1
-    comment_status, _ = api(f'repos/{REPOSITORY}/issues/{number}/comments', 'POST',
-                            [('body', DECLINED_COMMENT.format(reason=reason, status=status))])
     print(f'GitHub declined Copilot\'s review of #{number}: {reason} (HTTP {status}). '
-          f'Say so in the thread; it is not asked for again on this pull request.')
-    if comment_status != 201:
-        print(f'The comment that records it could not be left (HTTP {comment_status}), '
+          f'Say so in the thread.')
+    try:
+        comment_status, _ = api(f'repos/{REPOSITORY}/issues/{number}/comments', 'POST',
+                                [('body', DECLINED_COMMENT.format(reason=reason, status=status))])
+        left = f'HTTP {comment_status}'
+    except GitHubError as error:
+        comment_status, left = None, str(error)
+    if comment_status == 201:
+        print('A comment on the pull request records it, so it is not asked for again.')
+    else:
+        print(f'The comment that records it could not be left ({left}), '
               f'so --check still says it is owed: run this again later. A declined request '
               f'spends nothing, so it asks once more and records the answer.', file=sys.stderr)
     return 3

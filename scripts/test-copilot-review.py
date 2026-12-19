@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -82,13 +83,14 @@ class FakeGitHub:
         return [call for call in self.calls if call[0] == 'POST']
 
     def __call__(self, arguments):
-        assert arguments[:3] == ['api', '--include', '--method'], arguments
-        method, path, rest = arguments[3], arguments[4], arguments[5:]
+        assert arguments[:5] == ['api', '--hostname', 'github.com', '--include',
+                                 '--method'], arguments
+        method, path, rest = arguments[5], arguments[6], arguments[7:]
         fields = dict(rest[index + 1].split('=', 1) for index in range(0, len(rest), 2)
                       if rest[index] == '--raw-field')
         self.calls.append((method, path, fields))
         route, _, query = path.partition('?')
-        if route in self.broken:
+        if route in self.broken or f'{method} {route}' in self.broken:
             return 1, '', 'gh: could not connect'
         status, body = self.route(method, route, dict(parse_qsl(query)), fields)
         return (0 if status < 400 else 1), response(status, body), ''
@@ -103,6 +105,8 @@ class FakeGitHub:
             size, page = int(query.get('per_page', 30)), int(query.get('page', 1))
             return 200, lists[route][(page - 1) * size:page * size]
         if method == 'POST' and route == f'{REPO}/pulls/12/copilot-code-review':
+            if self.answer[0] == 201:  # GitHub's timeline shows the request at once
+                self.timeline.append(requested())
             return self.answer
         if method == 'POST' and route == f'{REPO}/issues/12/comments':
             if self.comment_answer == 201:
@@ -127,14 +131,19 @@ class RequestTests(unittest.TestCase):
         return [call for call in github.posts() if call[1].endswith('/copilot-code-review')]
 
     # A pull request that changes code is asked for once, through
-    # GitHub's own endpoint. Asking another way, asking twice, or not
-    # asking fails this test.
+    # GitHub's own endpoint, and a second run, which sees the request in
+    # the timeline as GitHub shows it, asks nothing. Asking another way,
+    # asking twice, or not asking fails this test.
     def test_a_code_pull_request_is_asked_for_once(self):
         github = FakeGitHub(files=[file('README.md'), file('Brickson/App.swift')])
         code, output, _ = self.run_script(github)
         self.assertEqual(code, 0)
         self.assertEqual(github.posts(), [('POST', f'{REPO}/pulls/12/copilot-code-review', {})])
         self.assertIn('is requested', output)
+        code, output, _ = self.run_script(github)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(github.posts()), 1)
+        self.assertIn('already requested', output)
 
     # Anything that is not a document is code: scripts, workflows,
     # settings, the website, the String Catalog. Treating any of them as a
@@ -332,6 +341,13 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(self.run_script(github, '--check')[0], 0)
         self.assertEqual(self.run_script(github)[0], 0)
         self.assertEqual(len(self.asked(github)), 2)
+        unreachable = FakeGitHub(answer=(422, {'failure_reason': 'NOT_ELIGIBLE'}),
+                                 broken={f'POST {REPO}/issues/12/comments'})
+        code, output, error = self.run_script(unreachable)
+        self.assertEqual(code, 3)
+        self.assertIn('NOT_ELIGIBLE', output)
+        self.assertIn('could not be left (gh gave no HTTP status', error)
+        self.assertNotIn('Nothing was requested', error)
 
     # A closed pull request is never asked for, and nothing is asked when
     # GitHub cannot be read. Asking anyway fails this test.
@@ -388,14 +404,13 @@ class ProgramTests(unittest.TestCase):
     path: it gets `gh api --include` with no terminal, and its exit status
     says what happened."""
 
-    FAKE = '''#!{python}
-import json, os, sys
+    FAKE = '''import json, os, sys
 with open(os.environ['FAKE_GH_LOG'], 'a') as log:
-    log.write(json.dumps({{'argv': sys.argv[1:], 'tty': os.isatty(0)}}) + '\\n')
+    log.write(json.dumps({'argv': sys.argv[1:], 'tty': os.isatty(0)}) + '\\n')
 answers = json.loads(os.environ['FAKE_GH_ANSWERS'])
-path = sys.argv[5].split('?')[0]
-page = sys.argv[5].split('page=')[-1] if 'page=' in sys.argv[5] else '1'
-status, body = answers.get(sys.argv[4] + ' ' + path, [404, {{}}])
+path = sys.argv[7].split('?')[0]
+page = sys.argv[7].split('page=')[-1] if 'page=' in sys.argv[7] else '1'
+status, body = answers.get(sys.argv[6] + ' ' + path, [404, {}])
 if isinstance(body, list) and page != '1':
     body = []
 print('HTTP/1.1 %d X\\r\\nA: b\\r\\n\\r\\n%s' % (status, json.dumps(body)))
@@ -404,8 +419,12 @@ sys.exit(0 if status < 400 else 1)
 
     def run_program(self, answers, *argv):
         with tempfile.TemporaryDirectory() as folder:
+            # A shell launcher, so an interpreter or folder whose path has
+            # a space in it still runs.
+            (Path(folder) / 'fake-gh.py').write_text(self.FAKE)
             fake = Path(folder) / 'gh'
-            fake.write_text(self.FAKE.format(python=sys.executable))
+            fake.write_text('#!/bin/sh\nexec %s %s "$@"\n' % (
+                shlex.quote(sys.executable), shlex.quote(str(Path(folder) / 'fake-gh.py'))))
             fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
             log = Path(folder) / 'log'
             env = dict(os.environ, PATH=folder + os.pathsep + os.environ.get('PATH', ''),
@@ -427,9 +446,10 @@ sys.exit(0 if status < 400 else 1)
     def test_the_program_asks_through_gh_with_no_terminal(self):
         code, output, calls = self.run_program(self.answers([201, {'state': 'PENDING'}]))
         self.assertEqual(code, 0, output)
-        self.assertTrue(all(call['argv'][:2] == ['api', '--include'] for call in calls))
+        self.assertTrue(all(call['argv'][:4] == ['api', '--hostname', 'github.com', '--include']
+                            for call in calls))
         self.assertFalse(any(call['tty'] for call in calls))
-        self.assertEqual([call['argv'][3:5] for call in calls if call['argv'][3] == 'POST'],
+        self.assertEqual([call['argv'][5:7] for call in calls if call['argv'][5] == 'POST'],
                          [['POST', f'{REPO}/pulls/12/copilot-code-review']])
 
     def test_the_exit_status_says_what_happened(self):
@@ -452,11 +472,11 @@ class RuleTests(unittest.TestCase):
         def says(path, text):
             self.assertTrue(text in (ROOT / path).read_text(), f'{path} must say {text!r}')
 
-        says('AGENTS.md', 'scripts/request-copilot-review.py <number>')
+        says('AGENTS.md', 'python3 scripts/request-copilot-review.py <number>')
         self.assertFalse('`request_copilot_review`' in (ROOT / 'AGENTS.md').read_text(),
                          'AGENTS.md still names the GitHub tool as the way to ask')
         says('.claude/agents/verifier.md', 'python3 scripts/request-copilot-review.py --check')
-        says('.github/pull_request_template.md', 'scripts/request-copilot-review.py')
+        says('.github/pull_request_template.md', 'python3 scripts/request-copilot-review.py')
         self.assertRegex((ROOT / 'scripts' / 'test.sh').read_text(),
                          r'(?m)^    /usr/bin/python3 scripts/test-copilot-review\.py '
                          r'\|\| failed\+=\(scripts/test-copilot-review\.py\)$')

@@ -445,8 +445,8 @@ UI_TEST_PART=2 SIMULATOR_FAMILY=ipad scripts/test.sh ui  # one part, as CI runs 
   --base origin/main` where the Codex CLI is installed (the owner's Mac)
   and answer its findings, or say in the pull request that it could not
   run; right after opening, ask for Copilot's review only with
-  `scripts/request-copilot-review.py <number>`: it asks once, only for
-  code; say a decline it records in the thread. Where Codex posts
+  `python3 scripts/request-copilot-review.py <number>`: it asks once,
+  only for code; say a decline it records in the thread. Where Codex posts
   an environment notice instead of a review, say so: a pull request that
   changes privacy or a workflow then waits for the owner's security review
   before it merges; whatever Codex posted, so does one whose privacy or
