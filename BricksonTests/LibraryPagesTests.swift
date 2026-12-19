@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Brickson
 
@@ -120,5 +121,52 @@ struct LibraryPagesTests {
         #expect(shrunk.clamped(2) == 1)
         #expect(shrunk.rows(of: 2) == 4..<6)
         #expect(!shrunk.hasPage(after: 2))
+    }
+
+    /// A turn to a short last page keeps Previous and Next where they
+    /// were, however far the list was scrolled while any of Next showed:
+    /// the room under them lets the list's end stay below what shows. The
+    /// list is the Settings screen's own: a gutter round its content, the
+    /// rows' gap between Next and the page, and what shows of it from
+    /// `SettingsScreenFrames`: here from 206 to 804.3 points, as the Mac
+    /// measured an iPhone 17 simulator's Move question when a turn pulled
+    /// its list down 312 points
+    /// (docs/log/2026-12-09-backup-resource-budget.md). Fails if the room
+    /// leaves out the gutter, which leaves a list scrolled to Next's foot a
+    /// gutter past the new end, or keeps the gap as well, which is more
+    /// room than any reachable place needs; and if a page with no room, as
+    /// before, kept the list in place, since the check would then test
+    /// nothing.
+    @Test func aTurnToAShortPageKeepsTheListWhereItWas() {
+        let gutter = SettingsMetrics.gutter
+        let spacing = SettingsMetrics.rowSpacing
+        let screen = SettingsScreenFrames(
+            stack: CGRect(x: 0, y: 142, width: 402, height: 662.3),
+            safeArea: HomeLayout.Insets(top: 64, leading: 0, bottom: 0, trailing: 0),
+            gutter: gutter
+        )
+        let shown = screen.content.height
+        let room = LibraryPages.roomUnderTheTurns(shown: shown, gutter: gutter, spacing: spacing)
+        #expect(room == shown + gutter - spacing)
+
+        // How far the list can scroll: its content, a gutter above and
+        // below, less what shows with a gutter above and below.
+        func furthest(nextFoot: CGFloat, page: CGFloat, room: CGFloat) -> CGFloat {
+            max(0, gutter + nextFoot + spacing + max(page, room) + gutter - (shown + 2 * gutter))
+        }
+        for nextFoot: CGFloat in [94, 450, 2_000] {
+            // Scrolled until only Next's last point shows under the bar:
+            // the furthest a person can scroll and still choose it.
+            let reached = gutter + nextFoot - 0.5
+            for page: CGFloat in [0, 78, 78 * 5 + spacing * 4] {
+                #expect(furthest(nextFoot: nextFoot, page: page, room: room) >= reached)
+                #expect(furthest(nextFoot: nextFoot, page: page, room: 0) < reached)
+            }
+        }
+        // Every full page is taller than the room on any screen Settings
+        // can have, so only a short last page gains it.
+        let leastFullPage = 64 * SettingsMetrics.rowHeight + 63 * spacing
+        #expect(LibraryPages.roomUnderTheTurns(shown: 2_000, gutter: gutter, spacing: spacing) < leastFullPage)
+        #expect(LibraryPages.roomUnderTheTurns(shown: 0, gutter: gutter, spacing: gutter + 1) == 0)
     }
 }

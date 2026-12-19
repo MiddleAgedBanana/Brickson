@@ -71,6 +71,27 @@ nonisolated struct LibraryPages: Equatable, Sendable {
         Position(first: rows, last: rows, total: rows)
     }
 
+    /// The least height a page keeps for everything under its Next row:
+    /// its rows, and what follows them on the screen. Previous and Next
+    /// sit above the page, so a short last page shortens what lies under
+    /// them, and a list scrolled further than its new end allows is pulled
+    /// back down, moving both under a resting look or pointer (AGENTS.md,
+    /// "Controls keep their frames across every state of a screen"; on
+    /// the Mac's simulators, by up to 701 points).
+    ///
+    /// A Settings screen's list starts `gutter` above its content and ends
+    /// `gutter` under it, shows `shown` of it at once with a `gutter`
+    /// above and below (`SettingsScreenFrames`), and has `spacing` between
+    /// Next and the page. While any of Next shows, the list is scrolled at
+    /// most `gutter` past Next's foot; with this much under Next, its end
+    /// lets it stay scrolled that far, so a turn keeps every offset at
+    /// which Next can be chosen. Every full page is far taller, so only a
+    /// short last page gains room, at the screen's end (docs/DECISIONS.md,
+    /// "Long lists show a page at a time").
+    static func roomUnderTheTurns(shown: CGFloat, gutter: CGFloat, spacing: CGFloat) -> CGFloat {
+        max(0, shown + gutter - spacing)
+    }
+
     /// What a paged list's rows are.
     enum Kind: Sendable {
         /// A category's phrases.

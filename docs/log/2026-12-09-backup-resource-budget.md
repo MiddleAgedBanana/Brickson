@@ -2092,7 +2092,11 @@ with the largest backup restored and added:
   test now brings Previous Places into view with its own held drags,
   reads Leave It Here, Previous and Next there, and then turns the
   page, so it compares only what the turn did. No iPad run scrolled
-  there.
+  there. So changed, it passed three runs of three on the iPhone 17,
+  the first to reach its end there, and one of one on the iPad Pro
+  13-inch (M5), each with all 15 of its audits clean; in each iPhone
+  run XCTest scrolled the list itself before a tap once, at the first
+  tap on Basics in the Library, and never before Previous Places.
 - **Timings.** With part I's method (Instruments, hangs from 33 ms),
   the longest time each step held the screen, median of runs 2 to 6
   of one launch, worst of those in brackets, in ms:
@@ -2130,6 +2134,65 @@ with the largest backup restored and added:
   (docs/DECISIONS.md, "Long lists show a page at a time").
 - **Settings' idle reset** fired in no test or measured run; the
   longest stretch without input in them was 32 seconds.
+
+### A turn to a short last page
+
+The largest backup's last page has 52 rows, so no run had turned to a
+short one. On 2026-12-19 the owner's Mac did, by hand with AXe, at the
+default text in light, on a build that filled Basics to 65 phrases:
+held drags brought Next's top to 30 points under the navigation bar's
+foot, where Next still showed whole, and Next was tapped there, so the
+page of one row showed.
+
+| screen | iPhone 17 | iPad Pro 13-inch (M5) |
+|---|---|---|
+| Basics' screen | nothing moved | everything above the page 247 points down |
+| its Move question | everything above the page 312 points down | everything above the page 701 points down |
+
+A scroll view keeps how far it is scrolled when its content shrinks
+only while that stays within the new end; past it, the list is brought
+back to its end. Previous and Next sit above the page, so a short page
+shortened what lay under them. The iPhone's Basics stayed still because
+its short page, with the rows under it, still reached 48 points past
+the foot of what showed. Where the finger had been there then lay Add a
+Phrase (the iPad's Basics), where a repeated activation would have
+opened New Phrase, or empty space (both Move questions). Previous then
+turned back to the first page and moved nothing, leaving the list where
+it had been pulled. Settings' idle reset fired in no run; the longest
+stretch without input was 31 seconds.
+
+So each page now keeps room under its turns (docs/DECISIONS.md, "Long
+lists show a page at a time"; `LibraryPages.roomUnderTheTurns`):
+everything under Next, the page's rows and what follows them, is at
+least as tall as the screen shows its content, plus a gutter, less the
+rows' gap. While any of Next shows, the list is scrolled at most a
+gutter past Next's foot, and with that much under Next its end lets it
+stay there. A full page is far taller, so only a short last page gains
+room, at the screen's end.
+
+- `LibraryPagesTests.aTurnToAShortPageKeepsTheListWhereItWas` works out,
+  on the screen's own frames (`SettingsScreenFrames`), how far the list
+  can be scrolled with no page, one row and five rows under Next, and
+  Next's foot 94, 450 and 2,000 points down: always as far as Next can
+  be chosen from, and not with no room. It fails if the room leaves out
+  the gutter or keeps the rows' gap.
+- `LaunchOptionsTests.theOnePastAPageSampleLeavesOneRowOnTheLastPage`
+  checks the new sample backup, `--restore-one-past-a-page`: the starter
+  library with its first everyday category, Basics, filled with short
+  numbered phrases to 65, which adds phrases and no category.
+- `testATurnToAOneRowPageMovesNothing` (UI) adds that backup and turns
+  to the page of one row on Basics' screen, then, after Previous Places,
+  on its Move question, each from Next with a strip of only 36 to 60
+  points of its foot showing under the bar: held drags bring the list
+  there, and the strip is tapped by its point, so XCTest scrolls nothing
+  first. Add a Phrase, Previous and Next, or Leave It Here, Previous and
+  Next, must keep their frames once the list comes to rest, and the
+  point chosen must lie on Next, dimmed. With the room taken out it
+  should fail on the iPad's Basics, by the Mac's readings above, and
+  on both Move questions.
+
+None of the three had run on any machine when they were pushed: the
+Mac runs the UI test with and without the room, and times it.
 
 ### Earlier verification
 
@@ -2192,13 +2255,9 @@ reader's outline ran on the Mac after they were written (*The Mac's run
 of `6251e2e`*).
 The pages for long lists ran on Linux only, as pure types, unit tests
 and the chain model, when they were written, and then on the Mac (*The
-Mac's run of the pages*); the long-list test's turn with Previous Places
-brought into view first had run on no simulator when it was pushed. No
-run has turned to a short last page with Previous and Next scrolled
-near the screen's top: the largest backup's last page has 52 rows, and
-if a page with fewer rows leaves the list too short for where it was
-scrolled, the scroll view may pull the list down and move the two
-controls. No new chain sweep
+Mac's run of the pages*). The room under the turns, its unit test and
+`testATurnToAOneRowPageMovesNothing` had run on no machine when they
+were pushed (*A turn to a short last page*). No new chain sweep
 of real frames covers the paged screens: every control on them
 navigates or moves an item in place, the UI test checks that Previous,
 Next and everything above the page keep their frames, and the chain
