@@ -113,11 +113,16 @@ review", 2026-12-19):
 - `c0905e2`: names each commit above by its hash, adds CI's result for
   `a69d5a7`, and records in docs/DECISIONS.md why two runs at the same
   moment are not locked against each other.
-- The commit that adds this line, after the verifier: the suite's
-  program tests run the script on a terminal of its own, so the test
-  that `gh` never gets one can fail in CI too; docs/HANDOFF.md names the
-  new suite among what `scripts/test.sh checks` runs; and the CI result
-  above names every job.
+- `30636f3`, after the verifier: the suite's program tests run the
+  script on a terminal of its own, so the test that `gh` never gets one
+  can fail in CI too; docs/HANDOFF.md names the new suite among what
+  `scripts/test.sh checks` runs; and the CI result below names every
+  job.
+- `11b8ff3`: `main` merged in after the backup recovery pull request;
+  the decision index keeps `main`'s lines, with those it moved to the
+  archive index, and this branch's "Code review" line.
+- The commit that adds this line: names the two commits above by their
+  hashes and adds CI's result for `30636f3`.
 
 ## Verified
 
@@ -162,6 +167,16 @@ app's code is untouched):
   tests", all six UI test parts and the "UI tests" gate, CodeQL,
   "Dependency review" and "Verify lockfile". The iPad part whose simulator timed out launching the app
   on `200ff98` passed; this change touches no app or test code.
+- CI on `30636f3` passed every job but "UI tests on iPad, part 1 of
+  3": the app crashed about 9 s after a launch in
+  `SettingsTests.testSettingsOpensOnTheWayBackAndFamilySetup`, before
+  Settings appeared, with `EXC_BAD_ACCESS (SIGSEGV)` at address 0 while
+  XCTest loaded its automation support library through UIAccessibility.
+  Brickson's only frames were the app's entry point under SwiftUI's
+  scene setup, like the launch crash in
+  docs/log/2026-12-08-remove-sonarqube-and-graphify.md; the same test
+  passed on `a69d5a7` and `c0905e2`. The owner allowed one re-run of
+  that job before `main` moved.
 
 ## Not verified
 
