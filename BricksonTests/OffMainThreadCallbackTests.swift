@@ -209,29 +209,65 @@ struct OffMainThreadCallbackTests {
     /// The system's voice service took more than a minute to answer its
     /// first request on CI simulators that had just started, and while the
     /// main thread waited the app sat on its launch screen, so UI tests
-    /// timed out before Home appeared (docs/DECISIONS.md, "The voice list
-    /// never holds up launch"). The system catalog reads away from the main
-    /// thread and hands the list back on it. The stand-in reader says where
-    /// it ran in the voice it returns. Fails if the read runs on the main
-    /// thread, including if `@concurrent` is dropped, or if the list never
-    /// arrives.
-    @Test @MainActor func theSystemVoiceListIsReadAwayFromTheMainThread() async {
+    /// timed out before Home appeared. And while it answers, iOS's speech
+    /// framework blocks the thread that asked, which from inside a task is
+    /// one of Swift concurrency's few threads; the framework logs that on
+    /// every launch (docs/DECISIONS.md, "The voice list never holds up
+    /// launch"). So the system catalog reads on a queue of its own, outside
+    /// any task, and hands the list back on the main thread. The stand-in
+    /// reader says where it ran in the voice it returns. Fails if the read
+    /// runs on the main thread, or inside a task, as it did through a
+    /// `@concurrent` function before 2026-12-20, or if the list arrives
+    /// anywhere but the main thread. The time limit ends the wait if the
+    /// list never arrives.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func theSystemVoiceListIsReadAwayFromTheMainThreadAndOutsideAnyTask() async {
         let catalog = SystemVoiceCatalog(read: {
-            let place = Thread.isMainThread ? "main thread" : "elsewhere"
+            let place =
+                if Thread.isMainThread {
+                    "main thread"
+                } else if withUnsafeCurrentTask(body: { $0 != nil }) {
+                    "inside a task"
+                } else {
+                    "outside any task"
+                }
             return [VoiceDescriptor(id: place, name: place, languageCode: "en-US", quality: .standard, isPersonalVoice: false)]
         })
-        var delivered: [VoiceDescriptor]?
-        var deliveredOnMain: Bool?
 
-        catalog.readInstalledVoices { voices in
-            delivered = voices
-            deliveredOnMain = Thread.isMainThread
+        let delivered: (voices: [VoiceDescriptor], onMain: Bool) = await withCheckedContinuation { continuation in
+            catalog.readInstalledVoices { voices in
+                continuation.resume(returning: (voices, Thread.isMainThread))
+            }
         }
-        let arrived = await waitUntil { delivered != nil }
 
-        #expect(arrived)
-        #expect(delivered?.map(\.id) == ["elsewhere"])
-        #expect(deliveredOnMain == true)
+        #expect(delivered.voices.map(\.id) == ["outside any task"])
+        #expect(delivered.onMain)
+    }
+
+    /// A read the system holds up holds up nothing else:
+    /// `readInstalledVoices` returns while the read still waits, and the
+    /// list arrives once the read is let go. The stand-in waits on a
+    /// semaphore, as the speech framework's own read does, for at most ten
+    /// seconds, so a regression fails instead of hanging the run. Fails if
+    /// the caller waits for the read, on its own thread or through a
+    /// queue's `sync`: the read then gives up before the test lets it go.
+    /// The time limit ends the wait if the list never arrives.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func aHeldVoiceReadHoldsUpNothing() async {
+        let release = DispatchSemaphore(value: 0)
+        let catalog = SystemVoiceCatalog(read: {
+            let answer = release.wait(timeout: .now() + .seconds(10)) == .success ? "let go" : "gave up"
+            return [VoiceDescriptor(id: answer, name: answer, languageCode: "en-US", quality: .standard, isPersonalVoice: false)]
+        })
+
+        let delivered: [VoiceDescriptor] = await withCheckedContinuation { continuation in
+            catalog.readInstalledVoices { voices in
+                continuation.resume(returning: voices)
+            }
+            release.signal()
+        }
+
+        #expect(delivered.map(\.id) == ["let go"])
     }
 
     /// AVAudioPlayer gives no thread guarantee for its delegate either.
