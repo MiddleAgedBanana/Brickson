@@ -64,9 +64,11 @@ request under "Found after the last push"):
   that the scroll between the Move question's audits had not run, and
   that UI test part 2 took 70 of its 90 minutes on the iPhone. Those
   audits passed again on `96ba297` and `4f5421e`, the scroll passed on
-  `4f5421e`, and part 2 took 61.8 minutes on `96ba297`, 66.7 on
-  `4f5421e` and 71.8 on `main`'s run of the merge. Corrected in
-  place.
+  `4f5421e`, and part 2 took 61.8 minutes on `96ba297` and 66.7 on
+  `4f5421e`. Corrected in place, as `log/README.md` allows for a
+  mistake in a merged entry. Part 2's 71.8 minutes on `main`'s run of
+  the merge came after #144 merged, so it is recorded here
+  (*Follow-ups*), not there.
 - The comment on `BackupExportImportTests`'s
   `aPartRefusedForTheLibraryIsAddedOnceAnotherPartChangesIt` named code
   its test does not run. It now says the test runs only the restore
@@ -201,16 +203,18 @@ on machines whose three cores are often fully busy.
 
 - `4c79839` Give slow UI tests idle limits they cannot outlast.
 - `4bab03d` Correct what #144's record and one test comment got wrong.
-- The commit that adds this record: the record, `docs/HANDOFF.md`
-  (*Known gaps*, the state line, the open pull requests, and the first
-  step for agents), the decision in docs/DECISIONS.md, "Tests", its
-  index line, the moved index line, and docs/LESSONS.md, "Machine load
-  causes false failures".
-- The commit after it: corrections to this record and to the new
-  *Known gaps* entry from a check of the branch before the pull request
-  opened (the corrections' wording, the evidence for `b6f2a78`, the
-  checks' result, and what is known about when Apple's accessibility
-  code runs).
+- `73b551d` Record the idle-reset failures and the launch crashes:
+  this record, `docs/HANDOFF.md` (*Known gaps*, the state line, the
+  open pull requests, and the first step for agents), the decision in
+  docs/DECISIONS.md, "Tests", its index line, the moved index line,
+  and docs/LESSONS.md, "Machine load causes false failures".
+- `fbc8912` Correct the record after a check of the branch:
+  corrections to this record and to the new *Known gaps* entry before
+  the pull request opened (the corrections' wording, the evidence for
+  `b6f2a78`, the checks' result, and what is known about when Apple's
+  accessibility code runs).
+- The commit that adds this line: the answers to the first reviews
+  of the pull request (*Reviews on the pull request*).
 
 ## Verified
 
@@ -248,6 +252,29 @@ on machines whose three cores are often fully busy.
   for them.
 - Anything about the crashes beyond the reports: no Mac or device ran
   the app for this record.
+
+## Reviews on the pull request
+
+- Codex reviewed `fbc8912`, code and security, with no findings.
+- Copilot was asked once, on opening, and answered that it could not
+  review for lack of remaining quota; it is not asked again this month
+  (AGENTS.md, *Build and test*). Greptile's check said the free review
+  credits for this billing period were used up, so it did not review.
+- CodeRabbit, asked once, found nothing to act on.
+- cubic found two things:
+  - That this pull request edits
+    `log/2026-12-09-backup-resource-budget.md`, an entry whose pull
+    request has merged. Taken in part. `log/README.md` lets a merged
+    entry's mistakes be corrected and asks for later changes in a new
+    file. The three lines were untrue when #144 merged, as its own pull
+    request said under "Found after the last push", so they stay
+    corrected there. Part 2's time on `main`'s run of the merge came
+    after the merge, so it was taken out of that entry and is recorded
+    only here.
+  - That "The commit that adds this record" is not the wording other
+    records use. Taken: *Commits* now names `73b551d` and `fbc8912` by
+    hash, and the line for the commit that answers these reviews uses
+    "The commit that adds this line".
 
 ## Follow-ups
 

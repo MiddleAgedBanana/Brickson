@@ -2872,8 +2872,7 @@ real-device checks in docs/HANDOFF.md for what still needs hardware.
 
 Since the Restore and recovery questions are audited at their end, UI
 test part 2 takes most of its 90 minutes on CI's iPhone: 70 on
-`07e401e`'s run (*CI on `07e401e`*), then 61.8 on `96ba297`'s, 66.7 on
-`4f5421e`'s and 71.8 on `main`'s run of the merge. A faster way back
-to a question's end after the text size comes back, or `LibraryTests`
-split across two parts, would give it room again; either needs its own
-CI run to prove.
+`07e401e`'s run (*CI on `07e401e`*), then 61.8 on `96ba297`'s and 66.7
+on `4f5421e`'s. A faster way back to a question's end after the text
+size comes back, or `LibraryTests` split across two parts, would give
+it room again; either needs its own CI run to prove.

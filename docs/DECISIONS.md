@@ -7584,10 +7584,12 @@ request merges only when they pass.
   `launchedApp`), not the real ones. Settings' idle reset stays 90
   seconds for people ("Settings resets when idle and never closes"), and
   launch arguments are read only in debug builds, so no build a person
-  installs can have the long limits. The test of the idle reset keeps
-  the 3-second limit, and one quick test, `SettingsTests`'s privacy
-  policy test, keeps the real limits (docs/LESSONS.md, "Machine load
-  causes false failures"). Why: on CI a test's pace is set by the
+  installs can have the long limits. They are one more value of the
+  debug-only switch that already gave tests the 3-second limits
+  (`--short-timeouts`), not a new kind of option. The test of the idle
+  reset keeps the 3-second limit, and one quick test, `SettingsTests`'s
+  privacy policy test, keeps the real limits (docs/LESSONS.md, "Machine
+  load causes false failures"). Why: on CI a test's pace is set by the
   machine, not by a person. A single wait may last 90 seconds there
   (the scale of 3, 2026-11-17, above), and XCTest's own looks at one
   screen took over a minute on loaded runners, so the real limit ran out
