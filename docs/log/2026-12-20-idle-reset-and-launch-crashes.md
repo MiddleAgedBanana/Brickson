@@ -213,8 +213,11 @@ on machines whose three cores are often fully busy.
   the pull request opened (the corrections' wording, the evidence for
   `b6f2a78`, the checks' result, and what is known about when Apple's
   accessibility code runs).
-- The commit that adds this line: the answers to the first reviews
-  of the pull request (*Reviews on the pull request*).
+- `fe819c0` Answer the first reviews of the idle-limit change: the
+  answers to the first reviews of the pull request (*Reviews on the
+  pull request*).
+- The commit that adds this line: CI's result on `fbc8912`
+  (*Verified*) and part 2's time on it (*Follow-ups*).
 
 ## Verified
 
@@ -239,12 +242,24 @@ on machines whose three cores are often fully busy.
   `LaunchArgumentsTests.everyUITestIdleLimitReachesTheApp` fails if a
   test's choice of `.short`, `.real` or `.long` does not reach the app
   as that limit.
+- CI's run of `fbc8912`
+  ([50596145306](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50596145306))
+  passed every job at its first attempt, on CI's iPhone 17 and iPad Pro
+  13-inch (M5) simulators with iOS 27.2. The unit tests: 1,285 ran,
+  the two new ones among them; 1,271 passed, 1 was skipped and 13 were
+  expected failures, as on `main`'s run of `5ec638d` with its 1,283.
+  Each UI test part skipped the same tests as on that run.
+  `LibraryTests.testLongListsShowAPageAtATime` passed on both
+  families without the held drag: 351.6 seconds on the iPad, and 673.9
+  on the iPhone against 743.8 on `main`'s run. The idle-reset test
+  (3-second limits) and the privacy policy test (the real limits)
+  passed on both.
 
 ## Not verified
 
-- Nothing Swift was built or run here: the change compiles and the UI
-  tests pass only once CI's run of this branch says so, and its result
-  is in the pull request's conversation.
+- Nothing Swift was built or run here; CI is this branch's only build
+  (*Verified*). The push that answers the reviews changes only
+  documents, and its CI result is in the pull request's conversation.
 - That no other UI test sits in Settings for over 90 seconds with the
   real limits. Every launch that asked for the real limits was moved to
   the long ones, except the privacy policy test, which uses Settings
@@ -272,9 +287,9 @@ on machines whose three cores are often fully busy.
     after the merge, so it was taken out of that entry and is recorded
     only here.
   - That "The commit that adds this record" is not the wording other
-    records use. Taken: *Commits* now names `73b551d` and `fbc8912` by
-    hash, and the line for the commit that answers these reviews uses
-    "The commit that adds this line".
+    records use. Taken: *Commits* names each commit by its hash once
+    a later commit can, and the line for the newest uses "The commit
+    that adds this line".
 
 ## Follow-ups
 
@@ -306,11 +321,17 @@ on machines whose three cores are often fully busy.
     (docs/DEVICE-CHECKS.md).
 - **UI test part 2 on CI's iPhone is near its 90-minute limit:** 61.8
   and 66.7 minutes on #144's last two runs, 71.8 on `main`'s run of the
-  merge and 62.0 on #153's run of `b6f2a78`.
-  Spreading `LibraryTests` over more parts (`scripts/ui-test-parts.py`)
-  or a faster way back between its screens would give room; this pull
-  request removes one drag and about 45 looks from it. *(the next
-  thread on CI)*
+  merge, 62.0 on #153's run of `b6f2a78` and 74.3 on this pull request's
+  run of `fbc8912`. On that run the long-list test took 70 seconds less
+  than on `main`'s, but the part's tests took 5.4 minutes more in all,
+  under a heavier load (a mean of 90.8 against 73.0 in
+  `simulator-load-iphone-part2.txt`); the largest increases were in
+  tests this pull request changes only by their idle limits, a change
+  that can only stop Settings going back part way: the recovery and
+  restore tests at the largest text in dark (135 and 88 seconds) and the
+  rest board of eight's audit (95). Spreading `LibraryTests` over more
+  parts (`scripts/ui-test-parts.py`) or a faster way back between its
+  screens would give room. *(the next thread on CI)*
 - **Lines in the app's log not yet traced**, each to check before
   blaming the machine: CoreText's "Client requested name
   '.SFUI-Semibold', it will get TimesNewRomanPSMT", 40 to 46 times a
