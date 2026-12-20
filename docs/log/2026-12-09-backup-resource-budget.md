@@ -2720,6 +2720,51 @@ corrects a fault the push before it brought in and the second keeps the
 device's own library safe before B3 runs; the third rides with them. The
 cost is one more full CI run.
 
+### CI on `96ba297`
+
+CI's run of `96ba297` on 2026-12-19
+([run 50549652750](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50549652750))
+passed every job but one: UI test parts 1 and 3 on the iPhone and the
+iPad and part 2 on the iPhone, the unit tests (1,282 ran on the iPad
+Pro 13-inch (M5) simulator, iOS 27.2: 1,268 passed, none failed, 1
+skipped, 13 expected failures), the script checks and the privacy
+check. UI test part 2 took 62 of its 90 minutes on the iPhone, against
+70 on `07e401e`. It failed on the iPad, in
+`testLongListsShowAPageAtATime`, with no finding from Apple's audit:
+the next held drag after the Move question's two audits found no
+control to move.
+
+- **What happened.** The test audits the Move question twice where it
+  stands, the full category with its flags showing and then its places
+  of family emoji, every kind of Apple's audit one at a time, with
+  nothing used between the two. The last scroll before them began 369
+  seconds into the test; the run's screen recording shows the Move
+  question at 460 seconds and Settings' first screen by 463, and the
+  next drag began at 467. Settings had gone back to its first screen
+  after 90 seconds without use (`SettingsIdleClock`), as it does for a
+  person left alone in it; the app did nothing wrong.
+- **Why now.** On `07e401e`'s passing run the same two drags began 89
+  seconds apart, against 98 here, and the wait counts from a scroll's
+  end, a moment after it begins: that run passed by a few seconds. The
+  two audits took 34 and 40 seconds there and 40 and 40 here. Nothing
+  `96ba297` changed is on that screen. Every other stretch between two
+  touches was under 66 seconds, in every UI test part of this run and
+  in `07e401e`'s part 2 on both devices.
+- **Not the iPad's Dynamic Type race.** No audit reported anything, the
+  job's log has none of the "does not support these font sizes" lines
+  (*One text size missing on CI's iPad*), and the run's only other
+  issues are the five runtime warnings `07e401e`'s run had too.
+- **The fix.** A held drag between the two audits (`scrollAsUse`), the
+  shortest the tests make, which Settings counts as use as it counts a
+  family member's scroll; `showWhole` then brings the places of family
+  emoji back whole if the drag took them. Each stretch without use is
+  then about one audit long, under a minute on this run. Chosen over a
+  longer idle limit for the test, a launch option the app would carry
+  only for tests, under which this test would no longer run Settings as
+  it ships; over fewer or shorter audits, which would audit less; and
+  over running the job again, which would fail the same way on any run
+  as slow as this one.
+
 ### Earlier verification
 
 External local validation of these exact two compiler corrections on the
@@ -2805,7 +2850,10 @@ unit tests before their push; no run has seen Previous Places or Next
 Places dimmed while a move saves, since no save can be held open in the
 app, or a recovery part offered again after another part saved, which
 needs the steps that test follows. The narrowing after cubic's review of
-`96ba297` ran on Linux in the same way.
+`96ba297` ran on Linux in the same way. The scroll between the Move
+question's two audits (*CI on `96ba297`*) has not run: a cloud session
+cannot build the UI tests, so CI's run of the push that adds it is its
+first.
 
 ## Follow-ups
 

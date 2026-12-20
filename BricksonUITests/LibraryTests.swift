@@ -598,7 +598,10 @@ final class LibraryTests: XCTestCase {
         // Then the places of family emoji, which the screen with the
         // flags left out on the Mac's iPhone: every kind again, with the
         // same narrow exception, so a person's words of colour emoji are
-        // audited on every device.
+        // audited on every device. A scroll between the two audits starts
+        // Settings' idle wait again, which both audits together outlast
+        // on a busy simulator (`scrollAsUse`).
+        try scrollAsUse(in: app, window: window, "between the Move question's two audits")
         let family = "\(LibraryChains.movePlacePrefix)10"
         try showWhole(family, in: app, window: window)
         XCTAssertTrue(
@@ -1383,14 +1386,46 @@ final class LibraryTests: XCTestCase {
             XCTFail("\(name) is not on the Move question's page showing", file: file, line: line)
             return
         }
-        let kept: Set = [LibraryChains.wayBack, LibraryChains.previousPlaces, LibraryChains.nextPlaces]
         try showWhole(
             place, in: app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch, app: app,
             "the Move question", file: file, line: line
         ) {
-            try screenControls(in: app, window: window).filter {
-                $0.name.hasPrefix(LibraryChains.movePlacePrefix) || kept.contains($0.name)
-            }
+            try moveQuestionControls(in: app, window: window)
+        }
+    }
+
+    /// One held drag of the Move question toward its foot, the shortest
+    /// `heldDrag` makes, so that Settings counts the screen as used and
+    /// its 90-second idle wait starts again (`SettingsIdleClock`), as a
+    /// family member's scroll would. Apple's audit runs here one kind at
+    /// a time, and two audits with nothing used between them outlasted
+    /// that wait on CI's iPad on 2026-12-19: Settings went back to its
+    /// first screen, as it should, and the next drag found no question
+    /// (docs/log/2026-12-09-backup-resource-budget.md, *CI on `96ba297`*).
+    /// The page's places run thousands of points past the screen's foot,
+    /// so the list always has room to follow the finger.
+    @MainActor
+    private func scrollAsUse(
+        in app: XCUIApplication, window: CGRect, _ context: String, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let question = app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch
+        let top = app.navigationBars.firstMatch.frame.maxY + Self.gutter
+        let bottom = question.frame.maxY - Self.gutter
+        try heldDrag(
+            in: question, between: top, and: bottom, by: Self.leastHeldDrag, "\(context), as use of Settings",
+            file: file, line: line
+        ) {
+            try moveQuestionControls(in: app, window: window)
+        }
+    }
+
+    /// The Move question's places, Leave It Here, Previous Places and
+    /// Next Places, as they stand in `window`.
+    @MainActor
+    private func moveQuestionControls(in app: XCUIApplication, window: CGRect) throws -> [ScreenControl] {
+        let kept: Set = [LibraryChains.wayBack, LibraryChains.previousPlaces, LibraryChains.nextPlaces]
+        return try screenControls(in: app, window: window).filter {
+            $0.name.hasPrefix(LibraryChains.movePlacePrefix) || kept.contains($0.name)
         }
     }
 

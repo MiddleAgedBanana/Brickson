@@ -1289,7 +1289,9 @@ release in docs/ROADMAP.md when no thread has it yet.
   changed the order of the audit's kinds, Dynamic Type's sixth where it
   ran second, so it was not the same audit
   ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
-  *CI on `07e401e`*). If it comes back, count each sweep's frames in
+  *CI on `07e401e`*), and the run after it audited that screen in the
+  same order with no Dynamic Type finding either (*CI on `96ba297`*).
+  If it comes back, count each sweep's frames in
   the recording first
   ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
   Keeping wallpaper extensions from starting during UI tests would
