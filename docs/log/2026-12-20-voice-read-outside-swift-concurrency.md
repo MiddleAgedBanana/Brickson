@@ -126,11 +126,28 @@ is a protocol with no ready-made executor that owns a thread.
     (`voiceQueue.sync`), both failed. With the read run in a task on
     the main actor, the first failed.
 
+- CI's run of `7db9436`, started by hand on the branch before the pull
+  request opened
+  ([50620082994](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50620082994)),
+  passed every job at its first attempt, on CI's iPhone 17 and iPad Pro
+  13-inch (M5) simulators with iOS 27.2. The unit tests: 1,286 ran, the two above
+  among them; 1,271 passed, 14 had expected failures (a parameterized
+  test with some expected-failure cases counted once) and 1 was skipped.
+  Counted the same way, pull request #154's last run (`fbc8912`) had
+  1,285: 1,270, 14 and 1; the renamed test and the new one are the only
+  differences.
+- **Apple's warning is gone from every launch in that run:** the app's
+  own log in the six UI test parts' result bundles holds 242 launches
+  and no "unsafeForcedSync" line, against 133 lines in 47 launches in
+  `main`'s iPad part 3 (`5ec638d`). Each launch still logs the voice
+  service's answer ("VoiceDBClient"), so the read ran. In iPad part 3
+  the list arrived a median 0.9 seconds after the app's first speech
+  line (longest 2.7), against 1.3 (longest 3.4) in `main`'s part 3.
+
 ## Not verified
 
-- Anything on iOS: the build, the unit and UI tests, and a launch's log
-  wait for CI and the Mac check.
-- That Apple's warning is gone from a launch's log.
+- A launch on a Mac outside CI: the Mac check was under way when this
+  was written.
 - That the crashes stop (*What the evidence shows*).
 - A device with VoiceOver, Switch Control or Voice Control on.
 - `AVSpeechSynthesisVoice(identifier:)`, which
