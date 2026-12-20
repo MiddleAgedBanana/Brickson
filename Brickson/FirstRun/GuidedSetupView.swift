@@ -118,6 +118,7 @@ struct GuidedSetupView: View {
             )
         }
         .buttonStyle(.borderedProminent)
+        .buttonBorderShape(SettingsRowButtonStyle.shape)
         .tint(Palette.phraseFill)
         .padding(SettingsMetrics.gutter)
         .background(Palette.screen)
@@ -226,6 +227,7 @@ private struct SetupAccessQuestion: View {
                 SettingsRowLabel(title: method.title, systemImage: isChosen ? "checkmark.circle.fill" : "circle")
             }
             .buttonStyle(.borderedProminent)
+            .buttonBorderShape(SettingsRowButtonStyle.shape)
             .tint(isChosen ? Palette.phraseFill : Palette.controlFill)
             .accessibilityAddTraits(isChosen ? .isSelected : [])
         }
@@ -360,6 +362,7 @@ private struct SetupRestBoardQuestion: View {
             SettingsRowLabel(text: title, systemImage: isChosen ? "checkmark.circle.fill" : "circle")
         }
         .buttonStyle(.borderedProminent)
+        .buttonBorderShape(SettingsRowButtonStyle.shape)
         .tint(isChosen ? Palette.phraseFill : Palette.controlFill)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityIdentifier(identifier)

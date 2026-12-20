@@ -60,17 +60,44 @@ enum CategorySelection {
     /// of phrases is read again whenever a phrase changes, and values
     /// redraw the grid where the same phrase objects would not.
     static func phrases(of id: UUID?, in phrases: [Phrase]) -> [LibrarySnapshot.Phrase]? {
-        guard let id else { return nil }
-        return Phrase.orderedForDisplay(phrases.filter { $0.category?.uuid == id })
-            .map { LibrarySnapshot.Phrase(id: $0.uuid, text: $0.text) }
+        Grouped(phrases).phrases(of: id)
     }
 
     /// How many phrases each category holds, by its `uuid`, from the same
     /// query of phrases. A phrase in no category counts for none.
     static func phraseCounts(_ phrases: [Phrase]) -> [UUID: Int] {
-        phrases.reduce(into: [:]) { counts, phrase in
-            if let id = phrase.category?.uuid {
-                counts[id, default: 0] += 1
+        Grouped(phrases).counts
+    }
+
+    /// Every phrase Home's query returned, by category, reading each
+    /// phrase's category once: Home counts every category's phrases and
+    /// shows one category's from the same pass, where reading them twice
+    /// cost a 2,500-phrase library thousands of reads each time Home drew
+    /// (docs/DECISIONS.md, "Large libraries stay responsive").
+    struct Grouped {
+        /// How many phrases each category holds (`phraseCounts(_:)`).
+        let counts: [UUID: Int]
+        private let members: [UUID: [Phrase]]
+
+        init(_ phrases: [Phrase]) {
+            var members: [UUID: [Phrase]] = [:]
+            for phrase in phrases {
+                if let id = phrase.category?.uuid {
+                    members[id, default: []].append(phrase)
+                }
+            }
+            self.members = members
+            counts = members.mapValues(\.count)
+        }
+
+        /// The phrases of category `id` as Home shows them
+        /// (`phrases(of:in:)`): in their fixed order, as values whose words
+        /// compare as memory (`LibraryText.contiguous`). Nil for no
+        /// category; empty for one with no phrases.
+        func phrases(of id: UUID?) -> [LibrarySnapshot.Phrase]? {
+            guard let id else { return nil }
+            return Phrase.inDisplayOrder(members[id] ?? []).map {
+                LibrarySnapshot.Phrase(id: $0.key.id, text: LibraryText.contiguous($0.key.words))
             }
         }
     }

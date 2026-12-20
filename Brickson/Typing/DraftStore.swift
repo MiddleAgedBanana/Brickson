@@ -10,8 +10,9 @@ import OSLog
 /// takes it away. The words stay on screen and in memory, `issue` becomes
 /// `.notSaved` so Home can say so in its reserved warning space (invariant
 /// 5), and the next edit or `retrySave()` tries again. An edit refused at
-/// the length limit is told the same way (`.reachedLimit`), so words that
-/// do not go in never vanish without a reason.
+/// the length limit is told the same way (`.reachedLimit`), and so is one
+/// that would add a character of too many parts (`.characterNotAdded`),
+/// so words that do not go in never vanish without a reason.
 ///
 /// Restoring at launch only reads: it never speaks and never opens typing.
 @MainActor
@@ -19,12 +20,18 @@ import OSLog
 final class DraftStore {
     private(set) var composer: MessageComposer
     /// Set while the draft cannot be kept, or after an edit was refused
-    /// at the length limit; Home shows it as passive text.
+    /// at the length limit or for a character of too many parts; Home
+    /// shows it as passive text.
     private(set) var issue: DraftIssue?
-    /// How many edits have been refused at the length limit. `issue` stays
-    /// `.reachedLimit` through refusals in a row, so Home tells VoiceOver
-    /// of each one by this count: every keystroke refused is a new event.
+    /// How many edits have been refused, at the length limit or for a
+    /// character of too many parts. `issue` stays the same through
+    /// refusals in a row, so Home tells VoiceOver of each one by this
+    /// count: every keystroke refused is a new event.
     private(set) var refusals = 0
+    /// Why the latest refused edit did not go in, `.reachedLimit` or
+    /// `.characterNotAdded`, which Home tells VoiceOver on each refusal
+    /// even while a failed save or restore holds the status line.
+    private(set) var latestRefusal = DraftIssue.reachedLimit
     @ObservationIgnored private let save: (String) throws -> Void
     @ObservationIgnored private let logger = Logger(subsystem: AppLog.subsystem, category: "typing")
 
@@ -65,19 +72,25 @@ final class DraftStore {
     /// Applies one edit, saves the draft if it changed (or if the last save
     /// failed), and returns what the edit did. The caller passes
     /// `textToSpeak` to the speech engine; this type never speaks. An edit
-    /// refused at the length limit sets `.reachedLimit` until the next
-    /// change is saved, unless a failed save, which matters more, is being
-    /// shown.
+    /// refused at the length limit sets `.reachedLimit`, and one refused
+    /// for a character of too many parts `.characterNotAdded`, until the
+    /// next change is saved, unless a failed save or restore, which
+    /// matters more, is being shown.
     @discardableResult
     func perform(_ edit: MessageComposer.Edit) -> MessageComposer.Outcome {
         let outcome = composer.apply(edit)
         if outcome.draftChanged || issue == .notSaved {
             persist()
         }
-        if outcome.reachedLimit {
-            if issue != .notSaved {
-                issue = .reachedLimit
+        if outcome.reachedLimit || outcome.refusedCharacter {
+            let refusal = outcome.reachedLimit ? DraftIssue.reachedLimit : .characterNotAdded
+            // A failed save or restore keeps the line: the refusal saved
+            // nothing, so that failure is still true, and the refusal is
+            // still told (`refusals`).
+            if issue != .notSaved, issue != .notRestored {
+                issue = refusal
             }
+            latestRefusal = refusal
             refusals += 1
         }
         return outcome
@@ -124,6 +137,11 @@ nonisolated enum DraftIssue: CaseIterable, Equatable, Sendable {
     /// `MessageComposer.maximumLength`, so it was refused whole
     /// (docs/DECISIONS.md, "The typed message").
     case reachedLimit
+    /// The last change would have added a character of more than
+    /// `MessageComposer.maximumScalarsPerCharacter` Unicode scalars, or
+    /// made one larger, so it was refused whole (docs/DECISIONS.md, "Large
+    /// libraries stay responsive").
+    case characterNotAdded
 
     /// Short enough for the warning space, like "Volume low".
     var compactMessage: String {
@@ -134,6 +152,8 @@ nonisolated enum DraftIssue: CaseIterable, Equatable, Sendable {
             String(localized: "Message not restored")
         case .reachedLimit:
             String(localized: "Message full")
+        case .characterNotAdded:
+            String(localized: "Character not added")
         }
     }
 
@@ -146,16 +166,24 @@ nonisolated enum DraftIssue: CaseIterable, Equatable, Sendable {
             String(localized: "The message you were typing before the app closed could not be restored.")
         case .reachedLimit:
             String(localized: "This message is as long as it can be, so the last change was not added.")
+        case .characterNotAdded:
+            String(localized: "That character has too many parts, so the last change was not added.")
         }
     }
 
     /// Whether VoiceOver is told of it when it shows. A failed save or
     /// restore is told once, when it shows: the words are still on screen
-    /// and go in as they are typed. An edit refused at the length limit is
-    /// told on every refusal instead (`DraftStore.refusals`), since each
-    /// one is a keystroke that did nothing.
+    /// and go in as they are typed. An edit refused at the length limit or
+    /// for a character of too many parts is told on every refusal instead
+    /// (`DraftStore.refusals`), since each one is a keystroke that did
+    /// nothing.
     var isAnnouncedWhenItShows: Bool {
-        self != .reachedLimit
+        switch self {
+        case .notSaved, .notRestored:
+            true
+        case .reachedLimit, .characterNotAdded:
+            false
+        }
     }
 
     var systemImage: String {
@@ -164,7 +192,7 @@ nonisolated enum DraftIssue: CaseIterable, Equatable, Sendable {
             "externaldrive.badge.exclamationmark"
         case .notRestored:
             "exclamationmark.bubble"
-        case .reachedLimit:
+        case .reachedLimit, .characterNotAdded:
             "text.badge.xmark"
         }
     }

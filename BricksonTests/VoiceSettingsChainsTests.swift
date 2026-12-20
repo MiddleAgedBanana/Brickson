@@ -257,8 +257,10 @@ struct VoiceSettingsChainsTests {
 
     /// The chains from choosing the Voice Settings row, with the look
     /// anywhere across the part of it that shows in `window`, and from
-    /// every control of Voice Settings. A look cannot rest on the part of a
-    /// row hidden under the navigation bar or past the scroll view's foot.
+    /// every control of Voice Settings. A look on the part of a row hidden
+    /// under the navigation bar or past the scroll view's foot is left out
+    /// here; whether a dwell can rest there is unproven until
+    /// docs/DEVICE-CHECKS.md, B4, answers.
     static func chains(in map: ChainMap, window: Window) -> [Chain] {
         let shows = shows(in: window)
         let row = map.starts(in: SettingsChains.familySetup, lookPoints: { ChainEngine.points(across: $0) })

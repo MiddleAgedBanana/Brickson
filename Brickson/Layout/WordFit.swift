@@ -77,13 +77,43 @@ nonisolated enum WordFit {
         choices.first(where: fits) ?? choices.last ?? Choice(step: 0, showsIcon: false)
     }
 
+    /// The same choice as `first(of: choices(...), whereHeightFits:)`, found
+    /// by checking each way's height before its widest word. A long label
+    /// that fits no height, such as a phrase of 2,000 characters on a tile,
+    /// then never measures every word at every size: with `heightFits`
+    /// setting only the lines there is room for (`lines(of:width:limit:measure:)`),
+    /// its cost stays that of a label that fills the tile (docs/DECISIONS.md,
+    /// "Large libraries stay responsive"). A way is chosen only when both
+    /// fit, as before, so the order of the two checks cannot change it.
+    static func choice(
+        stepCount: Int,
+        hasIcon: Bool,
+        width: CGFloat,
+        widestWord: (_ step: Int) -> CGFloat,
+        iconAdvance: (_ step: Int) -> CGFloat,
+        heightFits: (Choice) -> Bool
+    ) -> Choice {
+        guard stepCount > 0 else { return Choice(step: 0, showsIcon: false) }
+        func widthFits(_ choice: Choice) -> Bool {
+            let needed = widestWord(choice.step) + (choice.showsIcon ? iconAdvance(choice.step) : 0)
+            return width > 0 && needed <= width - widthSlack
+        }
+        let ways = (hasIcon ? [Choice(step: 0, showsIcon: true)] : [])
+            + (0..<stepCount).map { Choice(step: $0, showsIcon: false) }
+        return ways.first { heightFits($0) && widthFits($0) } ?? Choice(step: stepCount - 1, showsIcon: false)
+    }
+
     /// `text` set in lines no wider than `width` less `widthSlack`, each
     /// holding as many whole words as fit. A word wider than that keeps a
     /// line of its own, whole. `FittedLabel` draws these lines as they are,
     /// so the system never has to decide where a line breaks, and never
     /// breaks a word.
-    static func lines(of text: String, width: CGFloat, measure: (String) -> CGFloat) -> [String] {
+    ///
+    /// With a `limit`, only the first `limit` of those lines, the same as
+    /// the full set's first lines, measuring no word after them.
+    static func lines(of text: String, width: CGFloat, limit: Int = .max, measure: (String) -> CGFloat) -> [String] {
         var lines: [String] = []
+        guard limit > 0 else { return lines }
         var current = ""
         for word in words(in: text) {
             let candidate = current.isEmpty ? String(word) : current + " " + word
@@ -91,6 +121,9 @@ nonisolated enum WordFit {
                 current = candidate
             } else {
                 lines.append(current)
+                if lines.count == limit {
+                    return lines
+                }
                 current = String(word)
             }
         }
@@ -103,5 +136,44 @@ nonisolated enum WordFit {
     /// The words of a label: it may break between them, never inside one.
     static func words(in text: String) -> [Substring] {
         text.split(whereSeparator: \.isWhitespace)
+    }
+
+    /// The most characters of one word a label measures and draws.
+    ///
+    /// Measuring an unbroken run of flags or joined emoji takes time that
+    /// grows faster than its length (a 512-flag run took about 130 ms at
+    /// AX5 on the Mac simulator, `HomePhraseLabel.passages`), and a tile
+    /// measures each line at every text size it tries, so a 2,000-flag
+    /// word would hold Home for seconds. A word this long is wider than a
+    /// tile at any size Home allows unless every letter is among the
+    /// narrowest, and a word too wide for its tile is cut short with an
+    /// ellipsis either way (docs/DECISIONS.md, "Large libraries stay
+    /// responsive").
+    static let longestDrawnWord = 64
+
+    /// `text` with each word longer than `longestDrawnWord` characters cut
+    /// to its first `longestDrawnWord` and an ellipsis, so a label measures
+    /// and draws at most that much of one word; every space, and every
+    /// shorter word, stays exactly as it was. Text with no such word comes
+    /// back unchanged. The label's accessibility label keeps the words in
+    /// full.
+    static func drawable(_ text: String) -> String {
+        guard words(in: text).contains(where: { $0.count > longestDrawnWord }) else { return text }
+        var result = ""
+        var run = 0
+        for character in text {
+            if character.isWhitespace {
+                run = 0
+                result.append(character)
+            } else {
+                run += 1
+                if run <= longestDrawnWord {
+                    result.append(character)
+                } else if run == longestDrawnWord + 1 {
+                    result.append("…")
+                }
+            }
+        }
+        return result
     }
 }

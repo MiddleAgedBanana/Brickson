@@ -28,23 +28,29 @@ private struct LibraryContent: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.isVolatileStore) private var isVolatileStore
     @Environment(\.phraseLibraryIssue) private var phraseLibraryIssue
-    @Environment(\.restoresSampleBackup) private var restoresSampleBackup
+    @Environment(\.restoreFixture) private var restoreFixture
     @Environment(\.settingsScrollPosition) private var scroll
     /// The file picker is open.
     @State private var isPicking = false
     /// A chosen file is being read, which can take a while for one in
-    /// iCloud Drive that is not on the device yet.
+    /// iCloud Drive that is not on the device yet, or its restore choices
+    /// are being planned away from the main actor.
     @State private var isReading = false
+    /// Identifies the latest read-and-plan request. A late result may update
+    /// neither navigation nor restore state after the family leaves or a
+    /// newer request supersedes it.
+    @State private var restoreRequestID: UUID?
     /// Restore from a Backup as drawn, in this screen's content.
     @State private var restoreRow: CGRect?
     /// Where Restore from a Backup was on screen when it was chosen.
     @State private var askedFrom: CGRect?
 
     var body: some View {
+        // Family Setup opens this screen once the library is read
+        // (`LibraryModel.load`), so its rows are in place from the first
+        // frame, and every change made here answers with the library as
+        // stored after it, so nothing is read again as it shows.
         LibraryResultLine(text: library.libraryResult, alternatives: deletedLines)
-            .onAppear {
-                library.refresh(modelContext.container)
-            }
         warnings
 
         ForEach(categoryRows, id: \.category.id) { row in
@@ -77,11 +83,24 @@ private struct LibraryContent: View {
         .accessibilityIdentifier("libraryExport")
         LibraryResultLine(text: exportRefusal, alternatives: [exportRefusal].compactMap { $0 }, identifier: "libraryExportReason")
 
+        // What Restore did, or why it could not open a file, just above it
+        // with its words at the foot of the room kept, beside Restore.
+        // Restore is the Library's last content, so when the Library is
+        // scrolled to its end, Restore sits at the screen's foot rather
+        // than above a line's worth of empty room, and the question it
+        // opens takes its place there.
+        LibraryResultLine(
+            text: library.backupResult,
+            alternatives: LibraryBackupLines.every,
+            identifier: "libraryBackupResult",
+            wordsAtFoot: true
+        )
+
         Button {
             activity?.recordActivity()
             askedFrom = restoreRow.map { $0.offsetBy(dx: 0, dy: -(scroll?.offset ?? 0)) }
-            if restoresSampleBackup, let starter = library.starter {
-                open(.success(LaunchOptions.sampleBackup(from: starter)))
+            if let restoreFixture, let starter = library.starter {
+                beginOpening(restoreFixture, from: starter)
             } else {
                 isPicking = true
             }
@@ -95,8 +114,13 @@ private struct LibraryContent: View {
             choose(picked)
         }
         .holdsSettingsIdleReset(isPicking || isReading)
+        .onChange(of: path) { _, routes in
+            guard routes.last != .library, isReading else { return }
+            restoreRequestID = nil
+            isReading = false
+            library.backupResult = nil
+        }
         .accessibilityIdentifier("libraryRestore")
-        LibraryResultLine(text: library.backupResult, alternatives: backupLines, identifier: "libraryBackupResult")
     }
 
     // MARK: The categories
@@ -154,7 +178,7 @@ private struct LibraryContent: View {
 
     /// Why Export is dimmed, or nil where it can run.
     private var exportRefusal: String? {
-        guard let snapshot = library.snapshot else {
+        guard library.snapshot != nil else {
             return library.readFailure ?? LibraryEditError.libraryUnreadable.message
         }
         if phraseLibraryIssue == .libraryUnreadable {
@@ -162,67 +186,106 @@ private struct LibraryContent: View {
             // of them would not be the person's.
             return String(localized: "Your saved phrases couldn't be opened, so they can't be backed up now.")
         }
-        do {
-            _ = try BackupCodec.encode(snapshot)
-            return nil
-        } catch let error as BackupEncodeError {
-            return error.message
-        } catch {
-            return String(localized: "A backup couldn't be made. Nothing was saved.")
-        }
+        // Checked with each read and save, never while the screen draws.
+        return library.exportRefusal
     }
 
     // MARK: Restore
-
-    /// Every line Restore from a Backup can show while this screen is open.
-    private var backupLines: [String] {
-        [BackupDecodeError.tooLarge, .unreadable, .notABackup, .newerVersion, .damaged].map(\.message) + [
-            String(localized: "Reading the backup…"),
-            String(localized: "The file couldn't be opened. Nothing was changed."),
-        ] + LibraryRestoreWords.results + LibraryMessages.anyChange
-    }
 
     private func choose(_ picked: Result<URL, any Error>) {
         activity?.recordActivity()
         switch picked {
         case .success(let url):
+            let requestID = UUID()
+            restoreRequestID = requestID
             isReading = true
-            library.backupResult = String(localized: "Reading the backup…")
+            library.restore = nil
+            library.recovery = nil
+            library.backupResult = LibraryBackupLines.reading
             Task {
                 let read = await BackupReading.read(url)
-                isReading = false
-                open(read)
+                await open(read, requestID: requestID)
             }
         case .failure:
-            library.backupResult = String(localized: "The file couldn't be opened. Nothing was changed.")
+            restoreRequestID = nil
+            isReading = false
+            library.backupResult = LibraryBackupLines.couldNotOpen
+        }
+    }
+
+    private func beginOpening(_ fixture: LaunchOptions.RestoreFixture, from starter: LibrarySnapshot) {
+        let requestID = UUID()
+        restoreRequestID = requestID
+        isReading = true
+        library.restore = nil
+        library.recovery = nil
+        library.backupResult = LibraryBackupLines.checking
+        Task {
+            await open(fixture.read(from: starter), requestID: requestID)
         }
     }
 
     /// Opens the Restore question for a backup that was read, or says why
     /// it can't be restored. Nothing is changed here.
-    private func open(_ read: Result<LibrarySnapshot, BackupDecodeError>) {
+    private func open(
+        _ read: Result<BackupContents, BackupDecodeError>,
+        requestID: UUID
+    ) async {
+        guard restoreRequestID == requestID else { return }
         activity?.recordActivity()
-        // The family went elsewhere while the file was read.
+        // The family went elsewhere while the file was read or planned.
         guard path.last == .library else {
+            isReading = false
             library.backupResult = nil
             return
         }
         switch read {
-        case .success(let backup):
-            library.refresh(modelContext.container)
+        case .success(let contents):
+            await library.refresh(modelContext.container)
+            guard restoreRequestID == requestID else { return }
             guard let current = library.snapshot else {
+                isReading = false
                 library.backupResult = library.readFailure
                 return
             }
+            library.backupResult = LibraryBackupLines.checking
+            let choices: RestoreChoices?
+            let recovery: RecoveryRestore?
+            switch contents {
+            case .ordinary(let backup):
+                recovery = nil
+                choices = await RestoreChoices.prepare(
+                    id: requestID,
+                    backup: backup,
+                    library: current,
+                    starter: library.starter,
+                    restBoard: setup.record.restBoardCategory
+                )
+            case .recovery(let backup):
+                choices = nil
+                recovery = await RecoveryRestore.prepare(id: requestID, backup: backup, baseline: current)
+            }
+            guard restoreRequestID == requestID else { return }
+            guard path.last == .library else {
+                isReading = false
+                library.backupResult = nil
+                return
+            }
+            guard library.snapshot == current else {
+                isReading = false
+                library.backupResult = LibraryEditError.libraryChanged.message
+                return
+            }
+            library.restore = choices
+            library.recovery = recovery
+            isReading = false
             library.backupResult = nil
-            library.restore = RestoreChoices(
-                backup: backup, library: current, starter: library.starter, restBoard: setup.record.restBoardCategory
-            )
             library.askedFrom = askedFrom
-            // Restore from a Backup is the Library's last control.
+            // Restore from a Backup is the Library's last content.
             library.askedFromLast = true
             path.append(.restoreBackup)
         case .failure(let error):
+            isReading = false
             library.backupResult = error.message
         }
     }

@@ -11,7 +11,11 @@ import SwiftData
 /// main context never held the change, and no `rollback()` is needed. A
 /// rollback after a delete crashed SwiftData in the reference app
 /// (docs/LESSONS.md, "Never roll back a cascade delete").
-enum LibraryEditor {
+///
+/// It holds nothing between calls and makes its own context each time, so
+/// the Library's screens call it through `LibraryStoreQueue`, away from the
+/// main thread (docs/DECISIONS.md, "Large libraries stay responsive").
+nonisolated enum LibraryEditor {
     /// The library as stored now, read in a fresh context.
     static func read(_ container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot {
         let context = ModelContext(container)
@@ -97,7 +101,7 @@ nonisolated enum LibraryEditError: Error, Equatable, Sendable {
 /// phrases, which nothing in Brickson does) are not part of the library:
 /// they are never shown, and never touched here, so no edit can delete
 /// them.
-struct StoredLibrary {
+nonisolated struct StoredLibrary {
     let snapshot: LibrarySnapshot
     private let categories: [UUID: PhraseCategory]
     private let phrases: [UUID: Phrase]

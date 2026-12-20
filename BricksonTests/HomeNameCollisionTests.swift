@@ -181,7 +181,7 @@ struct LibraryNameCollisionTests {
     /// A restore says so only where it brings a shared name the library
     /// did not have. Fails if every restore's line says it, or none does,
     /// or if a backup's words are refused or changed.
-    @Test func aPlanSaysWhetherItBringsASharedName() throws {
+    @Test func aPlanSaysWhetherItBringsASharedName() async throws {
         let ids = SequentialIDs()
         func merging(_ text: String, into library: LibrarySnapshot) throws -> LibraryPlan {
             var category = F.basics
@@ -191,10 +191,10 @@ struct LibraryNameCollisionTests {
         let bringsOne = try merging("Help", into: F.library)
         #expect(bringsOne.after.categories[0].phrases.last?.text == "Help")
         #expect(bringsOne.bringsASharedName)
-        #expect(LibraryRestoreWords.line("Added.", after: bringsOne) == "Added. \(LibraryRules.restoredSharedNameNote)")
+        #expect(await LibraryRestoreWords.line("Added.", after: bringsOne) == "Added. \(LibraryRules.restoredSharedNameNote)")
         let bringsNone = try merging("Water, please.", into: F.library)
         #expect(!bringsNone.bringsASharedName)
-        #expect(LibraryRestoreWords.line("Added.", after: bringsNone) == "Added.")
+        #expect(await LibraryRestoreWords.line("Added.", after: bringsNone) == "Added.")
         #expect(try !merging("Water, please.", into: library(adding: ["Help"])).bringsASharedName)
     }
 
