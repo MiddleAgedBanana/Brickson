@@ -6,8 +6,14 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-19: `main` is at `e3f2dcf`, pull request #152,
-the record of issue #149's Dynamic Type finding
+**State as of 2026-12-20: `main` is at `5ec638d`, pull request #144,
+bounded backup restores and long lists shown a page at a time
+([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)),
+merged 2026-12-20, whose first CI run on `main` failed: Settings' idle
+reset in a slow UI test, and an app crash inside Apple's accessibility
+code (*Known gaps*;
+[`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md)),
+after #152 (`e3f2dcf`), the record of issue #149's Dynamic Type finding
 ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)),
 merged 2026-12-19, after #151 (`801dcde`), which records that agent
 skills now live once on the owner's Mac
@@ -47,8 +53,9 @@ ask each reviewer,
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
-#144 and #147, from Codex (bounded backup restores, and a cleanup of
-speech and layout code, source checks and reviewer settings).
+#147, from Codex (a cleanup of speech and layout code, source checks
+and reviewer settings); and #153, which has every agent ask for
+Copilot's review with one script.
 #143's pre-push hook keeps Python's isolated mode and #145's second
 argument, the push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
@@ -1297,8 +1304,28 @@ release in docs/ROADMAP.md when no thread has it yet.
   Keeping wallpaper extensions from starting during UI tests would
   remove the lead's condition, untried; it changes
   `scripts/simulator-load.py`, as #147 does. *(issue #149 was closed on
-  2026-12-19 on the owner's decision, and the second sample is not on
-  it; the next thread on CI, after #147, for the follow-up)*
+  2026-12-19 and reopened on 2026-12-20 with the second sample on it;
+  the next thread on CI, after #147, for the follow-up)*
+- Brickson crashed 5.5 to 8.1 seconds after launch in four CI UI tests
+  in 12 days, on different tests and branches (2026-12-08, 2026-12-10
+  and twice on 2026-12-20, one of them `main`'s run of `5ec638d`), each
+  inside Apple's own accessibility code: the queues that load
+  accessibility support into an app (AXCodeLoader, AXBinaryMonitor),
+  with signs of memory corruption (a bad address, or a lock released by
+  a thread that does not own it). No Brickson code is on any crashing
+  thread. In two of the four, the app's launch read of the installed
+  voices was waiting inside Apple's speech service at that moment, and
+  on every launch Apple's own log warns about that read: "Potential
+  Structural Swift Concurrency Issue: unsafeForcedSync called from
+  Swift Concurrent context". Not shown to be the app's fault, and not
+  ruled out. The code that crashed also runs on a person's device
+  whenever an assistive technology that loads accessibility support is
+  on (VoiceOver, Switch Control, Voice Control), so it is within a
+  person's reach in principle; no device has shown it. Evidence and the
+  check that would settle it:
+  [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md).
+  *(the next thread, first after `main` is green: move the voice read
+  off Swift's concurrency threads, with a Mac check)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound
@@ -1758,7 +1785,11 @@ docs/ROADMAP.md, *The quality bar*, Q24):
      (Settings → Organization → Data & Privacy → "Help us improve
      Greptile").
 
-For agents: no build goes to App Review until every gate of
+For agents: first, once `main` is green, the launch crash inside
+Apple's accessibility code (*Known gaps*): its record's *Follow-ups*
+says what to change and what a Mac check must show
+([`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md)).
+No build goes to App Review until every gate of
 docs/ROADMAP.md, *The quality bar*, has passed, the owner's answer last
 (owner, 2026-10-30), unless the owner decides that one urgent fix goes
 sooner (docs/DECISIONS.md, "Every release passes the quality bar"); a
