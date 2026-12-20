@@ -121,7 +121,7 @@ final class SettingsOnHomeTests: XCTestCase {
     /// which the other tests read.
     @MainActor
     func testVoiceSettingsFromAScrolledFamilySetup() throws {
-        let app = launchedApp(textSize: .ax5, shortTimeouts: false)
+        let app = launchedApp(textSize: .ax5, idleLimits: .long)
         let window = app.windows.firstMatch.frame
         let context = "AX5 text, portrait, \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"), "
             + "Family Setup scrolled, window \(window.size)"
@@ -218,7 +218,7 @@ final class SettingsOnHomeTests: XCTestCase {
     /// closes, which `ProfileChoiceTests` scores.
     @MainActor
     func testTheLaterStepsWithEyeOrHeadTrackingChosen() throws {
-        let app = launchedApp(shortTimeouts: false)
+        let app = launchedApp(idleLimits: .long)
         let window = app.windows.firstMatch.frame
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
         app.buttons["settings"].tap()
@@ -306,11 +306,11 @@ final class SettingsOnHomeTests: XCTestCase {
 
     @MainActor
     private func checkTheWayInAndOut(textSize: UITestTextSize, orientation: UIDeviceOrientation, checkInDue: Bool = false) throws {
-        // Settings' full idle limit: reading and capturing three screens can
+        // The long idle limits: reading and capturing three screens can
         // take longer than the 3-second test limit, and a reset part way
         // would put Settings back on its first screen (as in `SettingsTests`).
         let app = launchedApp(
-            textSize: textSize, orientation: orientation, arguments: checkInDue ? ["--check-in-due"] : [], shortTimeouts: false
+            textSize: textSize, orientation: orientation, arguments: checkInDue ? ["--check-in-due"] : [], idleLimits: .long
         )
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         // A query straight after a rotation can read the frames from before

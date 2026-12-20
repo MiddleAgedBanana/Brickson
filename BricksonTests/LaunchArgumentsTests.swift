@@ -11,7 +11,7 @@ struct LaunchArgumentsTests {
         appearance: UITestAppearance = .light,
         storage: UITestStorage = .fresh,
         sizes: UITestSizes = .touch,
-        shortTimeouts: Bool = true,
+        idleLimits: UITestIdleLimits = .short,
         keepsUIKitAnimations: Bool = false,
         extra: [String] = []
     ) -> [String] {
@@ -20,7 +20,7 @@ struct LaunchArgumentsTests {
             appearance: appearance,
             storage: storage,
             sizes: sizes,
-            shortTimeouts: shortTimeouts,
+            idleLimits: idleLimits,
             keepsUIKitAnimations: keepsUIKitAnimations,
             extra: extra
         )
@@ -33,7 +33,7 @@ struct LaunchArgumentsTests {
         let options = LaunchOptions.parse(Self.arguments())
         #expect(options.unrecognized.isEmpty)
         #expect(options.storage == .freshTest)
-        #expect(options.usesShortTimeouts)
+        #expect(options.timeouts == .short)
         #expect(options.appearance == .light)
         #expect(options.activeHomeProfile == .touch)
         #expect(options.activeUIKitAnimations == .off)
@@ -43,11 +43,11 @@ struct LaunchArgumentsTests {
     // sizes, appearance or limits, and is launched otherwise, fails this.
     @Test func eachChoiceReachesTheApp() {
         let kept = LaunchOptions.parse(Self.arguments(
-            appearance: .dark, storage: .kept, sizes: .eyeTracking, shortTimeouts: false, keepsUIKitAnimations: true
+            appearance: .dark, storage: .kept, sizes: .eyeTracking, idleLimits: .long, keepsUIKitAnimations: true
         ))
         #expect(kept.unrecognized.isEmpty)
         #expect(kept.storage == .test)
-        #expect(!kept.usesShortTimeouts)
+        #expect(kept.timeouts == .long)
         #expect(kept.appearance == .dark)
         #expect(kept.activeHomeProfile == .eyeTracking)
         #expect(kept.uikitAnimations == nil)
@@ -61,6 +61,19 @@ struct LaunchArgumentsTests {
         #expect(asShipped.unrecognized.isEmpty)
         #expect(asShipped.activeHomeProfile == nil)
         #expect(!asShipped.activeHomeFollowsAnswer)
+    }
+
+    // Each idle limit a UI test can ask for gives the app those limits; a
+    // slow test left on the real ones, where Settings' idle reset can land
+    // part way through it, or the one test of the real limits given test
+    // limits, fails this.
+    @Test func everyUITestIdleLimitReachesTheApp() {
+        let expected: [(UITestIdleLimits, AppTimeouts)] = [(.short, .short), (.real, .standard), (.long, .long)]
+        for (limits, timeouts) in expected {
+            let options = LaunchOptions.parse(Self.arguments(idleLimits: limits))
+            #expect(options.unrecognized.isEmpty, "\(limits)")
+            #expect(options.timeouts == timeouts, "\(limits)")
+        }
     }
 
     // Every size a UI test can ask for gives the app that profile's sizes;

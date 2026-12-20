@@ -6,9 +6,10 @@ import XCTest
 
 extension XCTestCase {
     /// Launches Brickson the way every UI test should: on test-only storage,
-    /// with short idle limits (unless `shortTimeouts` is false, for a test
-    /// slower than they are), with UIKit's animations off (unless
-    /// `keepsUIKitAnimations` is true, for a test about one), in English,
+    /// with short idle limits (unless `idleLimits` asks for the long ones,
+    /// for a test slower than they are, or the real ones), with UIKit's
+    /// animations off (unless `keepsUIKitAnimations` is true, for a test
+    /// about one), in English,
     /// at the given text size, appearance and orientation, with Home at
     /// touch's sizes unless `sizes` asks for others. It waits for Home
     /// (unless `waitsForHome` is false, for a test that starts on another
@@ -33,7 +34,7 @@ extension XCTestCase {
         storage: UITestStorage = .fresh,
         sizes: UITestSizes = .touch,
         arguments: [String] = [],
-        shortTimeouts: Bool = true,
+        idleLimits: UITestIdleLimits = .short,
         keepsUIKitAnimations: Bool = false,
         waitsForHome: Bool = true,
         file: StaticString = #filePath,
@@ -53,7 +54,7 @@ extension XCTestCase {
             appearance: appearance,
             storage: storage,
             sizes: sizes,
-            shortTimeouts: shortTimeouts,
+            idleLimits: idleLimits,
             keepsUIKitAnimations: keepsUIKitAnimations,
             extra: arguments
         )

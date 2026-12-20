@@ -31,7 +31,7 @@ struct LaunchOptionsTests {
             "/path/to/Brickson", "--test-storage", "--short-timeouts", "--screen=keyboard-probe",
         ])
         #expect(options.storage == .test)
-        #expect(options.usesShortTimeouts)
+        #expect(options.timeouts == .short)
         #expect(options.startScreen == .keyboardProbe)
         #expect(options.unrecognized.isEmpty)
         #expect(LaunchOptions.parse(["--fresh-test-storage"]).storage == .freshTest)
@@ -342,7 +342,7 @@ struct LaunchOptionsTests {
         let arguments = ["--test-storag", "--short-timeouts=yes", "--screen=no-such-screen", "--test-storage=1", "--"]
         let options = LaunchOptions.parse(arguments)
         #expect(options.storage == .standard)
-        #expect(!options.usesShortTimeouts)
+        #expect(options.timeouts == .standard)
         #expect(options.startScreen == .home)
         #expect(options.unrecognized == arguments)
     }
@@ -449,6 +449,20 @@ struct LaunchOptionsTests {
         #expect(LaunchOptions.parse(["--short-timeouts"]).timeouts == .short)
         #expect(AppTimeouts.standard.limit(.seconds(120), short: .seconds(3)) == .seconds(120))
         #expect(AppTimeouts.short.limit(.seconds(120), short: .seconds(3)) == .seconds(3))
+    }
+
+    // Lengthening real limits, ignoring --long-timeouts, a long limit a UI
+    // test could outlast, or a test of an idle timer made to wait a day
+    // when it also asks for short limits, fails this.
+    @Test func longLimitsOnlyWhenATestAsks() {
+        let long = LaunchOptions.parse(["--long-timeouts"])
+        #expect(long.timeouts == .long)
+        #expect(long.unrecognized.isEmpty)
+        #expect(AppTimeouts.long.limit(.seconds(120), short: .seconds(3)) == AppTimeouts.longLimit)
+        #expect(AppTimeouts.longLimit >= .seconds(24 * 60 * 60))
+        #expect(LaunchOptions.parse(["--long-timeouts", "--short-timeouts"]).timeouts == .short)
+        #expect(LaunchOptions.parse(["--short-timeouts", "--long-timeouts"]).timeouts == .short)
+        #expect(LaunchOptions.parse(["--long-timeouts=yes"]).timeouts == .standard)
     }
 }
 

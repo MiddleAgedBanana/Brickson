@@ -9,8 +9,10 @@ import XCTest
 /// accessibility audit on each screen.
 ///
 /// Only the idle-reset test uses the 3-second idle limit
-/// (`--short-timeouts`): an audit can take longer than that, and a reset in
-/// the middle of a test would move it back to the first screen.
+/// (`--short-timeouts`), and only the privacy policy's test the real
+/// 90 seconds, so the limits people get are exercised; the rest use a
+/// day's (`--long-timeouts`): an audit can take longer than either, and a
+/// reset in the middle of a test would move it back to the first screen.
 ///
 /// None of this is evidence about Eye Tracking, Switch Control or touch on a
 /// real device (docs/HANDOFF.md, "Checks that need a real device").
@@ -24,7 +26,7 @@ final class SettingsTests: XCTestCase {
         textSize: UITestTextSize = .large,
         appearance: UITestAppearance = .light,
         storage: UITestStorage = .fresh,
-        shortTimeouts: Bool = false,
+        idleLimits: UITestIdleLimits = .long,
         arguments: [String] = [],
         file: StaticString = #filePath,
         line: UInt = #line
@@ -34,7 +36,7 @@ final class SettingsTests: XCTestCase {
             appearance: appearance,
             storage: storage,
             arguments: ["--screen=settings"] + arguments,
-            shortTimeouts: shortTimeouts,
+            idleLimits: idleLimits,
             waitsForHome: false,
             file: file,
             line: line
@@ -372,7 +374,11 @@ final class SettingsTests: XCTestCase {
     /// the public page's own words.
     @MainActor
     func testThePrivacyPolicyIsInsideTheApp() {
-        let app = openSettings()
+        // The one UI test on the limits people get (docs/LESSONS.md,
+        // "Machine load causes false failures"): two screens opened, then
+        // one wait, one check and a capture, with no audit, so it never
+        // stops for long after its last use of Settings.
+        let app = openSettings(idleLimits: .real)
         open("familySetup", in: app, waitingFor: "Family Setup")
         open("privacyPolicy", in: app, waitingFor: "Privacy Policy")
 
@@ -386,7 +392,7 @@ final class SettingsTests: XCTestCase {
     /// `--short-timeouts` makes the wait 3 seconds.
     @MainActor
     func testAnIdleSettingsReturnsToItsFirstScreenAndStaysOpen() {
-        let app = openSettings(shortTimeouts: true)
+        let app = openSettings(idleLimits: .short)
         open("familySetup", in: app, waitingFor: "Family Setup")
 
         waitToAppear(

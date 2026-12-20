@@ -56,6 +56,26 @@ nonisolated enum UITestStorage: Sendable {
     case kept
 }
 
+/// Which idle limits the launched app uses (`AppTimeouts` in the app).
+/// Settings' idle reset is right for people, but a test's pace is set by
+/// the machine it runs on: on CI's busiest runs, XCTest's looks at one
+/// screen have taken over a minute, and Settings went back to its first
+/// screen part way through tests that were not about it
+/// (docs/DECISIONS.md, "Tests").
+nonisolated enum UITestIdleLimits: Sendable {
+    /// Three seconds (`--short-timeouts`): for a test of an idle timer, and
+    /// for a quick test that never stops in Settings.
+    case short
+    /// The limits people get, 90 seconds in Settings: for the one test
+    /// that keeps them (docs/LESSONS.md, "Machine load causes false
+    /// failures").
+    case real
+    /// A day (`--long-timeouts`): for a test slower than the short limits,
+    /// so no idle reset lands part way through it, however slow the
+    /// machine.
+    case long
+}
+
 nonisolated enum UITestLaunch {
     /// The launch arguments for a UI test's launch of the app, in the
     /// app's own words (`LaunchOptions`), then the system's for text size
@@ -71,13 +91,15 @@ nonisolated enum UITestLaunch {
         appearance: UITestAppearance,
         storage: UITestStorage,
         sizes: UITestSizes,
-        shortTimeouts: Bool,
+        idleLimits: UITestIdleLimits,
         keepsUIKitAnimations: Bool,
         extra: [String]
     ) -> [String] {
         var arguments = [storage == .fresh ? "--fresh-test-storage" : "--test-storage"]
-        if shortTimeouts {
-            arguments.append("--short-timeouts")
+        switch idleLimits {
+        case .short: arguments.append("--short-timeouts")
+        case .real: break
+        case .long: arguments.append("--long-timeouts")
         }
         if sizes != .asShipped {
             arguments.append("--home-profile=\(sizes.rawValue)")
