@@ -140,6 +140,26 @@ or lives in a `nonisolated` method or extension. Notification observers use
 gets a test in `OffMainThreadCallbackTests` that calls it from a
 background task.
 
+### A system call that waits never runs inside a task
+
+Swift concurrency runs every task on a small pool of threads, about one
+per core, and counts on none of them blocking. Some system calls block
+anyway: inside `AVSpeechSynthesisVoice.speechVoices()`, iOS's speech
+framework waits on a semaphore while its own executor fetches the list.
+Brickson read the voices in a `@concurrent` function, which kept the
+read off the main thread but put it on that pool, and the framework
+logged "unsafeForcedSync called from Swift Concurrent context" from
+Brickson's read on every launch in CI's app logs, and no record named
+it until four crashes at launch sent someone to those logs
+(docs/log/2026-12-20-voice-read-outside-swift-concurrency.md).
+
+**Rule.** A synchronous system call that can wait on another thread or
+process runs on a Dispatch queue of its own, bridged to its caller with
+`withCheckedContinuation`; a `@concurrent` function or a task only moves
+it onto Swift's pool. A system framework's warning in the app's own log
+is a finding: read the app's log in a CI result bundle before calling a
+run clean.
+
 ## Typing and the keyboard
 
 ### Test with the real software keyboard

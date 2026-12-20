@@ -1322,10 +1322,15 @@ release in docs/ROADMAP.md when no thread has it yet.
   simulator it runs when XCTest reads the app through accessibility, as
   VoiceOver, Switch Control and Voice Control reach an app on a device,
   so it may be within a person's reach; no device has shown it.
-  Evidence and the check that would settle it:
+  Evidence:
   [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md).
-  *(the next thread, first after `main` is green: move the voice read
-  off Swift's concurrency threads, with a Mac check)*
+  Since 2026-12-20 the voice read runs on a queue of its own, outside
+  Swift's concurrency threads, as Apple's warning asks
+  ([`log/2026-12-20-voice-read-outside-swift-concurrency.md`](log/2026-12-20-voice-read-outside-swift-concurrency.md));
+  that is not shown to end the crashes, and only CI's record over the
+  following weeks can show it. A crash after that change means the read
+  was not the cause, and its report goes to Apple. *(CI reliability
+  work; the report to Apple is the owner's to send)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound
@@ -1460,7 +1465,7 @@ release in docs/ROADMAP.md when no thread has it yet.
   `SystemPersonalVoice.forwardingAnswer`, and the answer awaited through
   `SpeechService`) and a session notice are tested from a background
   thread, and the voice list is tested to be read away from the main
-  thread (docs/LESSONS.md). *(R0, item 4)*
+  thread and outside any task (docs/LESSONS.md). *(R0, item 4)*
 - The audio session stays active after speech, so other apps' audio does
   not resume by itself. This is a decision, not an oversight
   (docs/DECISIONS.md, "Background audio"); `.releaseWhenIdle` waits on a
@@ -1785,11 +1790,7 @@ docs/ROADMAP.md, *The quality bar*, Q24):
      (Settings → Organization → Data & Privacy → "Help us improve
      Greptile").
 
-For agents: first, once `main` is green, the launch crash inside
-Apple's accessibility code (*Known gaps*): its record's *Follow-ups*
-says what to change and what a Mac check must show
-([`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md)).
-No build goes to App Review until every gate of
+For agents: no build goes to App Review until every gate of
 docs/ROADMAP.md, *The quality bar*, has passed, the owner's answer last
 (owner, 2026-10-30), unless the owner decides that one urgent fix goes
 sooner (docs/DECISIONS.md, "Every release passes the quality bar"); a
