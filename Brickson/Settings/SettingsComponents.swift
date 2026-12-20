@@ -15,6 +15,26 @@ enum SettingsMetrics {
     /// may reach it by a stray dwell, so its controls keep Home's size
     /// rather than a list row's.
     static let rowHeight: CGFloat = 64
+
+    /// The room a row's words keep above and below them inside the row, on
+    /// top of the system's own (`SettingsRowButtonStyle.systemVerticalInset`),
+    /// at the text size `size`. A row of one line, or of two at the default
+    /// size, is centred in its least height and never uses it; a row whose
+    /// words fill it puts its icon, beside the first line, this much further
+    /// from the rows' corner. Without it, at the default size, that icon's
+    /// top corner sat 9 points down and 14 in, on the curve of the rows' one
+    /// corner (`SettingsRowButtonStyle.shape`), where the system's capsule
+    /// had cut it. Four points is the least step of `Spacing` that keeps it
+    /// 2 points inside the curve (2 points leave it 1.4 inside), and the
+    /// same below keeps the words centred and the last line's end off the
+    /// bottom corner. At the accessibility sizes the system leaves more room
+    /// by itself (17 points down and 27 in at the largest, on CI's iPad),
+    /// and a row of one line already fills its least height, so none is
+    /// added there and no row grows (AGENTS.md, invariant 6;
+    /// docs/DECISIONS.md, "Concentric corners").
+    static func wordsRoom(at size: DynamicTypeSize) -> CGFloat {
+        size.isAccessibilitySize ? 0 : Spacing.xxSmall
+    }
     /// The name of each screen's content as a coordinate space, from the
     /// top leading corner of its first view (`SettingsScreen`). Every
     /// screen's content starts at the same height, under the same safety
@@ -47,6 +67,7 @@ struct SettingsRowLabel: View {
     /// Off, the row is drawn unfilled, with primary ink
     /// (`SettingsRowButtonStyle`).
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Label {
@@ -58,6 +79,7 @@ struct SettingsRowLabel: View {
         .font(.title3.weight(.semibold))
         .foregroundStyle(isEnabled ? Palette.fillLabel : Color.primary)
         .multilineTextAlignment(.leading)
+        .padding(.vertical, SettingsMetrics.wordsRoom(at: dynamicTypeSize))
         .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowHeight, alignment: .leading)
     }
 }
@@ -84,6 +106,31 @@ struct SettingsRowButtonStyle: PrimitiveButtonStyle {
     /// scale").
     static let systemWordsInset: CGFloat = 14
 
+    /// The room the system's bordered prominent button leaves above and
+    /// below its words, measured on CI's captures: a row of one line is
+    /// the label's least height (`SettingsMetrics.rowHeight`) and this
+    /// above and below.
+    static let systemVerticalInset: CGFloat = 7
+
+    /// Every row's corner, however tall the row: half the height of a row
+    /// of one line, so a row of one line is the system's capsule, as
+    /// before, and a row whose words wrap keeps that corner. The system
+    /// rounds a taller row by half its own height, which left the start of
+    /// its first and last lines, and its icon, off the fill, white on the
+    /// screen, on the Move question's tallest places on CI. A row's words
+    /// keep room from this corner's curve
+    /// (`SettingsMetrics.wordsRoom(at:)`; AGENTS.md, invariant 6;
+    /// docs/DECISIONS.md, "Concentric corners").
+    static let shape = ButtonBorderShape.roundedRectangle(radius: cornerRadius)
+
+    /// The radius of every row's corner (`shape`), 39 points. The dimmed
+    /// look draws its edge as a `RoundedRectangle` of this radius, Apple's
+    /// continuous curve as the filled row has: the system's border shape,
+    /// stroked on its own, drew a capsule round a row two lines tall on
+    /// the Mac's iPhone at the largest text size, so a dimmed row changed
+    /// its shape (`SettingsRowEdgeTests`).
+    static let cornerRadius = SettingsMetrics.rowHeight / 2 + systemVerticalInset
+
     func makeBody(configuration: Configuration) -> some View {
         SettingsRowButton(configuration: configuration, fill: fill)
     }
@@ -97,11 +144,13 @@ private struct SettingsRowButton: View {
     var body: some View {
         BorderedProminentButtonStyle().makeBody(configuration: configuration)
             .tint(fill)
+            .buttonBorderShape(SettingsRowButtonStyle.shape)
             .overlay {
                 if !isEnabled {
                     ZStack {
                         Rectangle().fill(Palette.screen)
-                        Capsule().strokeBorder(Color.primary, lineWidth: 2)
+                        RoundedRectangle(cornerRadius: SettingsRowButtonStyle.cornerRadius)
+                            .strokeBorder(Color.primary, lineWidth: 2)
                         // The system's own inset for the words (measured on
                         // CI's captures), so they sit where they did.
                         configuration.label
@@ -157,24 +206,37 @@ extension View {
         buttonStyle(SettingsRowButtonStyle(fill: fill))
     }
 
-    /// Keeps the view at the tallest it has been since its screen opened,
-    /// so words that get shorter while the screen is open (Personal Voice
+    /// Keeps the view at the tallest it has been since its screen opened
+    /// at the text size and width it has now (`SettingsKeptHeight`), so
+    /// words that get shorter while the screen is open (Personal Voice
     /// turned on in the Settings app, say) pull nothing below them up under
-    /// a resting pointer (AGENTS.md, invariant 10). Words that get longer
+    /// a resting pointer (AGENTS.md, invariant 10), and a text size or
+    /// width that comes back leaves no blank gap. Words that get longer
     /// still push what is below down; where every version is known,
-    /// reserve them all instead (`SettingsReservedParagraph`).
-    func settingsKeepsItsTallestHeight() -> some View {
-        modifier(SettingsTallestHeight())
+    /// reserve them all instead (`SettingsReservedParagraph`). The view
+    /// fills its width, so the width measured is the room it is given,
+    /// never its words' own. Its content sits at the top of the height
+    /// kept, or at its foot where `alignment` says.
+    func settingsKeepsItsTallestHeight(alignment: VerticalAlignment = .top) -> some View {
+        modifier(SettingsTallestHeight(alignment: alignment))
     }
 }
 
 private struct SettingsTallestHeight: ViewModifier {
-    @State private var tallest: CGFloat = 0
+    let alignment: VerticalAlignment
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var kept = SettingsKeptHeight<DynamicTypeSize>()
 
     func body(content: Content) -> some View {
+        let textSize = dynamicTypeSize
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tallest = max(tallest, $0) }
-            .frame(minHeight: tallest, alignment: .top)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: SettingsKeptHeight<DynamicTypeSize>.Reading.self) { proxy in
+                SettingsKeptHeight<DynamicTypeSize>.Reading(size: proxy.size, textSize: textSize)
+            } action: { reading in
+                kept.measured(reading)
+            }
+            .frame(minHeight: kept.height(at: textSize), alignment: Alignment(horizontal: .center, vertical: alignment))
     }
 }
 
@@ -256,13 +318,16 @@ struct SettingsSteps: View {
 /// Every version is laid out, hidden, under the current one, so the text
 /// keeps the height of its longest version and choosing never moves the
 /// controls below it (AGENTS.md, "Controls keep their frames across every
-/// state of a screen"). Only the current words are read.
+/// state of a screen"). Only the current words are read. The words sit at
+/// the top of the space kept, or at its foot where `alignment` says, so
+/// that words just above a control stay beside it, whatever their length.
 struct SettingsReservedParagraph: View {
     let text: Text
     let alternatives: [Text]
+    var alignment: Alignment = .topLeading
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: alignment) {
             ForEach(alternatives.indices, id: \.self) { index in
                 SettingsParagraph(text: alternatives[index])
                     .hidden()

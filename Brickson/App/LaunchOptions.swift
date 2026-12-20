@@ -52,6 +52,15 @@ import SwiftData
 /// - `--restore-sample-backup`: with test storage only, the Library's
 ///   Restore from a Backup opens a sample backup (`sampleBackup(from:)`)
 ///   instead of the system's file picker, which UI tests cannot drive.
+/// - `--restore-recovery-backup`: with test storage only, read a three-part
+///   JSON backup whose last phrase exceeds the editor limit.
+/// - `--restore-largest-backup`: with test storage only, read the largest
+///   backup that restores in one step (`largestBackup(from:)`): every
+///   category full of phrases as long as a phrase can be, the slowest
+///   to draw first.
+/// - `--restore-one-past-a-page`: with test storage only, read a backup
+///   whose first everyday category holds one phrase more than a page
+///   (`onePastAPageBackup(from:)`), so its last page shows one row.
 /// - `--check-in-due`: with test storage only, the setup record is made
 ///   due for a check-in at launch (`CheckInPolicy.makeDue`), so UI tests
 ///   reach Family Setup's check-in card without waiting three months.
@@ -145,7 +154,7 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     /// Never applied to ordinary storage or in a release build.
     var homeFollowsAnswer = false
     /// Never applied to ordinary storage or in a release build.
-    var restoresSampleBackup = false
+    var restoreFixture: RestoreFixture?
     /// Never applied to ordinary storage or in a release build.
     var checkInDue = false
     /// Nil is the app's own: UIKit animates as it always does. Never
@@ -214,8 +223,8 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
                 options.homeProfile = homeProfiles[value]
             case ("home-profile", let value?) where value == homeSizesFromTheAnswer:
                 options.homeFollowsAnswer = true
-            case ("restore-sample-backup", nil):
-                options.restoresSampleBackup = true
+            case (_, nil) where RestoreFixture(rawValue: name) != nil:
+                options.restoreFixture = RestoreFixture(rawValue: name)
             case ("check-in-due", nil):
                 options.checkInDue = true
             case ("uikit-animations", let value?) where UIKitAnimations(rawValue: value) != nil:
@@ -248,9 +257,9 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
 
     /// Whether a test asked Restore from a Backup to open the sample backup
     /// instead of the file picker, only with test storage in a debug build.
-    var activeRestoresSampleBackup: Bool {
-        guard Self.readsLaunchArguments, storage != .standard else { return false }
-        return restoresSampleBackup
+    var activeRestoreFixture: RestoreFixture? {
+        guard Self.readsLaunchArguments, storage != .standard else { return nil }
+        return restoreFixture
     }
 
     /// Whether a test asked for a check-in to be due at launch, only with
@@ -267,10 +276,155 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
         return uikitAnimations
     }
 
+    nonisolated enum RestoreFixture: String, CaseIterable, Sendable {
+        case sample = "restore-sample-backup"
+        case recovery = "restore-recovery-backup"
+        case largest = "restore-largest-backup"
+        case onePastAPage = "restore-one-past-a-page"
+
+        /// Only the file picker is replaced. The recovery, largest and
+        /// one-past-a-page samples go through the same classifier and
+        /// planner as a selected file.
+        @concurrent
+        func read(from starter: LibrarySnapshot) async -> Result<BackupContents, BackupDecodeError> {
+            switch self {
+            case .sample:
+                return .success(.ordinary(LaunchOptions.sampleBackup(from: starter)))
+            case .largest:
+                return LaunchOptions.contents(of: LaunchOptions.largestBackup(from: starter))
+            case .onePastAPage:
+                return LaunchOptions.contents(of: LaunchOptions.onePastAPageBackup(from: starter))
+            case .recovery:
+                let limit = MessageComposer.maximumLength
+                let whole = String(String(repeating: "Read ", count: limit).prefix(limit - 1)) + "."
+                let texts = [LaunchOptions.samplePhrase, whole, whole + "!"]
+                let everyday = starter.categories.filter { !$0.isEmergency }
+                let categories: [[String: Any]] = zip(everyday, texts).map { category, text in
+                    [
+                        "uuid": category.id.uuidString, "name": category.name,
+                        "symbolName": category.symbolName, "isEmergency": false,
+                        "phrases": [["uuid": UUID().uuidString, "text": text]],
+                    ]
+                }
+                // The last phrase makes this a file Brickson cannot export.
+                let document: [String: Any] = [
+                    "format": BackupCodec.format, "formatVersion": BackupCodec.formatVersion,
+                    "categories": categories,
+                ]
+                guard let data = try? JSONSerialization.data(withJSONObject: document) else {
+                    return .failure(.damaged)
+                }
+                do {
+                    return .success(try BackupCodec.contents(data))
+                } catch {
+                    return .failure(error)
+                }
+            }
+        }
+    }
+
     /// The phrase the sample backup brings that the starter library does
     /// not have: neutral and practical, like every starter phrase
     /// (AGENTS.md, invariant 7).
     static let samplePhrase = "Please open the window."
+
+    /// What `--restore-largest-backup` restores: the most a backup can
+    /// bring in one step. Every category, Emergency included, keeps its
+    /// starter phrases first, in their places, and is filled to
+    /// `LibraryRules.mostPhrasesInACategory` with phrases as long as a
+    /// phrase can be, so Add brings every phrase but the starter ones and
+    /// Home's tiles keep their places. The first phrases after the starter
+    /// ones are the slowest a tile can draw (`slowestPhrase`), so Home
+    /// shows them as soon as it opens a category (docs/DECISIONS.md,
+    /// "Large libraries stay responsive").
+    static func largestBackup(from starter: LibrarySnapshot) -> LibrarySnapshot {
+        var backup = starter
+        for index in backup.categories.indices {
+            let kept = backup.categories[index].phrases.count
+            for number in kept..<LibraryRules.mostPhrasesInACategory {
+                let label = "\(index + 1).\(number + 1)"
+                let text = slowestPhrase(number - kept, label: label) ?? longestPhrase(label)
+                backup.categories[index].phrases.append(LibrarySnapshot.Phrase(id: UUID(), text: text))
+            }
+        }
+        return backup
+    }
+
+    /// What `--restore-one-past-a-page` restores: the starter library with
+    /// its first everyday category filled to one phrase more than a page
+    /// shows (`LibraryRules.mostEagerRows`), so its screen and its Move
+    /// question have two pages, the second of one row: the shortest page
+    /// there can be under Previous and Next (docs/DECISIONS.md, "Long lists
+    /// show a page at a time"). The phrases it adds are short and
+    /// numbered, so every row is as short as a row can be.
+    static func onePastAPageBackup(from starter: LibrarySnapshot) -> LibrarySnapshot {
+        var backup = starter
+        if let index = backup.categories.firstIndex(where: { !$0.isEmergency }) {
+            let kept = backup.categories[index].phrases.count
+            for number in kept..<(LibraryRules.mostEagerRows + 1) {
+                backup.categories[index].phrases.append(LibrarySnapshot.Phrase(id: UUID(), text: "Phrase \(number + 1)."))
+            }
+        }
+        return backup
+    }
+
+    /// A different phrase for each place, starting with its `label`,
+    /// exactly `MessageComposer.maximumLength` characters of short words,
+    /// so none is a duplicate and none has a word too wide for Home.
+    static func longestPhrase(_ label: String) -> String {
+        let limit = MessageComposer.maximumLength
+        let words = label + " " + String(repeating: "Read ", count: limit / 5)
+        return String(words.prefix(limit - 1)) + "."
+    }
+
+    /// The `kind`th of the phrases slowest for a tile to measure and draw,
+    /// starting with `label`, or `nil` past the last. Each is exactly
+    /// `MessageComposer.maximumLength` characters and keeps every limit a
+    /// phrase has (`MessageComposer.fits`): one unbroken word of flags; a
+    /// short word and then one unbroken word of family emoji; and family
+    /// emoji in words just longer than `WordFit.longestDrawnWord`, each
+    /// set on a line of its own.
+    static func slowestPhrase(_ kind: Int, label: String) -> String? {
+        let limit = MessageComposer.maximumLength
+        let family = "\u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"
+        switch kind {
+        case 0:
+            return label + String(repeating: "\u{1F1E8}\u{1F1E6}", count: limit - label.count)
+        case 1:
+            return label + " " + String(repeating: family, count: limit - label.count - 1)
+        case 2:
+            let word = String(repeating: family, count: WordFit.longestDrawnWord + 1) + " "
+            let words = label + " " + String(repeating: word, count: limit / word.count + 1)
+            return String(words.prefix(limit - 1)) + "."
+        default:
+            return nil
+        }
+    }
+
+    /// The backup file `library` would be, read back through the same
+    /// classifier as a file the family chose. Compact JSON, so the
+    /// classifier's own size check decides whether it is one step.
+    static func contents(of library: LibrarySnapshot) -> Result<BackupContents, BackupDecodeError> {
+        let categories: [[String: Any]] = library.categories.map { category in
+            [
+                "uuid": category.id.uuidString, "name": category.name,
+                "symbolName": category.symbolName, "isEmergency": category.isEmergency,
+                "phrases": category.phrases.map { ["uuid": $0.id.uuidString, "text": $0.text] },
+            ]
+        }
+        let document: [String: Any] = [
+            "format": BackupCodec.format, "formatVersion": BackupCodec.formatVersion,
+            "categories": categories,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: document) else {
+            return .failure(.damaged)
+        }
+        do {
+            return .success(try BackupCodec.contents(data))
+        } catch {
+            return .failure(error)
+        }
+    }
 
     /// What `--restore-sample-backup` restores: the starter library with
     /// `samplePhrase` added at the end of its first everyday category, so

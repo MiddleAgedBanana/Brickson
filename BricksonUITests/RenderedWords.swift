@@ -133,8 +133,10 @@ nonisolated enum RenderedWords {
     /// to the icon. A mark is a pixel far from the capture's commonest
     /// colour, its fill, as in `band(of:)`, between the runs that touch
     /// each row's ends, which are the screen beyond a rounded button or a
-    /// border; a line is a run of rows with marks. A crop only leaves
-    /// pixels out, so a word clipped in `image` is clipped in it too.
+    /// border, and not part of an outline drawn round the whole capture
+    /// (`outline(width:height:drawn:)`); a line is a run of rows with
+    /// marks. A crop only leaves pixels out, so a word clipped in `image`
+    /// is clipped in it too.
     static func pastItsIcon(of image: CGImage) -> CGImage? {
         let width = image.width
         let height = image.height
@@ -165,6 +167,7 @@ nonisolated enum RenderedWords {
             let blue = abs(Int(bytes[index + 2]) - fill.blue)
             return red + green + blue > 120
         }
+        let outlined = outline(width: width, height: height, drawn: drawn)
         var marks: [[Int]] = []
         for y in 0..<height {
             var left = 0
@@ -175,7 +178,7 @@ nonisolated enum RenderedWords {
             while right >= left, drawn(right, y) {
                 right -= 1
             }
-            marks.append(left <= right ? (left...right).filter { drawn($0, y) } : [])
+            marks.append(left <= right ? (left...right).filter { drawn($0, y) && !outlined[y * width + $0] } : [])
         }
         var lines: [ClosedRange<Int>] = []
         for y in 0..<height where !marks[y].isEmpty {
@@ -200,6 +203,60 @@ nonisolated enum RenderedWords {
         guard x >= 0 else { return nil }
         let start = (x + 1 + gapEnd + 1) / 2
         return image.cropping(to: CGRect(x: start, y: 0, width: width - start, height: height))
+    }
+
+    /// How far across a capture, both ways, an outline reaches at least
+    /// (`outline(width:height:drawn:)`).
+    static let outlineShare = 0.75
+
+    /// Which pixels of a `width` by `height` capture, row after row, are
+    /// an outline drawn round it: drawn pixels joined to each other, side
+    /// to side or corner to corner, that together reach across at least
+    /// `outlineShare` of the capture's width and of its height. Words and
+    /// icons are made of far smaller pieces. Settings strokes such an
+    /// outline round a dimmed choice (`SettingsRowButtonStyle`), and in
+    /// dark mode the screen beyond it is as black as the choice's fill, so
+    /// the outline's marks sit inside every row rather than at its ends:
+    /// on Add to My Phrases, dimmed at the largest text size on the
+    /// owner's Mac's iPhone 17, they joined its two lines of words into
+    /// one, nothing was cut past its icon, and the whole capture read
+    /// "OAddtoMy" (pull request #144).
+    static func outline(width: Int, height: Int, drawn: (Int, Int) -> Bool) -> [Bool] {
+        var seen = [Bool](repeating: false, count: width * height)
+        var outline = [Bool](repeating: false, count: width * height)
+        var pending: [Int] = []
+        var joined: [Int] = []
+        for start in seen.indices where !seen[start] && drawn(start % width, start / width) {
+            seen[start] = true
+            pending.append(start)
+            joined.removeAll(keepingCapacity: true)
+            var (left, right, top, bottom) = (width, -1, height, -1)
+            while let index = pending.popLast() {
+                joined.append(index)
+                let x = index % width
+                let y = index / width
+                left = min(left, x)
+                right = max(right, x)
+                top = min(top, y)
+                bottom = max(bottom, y)
+                for nextY in max(0, y - 1)...min(height - 1, y + 1) {
+                    for nextX in max(0, x - 1)...min(width - 1, x + 1) {
+                        let next = nextY * width + nextX
+                        if !seen[next] && drawn(nextX, nextY) {
+                            seen[next] = true
+                            pending.append(next)
+                        }
+                    }
+                }
+            }
+            if Double(right - left + 1) >= outlineShare * Double(width)
+                && Double(bottom - top + 1) >= outlineShare * Double(height) {
+                for index in joined {
+                    outline[index] = true
+                }
+            }
+        }
+        return outline
     }
 
     /// The PNG at `url`, for its band and its crop past the icon.

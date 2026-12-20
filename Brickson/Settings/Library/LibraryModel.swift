@@ -3,42 +3,75 @@ import Observation
 import SwiftData
 
 /// What the Library's screens share while Settings is open: the library as
-/// last read or written, the words each screen keeps a line for, a backup
-/// waiting for its answer, and where the row that opened a question was.
+/// last read or written (`Kept`, one for the app), the words each screen
+/// keeps a line for, a backup waiting for its answer, and where the row
+/// that opened a question was.
 ///
 /// The screens hold identities and this snapshot, never stored objects:
 /// every change is planned (`LibraryEdit.plan`) and written in one save of
 /// its own (`LibraryEditor.apply`), or not at all, and Home's own query
-/// sees it (docs/DECISIONS.md, "Editing the library").
+/// sees it (docs/DECISIONS.md, "Editing the library"). Reads and saves run
+/// on `LibraryStoreQueue`, away from the main thread, so a large library
+/// never holds up a screen while it is read or saved (docs/DECISIONS.md,
+/// "Large libraries stay responsive").
 @Observable
 final class LibraryModel {
     /// What happened to a change.
-    enum Outcome: Equatable {
+    nonisolated enum Outcome: Equatable, Sendable {
         case saved(LibraryPlan)
         /// Nothing was changed, for this reason.
         case refused(String)
     }
 
-    /// The library as last read or written; nil until the Library opens,
-    /// and nil again when `refresh` finds the store cannot be read, so
-    /// Export cannot share, and Restore cannot plan against, a library
-    /// read before it failed (docs/DECISIONS.md, "Exporting and restoring
-    /// a backup").
-    private(set) var snapshot: LibrarySnapshot?
+    /// What happened to a change, and its turn: when it was asked for,
+    /// which is how new its line is (`say`).
+    nonisolated struct Answered: Sendable {
+        let outcome: Outcome
+        let turn: Turn
+    }
+
+    /// The library as last read or written; nil until it is first read,
+    /// and nil again when a read finds the store cannot be read, so Export
+    /// cannot share, and Restore cannot plan against, a library read
+    /// before it failed (docs/DECISIONS.md, "Exporting and restoring a
+    /// backup").
+    var snapshot: LibrarySnapshot? { kept.snapshot }
     /// Why the library could not be read, where it could not.
-    private(set) var readFailure: String?
+    var readFailure: String? { kept.readFailure }
+    /// Why Export cannot share `snapshot`, or nil where it can: checked
+    /// with each read and save, never while a screen draws.
+    var exportRefusal: String? { kept.exportRefusal }
     /// The Library's line at its top: what the last delete of a category
-    /// did.
-    var libraryResult: String?
-    /// The line under Restore from a Backup: why a chosen file could not
-    /// be restored.
-    var backupResult: String?
+    /// did. Each time it is set or cleared it takes a turn, even in the
+    /// words it had (`stamp`).
+    var libraryResult: String? {
+        didSet { stamp(.library) }
+    }
+    /// The line just above Restore from a Backup: what a restore did, or
+    /// why a chosen file could not be restored (`LibraryBackupLines`).
+    /// Each time it is set or cleared it takes a turn, even in the words
+    /// it had, so the same file failing again while a change waits says
+    /// so after the change saves.
+    var backupResult: String? {
+        didSet { stamp(.backup) }
+    }
     /// Each category screen's line at its top: what the last delete of a
-    /// phrase did.
-    var categoryResults: [UUID: String] = [:]
+    /// phrase did. Only a screen whose line a write changes takes a turn,
+    /// so a line a change keeps as it clears the others keeps its own;
+    /// `say` gives its place a turn even in the words it had.
+    var categoryResults: [UUID: String] = [:] {
+        didSet {
+            for id in Set(oldValue.keys).union(categoryResults.keys) where categoryResults[id] != oldValue[id] {
+                stamp(.category(id))
+            }
+        }
+    }
     /// The backup chosen for the Restore question, with what each choice
     /// would do.
     var restore: RestoreChoices?
+    /// A valid v1 backup outside the one-step budget, kept as source bytes and
+    /// a bounded index so the family can add one part at a time.
+    var recovery: RecoveryRestore?
     /// Where the row that opened the question on screen now was as it was
     /// chosen: in its screen's content (`SettingsMetrics.contentSpace`),
     /// less what that screen had scrolled. Every Settings screen's content
@@ -55,21 +88,77 @@ final class LibraryModel {
     /// theirs, which only makes Replace more careful.
     let starter: LibrarySnapshot? = try? StarterLibrary.bundled()
 
-    /// Reads the library afresh, or keeps no library and says why it could
-    /// not be read. `read` exists so tests can make the read fail; the app
-    /// never passes it. It runs on the main actor, as `LibraryEditor.read`
-    /// does.
-    func refresh(
-        _ container: ModelContainer,
-        read: @MainActor (ModelContainer) throws(LibraryEditError) -> LibrarySnapshot = LibraryEditor.read
-    ) {
-        do {
-            snapshot = try read(container)
-            readFailure = nil
-        } catch {
-            snapshot = nil
-            readFailure = error.message
+    /// Every read and save, one at a time, in the order asked.
+    private let store = LibraryStoreQueue.shared
+    /// The turns taken so far (`nextTurn`).
+    @ObservationIgnored private var turnsTaken = 0
+    /// The turn of each place's line, where one was said or cleared
+    /// there since `cleared`.
+    @ObservationIgnored private var lineTurns: [LinePlace: Turn] = [:]
+    /// Every line older than this is gone: the turn of the latest change
+    /// kept, or of Settings' reset.
+    @ObservationIgnored private var cleared = Turn(number: 0)
+    /// The turn of the change whose lines the model is setting or
+    /// clearing, so they are as new as that change and no newer.
+    @ObservationIgnored private var speakingFor: Turn?
+    /// The library as last read or written, which every visit to Settings
+    /// shares in the app.
+    private let kept: Kept
+    /// This visit to Settings has read the library.
+    @ObservationIgnored private var hasRead = false
+    /// The read `load` started and has not finished, so a screen that needs
+    /// the library waits for it rather than asking the store again.
+    @ObservationIgnored private var reading: Task<Void, Never>?
+    /// The New Category screen showing now, so a save that answers after
+    /// the family left that screen opens the category it added only from
+    /// the screen that asked for it.
+    @ObservationIgnored private var newCategoryScreen: UUID?
+    /// The Move question's places last built, with the item they are for
+    /// and the step of the library kept they were built from
+    /// (`movePlaces`).
+    @ObservationIgnored private var builtPlaces: (step: Int, item: LibraryItem, places: [LibraryMovePlace])?
+
+    /// A model for one visit to Settings. The app passes `Kept.app`; a
+    /// model made without one keeps its own, as each test's does.
+    init(kept: Kept = Kept()) {
+        self.kept = kept
+    }
+
+    /// A change asked for in this visit to Settings, or in one that closed,
+    /// has not answered yet. The rows that open a question about a phrase
+    /// or a category are dimmed until every change has, so no such question
+    /// opens on a library a save is about to replace (`LibraryAskingRow`;
+    /// docs/DECISIONS.md, "The Library's question screens").
+    var isSaving: Bool { kept.changesWaiting > 0 }
+
+    /// This visit has read the library and no read is under way, so a
+    /// screen that needs it can open now.
+    var isRead: Bool {
+        reading == nil && hasRead && snapshot != nil
+    }
+
+    /// Makes sure this visit has read the library, away from the main
+    /// thread: waits for the read already under way, or reads it where
+    /// this visit has not yet, or where nothing is kept (the last read
+    /// failed). A library kept is current after that, because every change
+    /// in the app answers with the library as stored after it, and the
+    /// answer reaches every visit (`Kept`). `read` exists so tests can make
+    /// the read fail; the app never passes it.
+    func load(_ container: ModelContainer, read: @escaping LibraryStoreQueue.Read = LibraryEditor.read) async {
+        if reading == nil, !hasRead || snapshot == nil {
+            reading = Task {
+                await refresh(container, read: read)
+                reading = nil
+            }
         }
+        await reading?.value
+    }
+
+    /// Reads the library afresh, or keeps no library and says why it could
+    /// not be read. `read` is as for `load`.
+    func refresh(_ container: ModelContainer, read: @escaping LibraryStoreQueue.Read = LibraryEditor.read) async {
+        keep(await store.read(container, using: read))
+        hasRead = true
     }
 
     /// Plans `edit` against the library as stored now and writes it in one
@@ -79,39 +168,167 @@ final class LibraryModel {
     /// - Parameter restBoard: the category Home's rest board shows
     ///   (`SetupRecord.restBoardCategory`), read as the change is made,
     ///   because Home shows it whatever it holds (`LibraryEdit.plan`).
+    ///
+    /// The change takes its turn as it joins the queue, so changes' turns
+    /// follow the order they are stored in, and its line is said in that
+    /// turn (`say`). It counts as waiting (`isSaving`) from then until it
+    /// answers.
     @discardableResult
     func perform(
         _ edit: LibraryEdit,
         in container: ModelContainer,
         restBoard: UUID?,
-        read: @MainActor (ModelContainer) throws(LibraryEditError) -> LibrarySnapshot = LibraryEditor.read
-    ) -> Outcome {
-        refresh(container, read: read)
-        guard let library = snapshot else {
-            return .refused(readFailure ?? LibraryEditError.libraryUnreadable.message)
-        }
-        let plan: LibraryPlan
-        do {
-            plan = try edit.plan(in: library, starter: starter, restBoard: restBoard)
-        } catch {
-            return .refused(error.message)
-        }
-        return apply(plan, in: container)
+        read: @escaping LibraryStoreQueue.Read = LibraryEditor.read
+    ) async -> Answered {
+        let turn = nextTurn()
+        kept.changesWaiting += 1
+        defer { kept.changesWaiting -= 1 }
+        let outcome = finish(await store.perform(edit, in: container, starter: starter, restBoard: restBoard, using: read), turn: turn)
+        return Answered(outcome: outcome, turn: turn)
     }
 
-    /// Writes a plan made earlier, such as a restore's, or nothing at all.
-    func apply(_ plan: LibraryPlan, in container: ModelContainer) -> Outcome {
-        do {
-            snapshot = try LibraryEditor.apply(plan, to: container)
-            // A line says what the last change did, so a later one must
-            // not leave it saying something no longer true.
-            categoryResults = [:]
-            backupResult = nil
-            return .saved(plan)
-        } catch {
-            refresh(container)
-            return .refused(error.message)
+    /// Writes a plan made earlier, such as a restore's, or nothing at all,
+    /// taking its turn, and counting as waiting, as `perform` does.
+    @discardableResult
+    func apply(_ plan: LibraryPlan, in container: ModelContainer) async -> Answered {
+        let turn = nextTurn()
+        kept.changesWaiting += 1
+        defer { kept.changesWaiting -= 1 }
+        let outcome = finish(await store.apply(plan, to: container), turn: turn)
+        return Answered(outcome: outcome, turn: turn)
+    }
+
+    /// Keeps what a change asked for in `turn` did. Internal so tests can
+    /// hand it answers in any order; the app's answers come only from the
+    /// queue.
+    func finish(_ answer: LibraryStoreQueue.Answer, turn: Turn) -> Outcome {
+        keep(answer.stored)
+        // A line says what the last change did, so a change that saved
+        // must not leave an older line saying something no longer true,
+        // even where a later step's answer, such as a read asked after
+        // it, was kept first. A line said since the change was asked, such
+        // as why a backup chosen while it saved cannot be opened, or a
+        // later change's, is newer and stays, whichever answered first:
+        // changes take their turns in the order they join the queue. A
+        // change that changed nothing, such as an item left where it is,
+        // made no line untrue, so every line stays, and one still waiting
+        // for its words is said after it.
+        if case .saved(let plan) = answer.outcome, !plan.changes.isEmpty {
+            speaking(for: turn) {
+                if lineTurn(at: .backup) < turn {
+                    backupResult = nil
+                }
+                categoryResults = categoryResults.filter { turn < lineTurn(at: .category($0.key)) }
+            }
+            cleared = max(cleared, turn)
         }
+        return answer.outcome
+    }
+
+    /// Keeps `stored` unless a later step's library is kept already, and
+    /// says whether it did.
+    @discardableResult
+    private func keep(_ stored: LibraryStoreQueue.Stored) -> Bool {
+        kept.keep(stored)
+    }
+
+    // MARK: Lines and their turns
+
+    /// When something was asked for or said, in the order of everything
+    /// asked for and said in this visit to Settings. A change takes its
+    /// turn as it joins the store's queue (`perform`, `apply`); a line a
+    /// screen sets itself, such as why a chosen backup cannot be opened,
+    /// takes the next turn as it is said.
+    nonisolated struct Turn: Comparable, Sendable {
+        fileprivate let number: Int
+
+        static func < (lhs: Turn, rhs: Turn) -> Bool {
+            lhs.number < rhs.number
+        }
+    }
+
+    /// Where a line is said.
+    nonisolated enum LinePlace: Hashable, Sendable {
+        /// At the top of the Library.
+        case library
+        /// Just above Restore from a Backup.
+        case backup
+        /// At the top of a category's screen.
+        case category(UUID)
+    }
+
+    /// The next turn. A change takes one as it joins the queue; tests take
+    /// them to hand `finish` answers in the order they were asked.
+    func nextTurn() -> Turn {
+        turnsTaken += 1
+        return Turn(number: turnsTaken)
+    }
+
+    /// Says `line` at `place` for the change asked for in `turn`, unless a
+    /// newer line stands there, and says whether it did. A change's line
+    /// is as new as the change: it says what the library was as the change
+    /// was stored. Whether a save's words share a name is worked out after
+    /// it answers, away from the main thread (`OffTheMainThread`), and its
+    /// line waits for that; a restore's save can take a while. Meanwhile a
+    /// later change clears the older lines as it answers (`finish`), a
+    /// backup chosen since says why it cannot be opened, or Settings
+    /// resets. The change's line then stays unsaid, as it would have been
+    /// had it been ready as its save answered, so it never replaces a
+    /// newer line or brings back one a later change cleared
+    /// (docs/DECISIONS.md, "Large libraries stay responsive").
+    @discardableResult
+    func say(_ line: String, at place: LinePlace, in turn: Turn) -> Bool {
+        guard lineTurn(at: place) <= turn else { return false }
+        speaking(for: turn) {
+            switch place {
+            case .library: libraryResult = line
+            case .backup: backupResult = line
+            case .category(let id): categoryResults[id] = line
+            }
+            // Said again in the words it had, the line is still as new as
+            // this change.
+            stamp(place)
+        }
+        return true
+    }
+
+    /// How new the line at `place` is: the turn it was said or cleared in,
+    /// or the latest clearing of every line, whichever is newer.
+    private func lineTurn(at place: LinePlace) -> Turn {
+        max(cleared, lineTurns[place] ?? cleared)
+    }
+
+    /// The line at `place` was set or cleared: in the turn of the change
+    /// the model speaks for, or in a turn of its own.
+    private func stamp(_ place: LinePlace) {
+        lineTurns[place] = speakingFor ?? nextTurn()
+    }
+
+    /// Sets or clears lines for the change asked for in `turn`.
+    private func speaking(for turn: Turn, _ body: () -> Void) {
+        speakingFor = turn
+        body()
+        speakingFor = nil
+    }
+
+    // MARK: The New Category screen
+
+    /// A New Category screen, named by `screen`, is showing.
+    func newCategoryScreenAppeared(_ screen: UUID) {
+        newCategoryScreen = screen
+    }
+
+    /// That screen has gone; a later one that showed first stays.
+    func newCategoryScreenDisappeared(_ screen: UUID) {
+        if newCategoryScreen == screen {
+            newCategoryScreen = nil
+        }
+    }
+
+    /// The category a New Category screen added may open in its place:
+    /// only while that same screen is showing.
+    func opensAddedCategory(from screen: UUID) -> Bool {
+        newCategoryScreen == screen
     }
 
     /// Settings went back to its first screen: nothing a Library screen
@@ -120,7 +337,11 @@ final class LibraryModel {
         libraryResult = nil
         backupResult = nil
         categoryResults = [:]
+        // Newer than every change asked for before it, so none of their
+        // lines is said after it.
+        cleared = nextTurn()
         restore = nil
+        recovery = nil
         askedFrom = nil
         askedFromLast = false
     }
@@ -138,17 +359,81 @@ final class LibraryModel {
         return (category.phrases[location.phrase], category)
     }
 
+    /// Where `item` can go, in Home's order (`LibraryMovePlace`), in the
+    /// library as last read. Built once for each library kept and each
+    /// item, and handed out as the same array after that, so a Move
+    /// question that draws again neither builds a full category's places
+    /// again nor has SwiftUI compare a new array with the last one place by
+    /// place: two arrays that share their storage are equal at once
+    /// (docs/DECISIONS.md, "Large libraries stay responsive"). It reads
+    /// the library kept each time, so a screen that asks is told when a
+    /// save replaces it, as one that reads the library is.
+    func movePlaces(for item: LibraryItem) -> [LibraryMovePlace] {
+        guard let snapshot else { return [] }
+        if let built = builtPlaces, built.step == kept.step, built.item == item {
+            return built.places
+        }
+        let places = switch item {
+        case .phrase(let id): LibraryMovePlace.places(movingPhrase: id, in: snapshot)
+        case .category(let id): LibraryMovePlace.places(movingCategory: id, in: snapshot)
+        }
+        builtPlaces = (step: kept.step, item: item, places: places)
+        return places
+    }
+
     /// Why `edit` would be refused on the library as last read, or nil
     /// where it would not: a control that would only be refused is dimmed
-    /// in place, with this reason beside it. `restBoard` is as for
-    /// `perform`.
+    /// in place, with this reason beside it. Screens ask as they draw, so
+    /// this applies the plan's rules without counting what the edit changes
+    /// (`LibraryEdit.rejection`). `restBoard` is as for `perform`.
     func refusal(of edit: LibraryEdit, restBoard: UUID?) -> String? {
         guard let snapshot else { return readFailure }
-        do {
-            _ = try edit.plan(in: snapshot, starter: starter, restBoard: restBoard)
-            return nil
-        } catch {
-            return error.message
+        return edit.rejection(in: snapshot, starter: starter, restBoard: restBoard)?.message
+    }
+}
+
+extension LibraryModel {
+    /// The library as last read or written, with the queue's step that
+    /// found it and how many changes have yet to answer. The app keeps one
+    /// (`app`) for every visit to Settings, since it has one store and one
+    /// queue (`LibraryStoreQueue.shared`): a visit that closed may still be
+    /// saving (a restore saves after the family leaves), and its answer
+    /// then reaches the visit open now, so no screen shows, and Export
+    /// never shares, a library older than a save the app made, and no
+    /// question opens while it waits. An answer from an earlier step
+    /// changes nothing, so a read that answers late never brings back a
+    /// library a later read or change replaced.
+    @Observable
+    final class Kept {
+        /// The app's one record, for every visit to Settings.
+        static let app = Kept()
+
+        fileprivate(set) var snapshot: LibrarySnapshot?
+        fileprivate(set) var readFailure: String?
+        fileprivate(set) var exportRefusal: String?
+        /// Changes asked for, from any visit to Settings, that have not
+        /// answered yet (`isSaving`).
+        fileprivate(set) var changesWaiting = 0
+        /// The queue's step whose library is kept, which also names that
+        /// library for what is built from it (`movePlaces`): each library
+        /// kept has a later step than the one before.
+        @ObservationIgnored fileprivate private(set) var step = 0
+
+        /// Keeps `stored` unless a later step's library is kept already,
+        /// and says whether it did.
+        fileprivate func keep(_ stored: LibraryStoreQueue.Stored) -> Bool {
+            guard stored.step > step else { return false }
+            step = stored.step
+            switch stored.library {
+            case .success(let library):
+                snapshot = library
+                readFailure = nil
+            case .failure(let error):
+                snapshot = nil
+                readFailure = error.message
+            }
+            exportRefusal = stored.exportRefusal
+            return true
         }
     }
 }

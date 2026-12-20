@@ -16,16 +16,23 @@ extension XCTestCase {
     /// Every button on screen, from one accessibility snapshot, so the
     /// frames all come from one moment and one query.
     @MainActor
-    func screenControls(in app: XCUIApplication) throws -> [ScreenControl] {
-        var pending: [any XCUIElementSnapshot] = [try app.snapshot()]
+    func screenControls(in app: XCUIApplication, window: CGRect? = nil) throws -> [ScreenControl] {
+        var pending: [(any XCUIElementSnapshot, CGPoint)] = [(try app.snapshot(), .zero)]
         var found: [ScreenControl] = []
-        while let element = pending.popLast() {
+        while let (element, inheritedOffset) = pending.popLast() {
+            // On a windowed iPad, snapshot frames can be window-local.
+            // Match live queries when the caller supplies the live window.
+            var offset = inheritedOffset
+            if element.elementType == .window, let window {
+                offset = CGPoint(x: window.minX - element.frame.minX, y: window.minY - element.frame.minY)
+            }
             if element.elementType == .button {
                 let name = element.identifier.isEmpty ? element.label : element.identifier
-                found.append(ScreenControl(name: name, frame: element.frame, isSelected: element.isSelected))
+                let frame = element.frame.offsetBy(dx: offset.x, dy: offset.y)
+                found.append(ScreenControl(name: name, frame: frame, isSelected: element.isSelected))
                 continue
             }
-            pending.append(contentsOf: element.children)
+            for child in element.children { pending.append((child, offset)) }
         }
         return found
     }

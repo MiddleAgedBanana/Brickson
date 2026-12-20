@@ -33,6 +33,11 @@ nonisolated enum LibraryEdit: Equatable, Sendable {
     /// Adds what a backup has that the library lacks. Moves, renames and
     /// deletes nothing (`LibraryImport.merge`).
     case merge(LibrarySnapshot)
+    /// Adds one bounded part of a larger v1 backup. `mark` begins the
+    /// identities the file's recovery gives, so repeats split across parts
+    /// are kept as one whole-file Add would keep them
+    /// (`LibraryImport.recover`).
+    case recover(LibrarySnapshot, mark: RecoveryMark)
     /// Makes the library match a backup (`LibraryImport.replace`).
     case replace(LibrarySnapshot)
 
@@ -53,7 +58,7 @@ nonisolated enum LibraryEdit: Equatable, Sendable {
         case .editPhrase: .editPhrase
         case .movePhrase: .movePhrase
         case .deletePhrase: .deletePhrase
-        case .merge: .merge
+        case .merge, .recover: .merge
         case .replace: .replace
         }
     }
@@ -123,9 +128,56 @@ nonisolated extension LibraryEdit {
         restBoard: UUID? = nil,
         makeID: () -> UUID = { UUID() }
     ) throws(LibraryEditRejection) -> LibraryPlan {
+        let checked = try check(in: library, starter: starter, restBoard: restBoard, makeID: makeID)
+        return LibraryPlan(
+            kind: kind,
+            before: library,
+            after: checked.after,
+            changes: LibraryChanges(from: library, to: checked.after),
+            needsSafetyCopy: checked.needsSafetyCopy,
+            importReport: checked.importReport
+        )
+    }
+
+    /// Why `plan` would refuse this edit on `library`, or nil where it
+    /// would make it: the same checks, without counting what the edit
+    /// changes (`LibraryChanges`), which compares every phrase of the two
+    /// libraries. A screen asks this as it draws, to dim a control that
+    /// would only be refused (`LibraryModel.refusal`), and in a library
+    /// of long phrases the count was most of what held the phrase editor
+    /// as it opened (docs/DECISIONS.md, "Large libraries stay responsive").
+    /// Parameters as for `plan`.
+    func rejection(
+        in library: LibrarySnapshot,
+        starter: LibrarySnapshot? = nil,
+        restBoard: UUID? = nil
+    ) -> LibraryEditRejection? {
+        do {
+            _ = try check(in: library, starter: starter, restBoard: restBoard, makeID: { UUID() })
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// The library after this edit, once every rule allows it.
+    private struct Checked {
+        let after: LibrarySnapshot
+        let needsSafetyCopy: Bool
+        let importReport: LibraryImportReport?
+    }
+
+    /// Every rule `plan` and `rejection` apply, and the library they leave.
+    private func check(
+        in library: LibrarySnapshot,
+        starter: LibrarySnapshot?,
+        restBoard: UUID?,
+        makeID: () -> UUID
+    ) throws(LibraryEditRejection) -> Checked {
         guard library.hasUniqueIDs else { throw .libraryNeedsRepair }
         var after = library
         var importReport: LibraryImportReport?
+        var importSource: LibrarySnapshot?
         var needsSafetyCopy = false
 
         switch self {
@@ -201,7 +253,7 @@ nonisolated extension LibraryEdit {
                    }) {
                     throw .emergencyCategoryNeedsAPhrase
                 }
-                _ = try LibraryRules.phraseText(phrase.text, in: library.categories[destinationCategory], excluding: id)
+                try LibraryRules.checkPhraseIsAvailable(phrase.text, in: library.categories[destinationCategory], excluding: id)
             }
             after.categories[source.category].phrases.remove(at: source.phrase)
             let phrases = after.categories[destinationCategory].phrases
@@ -219,16 +271,49 @@ nonisolated extension LibraryEdit {
             after.categories[location.category].phrases.remove(at: location.phrase)
 
         case let .merge(incoming):
+            importSource = incoming
             let merged = LibraryImport.merge(incoming, into: library, makeID: makeID)
             after = merged.library
             importReport = merged.report
 
+        case let .recover(incoming, mark):
+            importSource = incoming
+            let merged = LibraryImport.recover(
+                incoming,
+                into: library,
+                mark: mark,
+                makeID: makeID
+            )
+            after = merged.library
+            importReport = merged.report
+
         case let .replace(incoming):
+            importSource = incoming
             let replaced = LibraryImport.replace(library, with: incoming, makeID: makeID)
             after = replaced.library
             importReport = replaced.report
             let ownWords = library.ownWords(comparedWith: starter)
             needsSafetyCopy = !ownWords.isEmpty && !after.contains(ownWords)
+        }
+
+        // Validate the complete result, including retained emergency words,
+        // once for each import path before a plan can reach the store.
+        if let importSource {
+            do {
+                _ = try BackupCodec.encode(after)
+            } catch BackupEncodeError.phraseTooLong {
+                throw importSource.hasOverlongPhrase ? .phraseTooLong : .existingPhraseTooLongForRestore
+            } catch BackupEncodeError.categoryNameTooLong {
+                throw importSource.hasOverlongCategoryName ? .categoryNameTooLong : .existingCategoryNameTooLongForRestore
+            } catch BackupEncodeError.categoryTooFull {
+                throw Self.growsACategoryPastTheLimit(from: library, to: after) ? .categoryFull : .existingCategoryFullForRestore
+            } catch BackupEncodeError.symbolNameTooLong {
+                // Restore refuses a file's own long picture name before it
+                // plans (`RestoreChoices`), so one here is the library's.
+                throw importSource.hasOverlongSymbolName ? .unknownSymbol : .existingSymbolNameTooLongForRestore
+            } catch {
+                throw .restoreExceedsResourceBudget
+            }
         }
 
         // Backstops for every kind of edit, including any added later: no
@@ -267,20 +352,36 @@ nonisolated extension LibraryEdit {
         // they hold, are also taken no farther under it, and the board is
         // never brought back under it.
         try Self.keepsFour(from: library, to: after, restBoard: restBoard)
+        // At most 500 phrases in a category (docs/DECISIONS.md, "Large
+        // libraries stay responsive"). A category already over it keeps
+        // its words and may shrink, so only growth past it is refused.
+        if Self.growsACategoryPastTheLimit(from: library, to: after) {
+            throw .categoryFull
+        }
         guard after.hasUniqueIDs else { throw .libraryNeedsRepair }
 
-        return LibraryPlan(
-            kind: kind,
-            before: library,
-            after: after,
-            changes: LibraryChanges(from: library, to: after),
-            needsSafetyCopy: needsSafetyCopy,
-            importReport: importReport
-        )
+        return Checked(after: after, needsSafetyCopy: needsSafetyCopy, importReport: importReport)
     }
 }
 
 nonisolated extension LibraryEdit {
+    /// Whether `after` has a category with more than
+    /// `LibraryRules.mostPhrasesInACategory` phrases and more than the
+    /// category with its identity had in `library`, or for an Emergency of
+    /// a new identity, more than `library`'s Emergency had: Replace keeps
+    /// the library's Emergency phrases under the file's Emergency when the
+    /// file's has no words. A new everyday category had none.
+    static func growsACategoryPastTheLimit(from library: LibrarySnapshot, to after: LibrarySnapshot) -> Bool {
+        let most = LibraryRules.mostPhrasesInACategory
+        guard after.categories.contains(where: { $0.phrases.count > most }) else { return false }
+        let before = Dictionary(library.categories.map { ($0.id, $0.phrases.count) }, uniquingKeysWith: max)
+        let emergency = library.categories.first(where: \.isEmergency)?.phrases.count ?? 0
+        return after.categories.contains { category in
+            let had = before[category.id] ?? (category.isEmergency ? emergency : 0)
+            return category.phrases.count > most && category.phrases.count > had
+        }
+    }
+
     /// Refuses a change that takes a category, matched by identity (or
     /// Emergency, by its flag), from `LibraryRules.fewestPhrases` phrases
     /// or more to fewer; that takes Emergency, or the everyday category

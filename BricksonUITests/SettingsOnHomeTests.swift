@@ -156,7 +156,9 @@ final class SettingsOnHomeTests: XCTestCase {
             return drags
         }
         // Rows hidden under the navigation bar or past the scroll view's
-        // foot cannot be met; the bar's own controls can.
+        // foot are left out; whether a dwell can reach them is unproven
+        // until the device check answers (docs/DEVICE-CHECKS.md, B4). The
+        // bar's own controls stay.
         let shows = { (control: ScreenControl) in
             [SettingsChains.back, SettingsChains.backToTalking].contains(control.name)
                 || (control.frame.maxY > top && control.frame.minY < bottom)

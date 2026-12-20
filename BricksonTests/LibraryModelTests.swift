@@ -1,29 +1,34 @@
+import Foundation
+import Observation
 import SwiftData
+import Synchronization
 import Testing
 @testable import Brickson
 
-/// What the Library's screens share (`LibraryModel`) when the store cannot
-/// be read. Each test names the change that would make it fail.
+/// What the Library's screens share (`LibraryModel`): what it keeps when the
+/// store cannot be read, and how answers from the queue that reads and
+/// saves away from the main thread (`LibraryStoreQueue`) reach it. Each
+/// test names the change that would make it fail.
 struct LibraryModelTests {
     /// Export shares the model's library, and Restore plans against it, so
     /// a library read before the store stopped opening must not outlive
     /// the read that failed (docs/DECISIONS.md, "Exporting and restoring a
     /// backup"). Fails if a failed read keeps the earlier library, if it
     /// says nothing, or if the next good read does not bring it back.
-    @Test func aFailedReadKeepsNoLibraryAndSaysWhy() throws {
+    @Test func aFailedReadKeepsNoLibraryAndSaysWhy() async throws {
         let container = try PhraseLibraryStore.makeInMemoryContainer()
         let model = LibraryModel()
-        model.refresh(container)
+        await model.refresh(container)
         #expect(model.snapshot != nil)
         #expect(model.readFailure == nil)
 
-        model.refresh(container, read: { (_: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+        await model.refresh(container, read: { (_: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
             throw .libraryUnreadable
         })
         #expect(model.snapshot == nil)
         #expect(model.readFailure == LibraryEditError.libraryUnreadable.message)
 
-        model.refresh(container)
+        await model.refresh(container)
         #expect(model.snapshot != nil)
         #expect(model.readFailure == nil)
     }
@@ -33,19 +38,19 @@ struct LibraryModelTests {
     /// category and the note had stopped being true, and a restore's note
     /// the same way. Fails if a change that saves leaves either line, or if
     /// one that is refused clears them.
-    @Test func aChangeThatSavesClearsTheLinesOfEarlierChanges() throws {
+    @Test func aChangeThatSavesClearsTheLinesOfEarlierChanges() async throws {
         let container = try PhraseLibraryStore.makeInMemoryContainer()
         try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
         let model = LibraryModel()
-        model.refresh(container)
+        await model.refresh(container)
         model.categoryResults[LibraryFixtures.needsID] = "A line."
         model.backupResult = "A restore's line."
 
-        model.perform(.renameCategory(LibraryFixtures.needsID, name: "Basics"), in: container, restBoard: nil)
+        await model.perform(.renameCategory(LibraryFixtures.needsID, name: "Basics"), in: container, restBoard: nil)
         #expect(model.categoryResults[LibraryFixtures.needsID] == "A line.")
         #expect(model.backupResult == "A restore's line.")
 
-        model.perform(.renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil)
+        await model.perform(.renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil)
         #expect(model.categoryResults[LibraryFixtures.needsID] == nil)
         #expect(model.backupResult == nil)
     }
@@ -54,24 +59,870 @@ struct LibraryModelTests {
     /// the same rule. Fails if a change whose read fails keeps the library
     /// read before it, or says nothing, or if the next change that reads
     /// the store keeps the earlier failure beside its library.
-    @Test func aChangeWhoseReadFailsKeepsNoLibrary() throws {
+    @Test func aChangeWhoseReadFailsKeepsNoLibrary() async throws {
         let container = try PhraseLibraryStore.makeInMemoryContainer()
         try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
         let model = LibraryModel()
-        model.refresh(container)
+        await model.refresh(container)
         #expect(model.snapshot != nil)
         let change = LibraryEdit.addPhrase(text: "Please.", category: LibraryFixtures.basicsID)
 
-        let refused = model.perform(change, in: container, restBoard: nil, read: { (_: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+        let refused = await model.perform(change, in: container, restBoard: nil, read: { (_: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
             throw .libraryUnreadable
-        })
+        }).outcome
         #expect(refused == .refused(LibraryEditError.libraryUnreadable.message))
         #expect(model.snapshot == nil)
         #expect(model.readFailure == LibraryEditError.libraryUnreadable.message)
 
-        let saved = model.perform(change, in: container, restBoard: nil)
+        let saved = await model.perform(change, in: container, restBoard: nil).outcome
         #expect(saved != refused)
         #expect(model.snapshot?.categories.first { $0.id == LibraryFixtures.basicsID }?.phrases.map(\.text).contains("Please.") == true)
         #expect(model.readFailure == nil)
+    }
+
+    /// A plan the store no longer matches is refused when its turn comes in
+    /// the queue. Fails if a refused save shows the planned library rather
+    /// than the one stored, says nothing, or clears the lines of earlier
+    /// changes.
+    @Test func aRefusedSaveShowsTheLibraryAsStoredAndKeepsTheLines() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        await model.refresh(container)
+        let planned = try LibraryEdit.addPhrase(text: "Please.", category: LibraryFixtures.basicsID)
+            .plan(in: try #require(model.snapshot))
+        // The store changes after the plan was made.
+        await model.perform(.renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil)
+        let stored = try #require(model.snapshot)
+        model.categoryResults[LibraryFixtures.needsID] = "A line."
+        model.backupResult = "A restore's line."
+
+        let outcome = await model.apply(planned, in: container).outcome
+        #expect(outcome == .refused(LibraryEditError.libraryChanged.message))
+        #expect(model.snapshot == stored)
+        #expect(model.snapshot != planned.after)
+        #expect(model.categoryResults[LibraryFixtures.needsID] == "A line.")
+        #expect(model.backupResult == "A restore's line.")
+    }
+
+    /// A change takes its turn as it joins the queue, so changes' turns
+    /// follow their steps' order; the model keeps the latest library by
+    /// step and the newest lines by turn. An answer from an earlier step,
+    /// handed over after a later one's, brings back neither its library
+    /// nor blank lines over the later change's or over a line said since,
+    /// and the earlier change's line is not said after the later change
+    /// answered. Fails if `LibraryModel` keeps every answer as it comes,
+    /// clears a line newer than the change that answered, or says an
+    /// earlier change's line after a later change answered.
+    @Test func anEarlierStepNeverReplacesALaterOne() throws {
+        let model = LibraryModel()
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let needs = LibraryModel.LinePlace.category(LibraryFixtures.needsID)
+        let earlierTurn = model.nextTurn()
+        let laterTurn = model.nextTurn()
+        let later = LibraryStoreQueue.Answer(stored: .init(plan.after, step: 2), outcome: .saved(plan))
+        #expect(model.finish(later, turn: laterTurn) == .saved(plan))
+        #expect(model.say("The later change's line.", at: needs, in: laterTurn))
+        model.backupResult = "A line said since."
+
+        let earlier = LibraryStoreQueue.Answer(stored: .init(LibraryFixtures.library, step: 1), outcome: .saved(plan))
+        #expect(model.finish(earlier, turn: earlierTurn) == .saved(plan))
+        #expect(model.snapshot == plan.after)
+        #expect(model.categoryResults[LibraryFixtures.needsID] == "The later change's line.")
+        #expect(model.backupResult == "A line said since.")
+
+        // Answers in the other order than asked: the earlier change's line
+        // stays unsaid once the later change has answered.
+        let asked = model.nextTurn()
+        let askedLater = model.nextTurn()
+        let laterStill = LibraryStoreQueue.Answer(stored: .init(plan.after, step: 4), outcome: .saved(plan))
+        let earlierStill = LibraryStoreQueue.Answer(stored: .init(LibraryFixtures.library, step: 3), outcome: .saved(plan))
+        #expect(model.finish(laterStill, turn: askedLater) == .saved(plan))
+        #expect(model.finish(earlierStill, turn: asked) == .saved(plan))
+        #expect(!model.say("Added “Wants”.", at: .category(LibraryFixtures.needsID), in: asked))
+        #expect(model.categoryResults[LibraryFixtures.needsID] == nil)
+        #expect(model.snapshot == plan.after)
+    }
+
+    /// A change that saved clears the lines older than it whichever answer
+    /// the model kept first: a read asked after it (as a restore opens) or
+    /// a change refused after it may answer first, and the change still
+    /// clears what its save made untrue, so a new category's line that
+    /// waited for its words is not said under the category's new name.
+    /// Fails if `finish` clears the lines only for an answer whose library
+    /// it keeps.
+    @Test(arguments: [true, false])
+    func aSavedChangeClearsTheOlderLinesWhicheverAnswerCameFirst(laterRead: Bool) async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        let rename = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        // A category was added, and its line waits for its words; a line
+        // is said; then the category is renamed.
+        let added = model.nextTurn()
+        model.backupResult = "A line said before the rename."
+        let renamed = model.nextTurn()
+
+        // A step asked after the rename answers first.
+        if laterRead {
+            await model.refresh(container)
+        } else {
+            let refused = LibraryStoreQueue.Answer(stored: .init(rename.after, step: .max), outcome: .refused("Not saved."))
+            _ = model.finish(refused, turn: model.nextTurn())
+        }
+        let kept = model.snapshot
+        let saved = LibraryStoreQueue.Answer(stored: .init(rename.after, step: 0), outcome: .saved(rename))
+        #expect(model.finish(saved, turn: renamed) == .saved(rename))
+        #expect(model.snapshot == kept)
+        #expect(model.backupResult == nil)
+        #expect(!model.say("Added “Needs”.", at: .category(LibraryFixtures.needsID), in: added))
+        #expect(model.categoryResults[LibraryFixtures.needsID] == nil)
+    }
+
+    /// A change that saved nothing, such as a category left where it is
+    /// (its own Leave Here place), made no line untrue: the lines stay, and
+    /// a line still waiting for its words, such as a new category's, is
+    /// said after it. Fails if `finish` clears the lines, or rules out
+    /// every line older than it, for a plan with no changes.
+    @Test func aChangeThatChangesNothingKeepsTheLines() throws {
+        let model = LibraryModel()
+        let stays = try LibraryEdit.moveCategory(LibraryFixtures.needsID, before: nil)
+            .plan(in: LibraryFixtures.library)
+        #expect(stays.changes.isEmpty)
+        let added = model.nextTurn()
+        model.backupResult = "A restore's line."
+        model.categoryResults[LibraryFixtures.basicsID] = "Added “Tea”."
+        let left = model.nextTurn()
+
+        let answer = LibraryStoreQueue.Answer(stored: .init(stays.after, step: 1), outcome: .saved(stays))
+        #expect(model.finish(answer, turn: left) == .saved(stays))
+        #expect(model.backupResult == "A restore's line.")
+        #expect(model.categoryResults[LibraryFixtures.basicsID] == "Added “Tea”.")
+        #expect(model.say("Added “Needs”.", at: .category(LibraryFixtures.needsID), in: added))
+        #expect(model.categoryResults[LibraryFixtures.needsID] == "Added “Needs”.")
+    }
+
+    /// A change's line is as new as the change: it is said in the turn the
+    /// change was asked in (`LibraryModel.say`), however long its words
+    /// take after its save answers (whether they share a name,
+    /// `OffTheMainThread`). Fails if a change's line replaces a line said
+    /// since the change was asked, or brings back a line that a later
+    /// change or Settings' reset cleared; if a later change keeps an
+    /// earlier change's line said while it saved; or if a change's line
+    /// goes unsaid where only older lines, a refused change, an earlier
+    /// step's answer or lines in other places came before it.
+    @Test func aChangesLineNeverReplacesANewerOne() throws {
+        let model = LibraryModel()
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let needs = LibraryModel.LinePlace.category(LibraryFixtures.needsID)
+        func saved(step: Int) -> LibraryStoreQueue.Answer {
+            .init(stored: .init(plan.after, step: step), outcome: .saved(plan))
+        }
+
+        // Its own save clears the older lines, and its line is said.
+        model.categoryResults[LibraryFixtures.needsID] = "An earlier change's line."
+        model.backupResult = "An earlier restore's line."
+        let added = model.nextTurn()
+        _ = model.finish(saved(step: 2), turn: added)
+        #expect(model.categoryResults[LibraryFixtures.needsID] == nil)
+        #expect(model.backupResult == nil)
+        #expect(model.say("Added “Wants”.", at: needs, in: added))
+        #expect(model.categoryResults[LibraryFixtures.needsID] == "Added “Wants”.")
+
+        // A refused change, an earlier step's answer and lines said in
+        // other places leave its place to it.
+        let stale = model.nextTurn()
+        let restored = model.nextTurn()
+        _ = model.finish(saved(step: 4), turn: restored)
+        _ = model.finish(.init(stored: .init(plan.after, step: 5), outcome: .refused("Not saved.")), turn: model.nextTurn())
+        _ = model.finish(.init(stored: .init(LibraryFixtures.library, step: 3), outcome: .saved(plan)), turn: stale)
+        model.libraryResult = "Deleted “Fun”."
+        model.categoryResults[LibraryFixtures.basicsID] = "Deleted “Tea”."
+        #expect(model.say("Added 3 phrases.", at: .backup, in: restored))
+        #expect(model.backupResult == "Added 3 phrases.")
+
+        // A later change clears the older lines as it answers, and no line
+        // of a change asked before it is said after that, in any place.
+        let earlier = model.nextTurn()
+        let later = model.nextTurn()
+        _ = model.finish(saved(step: 6), turn: earlier)
+        _ = model.finish(saved(step: 7), turn: later)
+        #expect(model.categoryResults.isEmpty)
+        #expect(model.backupResult == nil)
+        #expect(!model.say("Added “Family”.", at: needs, in: earlier))
+        #expect(!model.say("Added 3 phrases.", at: .backup, in: earlier))
+        #expect(!model.say("Deleted “Work”.", at: .library, in: earlier))
+        #expect(model.categoryResults.isEmpty)
+        #expect(model.backupResult == nil)
+        #expect(model.libraryResult == "Deleted “Fun”.")
+
+        // An earlier change's line said while a later one saves is older
+        // than the later one, which clears it as it answers.
+        let first = model.nextTurn()
+        let second = model.nextTurn()
+        _ = model.finish(saved(step: 8), turn: first)
+        #expect(model.say("Added 2 phrases.", at: .backup, in: first))
+        _ = model.finish(saved(step: 9), turn: second)
+        #expect(model.backupResult == nil)
+
+        // Settings' reset clears every line, and no change asked before it
+        // says one after it.
+        let beforeReset = model.nextTurn()
+        _ = model.finish(saved(step: 10), turn: beforeReset)
+        model.reset()
+        #expect(!model.say("Added 3 phrases.", at: .backup, in: beforeReset))
+        #expect(!model.say("Added “Family”.", at: needs, in: beforeReset))
+        #expect(model.backupResult == nil)
+        #expect(model.categoryResults.isEmpty)
+    }
+
+    /// A line said while a change saves is newer than the change, whether
+    /// the change saves or is refused: a backup chosen while a restore
+    /// saves keeps its own line above Restore, and the restore's line,
+    /// saved or refused, is not said over it. Fails if a change's answer
+    /// clears a line said since the change was asked, if its own line
+    /// replaces that line, or if a change that saved keeps an older line
+    /// in another place.
+    @Test(arguments: [true, false])
+    func aLineSaidWhileAChangeSavesOutlivesIt(saves: Bool) throws {
+        let model = LibraryModel()
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let chosen = "The file couldn't be opened. Nothing was changed."
+        model.categoryResults[LibraryFixtures.needsID] = "An earlier change's line."
+        let restore = model.nextTurn()
+        model.backupResult = chosen
+
+        let outcome: LibraryModel.Outcome = saves ? .saved(plan) : .refused(LibraryEditError.libraryChanged.message)
+        #expect(model.finish(.init(stored: .init(plan.after, step: 2), outcome: outcome), turn: restore) == outcome)
+        #expect(model.backupResult == chosen)
+        #expect(!model.say(saves ? "Added 3 phrases." : LibraryEditError.libraryChanged.message, at: .backup, in: restore))
+        #expect(model.backupResult == chosen)
+        #expect((model.categoryResults[LibraryFixtures.needsID] == nil) == saves)
+    }
+
+    /// A line a screen says again in the same words is said anew: the same
+    /// backup failing twice, the second time while a Move waits in the
+    /// store's queue, keeps its line above Restore after the Move saves.
+    /// Fails if a line a screen sets takes a turn only when its words
+    /// change.
+    @Test func aLineSaidAgainWhileAChangeWaitsOutlivesIt() throws {
+        let model = LibraryModel()
+        let move = try LibraryEdit.moveCategory(LibraryFixtures.needsID, before: LibraryFixtures.basicsID)
+            .plan(in: LibraryFixtures.library)
+        #expect(!move.changes.isEmpty)
+        let chosen = "The file couldn't be opened. Nothing was changed."
+        model.backupResult = chosen
+        let moved = model.nextTurn()
+        model.backupResult = chosen
+
+        let answer = LibraryStoreQueue.Answer(stored: .init(move.after, step: 1), outcome: .saved(move))
+        #expect(model.finish(answer, turn: moved) == .saved(move))
+        #expect(model.backupResult == chosen)
+    }
+
+    /// A change's line said in the same words as the line already there
+    /// is as new as that change, in every place: a change asked before it,
+    /// whose answer and line come after it, neither clears it nor says
+    /// its own line over it, as `finish` and `say` promise whichever
+    /// answers first. Fails if `say` leaves the line with the older turn
+    /// of the same words said before.
+    @Test func aChangesLineSaidAgainTakesItsTurn() throws {
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let words = LibraryEditError.libraryChanged.message
+        func refused(step: Int) -> LibraryStoreQueue.Answer {
+            .init(stored: .init(plan.after, step: step), outcome: .refused(words))
+        }
+        for place in [LibraryModel.LinePlace.library, .backup, .category(LibraryFixtures.needsID)] {
+            let model = LibraryModel()
+            func line() -> String? {
+                switch place {
+                case .library: model.libraryResult
+                case .backup: model.backupResult
+                case .category(let id): model.categoryResults[id]
+                }
+            }
+
+            let first = model.nextTurn()
+            _ = model.finish(refused(step: 1), turn: first)
+            #expect(model.say(words, at: place, in: first))
+            let earlier = model.nextTurn()
+            let later = model.nextTurn()
+            _ = model.finish(refused(step: 3), turn: later)
+            #expect(model.say(words, at: place, in: later))
+            let saved = LibraryStoreQueue.Answer(stored: .init(plan.after, step: 2), outcome: .saved(plan))
+            #expect(model.finish(saved, turn: earlier) == .saved(plan))
+            #expect(line() == words, "at \(place)")
+            #expect(!model.say("Deleted “Fun”.", at: place, in: earlier), "at \(place)")
+            #expect(line() == words, "at \(place)")
+        }
+    }
+
+    /// A change takes its turn as it is asked, not as it answers: a line
+    /// said while it waits in the store's queue outlives it. The save is
+    /// held inside its read, so the line is said while it waits. Fails if
+    /// a change takes its turn only once its save answers.
+    @Test func aChangeTakesItsTurnAsItIsAsked() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        await model.load(container)
+        let chosen = "The file couldn't be opened. Nothing was changed."
+        model.categoryResults[LibraryFixtures.needsID] = "An earlier change's line."
+
+        let held = HeldRead()
+        // Lets the queue's worker go even if the test stops early.
+        defer { held.release() }
+        let rename = Task.immediate {
+            await model.perform(
+                .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil,
+                read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in try held.read(container) }
+            )
+        }
+        try await held.waitUntilHolding()
+        model.backupResult = chosen
+        held.release()
+        let answered = await rename.value
+        guard case .saved = answered.outcome else {
+            Issue.record("the rename was refused: \(answered.outcome)")
+            return
+        }
+        #expect(model.backupResult == chosen)
+        #expect(model.categoryResults[LibraryFixtures.needsID] == nil)
+        #expect(!model.say("Added 3 phrases.", at: .backup, in: answered.turn))
+        #expect(model.say("Renamed.", at: .category(LibraryFixtures.needsID), in: answered.turn))
+        #expect(model.categoryResults[LibraryFixtures.needsID] == "Renamed.")
+    }
+
+    /// The queue numbers its steps in the order they run, which is what
+    /// the model compares. Fails if a step is not numbered, or a later
+    /// one gets a lower number.
+    @Test func theQueueNumbersStepsInTheOrderTheyRun() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let queue = LibraryStoreQueue()
+        let read = await queue.read(container)
+        let saved = await queue.perform(
+            .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, starter: nil, restBoard: nil
+        )
+        let refused = await queue.perform(
+            .renameCategory(LibraryFixtures.id(9_999), name: "Gone"), in: container, starter: nil, restBoard: nil
+        )
+        let readAgain = await queue.read(container)
+        guard case .saved = saved.outcome, case .refused = refused.outcome else {
+            Issue.record("Expected one saved change and one refused change.")
+            return
+        }
+        #expect(read.step > 0)
+        #expect(read.step < saved.stored.step)
+        #expect(saved.stored.step < refused.stored.step)
+        #expect(refused.stored.step < readAgain.step)
+    }
+
+    /// Family Setup opens the Library once its library is read, waiting for
+    /// the read Settings started rather than reading again; a library kept
+    /// is current and not read again, and one that could not be read is
+    /// tried again. The first read is held until both callers are inside
+    /// `load`, so each must wait for it. Fails if `load` reads whenever it
+    /// is asked, if a caller returns before the read under way answers
+    /// (Family Setup would open the Library empty), or if it never tries a
+    /// failed read again.
+    @Test func loadingWaitsForTheReadUnderWay() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let reads = ReadCount()
+        let held = HeldRead()
+        // Lets the queue's worker go even if the test stops early.
+        defer { held.release() }
+        let counted: LibraryStoreQueue.Read = { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+            reads.count.withLock { $0 += 1 }
+            return try held.read(container)
+        }
+        let model = LibraryModel()
+        #expect(!model.isRead)
+        // Each caller starts inside `Task.immediate`, so it has entered
+        // `load` by the time the task is made.
+        let returned = Noted([false, false])
+        let first = Task.immediate {
+            await model.load(container, read: counted)
+            returned.value.withLock { $0[0] = true }
+        }
+        try await held.waitUntilHolding()
+        let second = Task.immediate {
+            await model.load(container, read: counted)
+            returned.value.withLock { $0[1] = true }
+        }
+        #expect(returned.value.withLock { $0 } == [false, false])
+        #expect(!model.isRead)
+        held.release()
+        await first.value
+        await second.value
+        #expect(returned.value.withLock { $0 } == [true, true])
+        #expect(reads.count.withLock { $0 } == 1)
+        #expect(model.snapshot == LibraryFixtures.library)
+        #expect(model.isRead)
+
+        await model.load(container, read: counted)
+        #expect(reads.count.withLock { $0 } == 1)
+
+        let failed = LibraryModel()
+        await failed.load(container, read: { (_: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+            throw .libraryUnreadable
+        })
+        #expect(!failed.isRead)
+        #expect(failed.readFailure == LibraryEditError.libraryUnreadable.message)
+        await failed.load(container, read: counted)
+        #expect(reads.count.withLock { $0 } == 2)
+        #expect(failed.isRead)
+        #expect(failed.readFailure == nil)
+    }
+
+    /// Steps run in the order they were asked for, whatever their tasks'
+    /// priorities, so of two quick choices (a picture, then another) the
+    /// last is the one stored and shown (docs/DECISIONS.md, "Large
+    /// libraries stay responsive"). The queue is held busy while
+    /// both are asked. Fails if the queue runs a later request first, as
+    /// an actor does when the later request's task has a higher priority.
+    @Test func stepsRunInTheOrderAsked() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let queue = LibraryStoreQueue()
+        let held = HeldRead()
+        // Lets the queue's worker go even if the test stops early.
+        defer { held.release() }
+        let holding = Task {
+            await queue.read(container, using: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+                try held.read(container)
+            })
+        }
+        try await held.waitUntilHolding()
+        let first = Task.immediate(priority: .background) {
+            await queue.perform(
+                .renameCategory(LibraryFixtures.needsID, name: "First"), in: container, starter: nil, restBoard: nil
+            )
+        }
+        let second = Task.immediate(priority: .high) {
+            await queue.perform(
+                .renameCategory(LibraryFixtures.needsID, name: "Second"), in: container, starter: nil, restBoard: nil
+            )
+        }
+        held.release()
+        _ = await holding.value
+        let firstAnswer = await first.value
+        let secondAnswer = await second.value
+        #expect(firstAnswer.stored.step < secondAnswer.stored.step)
+        let stored = try LibraryEditor.read(container)
+        #expect(stored.categories.first { $0.id == LibraryFixtures.needsID }?.name == "Second")
+    }
+
+    /// The queue reads and saves away from the main thread, so a large
+    /// library never holds up a screen (docs/DECISIONS.md, "Large
+    /// libraries stay responsive"). The test asks from the main thread, so
+    /// a step that ran where it was asked would be seen. Fails if a step
+    /// runs on the main thread.
+    @Test func stepsRunAwayFromTheMainThread() async throws {
+        #expect(Self.isOnMainThread())
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let onMain = Noted<[Bool]>([])
+        let noted: LibraryStoreQueue.Read = { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+            onMain.value.withLock { $0.append(Thread.isMainThread) }
+            return try LibraryEditor.read(container)
+        }
+        let queue = LibraryStoreQueue()
+        _ = await queue.read(container, using: noted)
+        let answer = await queue.perform(
+            .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, starter: nil, restBoard: nil, using: noted
+        )
+        guard case .saved = answer.outcome else {
+            Issue.record("the rename was refused: \(answer.outcome)")
+            return
+        }
+        #expect(onMain.value.withLock { $0 } == [false, false])
+        #expect(Self.isOnMainThread())
+    }
+
+    private nonisolated static func isOnMainThread() -> Bool {
+        Thread.isMainThread
+    }
+
+    /// The app keeps one record of the library for every visit to
+    /// Settings: a visit that closed while a restore was still being
+    /// planned saves after the next visit has read the library, and that
+    /// visit then shows, and Export shares, the library the save left. The
+    /// next visit still reads once as it opens, and an earlier step's
+    /// answer from either visit never replaces a later one's. Fails if
+    /// each visit keeps a record of its own, or if a visit opens on the
+    /// record without reading.
+    @Test func aSaveFromAVisitThatClosedReachesTheVisitOpenNow() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let kept = LibraryModel.Kept()
+        let closed = LibraryModel(kept: kept)
+        await closed.load(container)
+
+        let reads = ReadCount()
+        let open = LibraryModel(kept: kept)
+        #expect(!open.isRead)
+        await open.load(container, read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+            reads.count.withLock { $0 += 1 }
+            return try LibraryEditor.read(container)
+        })
+        #expect(reads.count.withLock { $0 } == 1)
+        #expect(open.isRead)
+
+        let outcome = await closed.perform(
+            .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil
+        ).outcome
+        guard case .saved(let plan) = outcome else {
+            Issue.record("the rename was refused: \(outcome)")
+            return
+        }
+        #expect(open.snapshot == plan.after)
+
+        let late = LibraryStoreQueue.Answer(stored: .init(LibraryFixtures.library, step: 1), outcome: .saved(plan))
+        _ = open.finish(late, turn: open.nextTurn())
+        #expect(open.snapshot == plan.after)
+        #expect(closed.snapshot == plan.after)
+    }
+
+    /// The rows that open a question about a phrase or a category are
+    /// dimmed while any change waits to save, from this visit to Settings or
+    /// one that closed, so no such question opens on a library a save is
+    /// about to replace: its words and places would redraw under a resting
+    /// look as the save answered (docs/DECISIONS.md, "The Library's
+    /// question screens"). Each rename
+    /// is held inside its read, so the first has not saved when the second
+    /// is asked, and the second has not saved when the first answers. Fails
+    /// if `isSaving` misses a change from the moment it is asked, a
+    /// restore's included, if it ends while another change still waits, if
+    /// it stays on once every change has answered, a refused one included,
+    /// or if the visit open now does not see a change the one that closed
+    /// is still saving.
+    @Test func everyChangeUnderWayDimsTheRowsThatAsk() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let kept = LibraryModel.Kept()
+        let closed = LibraryModel(kept: kept)
+        let open = LibraryModel(kept: kept)
+        await open.load(container)
+        #expect(!open.isSaving)
+
+        let first = HeldRead()
+        let second = HeldRead()
+        // Let the queue's worker go even if the test stops early.
+        defer {
+            first.release()
+            second.release()
+        }
+        let rename = Task.immediate {
+            await closed.perform(
+                .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil,
+                read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in try first.read(container) }
+            )
+        }
+        // From inside the activation that asked.
+        #expect(open.isSaving)
+        try await first.waitUntilHolding()
+        #expect(open.isSaving)
+        let renameAgain = Task.immediate {
+            await open.perform(
+                .renameCategory(LibraryFixtures.basicsID, name: "Daily"), in: container, restBoard: nil,
+                read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in try second.read(container) }
+            )
+        }
+        first.release()
+        let renamed = await rename.value.outcome
+        #expect(open.isSaving)
+        #expect(closed.isSaving)
+        second.release()
+        let renamedAgain = await renameAgain.value.outcome
+        #expect(!open.isSaving)
+        #expect(!closed.isSaving)
+        guard case .saved(let plan) = renamed, case .saved = renamedAgain else {
+            Issue.record("a rename was refused: \(renamed), \(renamedAgain)")
+            return
+        }
+
+        // A plan made before the second rename, as a restore's can be, is
+        // refused, and the rows come back on.
+        let restore = Task.immediate { await closed.apply(plan, in: container) }
+        #expect(open.isSaving)
+        let restored = await restore.value.outcome
+        guard case .refused = restored else {
+            Issue.record("a plan made before the store changed was saved: \(restored)")
+            return
+        }
+        #expect(!open.isSaving)
+    }
+
+    /// Choosing "Leave … Here" while a move chosen just before it is still
+    /// waiting to save puts the phrase back where the list showed it, so
+    /// the last choice stands (docs/DECISIONS.md, "Large libraries stay
+    /// responsive"). The earlier move is held inside its read, so it has
+    /// not saved when the later choice is asked. Fails if the item's own
+    /// place names nothing to go before: the earlier move would stand.
+    @Test func leavingAPhraseHereAfterAMoveKeepsItWhereItWasShown() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        await model.load(container)
+        let shown = try #require(model.snapshot)
+        let moving = LibraryFixtures.id(102)
+        let places = LibraryMovePlace.places(movingPhrase: moving, in: shown)
+        let end = try #require(places.last)
+        let own = try #require(places.first { $0.isItself })
+
+        let held = HeldRead()
+        // Lets the queue's worker go even if the test stops early.
+        defer { held.release() }
+        let toTheEnd = Task.immediate {
+            await model.perform(
+                .movePhrase(moving, category: LibraryFixtures.basicsID, before: end.before), in: container, restBoard: nil,
+                read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in try held.read(container) }
+            )
+        }
+        try await held.waitUntilHolding()
+        let leaveHere = Task.immediate {
+            await model.perform(.movePhrase(moving, category: LibraryFixtures.basicsID, before: own.before), in: container, restBoard: nil)
+        }
+        held.release()
+        _ = await toTheEnd.value
+        let outcome = await leaveHere.value.outcome
+        guard case .saved = outcome else {
+            Issue.record("Leave Here was refused: \(outcome)")
+            return
+        }
+        #expect(try LibraryEditor.read(container) == shown)
+        #expect(model.snapshot == shown)
+    }
+
+    /// Delete for Good names what it deleted as the delete's turn found it,
+    /// read from the plan its save answers with
+    /// (`LibraryDeleteWords.line`): a rename asked just before it is still
+    /// waiting in the queue as the delete is asked, so the screen still
+    /// shows the old name, and the rename saves first. The rename is held
+    /// inside its read. Fails if a saved delete's plan is not the library
+    /// its turn found, or if the line names the category as the screen
+    /// last read it.
+    @Test func aDeleteNamesTheCategoryAsItsTurnFoundIt() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.libraryOfFour)
+        let model = LibraryModel()
+        await model.load(container)
+        let needs = LibraryItem.category(LibraryFixtures.needsID)
+        let read = try #require(model.snapshot)
+        let shown = try #require(LibraryDeleteWords.line(deleting: needs, in: read))
+        #expect(shown.words == LibraryDeleteWords.deleted(category: "Needs"))
+
+        let held = HeldRead()
+        // Lets the queue's worker go even if the test stops early.
+        defer { held.release() }
+        let rename = Task.immediate {
+            await model.perform(
+                .renameCategory(LibraryFixtures.needsID, name: "Wants"), in: container, restBoard: nil,
+                read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in try held.read(container) }
+            )
+        }
+        try await held.waitUntilHolding()
+        let delete = Task.immediate {
+            await model.perform(.deleteCategory(LibraryFixtures.needsID), in: container, restBoard: nil)
+        }
+        held.release()
+        _ = await rename.value
+        let outcome = await delete.value.outcome
+        guard case .saved(let plan) = outcome else {
+            Issue.record("the delete was refused: \(outcome)")
+            return
+        }
+        let line = try #require(LibraryDeleteWords.line(deleting: needs, in: plan.before))
+        #expect(line.words == LibraryDeleteWords.deleted(category: "Wants"))
+        #expect(line.place == .library)
+        // A phrase's line is said on its category's screen.
+        let phrase = try #require(LibraryDeleteWords.line(deleting: .phrase(LibraryFixtures.id(102)), in: plan.before))
+        #expect(phrase.words == LibraryDeleteWords.deletedPhrase)
+        #expect(phrase.place == .category(LibraryFixtures.basicsID))
+        #expect(LibraryDeleteWords.line(deleting: needs, in: plan.after) == nil)
+    }
+
+    /// A new category's save can answer after the family went Back and
+    /// opened Add a Category again; only the screen that asked opens the
+    /// category it added, so the later screen keeps its own words. Fails
+    /// if any New Category screen on top opens it, or if the earlier
+    /// screen leaving clears a later one that showed first.
+    @Test func onlyTheNewCategoryScreenThatSavedOpensItsCategory() {
+        let model = LibraryModel()
+        let first = UUID()
+        let second = UUID()
+        let third = UUID()
+        model.newCategoryScreenAppeared(first)
+        #expect(model.opensAddedCategory(from: first))
+
+        model.newCategoryScreenDisappeared(first)
+        #expect(!model.opensAddedCategory(from: first))
+        model.newCategoryScreenAppeared(second)
+        #expect(!model.opensAddedCategory(from: first))
+        #expect(model.opensAddedCategory(from: second))
+
+        model.newCategoryScreenAppeared(third)
+        model.newCategoryScreenDisappeared(second)
+        #expect(model.opensAddedCategory(from: third))
+        #expect(!model.opensAddedCategory(from: second))
+    }
+
+    /// Export is dimmed with its reason exactly when a backup could not be
+    /// made, and the check follows each save. Fails if the model checks
+    /// only the first read, or never.
+    @Test func whetherExportCanRunFollowsEachSave() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        var over = LibraryFixtures.libraryOfFour
+        let index = try #require(over.categories.firstIndex { $0.id == LibraryFixtures.basicsID })
+        over.categories[index].phrases = (0...LibraryRules.mostPhrasesInACategory).map {
+            .init(id: LibraryFixtures.id(10_000 + $0), text: "Phrase \($0).")
+        }
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: over)
+        let model = LibraryModel()
+        await model.refresh(container)
+        #expect(model.exportRefusal == BackupEncodeError.categoryTooFull.message)
+
+        let outcome = await model.perform(.deletePhrase(LibraryFixtures.id(10_000)), in: container, restBoard: nil).outcome
+        guard case .saved = outcome else {
+            Issue.record("the delete was refused: \(outcome)")
+            return
+        }
+        #expect(model.exportRefusal == nil)
+    }
+
+    /// The Move question's places are built once for each library kept and
+    /// each item, and handed out as the same array each time a screen
+    /// draws, so SwiftUI finds them unchanged without comparing every
+    /// place, and a full category's places are not built again for each
+    /// draw (docs/DECISIONS.md, "Large libraries stay responsive"). Fails
+    /// if each ask builds them afresh, or if another item, or the library
+    /// a save keeps, is given the places built before.
+    @Test func aMoveQuestionsPlacesAreBuiltOnceForEachLibraryKept() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        await model.refresh(container)
+        let hello = LibraryFixtures.id(101)
+        let read = try #require(model.snapshot)
+        let first = model.movePlaces(for: .phrase(hello))
+        #expect(first == LibraryMovePlace.places(movingPhrase: hello, in: read))
+        #expect(Self.shareStorage(first, model.movePlaces(for: .phrase(hello))))
+
+        let needs = model.movePlaces(for: .category(LibraryFixtures.needsID))
+        #expect(needs == LibraryMovePlace.places(movingCategory: LibraryFixtures.needsID, in: read))
+
+        let outcome = await model.perform(
+            .movePhrase(hello, category: LibraryFixtures.basicsID, before: nil), in: container, restBoard: nil
+        ).outcome
+        guard case .saved = outcome else {
+            Issue.record("the move was refused: \(outcome)")
+            return
+        }
+        let saved = try #require(model.snapshot)
+        let moved = model.movePlaces(for: .phrase(hello))
+        #expect(moved == LibraryMovePlace.places(movingPhrase: hello, in: saved))
+        #expect(moved != first)
+    }
+
+    /// A screen that reads the places is told when a save keeps a new
+    /// library, as one that reads the library is, also when they come
+    /// from those built before. Fails if the places built before are
+    /// handed out without reading the library kept.
+    @Test func placesBuiltBeforeStillFollowTheLibraryKept() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let model = LibraryModel()
+        await model.refresh(container)
+        let hello = LibraryFixtures.id(101)
+        _ = model.movePlaces(for: .phrase(hello))
+        let told = Noted(false)
+        withObservationTracking {
+            _ = model.movePlaces(for: .phrase(hello))
+        } onChange: {
+            told.value.withLock { $0 = true }
+        }
+
+        let outcome = await model.perform(
+            .movePhrase(hello, category: LibraryFixtures.basicsID, before: nil), in: container, restBoard: nil
+        ).outcome
+        guard case .saved = outcome else {
+            Issue.record("the move was refused: \(outcome)")
+            return
+        }
+        #expect(told.value.withLock { $0 })
+    }
+
+    /// Whether two arrays share one buffer, which lets Swift's `==` find
+    /// them equal without comparing their elements.
+    private static func shareStorage<Element>(_ first: [Element], _ second: [Element]) -> Bool {
+        first.withUnsafeBufferPointer { first in
+            second.withUnsafeBufferPointer { second in first.baseAddress == second.baseAddress }
+        }
+    }
+}
+
+/// Counts reads made on the queue's thread, for the tests above.
+private nonisolated final class ReadCount: Sendable {
+    let count = Mutex(0)
+}
+
+/// A value the queue's thread, or a task, and the test both reach.
+private nonisolated final class Noted<Value: Sendable>: Sendable {
+    let value: Mutex<Value>
+
+    init(_ value: Value) {
+        self.value = Mutex(value)
+    }
+}
+
+/// Holds one read on the queue's worker until the test lets it go, so the
+/// test can ask for more while the queue is busy. A read runs
+/// synchronously inside its step, so only a lock that blocks can hold it;
+/// the test waits for the hold with `waitUntilHolding`, which never blocks
+/// a thread. The condition guards both flags.
+private nonisolated final class HeldRead: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var held = false
+    private var released = false
+
+    /// Waits for `release()`, then reads as the app does.
+    func read(_ container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot {
+        condition.lock()
+        held = true
+        while !released {
+            condition.wait()
+        }
+        condition.unlock()
+        return try LibraryEditor.read(container)
+    }
+
+    func release() {
+        condition.lock()
+        released = true
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    /// Returns once the queue's worker is inside `read`.
+    func waitUntilHolding() async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(30))
+        while !isHolding {
+            try #require(clock.now < deadline, "The queue never reached the held read.")
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    private var isHolding: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return held && !released
     }
 }

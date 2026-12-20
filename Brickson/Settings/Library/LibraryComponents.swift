@@ -26,30 +26,86 @@ enum LibraryMessages {
     }
 }
 
+/// What the Library's line just above Restore from a Backup can say: short
+/// words only, none longer than Add's at its largest
+/// (`LibraryBackupLineTests`), so the room it keeps above Restore stays
+/// small at every text size (docs/DECISIONS.md, "Exporting and restoring a
+/// backup"). Why a restore was refused, and the note on a shared name, are
+/// said on the question, where they were shown and announced; this line
+/// says only the outcome.
+enum LibraryBackupLines {
+    static var reading: String { String(localized: "Reading the backup…") }
+    static var checking: String { String(localized: "Checking the backup…") }
+    static var couldNotOpen: String { String(localized: "The file couldn't be opened. Nothing was changed.") }
+    /// After Add or Replace was refused on the question.
+    static var notRestored: String { String(localized: "This backup wasn't restored. Nothing was changed.") }
+    /// After Add This Part was refused on the question.
+    static var partNotAdded: String { String(localized: "This part wasn't added. Nothing was changed.") }
+
+    /// What the line says after the store refused a restore's save: its
+    /// own short reason, or else `outcome`, so no words the line has no
+    /// room kept for can move Restore.
+    static func refusedSave(_ reason: String, outcome: String) -> String {
+        LibraryMessages.failures.contains(reason) ? reason : outcome
+    }
+
+    /// Every line, numbers aside. A failed save can say only
+    /// `LibraryMessages.failures`: a replace that would need a safety copy
+    /// is refused as a plan before any save (`RestoreChoices`), so
+    /// `LibraryEditError.safetyCopyRequired` never reaches this line.
+    static var every: [String] {
+        [BackupDecodeError.tooLarge, .unreadable, .notABackup, .newerVersion, .damaged].map(\.message)
+            + [reading, checking, couldNotOpen, notRestored, partNotAdded]
+            + LibraryMessages.failures
+            + [LibraryRestoreWords.replaced, LibraryRestoreWords.largestAdded]
+    }
+}
+
 /// A line kept for what a change did, or why it could not be made, as
 /// passive words. Every version the line can show while its screen is
 /// open is laid out hidden under it, and the line keeps the tallest height
-/// it has had, so words that come and go never move a control below them
-/// (AGENTS.md, "Controls keep their frames across every state of a
-/// screen"). A person's own words in it are never translated.
+/// it has had at the text size and width it has now, so words that come
+/// and go never move a control below them (AGENTS.md, "Controls keep
+/// their frames across every state of a screen"). A person's own words in
+/// it are never translated. A line just above the control it speaks of
+/// keeps its words at its foot, beside that control. VoiceOver hears the
+/// words once as they appear; a question whose answers can read alike, as
+/// two moves in a row do, counts its answers (`LibraryAnswer`), so the
+/// line says each one.
 struct LibraryResultLine: View {
-    let text: String?
+    let answer: LibraryAnswer
     let alternatives: [String]
-    var identifier = "libraryResult"
+    let identifier: String
+    let wordsAtFoot: Bool
+
+    /// Words that change with each answer: said as they change.
+    init(text: String?, alternatives: [String], identifier: String = "libraryResult", wordsAtFoot: Bool = false) {
+        self.init(answer: LibraryAnswer(words: text), alternatives: alternatives, identifier: identifier, wordsAtFoot: wordsAtFoot)
+    }
+
+    /// Answers counted as they come: each one said, even one that reads
+    /// as the last.
+    init(answer: LibraryAnswer, alternatives: [String], identifier: String = "libraryResult", wordsAtFoot: Bool = false) {
+        self.answer = answer
+        self.alternatives = alternatives
+        self.identifier = identifier
+        self.wordsAtFoot = wordsAtFoot
+    }
 
     var body: some View {
         SettingsReservedParagraph(
-            text: Text(verbatim: text ?? ""),
-            alternatives: alternatives.map { Text(verbatim: $0) }
+            text: Text(verbatim: answer.words ?? ""),
+            alternatives: alternatives.map { Text(verbatim: $0) },
+            alignment: wordsAtFoot ? .bottomLeading : .topLeading
         )
-        .settingsKeepsItsTallestHeight()
+        .settingsKeepsItsTallestHeight(alignment: wordsAtFoot ? .bottom : .top)
         .accessibilityElement(children: .combine)
-        .accessibilityHidden(text == nil)
+        .accessibilityHidden(answer.words == nil)
         .accessibilityIdentifier(identifier)
-        .onChange(of: text) { _, words in
+        .onChange(of: answer) { _, answer in
             // Said once as it appears, so a VoiceOver user hears what
             // their choice did without hunting for it.
-            if let words, !words.isEmpty {
+            if let words = answer.words, !words.isEmpty {
                 AccessibilityNotification.Announcement(words).post()
             }
         }
@@ -61,6 +117,12 @@ struct LibraryResultLine: View {
 /// whether it is the last control of its screen, so the question puts its
 /// way back there and its choices where a look that met the row cannot
 /// meet them (`LibraryQuestionPlace`).
+///
+/// It is dimmed while any change of the library waits to save
+/// (`LibraryModel.isSaving`), such as the phrase Edit Phrase has just
+/// saved: its question shows the library's words and places, and a save
+/// answering after it opened would redraw them under a resting look
+/// (docs/DECISIONS.md, "The Library's question screens").
 struct LibraryAskingRow: View {
     let title: LocalizedStringKey
     let systemImage: String
@@ -84,6 +146,7 @@ struct LibraryAskingRow: View {
             SettingsRowLabel(title: title, systemImage: systemImage)
         }
         .settingsRowStyle()
+        .disabled(library.isSaving)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SettingsMetrics.contentSpace)) } action: { frame = $0 }
     }
 }
@@ -179,19 +242,35 @@ nonisolated struct LibraryQuestionLayout: Layout {
 /// place, which a repeated activation would then choose (AGENTS.md,
 /// invariant 10). The rows' words are the same set before and after a
 /// move, so the tallest, and with it every frame, stays put.
+///
+/// Each row is measured once for a width, not again to place it: a
+/// category's Move Phrase can list hundreds of places (docs/DECISIONS.md,
+/// "Large libraries stay responsive"). SwiftUI makes a new cache whenever
+/// the rows change.
 nonisolated struct LibraryEqualRowsLayout: Layout {
     /// The gap between rows.
     let spacing: CGFloat
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    /// The tallest row's height at each width measured since the rows
+    /// last changed.
+    struct Cache {
+        var rowHeights: [CGFloat: CGFloat] = [:]
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache()
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
             ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let count = CGFloat(subviews.count)
-        return CGSize(width: width, height: count * rowHeight(width: width, subviews: subviews) + max(count - 1, 0) * spacing)
+        let height = rowHeight(width: width, subviews: subviews, cache: &cache)
+        return CGSize(width: width, height: count * height + max(count - 1, 0) * spacing)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let height = rowHeight(width: bounds.width, subviews: subviews)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let height = rowHeight(width: bounds.width, subviews: subviews, cache: &cache)
         for (index, subview) in subviews.enumerated() {
             subview.place(
                 at: CGPoint(x: bounds.minX, y: bounds.minY + CGFloat(index) * (height + spacing)),
@@ -201,8 +280,13 @@ nonisolated struct LibraryEqualRowsLayout: Layout {
     }
 
     /// The tallest row's height at `width`.
-    private func rowHeight(width: CGFloat, subviews: Subviews) -> CGFloat {
-        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+    private func rowHeight(width: CGFloat, subviews: Subviews, cache: inout Cache) -> CGFloat {
+        if let known = cache.rowHeights[width] {
+            return known
+        }
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+        cache.rowHeights[width] = height
+        return height
     }
 }
 

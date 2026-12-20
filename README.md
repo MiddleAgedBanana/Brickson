@@ -58,7 +58,10 @@ The initial implementation includes:
   phrases too, though Emergency itself always stays), gives each
   category a picture, exports a backup through the share sheet and
   restores one from the Files app, adding to the phrases or replacing
-  them where nothing the person wrote would be lost. Every delete,
+  them where nothing the person wrote would be lost. Every export up to
+  8 MiB opens in one step. Typing and phrases allow 2,000 characters and
+  up to 64 KiB of UTF-8. Home shows the complete message as you scroll.
+  Every delete,
   move and restore asks on a screen of its own first, with the way back
   where the row that asked was. An everyday category shows on Home once
   it has four phrases, so its row of phrases has no gaps; until then it

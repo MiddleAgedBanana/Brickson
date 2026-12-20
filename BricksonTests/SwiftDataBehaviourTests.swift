@@ -164,8 +164,8 @@ struct SwiftDataBehaviourTests {
     /// A phrase can also change category (`LibraryEdit.movePhrase` takes
     /// the category it goes to), and Home groups phrases by each phrase's
     /// own category (`CategorySelection.phrases(of:in:)`). Fails if, after
-    /// such a move is saved from a context of its own
-    /// (`LibraryModel.perform`), a view's query of phrases still shows the
+    /// such a move is saved from a context of its own, away from the main
+    /// thread (`LibraryModel.perform`), a view's query of phrases still shows the
     /// phrase under the category it left, or not under the one it joined.
     @Test func s2cAQueryOfPhrasesShowsAPhraseMovedToAnotherCategory() async throws {
         let container = try store()
@@ -175,7 +175,7 @@ struct SwiftDataBehaviourTests {
         try await settle { probe.basics == ["Hello.", "Thank you.", "Goodbye."] && probe.needs == ["I'm thirsty."] }
         #expect(probe.needs == ["I'm thirsty."])
 
-        let outcome = LibraryModel().perform(.movePhrase(F.id(103), category: F.needsID, before: nil), in: container, restBoard: nil)
+        let outcome = await LibraryModel().perform(.movePhrase(F.id(103), category: F.needsID, before: nil), in: container, restBoard: nil).outcome
         guard case .saved = outcome else {
             Issue.record("the move was refused: \(outcome)")
             return

@@ -198,4 +198,64 @@ struct LibraryEditorTests {
 
         #expect(reexported == exported)
     }
+
+    /// The complete accepted path for a recovery-sized v1 Add. Fails if
+    /// persistence loses a phrase, a repeated import grows the store, or the
+    /// reopened library cannot be re-exported and decoded byte for byte.
+    @Test func aLargeMergePersistsRepeatsAndReexports() throws {
+        let incoming = LibrarySnapshot(categories: [
+            .init(
+                id: F.basicsID,
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: (0..<200).map { index in
+                    .init(id: F.id(50_000 + index), text: "Recovered phrase \(index).")
+                }
+            ),
+        ])
+        let container = try store()
+        let first = try makePlan(.merge(incoming), in: container)
+        try LibraryEditor.apply(first, to: container)
+        let reopened = try LibraryEditor.read(container)
+        #expect(reopened == first.after)
+        #expect(reopened.phraseCount == F.library.phraseCount + 200)
+
+        let repeated = try makePlan(.merge(incoming), in: container)
+        #expect(repeated.changes.isEmpty)
+        _ = try LibraryEditor.apply(repeated, to: container)
+        #expect(try LibraryEditor.read(container) == reopened)
+
+        let exported = try BackupCodec.encode(reopened)
+        #expect(try BackupCodec.decode(exported) == reopened)
+        #expect(try BackupCodec.encode(BackupCodec.decode(exported)) == exported)
+    }
+
+    /// A one-step backup can fill an existing category to
+    /// `LibraryRules.mostPhrasesInACategory` phrases (one more is refused,
+    /// `CategoryLimitTests`). Fails if that result is locked out despite
+    /// remaining exportable, or if persistence and reopen lose any phrase.
+    @Test func aMergeThatFillsACategoryPersistsAndReexports() throws {
+        let room = LibraryRules.mostPhrasesInACategory - F.basics.phrases.count
+        let incoming = LibrarySnapshot(categories: [
+            .init(
+                id: F.basicsID,
+                name: "Basics",
+                symbolName: "star.fill",
+                isEmergency: false,
+                phrases: (0..<room).map { index in
+                    .init(id: F.id(60_000 + index), text: "Recovered phrase \(index).")
+                }
+            ),
+        ])
+        #expect(try BackupCodec.decode(BackupCodec.encode(incoming)) == incoming)
+        let container = try store()
+        let plan = try makePlan(.merge(incoming), in: container)
+        _ = try LibraryEditor.apply(plan, to: container)
+        let reopened = try LibraryEditor.read(container)
+        #expect(reopened == plan.after)
+        #expect(reopened.categories[0].phrases.count == LibraryRules.mostPhrasesInACategory)
+        #expect(try BackupCodec.encode(reopened).count <= BackupCodec.maximumByteCount)
+        #expect(!container.mainContext.hasChanges)
+    }
 }

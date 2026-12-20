@@ -248,9 +248,32 @@ nonisolated struct LibraryChanges: Equatable, Sendable {
 /// How the library's rules compare and clean text. Plain functions, so the
 /// editor, the import and the tests agree.
 nonisolated enum LibraryText {
-    /// Byte-for-byte equality of the UTF-8 encoding.
+    /// Byte-for-byte equality of the UTF-8 encoding. Where both texts
+    /// hold their bytes in one buffer, as Swift's own strings do, the
+    /// buffers are compared as memory; otherwise byte by byte. Home
+    /// compares every phrase of a category this way each time it draws
+    /// (docs/DECISIONS.md, "Large libraries stay responsive").
     static func sameBytes(_ lhs: String, _ rhs: String) -> Bool {
-        lhs.utf8.elementsEqual(rhs.utf8)
+        let inMemory = lhs.utf8.withContiguousStorageIfAvailable { left in
+            rhs.utf8.withContiguousStorageIfAvailable { right in
+                guard left.count == right.count else { return false }
+                // A buffer with bytes always has an address, so a missing
+                // one means both are empty.
+                guard let leftStart = left.baseAddress, let rightStart = right.baseAddress else { return true }
+                return memcmp(leftStart, rightStart, left.count) == 0
+            }
+        }
+        return (inMemory ?? nil) ?? lhs.utf8.elementsEqual(rhs.utf8)
+    }
+
+    /// The same text with its UTF-8 bytes in one buffer of Swift's own, so
+    /// `sameBytes` compares it as memory. Text a framework hands over can
+    /// be a bridged string whose bytes come one at a time; Swift's own
+    /// strings come back unchanged, without a copy.
+    static func contiguous(_ text: String) -> String {
+        var copy = text
+        copy.makeContiguousUTF8()
+        return copy
     }
 
     /// The text with whitespace and line breaks removed from both ends, and

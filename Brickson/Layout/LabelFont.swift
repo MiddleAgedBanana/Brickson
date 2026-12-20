@@ -109,9 +109,42 @@ struct LabelFont: Equatable {
     }
 
     /// `text` set in lines that fit `width` at a text size, whole words
-    /// only (`WordFit.lines`).
-    func lines(_ text: String, width: CGFloat, at size: DynamicTypeSize) -> [String] {
-        WordFit.lines(of: text, width: width, measure: { lineWidth($0, at: size) })
+    /// only (`WordFit.lines`); with a `limit`, only the first that many.
+    func lines(_ text: String, width: CGFloat, at size: DynamicTypeSize, limit: Int = .max) -> [String] {
+        WordFit.lines(of: text, width: width, limit: limit, measure: { lineWidth($0, at: size) })
+    }
+
+    /// The most lines whose `textHeight` is no more than `height` at a text
+    /// size: worked out from the same sum, so `text` fits exactly when it
+    /// sets in no more lines than this.
+    func mostLines(within height: CGFloat, at size: DynamicTypeSize) -> Int {
+        let first = lineHeight(at: size)
+        let next = (uiFont(at: size).lineHeight * 1.15).rounded(.up)
+        guard height >= first, next > 0 else { return 0 }
+        var most = Int(((height - first) / next).rounded(.down)) + 2
+        while most > 0, first + CGFloat(most - 1) * next > height {
+            most -= 1
+        }
+        return most
+    }
+
+    /// Whether `text`, set in lines that fit `width`, fits `height` at a
+    /// text size: the same answer as `textHeight` compared with `height`,
+    /// setting at most one line more than fits, so a long text costs no
+    /// more than one that fills the space.
+    func fits(_ text: String, width: CGFloat, height: CGFloat, at size: DynamicTypeSize) -> Bool {
+        let most = mostLines(within: height, at: size)
+        guard most > 0 else { return false }
+        return max(1, lines(text, width: width, at: size, limit: most + 1).count) <= most
+    }
+
+    /// The most lines `FittedLabel` draws in `height`: as many as could
+    /// show at the smallest size it draws at, and two more. A label set in
+    /// more lines shows the same words either way, shrunk to that size and
+    /// cut short where the space ends, so the lines past these are never
+    /// laid out (docs/DECISIONS.md, "Large libraries stay responsive").
+    func mostDrawnLines(within height: CGFloat, smallest: DynamicTypeSize) -> Int {
+        Int((max(0, height) / lineHeight(at: smallest)).rounded(.down)) + 2
     }
 
     /// At least the height SwiftUI draws `text` in at a text size, set in
@@ -163,16 +196,24 @@ struct LabelFont: Equatable {
     }
 
     /// How `FittedLabel` draws `text` in `size`: the first of `choices` whose
-    /// wrapped words fit the height (`WordFit.first(of:whereHeightFits:)`).
+    /// wrapped words fit the height (`WordFit.first(of:whereHeightFits:)`),
+    /// found height first (`WordFit.choice`), so a phrase far too long for
+    /// its tile costs no more than one that fills it.
     func choice(
         for text: String, systemImage: String?, steps: [DynamicTypeSize], size: CGSize
     ) -> WordFit.Choice {
-        let candidates = choices(for: text, systemImage: systemImage, steps: steps, width: size.width)
-        return WordFit.first(of: candidates, whereHeightFits: { choice in
-            let step = steps[choice.step]
-            let icon = choice.showsIcon ? systemImage.map { iconAdvance($0, at: step) } ?? 0 : 0
-            return textHeight(text, width: size.width - icon, at: step) <= size.height
-        })
+        WordFit.choice(
+            stepCount: steps.count,
+            hasIcon: systemImage != nil,
+            width: size.width,
+            widestWord: { widestWord(text, at: steps[$0]) },
+            iconAdvance: { step in systemImage.map { iconAdvance($0, at: steps[step]) } ?? 0 },
+            heightFits: { choice in
+                let step = steps[choice.step]
+                let icon = choice.showsIcon ? systemImage.map { iconAdvance($0, at: step) } ?? 0 : 0
+                return fits(text, width: size.width - icon, height: size.height, at: step)
+            }
+        )
     }
 
     /// How `FittedLine` draws `text` on one line of `width`: the person's
@@ -195,16 +236,31 @@ struct LabelFont: Equatable {
     func messageFit(for text: String, at size: DynamicTypeSize, width: CGFloat) -> MessageFit {
         let steps = Self.steps(downFrom: size)
         let smallest = steps.last ?? size
-        // `choices` ends with the smallest size even when the word does not
-        // fit there, so the size it picks is measured again.
-        guard let step = choices(for: text, systemImage: nil, steps: steps, width: width).first?.step,
-              widestWord(text, at: steps[step]) <= width - WordFit.widthSlack
-        else {
-            return MessageFit(lines: nil, smallestScale: 1, cap: smallest)
+        let words = WordFit.words(in: text).map(String.init)
+        let limit = width - WordFit.widthSlack
+        // A message only needs the first size that fits its widest word.
+        // Reuse exact measurements at that size, including repeated words.
+        // The font work is otherwise substantial for long shaped text.
+        for step in steps where width > 0 {
+            let attributes: [NSAttributedString.Key: Any] = [.font: uiFont(at: step)]
+            var widths: [[UInt8]: CGFloat] = [:]
+            func measure(_ string: String) -> CGFloat {
+                let bytes = Array(string.utf8)
+                if let measured = widths[bytes] { return measured }
+                let measured = (string as NSString).size(withAttributes: attributes).width.rounded(.up)
+                widths[bytes] = measured
+                return measured
+            }
+            guard words.allSatisfy({ measure($0) <= limit }) else { continue }
+            let own = pointSize(at: size)
+            let scale = own > 0 ? min(1, pointSize(at: smallest) / own) : 1
+            return MessageFit(
+                lines: WordFit.lines(of: text, width: width, measure: measure),
+                smallestScale: scale,
+                cap: size
+            )
         }
-        let own = pointSize(at: size)
-        let scale = own > 0 ? min(1, pointSize(at: smallest) / own) : 1
-        return MessageFit(lines: lines(text, width: width, at: steps[step]), smallestScale: scale, cap: size)
+        return MessageFit(lines: nil, smallestScale: 1, cap: smallest)
     }
 
     private func uiFont(at size: DynamicTypeSize) -> UIFont {

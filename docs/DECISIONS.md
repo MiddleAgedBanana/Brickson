@@ -1624,7 +1624,93 @@ One JSON file, read and written by `BackupCodec`:
 - Words go out and come back byte for byte. Nothing is normalized, and
   the tests compare UTF-8 bytes, because Swift's `==` calls "é" and "e"
   plus a combining accent equal.
-- A file over 8 MB, a file that is not JSON, JSON that is not a backup, a
+- **2026-12-11. One-step restore follows the writer.** Each Brickson export
+  through exactly 8 MiB (8,388,608 bytes) opens with Add and Replace.
+  A family can replace the untouched starter library on a new phone even
+  when adding its categories would exceed Home's four everyday categories.
+  The existing checks for the person's own words, Emergency, category names
+  and the rest board still govern each choice.
+- The reader accepts an optional leading UTF-8 byte-order mark, counts it
+  in the file size and keeps it in the source bytes. It skips unknown
+  fields at the document, category and phrase levels, including nested
+  values within the parser's depth limit. The writer emits the documented
+  fields only. Required fields must be present once with the right types.
+  The header decides whether a newer version needs an update before the
+  reader applies the version 1 category and phrase rules.
+- Category names may have up to 256 Unicode scalars. The editor counts
+  the stored name after trimming its edges. The writer, restore reader
+  and planner count the decoded name's Unicode scalars, untrimmed, for the
+  name limit and its UTF-8 bytes for the file's size, keeping imported
+  names unchanged. This bounds the text the restore planner may send for
+  main-thread font measurement. A family can rename a longer existing
+  name before exporting it.
+- A category's picture name has the same 256-scalar bound
+  (`LibraryRules.symbolNameFits`), shared by restore, which refuses a
+  file holding a longer one, and the writer, which refuses to export
+  one, so every file Brickson writes opens. Every picture the Library
+  offers is far shorter; only a library saved before restore checked
+  picture names can hold a longer one, and Export, Add and Replace then
+  say to choose that category's picture again. Export's reason, like
+  its other three, says what to fix and not which category: each needs
+  a library saved before these checks, and a picture name that long is
+  never one of Apple's symbols, so that category is the one the Library
+  shows with no picture. A review asked to name the category; naming
+  categories in Export's reasons would change all four, not this one.
+- Each phrase follows the editor's 2,000-character limit. Joined emoji
+  and accented letters each count as one character. A 64 KiB UTF-8
+  ceiling also bounds a single character made of many combining marks,
+  and no character may hold more than 32 Unicode scalars ("Large
+  libraries stay responsive"). Typing, the editor, export, ordinary
+  restore and recovery use all three checks (`MessageComposer.fits`).
+  The editor measures the phrase after trimming its edges. Moves keep
+  existing words byte for byte, including legacy phrases over the limit.
+  If an existing phrase prevents Add or export, the reason directs the
+  family to shorten it in the Library.
+- Before allocating a full snapshot, the index counts at least 81 bytes
+  for the envelope, 167 per category and 102 per phrase, plus decoded
+  UTF-8 text. These lower bounds come from the version 1 writer. For a file
+  that passes, the writer checks the exact size with indentation and escapes.
+  This replaces the separate item counts and aggregate text limit. Four
+  8 MiB exports with 4,024 to 81,427 phrases took 137 to 372 ms median to
+  prepare both choices off the main actor on an M4 Pro. The measurements
+  in the PR log exclude saving and screen layout.
+- A file within 8 MiB that exceeds the writer's limits opens indexed
+  recovery. Previous Part and Next Part select at most 64 phrases and
+  2 MiB of text in one category. An overlong phrase gets its own part.
+  Add This Part refuses it with a specific explanation and leaves the
+  source intact. Valid neighbours stay available. Matching uses the
+  identities in the original library and stable identities for new items,
+  so selecting a part twice is harmless. Every identity recovery gives
+  begins with a mark made from every byte of the file
+  (`RecoveryMark`), and a part skips a phrase whose words its category
+  already holds under an identity without that mark, as one whole-file
+  Add skips words the library had before it.
+  So a phrase the file says twice, in two parts, is kept twice even
+  after the file is opened again, and adding a part again after the
+  family edited one of its phrases brings the file's words back once,
+  as one whole-file Add would, and then adds nothing. Chosen *over the
+  library as it was when the file was opened*, which forgot a part's
+  words once the file was opened again and kept adding a copy after an
+  edit, and *over saving recovery's progress*, which would keep a second
+  record of the family's words.
+- Every Add, recovery Add and Replace checks the complete resulting
+  library before saving, including any retained Emergency phrases.
+  This also keeps a sequence of imports within the export limit.
+- Home shows ordinary messages as one flowing paragraph at every permitted
+  length. It measures only the font sizes needed to choose a fit, and
+  reuses widths for repeated words. An unbroken word with more than
+  1,024 regional-indicator scalars or 3,072 zero-width joiners uses
+  passages of up to 128 whole characters, all at the same fallback size.
+  The Mac simulator measurements behind those cutoffs are in the PR log.
+  One character holds at most 32 Unicode scalars ("Large libraries stay
+  responsive"), so no single character is too large to lay out.
+  For older text beyond these limits, the tile and spoken-message preview
+  end at the last whole character that fits, followed by an ellipsis.
+  Accessibility labels retain the whole text through 64 KiB, except that
+  each run of characters over 32 scalars becomes one "…" (drawing one
+  froze Home), and use the preview above 64 KiB. Speaking and Again use
+  the complete stored words.
+- A file over 8 MiB, a file that is not JSON, JSON that is not a backup, a
   backup from a newer version, and a damaged backup are each refused with
   their own sentence ending "Nothing was changed." A newer version is
   never read on a best guess.
@@ -1696,12 +1782,18 @@ Home (invariant 2; "Editing the library").
   stored and written by `LibraryEditor.apply` in one save, or not at all,
   through `LibraryModel`; what it did, or why not, shows as passive words
   in a line kept for it (`LibraryResultLine`), with every version the line
-  can show laid out hidden and its tallest height kept, so nothing moves
-  when words appear. A control that would only be refused is dimmed in
-  place with its reason beside it, never removed. A dimmed row is drawn
-  as Home draws a control that is off, unfilled with primary-ink words
-  and edge (`SettingsRowButtonStyle`): the system's own dimmed look
-  measured under 4.5:1 in Apple's audit on CI (invariant 6).
+  can show laid out hidden and its tallest height kept at the text size
+  and width it has now (`SettingsKeptHeight`), so nothing moves when
+  words appear. *2026-12-13:* kept since the screen opened, the line
+  stayed as tall as it had been at the largest text size once the size
+  came back, and a question's choices stood about twice that gap lower
+  (`LibraryQuestionPlace`); a new text size or width now starts again
+  (docs/log/2026-12-09-backup-resource-budget.md). A control that would
+  only be refused is dimmed in place with its reason beside it, never
+  removed. A dimmed row is drawn as Home draws a control that is off,
+  unfilled with primary-ink words and edge (`SettingsRowButtonStyle`):
+  the system's own dimmed look measured under 4.5:1 in Apple's audit on
+  CI (invariant 6).
 - **A person's words** (phrases, category names, titles) are shown with
   `Text(verbatim:)` and never translated; `SettingsScreen` gained a
   verbatim title for a category's screen.
@@ -1787,15 +1879,70 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   Delete for Good was then met whatever row was there, on to another
   phrase's editor.
 - **A move or a picture changes and the screen stays.** Moves are absolute
-  ("Editing the library"), so a repeat on the same spot meets either the
-  same place or the item's own Leave Here row and changes nothing; a
-  picture chosen again is the one the category has. That holds only
-  while the places keep their frames, and their words trade rows after
-  a move, so every place is as tall as the tallest
-  (`LibraryEqualRowsLayout`). Codex found the first version, in which a
+  ("Editing the library"), so a repeat on the same spot meets the item's
+  own Leave … Here row, which a move brings to the place chosen (the
+  next point), and changes nothing; a picture chosen again is the one
+  the category has. That holds only while the places keep their frames,
+  and their words trade rows after a move, so every place is as tall as
+  the tallest and keeps room for both of its looks
+  (`LibraryEqualRowsLayout`; above 64 places, the tallest on the page
+  shown, "Long lists show a page at a time"). Codex found the first version, in which a
   long phrase's place taking a short one's moved every row under it,
   and a look held where the chosen place had been could rest nearest
   another place.
+- **A move shows where it went, in the place chosen.** *2026-12-14,
+  pull request #144: an objective fix of a defect, reversible; its words
+  are listed for the owner in the pull request.* Each item above the one
+  moving is a place **Before “…”** (`arrow.up.to.line`), the item itself
+  **Leave “…” Here** (`pin.fill`), and each item below **After “…”**
+  (`arrow.down.to.line`), the last of them going to the end; there is
+  no separate At the End place. They are the places there were, one
+  fewer: Before the next item down showed the same order as the item's
+  own place (`LibraryMovePlace`). Choosing any place now redraws
+  that row as Leave … Here, with the pin, moving up or down and at every
+  text size, under the look or pointer that chose it, and the line
+  above says Moved. Before, a move down redrew the place chosen with
+  the words it had (Before “Y” stayed Before “Y”) and put the item one
+  row above it, so at the largest text size, where one place fills the
+  screen, nothing in sight changed; `main` did the same. Each item is
+  named once, above or below the pinned row, so no name reads both
+  Before and After in one list, and the arrows point the way. Each row
+  keeps room for both of its looks, laid out hidden as a restore choice
+  keeps room for its labels, so words trading sides move no row
+  (`LibraryMovePlaceRow`, `LibraryMovePlaceRowTests`). The result
+  line now counts its answers (`LibraryAnswer`): compared by its words
+  alone, a second Moved. changed nothing SwiftUI could see, and
+  VoiceOver heard nothing of it. Chosen *over going back to the editor
+  after a move*, which would leave Delete Phrase or another control
+  nearest the look that chose the place (invariant 10), and *over
+  scrolling to the result*, which moves the list under a resting look or
+  pointer.
+- **Rows that ask about a phrase or category dim while saving.**
+  *2026-12-19, pull request #144: an objective fix of a defect that pull
+  request brought, reversible.* Since saves moved off the main thread
+  (*Large libraries stay responsive*), a screen answers while a save
+  waits, so Edit Phrase's Move Phrase could open while the phrase's own
+  Save waited; when the save answered, the question's words and places
+  took the saved words, and a phrase saved longer grew the words, and
+  the rows of equal height, under a look resting on a place (Copilot's
+  review). Every row that opens a question about a phrase or a category
+  (`LibraryAskingRow`) is now dimmed in place while any change of the
+  library, from any screen and any visit to Settings, has yet to answer
+  (`LibraryModel.isSaving`, counted in the record every visit shares),
+  so such a question shows only a library no waiting save will replace,
+  and a repeat on the row does nothing until then. A question's own
+  choices are not dimmed: its moves and pictures are each planned in
+  their turn. Restore from a Backup stays on, since its question shows
+  choices planned once, from the library as the backup was chosen, that
+  no save redraws, and a choice planned on a library that changed since
+  is refused (*Exporting and restoring a backup*). Chosen *over dimming
+  only Edit Phrase's two rows*, Copilot's suggestion, which leaves
+  Rename, Back and Move Category, Leave It Here and Move Phrase again
+  while a move saves, and Back and a category's rows while a restore
+  saves, each opening a question that a save then redraws, and *over
+  keeping a question's words as first drawn*, as Delete's are, which
+  leaves the places, whose words a save changes too
+  (`everyChangeUnderWayDimsTheRowsThatAsk`).
 - **Scored by the one chain engine** (`LibraryChains`): every control of
   every Library screen chosen, but for what the next item names, and a
   look resting across each question's words, under both nearest rules
@@ -1809,8 +1956,18 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   rows that ask show together, under the navigation bar; a row the
   bar covers wholly is not a start there, since a tap on it meets the
   bar (on CI, the largest text size's Change Picture did nothing when
-  tapped under the bar). Whether Snap to Item can reach a covered row
-  is a device check.
+  tapped under the bar). A look is scored only across the part of a
+  row that shows, from the bar's foot to the screen's
+  (`LibraryChains.starts(in:showing:in:)`); a look on a covered part,
+  a hidden centre included, is reported with its chains and not failed
+  on. That is provisional: whether Dwell or Snap to Item can reach a
+  row through the bar is unproven until docs/DEVICE-CHECKS.md, "B4.
+  Held looks on rows the navigation bar covers", answers, before any build
+  goes to TestFlight, for these screens and Voice Settings alike. If a
+  look can reach a covered row, placement or an equal cure becomes
+  required on both before release. The owner accepted this rule on
+  2026-12-19, asked "Let the dwell-safety tests report, not fail, looks
+  on the top bar?" and answering "Yes, list them".
 - **Not scored:** what lies past the system's share sheet and file
   picker; where a look rests after the file picker closes on the Restore
   question, which is the system's screen; controls that show only once
@@ -2113,13 +2270,20 @@ library" and "Backup file format".*
   Nothing is written to Brickson's own storage, so no copy stays behind.
   Export is dimmed with the reason where the library cannot be read, where
   it is the starter phrases standing in for a saved library that will not
-  open, or where it is over 8 MB.
+  open, when the file exceeds 8 MiB, when it contains an overlong phrase,
+  or when a category has more than 500 phrases ("Large libraries stay
+  responsive").
 - **Restore from a Backup** opens the system file picker for `.json`
   files. The chosen file is read through its security-scoped address and
   `NSFileCoordinator`, off the main thread (`BackupReading`, which holds
-  the idle reset while it reads), decoded and checked without touching
-  the library. A refusal shows under the row, ending "Nothing was
-  changed."
+  the idle reset while it reads), byte-indexed and checked without touching
+  the library. An ordinary file's availability plans and activated choice's
+  plan run on the concurrent pool. A file beyond the writer’s limits keeps its original
+  bytes for recovery. Each activation plans just the selected part. A request identity discards a late result
+  after navigation or a newer selection, and `LibraryEditor` still compares
+  the plan's before-snapshot with the store immediately before its one save.
+  A file that cannot be opened or read says why in the line kept just
+  above the row, ending "Nothing was changed."
 - **The Restore question** says what the backup holds; **Add to My
   Phrases** (`LibraryImport.merge`) and **Replace My Phrases**
   (`LibraryImport.replace`) are each planned first (`RestoreChoices`) and
@@ -2127,13 +2291,618 @@ library" and "Backup file format".*
   remove words the person wrote ("Replacing the library"), either where
   it would cross "Three or four everyday categories" or bring a category
   name too wide for Home, Add where there is nothing to add. After
-  either, both dim, the words say what happened and Cancel reads Done.
+  checking them, only each choice's availability is kept; its full plan is
+  discarded before the other is built, and the activated choice alone is
+  planned again before the save. The buttons stay dim while that work is in
+  flight. Once one saves, both stay dim, the result line says what
+  happened and Cancel reads Done; the one that saved says so in its own
+  row, **Added to My Phrases** or **Phrases Replaced**, and the other
+  keeps its words. A choice with nothing to do says, dimmed, that what it
+  would bring is there: Add, **Already in Your Phrases**; Replace,
+  **Phrases Already Match**; alike when the question opens and when it is
+  pressed. A choice refused for any other reason keeps its words, dimmed,
+  with the reason beside it when the question opens or on the result
+  line when pressed. A save the store refused wrote nothing, so both
+  stand as they opened.
+- **The Recovery question** names the file and phrase limits, says the source file stays unchanged, and gives Previous Part, Add
+  This Part and Next Part as standard rows. Each part is one category with at
+  most 64 phrases. An overlong phrase is isolated and refused.
+  Recovery only adds, so it never removes or moves existing words. Each Add
+  is planned again against the current library, checks the original 8 MiB
+  re-export boundary, and uses the ordinary stale-plan save guard. Once
+  its part saves, Add This Part reads **Part Added**; refused, **Part Not
+  Added**, or Already in Your Phrases where the part has nothing to add;
+  dimmed, for that part, as the family pages away and back on that visit,
+  and a refused part's reason comes back to the result line with it. A
+  part that saves changes the library, so a part refused by the one rule
+  an add can lift is offered again, to be planned against the library as
+  it now is (`RestoreChoices.Refusal.standsAfterAnAdd`): a part that
+  alone would bring back the category Home's rest board shows with fewer
+  than four phrases fits once another part has brought back the rest of
+  it. Every other refusal stands, since an add only brings words in:
+  each count a rule compares only grows, so a part that would take a
+  category past 500 phrases, or Home past four everyday categories,
+  would again, and what the file holds, or a part with nothing to add,
+  is as it was. Chosen *over offering again every part a rule refused*,
+  which offered parts no add can lift, each to be refused the same way.
+  A save the store refused leaves it on, to try again.
+- **A choice says what came of it** (`RestoreChoiceRow`,
+  `RestoreQuestionOutcomes`, `RecoveryPartOutcomes`). *Why:* on the Mac's
+  simulators (2026-12-14) nothing in sight said whether Add This Part had
+  worked: its result line lay below the screen on both devices at the
+  default and the largest text, and pressing it again, as a held look
+  can, was refused out of sight. The row is a standard `Button` in its standard
+  dimmed state whose words carry the state, so VoiceOver reads the new
+  label and that it is dimmed, and only the result line announces what
+  happened. Each row lays out every label it can show, hidden, so it is as
+  tall as its longest at every text size and nothing moves as its state
+  changes (`RestoreChoiceRowLabel`; `testRestoreChoicesSayWhatCameOfThem`
+  measures the heights and reads the drawn words). A dimmed row is not its
+  opposite: a look resting on it after a save does nothing. *Chose over:*
+  scrolling to the result, since the app never scrolls by itself; a status
+  row of its own, which moves the controls under it; and dimming alone,
+  which says nothing about what happened. *Owner's call:* the six labels'
+  words.
+- **What the Library says after a restore** sits in a line kept just
+  above Restore from a Backup, its words at the line's foot beside the
+  row, and Restore is the Library's last content. The line says what a
+  restore did ("Added. …", "Replaced. …"), why a chosen file could not be
+  opened or read, the store's own short reason where a save failed, and,
+  after a refusal on the question, only the outcome: "This backup wasn't
+  restored. Nothing was changed." or "This part wasn't added. Nothing was
+  changed." (`LibraryBackupLines`). It keeps room for those lines alone,
+  none longer than Add's at its largest (`LibraryBackupLineTests`). Why a
+  choice was refused, and the note on a name two of Home's controls now
+  share, are shown and announced on the question, where the family chose.
+  *Why:* the line sat under Restore and kept room for every refusal the
+  question can give, up to 254 characters. At the largest text on CI's
+  iPhone 17 that was 1,241 points of empty room under Restore, so the
+  Library scrolled on until Restore lay under the navigation bar: a look
+  on Restore's hidden centre (its top 101 to 107 points down, the bar's
+  foot at 241) chose Restore, then the Recover question's Back to
+  Talking, then Home's No, which speaks; and with Restore's top 32 to 41
+  points down, a look resting on the question's words reached a phrase
+  on Home through its way back and Back to Talking (`LibraryChainsTests`
+  on run 49168677474's frames, 2026-12-14; the first is unproven on a
+  device, *The Library's question screens*). Now, scrolled to its end,
+  the Library rests with Restore a gutter above the screen's foot, and no
+  look on it ends in speech or any other hazard at any scroll
+  (`noLookOnRestoreEndsInSpeechAtAnyScroll`). *Chose the short outcome
+  over:* repeating every refusal there, whose room is what let Restore
+  scroll under the bar; rewording the question's 22 refusals longer than
+  Add's line, which the editors share; scrolling the question to its
+  result after a refusal, since the app never scrolls by itself
+  (AGENTS.md, "Controls keep their frames across every state of a
+  screen") and a held look on the refused choice would then rest on the
+  next one; and redesigning where the question shows its result. *Cost,
+  the owner's call:* after leaving a refused question, the Library no
+  longer says why, and a shared name's note is said only on the
+  question, whose result at the largest text sits below its way back,
+  far from its choices (VoiceOver announces it at once). Two read
+  failures were shortened to fit: "This file couldn't be read. It may be
+  damaged or not a phrase backup." is now "This file couldn't be read.
+  It may be damaged." ("is damaged" would be untrue of a file iCloud
+  Drive could not hand over), and "This backup was made by a newer
+  version of the app. Update the app, then try again." is now "This
+  backup needs a newer version of the app.", each still ending "Nothing
+  was changed."
 - **UI tests cannot drive the file picker**, so a debug-only
   `--restore-sample-backup`, read only with test storage, opens a sample
   backup in its place: the starter library with one more neutral phrase
-  ("Please open the window."). A release build ignores it.
+  ("Please open the window."). With test storage, `--restore-recovery-backup`
+  opens three parts, including a 2,000-character phrase and a refused
+  2,001-character phrase. Both fixtures are disabled in release builds.
 - **The privacy policy** already describes backups a person exports and
   keeps; nothing it says became untrue.
+
+## Large libraries stay responsive
+
+*Default, adopted 2026-12-13 by the thread that built it: reversible if
+the owner objects. It builds on "Backup file format" and "Exporting and
+restoring a backup", and replaces the two freezes docs/HANDOFF.md listed
+under Known gaps ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
+
+Restoring the largest backup the writer allowed froze Home for 28 to 31
+seconds on the Mac simulator, its category screen for over a minute, and
+a category of about 600 phrases took half a second to open. The person
+may be waiting on that screen to ask for help, so every screen's work is
+now bounded and the library's saves run off the main thread:
+
+- **At most 500 phrases in a category**
+  (`LibraryRules.mostPhrasesInACategory`). An edit, Add, recovery part
+  or Replace that would leave a category with more than 500 phrases, and
+  more than it had, is refused with its reason. A category that already
+  has more (possible only from a build before this rule) keeps every
+  word, and may be edited or shrink without growing (invariant 7). A
+  restore that would leave any category over 500 is refused, and its
+  reason says whose words to fix: the file's, when it made a category
+  larger, or the library's, when the category was already that full.
+  Each category is compared with the one of the same identity, and an
+  Emergency of a new identity with the library's Emergency, whose
+  phrases Replace keeps when the file's Emergency has none. The
+  writer refuses such a category, so Export says why and what to do, as
+  it does for an overlong phrase, and a file holding one opens in
+  recovery, which adds its parts of at most 64 phrases while each fits
+  and refuses the rest with the reason, never adding part of a part. With
+  four everyday categories and Emergency, a library holds at most 2,500
+  phrases, plus whatever a category already held past 500.
+  - *Why a count for each category.* What froze is the number of rows
+    one screen lays out, and Home's grid, a category's screen and the
+    Move question each show one category. A count is one rule a family
+    can see and understand. Chosen *over a byte budget for the whole
+    library*, which would refuse long phrases a family really uses, and
+    *over lazy screens alone*, which would leave the 81,427-phrase file
+    taking minutes to save and every later edit reading all of it.
+  - *Why 500.* Home keeps three or four everyday categories (owner's
+    call), so families put more in each. 500 is far more than a board a
+    person scans by touch, switch or eyes, and bounds the work. Chosen
+    *over 250*, which a family that saves many typed sentences could
+    reach.
+- **Home lays out only what it shows.** The phrase grid's rows are lazy
+  (`LazyVStack`, same spacing and frames) when the category shown has
+  more than 64 phrases. At 64 or fewer they stay eager, the path Apple's
+  accessibility audit compares at larger text sizes (lazy rows disappear
+  while it grows the text,
+  [`log/2026-10-21-ui-test-diagnosis.md`](log/2026-10-21-ui-test-diagnosis.md)).
+  Every row has the same height, so a lazy row sits exactly where an
+  eager one would, which the UI test under *Evidence* checks tile by
+  tile. A tile's label stops setting lines once they cannot fit and
+  draws only the lines that can show, so a 2,000-character phrase costs
+  about what a short one does, and it chooses exactly the size the full
+  measure chose (`FittedLabelBoundTests`). A word longer than 64
+  characters is measured and drawn as its first 64 and an ellipsis
+  (`WordFit.drawable`): an unbroken run of flags or joined emoji takes
+  time to set that grows faster than its length, and a tile sets each
+  line at every size it tries, so a 2,000-flag word would hold Home for
+  seconds. Such a word is wider than a tile at every size Home allows
+  unless all its letters are among the narrowest, so it was cut with an
+  ellipsis before too. The button still speaks the whole phrase, and its
+  accessibility label keeps every word. A phrase with more words than a
+  tile holds at the smallest size Home allows ends where the tile's room
+  ends, with an ellipsis, as on `main`, and Home's message area shows it
+  whole once it is spoken. Chosen *over 128 characters*, which would
+  double what a label sets in the worst case for no word a tile could
+  show whole.
+- **Settings shows a preview of each phrase.** A person's phrase longer
+  than 120 characters is shown shortened in Settings: a category's
+  phrase rows, the Move question's places and the Move question's own
+  sentence show its start, ended at the last space in its first 120
+  characters where that space comes after the 60th, otherwise after the
+  120th character, and then an ellipsis (`PhrasePreview`). On `main`
+  they showed every word, and with a 2,000-character phrase each of the
+  Move question's places stood over 16,000 points tall on an iPhone.
+  Only what is drawn is shortened. The stored words never change, Home
+  speaks the whole phrase, and VoiceOver, Voice Control and the UI tests
+  get every word from each row's and place's label
+  (`HomePhraseLabel.accessibleText`), so two phrases that start alike
+  stay two places in the Move question (`LibraryMovePlace`). A person
+  sees the whole phrase in its editor, which its row opens (the Phrase
+  field shows four lines and scrolls for the rest), and on Home, whose
+  message area shows a phrase whole once it is spoken. A phrase of 120
+  characters or fewer looks as before. Two phrases whose first 120
+  characters match show the same preview in both lists, and a sighted
+  reader tells them apart by their place, which the Move question keeps
+  in Home's order. Chosen *over showing a phrase's end, or a number, in
+  the Move question's rows only* (a review asked for a visible
+  difference), which would make those rows read differently from the
+  category's own list. Above 64 phrases a category's screen shows them
+  a page at a time ("Long lists show a page at a time").
+  After a delete the screen says "Deleted the phrase." rather than
+  repeating its words, so the result line no longer reserves one hidden
+  sentence for each phrase.
+- **The library's store work runs off the main thread, in the order
+  asked.** One queue (`LibraryStoreQueue.shared`, the same for every
+  visit to Settings) reads, plans and saves one step at a time, in the
+  order the steps were asked for: a request joins the queue before it
+  first waits, on its caller's actor, and one worker task runs the steps
+  in turn away from the main thread. Each change is planned against the
+  library as stored when its turn comes, with a fresh context each time
+  that is dropped on a failure (docs/LESSONS.md, "Never roll back a
+  cascade delete"). Every control that saves starts its request inside
+  its own activation (`Task.immediate`), so of two quick choices (two
+  pictures, two moves) the last is the one stored and shown. The item's
+  own place in the Move question ("Leave … Here") is such a choice: it
+  names the item stored after it (for a category that can be Emergency,
+  which the list leaves out) and joins the queue like the others, so
+  choosing it while an earlier move waits to save puts the item back
+  where the list showed it (`LibraryMovePlace`). Chosen *over answering
+  "It's already there." at once without asking the queue*, which a
+  review showed lets the earlier move stand after the later choice.
+  Screens
+  wait for its answer without holding the main thread: a Delete or Save
+  cannot run twice while it saves, words typed in an editor during its
+  save stay in the field (a new category's name field takes no words
+  until its save answers, since that save ends by opening the category),
+  every editor, Move and Change Picture holds Settings' idle reset until
+  its save answers, every row that opens a question about a phrase or a
+  category is dimmed until every change has answered (*The Library's
+  question screens*), and Restore's and recovery's choices stay dim with
+  "Saving…" until the save ends. Add This Part reads the library again
+  when the last read failed, and says why where it still cannot. The
+  queue numbers its steps as they run, which is the order asked, and the
+  app keeps the library in one record for every visit to Settings
+  (`LibraryModel.Kept`) that keeps only a later step's answer: a slow
+  read never replaces a later save, and a save that a closed visit still
+  makes (a restore planned before the family left) reaches the visit
+  open now, so no screen shows, and Export never shares, a library older
+  than a save the app made. Settings reads the library as each visit
+  opens, and Phrases and Categories opens the Library once that read has
+  answered (`LibraryModel.load`), so the screen never opens empty and
+  nothing reads the store on the main thread; a slow read only delays
+  that screen. A new category's save opens the category only from the
+  New Category screen that asked; if the family went Back and opened
+  another meanwhile, that one keeps its words, and the category waits in
+  the Library with its line. Home sees each save through its query, as
+  before. Export's check (a full encode) runs in the queue once for each
+  answer, not on every redraw. Chosen *over an actor*, which runs one
+  step at a time but promises no order (a request from a task of higher
+  priority runs first, so an earlier choice could be the one stored),
+  *over a serial dispatch queue*, which keeps the order but is Dispatch
+  where Swift concurrency does the job with no loss (AGENTS.md, *Apple's
+  current frameworks first*), *over reading the library again before
+  the Library opens*, which misses a save asked after that read, *over a
+  `ModelActor`*, which keeps one context for its life and so cannot drop
+  a failed save, and *over synchronous saves*, which take a third to
+  half a second on the Mac at 2,500 long phrases and longer on a phone.
+- **No screen redoes a whole-library check as it draws.** A screen that
+  dims a control asks whether the edit would be refused
+  (`LibraryEdit.rejection`), the same check a plan makes without the
+  count of what changed, which compared the whole library before and
+  after; the phrase editor asked it on every character typed, and on
+  the Mac's simulator it held the editor about 190 ms each time, and
+  over a second around Save on an iPad simulator, where the keyboard's
+  change of mode redrew the editor again (on a device that is likely a
+  hardware keyboard, which Full Keyboard Access uses). Each screen now
+  asks once per draw, and
+  `aRejectionIsThePlansOwnAnswer` pins the answer to the plan's. Whether
+  a saved phrase, a new category or a restore now shares a name with a
+  control or another category, which reads every phrase, is worked out
+  away from the main thread (`OffTheMainThread`) while the control that
+  saved stays dim (an editor's Save from the moment it is chosen,
+  `LibraryEditorWords.isSaving`; Restore's choices with "Saving…"), and
+  its line appears with the answer. A change's line is as new as the
+  change: each change takes a turn as it joins the queue
+  (`LibraryModel.perform`, `apply`), a line a screen says itself takes
+  the next turn as it is said, even in the words it already had, and a
+  change's line, saved or refused, is said only where no newer line
+  stands in its place (`LibraryModel.say`) and is then as new as the
+  change, in any words. A change that saves something clears the older
+  backup and category lines, whichever answer the model kept first, and
+  no change asked before it, or before Settings' reset, says a line
+  after it; one that saves nothing, such as an item left where it is,
+  made no line untrue and clears none. So a backup chosen while a
+  restore saves keeps its own line above Restore, and a line that
+  waited for its words never covers a newer one or brings back one a
+  later change cleared. Chosen *over keeping each refusal in the model until the
+  library changes*, which would need every change to clear it, for no
+  gain once the check is cheap, *over working out the shared names
+  inside every plan*, which would slow every save in the queue, *over
+  leaving Save on while it saves*, which showed nothing for a repeat
+  that did nothing, *over counting the lines said since a save
+  answered*, which let a restore clear or cover the line of a backup
+  chosen while it saved (CodeRabbit found it), *over a count for
+  each place*, which would keep an earlier change's line said while a
+  later change saved, *over clearing the lines only for an answer whose
+  library the model keeps*, which left a line a save had made untrue
+  where a read asked after the save answered first, and *over clearing
+  them for a save that changed nothing*, which took a new category's
+  line away when the family left the category where it was (CodeRabbit
+  found both).
+- **Home reads its phrases once each time it draws, and never for the
+  window alone.** Home groups its phrases by category in one pass
+  (`CategorySelection.Grouped`): every category's count and the shown
+  category's phrases come from the same reads of each phrase's category.
+  It does so where its body starts, not where the grid is placed, so
+  when only the window's room changes, as when the keyboard changes mode
+  while Settings covers Home, the grid keeps the very same values and
+  nothing is sorted or compared again. A sort reads each item's place,
+  words and identity once (`DisplayOrder`), where it read them in every
+  comparison, and every list keeps exactly the order it had
+  (`DisplayOrderTests`). Words are compared as memory where both hold
+  their bytes in one buffer (`LibraryText.sameBytes`), still byte for
+  byte, and the words Home shows are made so (`LibraryText.contiguous`).
+  On an iPad simulator with the largest backup, the editor's Save landed
+  in a 367 ms hang as the keyboard changed mode, and about a third of it
+  was Home, under Settings, sorting a 500-phrase category again and
+  comparing it with the last draw's. Chosen *over keeping Home's order
+  while Settings covers it*, which could show a stale order the moment
+  Settings closes, for no gain once the work is cheap and always fresh.
+- **A long Move question shows its places a page at a time.** Above 64
+  places (`LibraryRules.mostEagerRows`) it shows the 64 of the page that
+  holds the item's own place, built at once and each as tall as the
+  page's tallest ("Long lists show a page at a time"). With all 500
+  places built at once, the question took 740 to 1,021 ms to open on
+  the Mac's simulators. *Changed 2026-12-18:* its rows were lazy, each
+  as tall as a stand-in measured with every place's words
+  (`LibraryTallestPlaceRow`), and it opened in 95 to 142 ms, but the
+  lazy list lost the person's place when the text size changed and came
+  back. Chosen *over rows as tall as their own words*, which lets a held
+  look rest nearest another place after a move, *over cutting a row's
+  words to a fixed number of lines*, which Apple's audit reports as
+  clipped text, and *over measuring the words with UIKit*, which does
+  not match what SwiftUI draws exactly.
+- **The Move question's places are built once for each library.** The
+  model builds them for each library it keeps and each item
+  (`LibraryModel.movePlaces`) and hands out the same array each time the
+  question draws, so a full category's places are not built again, and
+  SwiftUI, comparing a view's inputs, finds two arrays that share their
+  storage equal at once rather than place by place. Each ask reads the
+  library kept, so a save that replaces it draws the question again
+  (`LibraryModelTests`). On the Mac's iPad simulator, building the places
+  in every draw and comparing each new array were about 100 ms of the
+  238 ms a full category's question took to open (2026-12-18). Chosen
+  *over building them in the view each time it draws*, as before.
+- **No lazy row changes height once it is built.** Apple asks that a
+  lazy stack's rows not change their layout after they appear; the
+  stack then keeps the rows that show in place while it corrects its
+  guess for the rows around them (WWDC26, "Dive into lazy stacks and
+  scrolling with SwiftUI"). Home's tiles, the app's only lazy rows, take
+  the layout engine's size before any is built; in a scratch test on the
+  Mac's simulators, no whole tile of a full category was gone or moved
+  after Apple's Dynamic Type check, at its top or past its 200th
+  phrase. Settings' long lists, whose rows grow with the text, show a
+  page of rows built at once instead ("Long lists show a page at a
+  time"). The UI tests still pin that a list moves only with the
+  finger: each slow, held drag, at least 100 points long, starts in the
+  middle of the list's width, away from the screen's edges and their
+  system gestures, and must move every row it reads by the same
+  distance, at least a point in the finger's direction and no further
+  than the finger went, and leave each its height (`heldDrag`), through
+  the Move question and back up across a page of a full category, whose
+  rows must be back in their frames once it returns to its top
+  (`crossThePage`). When a Mac's simulator saw the Move question's list
+  jump on `35bebea`, the test's own press, 6 points from the trailing
+  edge, had taken hold of the system's scroll indicator and scrolled the
+  list fast
+  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).
+- **Home's long grid waits on a device check.** Above 64 phrases,
+  Home's phrase grid is a `LazyVStack`, SwiftUI's standard lazy stack,
+  inside a `ScrollView`; at 64 or fewer it stays eager. (A category's
+  screen and the Move question were lazy too and now show pages, "Long
+  lists show a page at a time".) How VoiceOver, Switch Control and Full
+  Keyboard Access move into rows not yet built is unproven. Apple says
+  VoiceOver, Voice Control and Switch Control each "isn't available on
+  Simulator" ("Performing accessibility testing for your app"), and on
+  the Mac's iPad simulator XCTest's Tab presses moved no focus with Full
+  Keyboard Access on. The simulator showed what it can: on `eb83f74`
+  with the largest library, 152 slow drags through Basics' 500 tiles on
+  an iPhone 17e simulator and back saw every phrase, 23 to 39 tiles
+  built at a time, none changing height, and the first tiles came back
+  in identical frames
+  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).
+  Apple's pages say three things that bear on it. The system's rotors
+  may not pick up off-screen elements "far down in a `LazyVStack` or a
+  `List`", and a view can supply rotors of its own whose entries come
+  from the model, which knows every row before its view is built
+  ("Accessible navigation", and the example under
+  `accessibilityRotor(_:entries:)`). Lazy stacks "trade some degree of
+  layout correctness for performance", so a standard stack comes first
+  and a lazy one only where profiling shows a worthwhile improvement
+  ("Creating performant scrollable stacks"). And "a user can perform
+  all tasks within your app using only Switch Control" ("Performing
+  accessibility testing for your app"). The pages say nothing about how
+  Switch Control's scan or Full Keyboard Access's focus reaches rows not
+  yet built. Home's grid stays lazy so Home never lays out every tile
+  of a 500-phrase category at once ("Home lays out only what it
+  shows"), and the owner's call of 2026-12-18 kept Home as it was.
+  Device check B3 crosses Home's long grid with each input, one tile at
+  a time from the first through the 100th, then to the last and back,
+  and passes before any build goes to TestFlight
+  ([DEVICE-CHECKS.md](DEVICE-CHECKS.md)). If it fails: where only
+  VoiceOver's rotors miss tiles, the grid gets rotors of its own built
+  from the model, as Apple's example does; where the scan or the focus
+  skips a tile, loses its place, leaves the grid or cannot go past the
+  tiles built, the grid goes back to the eager stack, or shows a long
+  category a page at a time as Settings does, and that comes to the
+  owner as a question, because a place a person cannot reach outranks
+  a screen that opens at once (AGENTS.md, *What this is and what's at
+  stake*). Chosen *over keeping the eager grid until a device has
+  checked the lazy one*, which lays out every tile of a full category
+  on each open for a failure nobody has seen, while every simulator
+  walk saw the lazy grid's tiles all present, in order and in place.
+- **At most 32 Unicode scalars in one character** of a phrase or typed
+  message (`MessageComposer.maximumScalarsPerCharacter`). Unicode's
+  stream-safe text format allows 30 combining marks in a row, and the
+  longest emoji Unicode recommends has 10 scalars, so nothing a person
+  types comes near it; a run of thousands of joined emoji, which Home
+  could not lay out in a minute, is one character. Typing refuses the
+  change and says "Character not added" on Home's status line, announced
+  like "Message full"; the editor, Export, Add, Replace and recovery
+  refuse it through `MessageComposer.fits`. A draft saved before the
+  limit keeps such a character, and typing, on Home or in a phrase's
+  editor, may shrink it but never adds one or makes one larger, each
+  compared with the one in its place, largest first, not by their total.
+  A phrase saves only with every character within the limit
+  (`LibraryRules.phraseText`): an older phrase holding one keeps it until
+  the family edits it, and that edit saves once the character is within
+  the limit, asking otherwise that they remove it ("A character in this
+  phrase has too many parts. Remove it, then save."). Chosen *over saving
+  a phrase that still holds one, kept or shrunk*, which would keep a
+  phrase Export, Add and Replace refuse, so the library could not be
+  backed up; no phrase Brickson has saved holds one, since typing never
+  adds one and restore refuses them. An older phrase holding one
+  shows the words before it with an ellipsis and speaks whole; its
+  accessibility label keeps every word, with "…" in place of each run of
+  such characters (`HomePhraseLabel.accessibleText`).
+- **Restore's result lines are fixed lists.** Each refusal Restore or
+  recovery can show has one result sentence with none of the file's
+  words in it (`RestoreChoices.Refusal.resultLine`), so the space
+  reserved for the result holds every one, and `RestoreResultLineTests`
+  fails when a refusal has none. Each choice's own reason line, which
+  reserves room for its one sentence only, keeps naming a word that is
+  too wide. A recovery part whose words are all in the library already
+  says so of the part (`Refusal.partResultLine`), since the backup's
+  other parts may still have words to add.
+- **Evidence.** `testTheLargestBackupLeavesHomeResponsive` adds the
+  largest one-step backup (every category full, every added phrase
+  2,000 characters, and the first three added to each category the
+  slowest a tile lays out: one word of flags, one run of joined family
+  emoji, and words of 65 such emoji, `--restore-largest-backup`) and
+  then needs Home to show a full category, speak from it, put every
+  tile it builds in its lane and row from the category's top to its end
+  and back and, on the iPad, after a turn and back, and switch to
+  Emergency within an ordinary library's waits;
+  `testLongListsShowAPageAtATime` turns a full category's pages,
+  crosses one and opens the Move question of a phrase in it ("Long
+  lists show a page at a time"). The log has the Mac's timings
+  and what is still to measure.
+- **Not changed.** Everyday edits can still grow a library past the
+  8 MiB a backup may hold; Export says so, as before. Home's query still
+  reads every phrase on the main thread after a save, a fetch of the
+  whole library rather than a layout of it. A draft or editor field
+  saved before the scalar limit can still hold an oversized character,
+  which the text field lays out as it always did.
+
+## Long lists show a page at a time
+
+*Owner's call, 2026-12-18, pull request #144: asked "may long lists show
+64 phrases at a time?", with the design below described, the owner
+answered yes. It replaces, on a category's screen and the Move
+question, the lazy rows "Large libraries stay responsive" first chose
+([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
+*Pages for long lists*).*
+
+**Decision.** A category of more than 64 phrases
+(`LibraryRules.mostEagerRows`) shows them 64 at a time on its screen,
+and the Move question of a phrase in it shows its places the same way
+(`LibraryPages`). Under Add a Phrase, a line names the page's phrases,
+such as "Phrases 65 through 128 of 500.", then come Previous Phrases
+and Next Phrases (`arrow.up`, `arrow.down`), then the page's rows, every
+one built at once. On the Move question the line is among its words
+and says "Places", and Previous Places and Next Places come first among
+its choices, above the places. A page of one row says, for example,
+"Phrase 449 of 449." A category of 64 or fewer phrases, the starter
+library and Home look and work exactly as before; Home's grid keeps its
+lazy rows ("Large libraries stay responsive").
+
+- **Where a page opens.** A category's screen opens on its first page
+  and keeps the page turned to while the screen is in the navigation
+  stack, so coming back from a phrase's editor shows the same page; if
+  the category shrinks past it, the screen shows its last page. The
+  Move question opens on the page holding the item's own place, Leave
+  … Here, and stays on a page the person turns to.
+- **Nothing moves as the pages turn.** The line keeps room for its
+  widest numbers (`SettingsReservedParagraph`), and Previous and Next
+  sit above the page, apart from its rows, so everything above the page
+  keeps its frame on every page (AGENTS.md, "Controls keep their frames
+  across every state of a screen"). At an end, Previous or Next dims in
+  place, as the Restore question's Previous Part and Next Part do. A
+  row's identifier keeps its place in the whole list (`libraryPhrase64`
+  heads the second page). A page turn posts no announcement, as a
+  part's turn posts none; how VoiceOver reads a turn is part of device
+  check B3 ([DEVICE-CHECKS.md](DEVICE-CHECKS.md)).
+- **A short last page keeps room under the turns.** A scroll view
+  keeps how far it is scrolled when its content shrinks only while that
+  stays within the new end; past it, the list is brought back to its
+  end. Previous and Next sit above the page, so a short page shortens
+  what lies under them: on the Mac's simulators, a turn to a page of one
+  row from Next with its top 30 points under the navigation bar pulled
+  everything above the page down 312 points on the iPhone 17's Move
+  question, and 247 and 701 points on the iPad Pro 13-inch's category
+  screen and Move question, and the spot just activated then lay on Add
+  a Phrase or empty space (the log's *A turn to a short last page*). So
+  everything under Next, the page's rows and what follows them, keeps
+  at least the height the screen shows of its content, plus a gutter,
+  less the rows' gap (`LibraryPages.roomUnderTheTurns`): while any of
+  Next shows, the list is scrolled at most a gutter past Next's foot,
+  and with that much under Next its end lets it stay there, so a turn
+  keeps every place from which Next can be chosen, and a repeated
+  activation meets Next, dimmed. A full page is far taller, so only a
+  short last page gains room, at the screen's end: under Rename, as
+  under a short category, or under the last place, as under a short
+  Move question, whose places have no resting space beside or under
+  them (docs/HANDOFF.md, *Known gaps*).
+  Chosen *over pages of even size*, which would change the 64 the owner
+  chose, and which phrase heads each page whenever one is added; *over
+  Previous and Next in a bar outside the list*, a new design that would
+  put controls along the screen's edge; *over scrolling after a turn*,
+  which moves the list under a resting look, as scrolling to a move's
+  result would ("The Library's question screens"); *over room measured
+  from how far the list is scrolled at each turn*, whose frames would
+  depend on the scroll; and *over leaving it*, which breaks AGENTS.md,
+  "Controls keep their frames across every state of a screen".
+- **A move from another page moves no row.** On one page a move only
+  trades words between rows that keep room for each other's looks ("The
+  Library's question screens"). A move onto the page from another
+  brings the item's words onto it and pushes one of the page's own off,
+  which could change the page's tallest row and with it every row's
+  frame. So the page's first row also keeps hidden room for the item's
+  own look while the item is on another page, and for each item the
+  page showed when it was turned to that a move has since pushed off
+  (`LibraryMovePlace.room`; `LibraryMovePlaceTests` checks every list of
+  up to seven places, every page size up to three, every page and every
+  two moves on it). At most two looks are kept that way. The page notes
+  its items as it is turned to, from the places as they stand, and those
+  change only when a move saves, so Previous Places and Next Places dim
+  while any change of the library waits to save, as the asking rows do
+  ("The Library's question screens"; `LibraryMovePlace.canTurn`): a turn
+  before a move from another page had saved would note the items from
+  before it, and when it landed, an item the page never noted would come
+  onto it with no room kept. Chosen *over noting the items again when
+  the save lands*, which would let that item's look change the rows'
+  height just after the turn, under a look resting on the page.
+- **Chains.** Previous and Next only change which rows the page shows,
+  and everything above the page keeps its frame, so the chain model has
+  them navigate within the screen's own state (`LibraryChains`,
+  `LibraryChainsTests`), unlike the Restore question's parts, whose Add
+  This Part dims for each part and so needs a state for each.
+- **Evidence.** `LibraryPagesTests` pins the lines, the pages and their
+  ends. `testLongListsShowAPageAtATime` turns a full category through
+  its eight pages and back, with Add a Phrase, Previous and Next in
+  their frames and each page's first row in the first row's; crosses a
+  page to Rename and back; keeps a row in its frame through Apple's
+  Dynamic Type check; opens the Move question on the second page; moves
+  a phrase within that page and then from it to a place on the first,
+  with every place keeping its frame; and audits the places of colour
+  emoji. On the Mac's simulators, with the largest backup, opening
+  Basics held the screen for 99 to 130 ms (the median of five
+  openings), opening the Move question on its second page 118 to 142
+  ms, Next Phrases 53 to 80 ms and Previous Phrases 60 to 96 ms, on the
+  iPad Pro 11-inch and the iPhone 17e at the default and largest text;
+  and by hand on the iPhone 17 a row of each screen's second page came
+  back to its frame, to the point, after a round trip to the largest
+  text (the log's *The Mac's run of the pages*).
+  `testATurnToAOneRowPageMovesNothing` turns to a page of one row on
+  both screens from Next with only a strip of its foot showing, and
+  `LibraryPagesTests` pins the room under the turns. On the Mac's iPhone
+  17 and iPad Pro 13-inch the test passed three runs of three on each;
+  with the room taken out it failed at its first turn on both, Basics'
+  screen moving 24.3 and 307.5 points, and with only the Move
+  question's taken out it failed at that turn, Next Places moving 440.3
+  and 763.5; and by hand at the largest text
+  in dark nothing above either screen's page moved (the log's *A turn
+  to a short last page*).
+- **At the new text size the list keeps its offset.** A scroll view
+  keeps how far it is scrolled in points while its rows grow, so at the
+  largest text that row was far below the screen (rows about 10 and 7
+  times taller), on the same page; Settings' other screens are the same
+  scroll view (`SettingsScreen`). Holding the row in view instead
+  (`ScrollPosition`, below) lost the round trip, which pages keep.
+- *Why pages.* Lazy rows, built only as they scroll into view, lost the
+  person's place when the text size changed and came back. On the Mac's
+  iPhone 17 simulator a category's rows ended 271 points higher after a
+  round trip to the largest text and 476 points lower after one to the
+  smallest, and the Move question's 56 points lower after one to the
+  smallest. Three ways of holding the place failed on the Mac's
+  simulators: each row sized by a stand-in in one pass (1,180 points
+  off after a round trip to the largest), SwiftUI's `List` (it failed
+  the long-list test and the hand check on both), and SwiftUI's scroll
+  position (`ScrollPosition`; rows 221 and 413 points from their places
+  after one round trip). A page of rows built at once lays out the same
+  way every time, as every shorter list does, so nothing is estimated
+  and nothing has to be held.
+- *Why 64.* It is the most rows a Settings list built at once before
+  (`LibraryRules.mostEagerRows`), and the size of a backup's recovery
+  part (`BackupRecovery.maximumPhrasesPerPart`), so a family meets one
+  number.
+- Chosen *over lazy rows each as tall as a stand-in measured with every
+  place's words*, the version before, whose rows lost their place and
+  whose stand-in grew with the list; *over heights held in the layout's
+  cache*, which hangs on when SwiftUI refreshes the cache and can give
+  frames from another text size; *over every row built at once*, in
+  which SwiftUI's layout of 500 places took 344 to 424 ms of the Move
+  question's opening on the Mac's simulators; and *over at most 64
+  phrases in a category*, a limit families would meet.
 
 ## Home version 0 is a stand-in
 
@@ -3744,7 +4513,10 @@ How the message being typed behaves (`MessageComposer`, `DraftStore`):
   Clear was (invariant 10). Where the restore control sits is Home's
   layout's decision.
 - **At most 2,000 characters** (about two to three minutes of speech), so
-  an accidental paste cannot speak for many minutes. An edit that would
+  an accidental paste cannot speak for many minutes. The same 64 KiB
+  UTF-8 ceiling as the phrase editor covers combining marks, and a
+  character of more than 32 Unicode scalars is refused the same way, as
+  "Character not added" ("Large libraries stay responsive"). An edit that would
   pass the limit is refused whole and nothing is cut short. A longer
   message restored from an older version is kept whole (invariant 7).
   *2026-10-24, typing on Home:* a refused edit says so, as "Message full"
@@ -3753,7 +4525,9 @@ How the message being typed behaves (`MessageComposer`, `DraftStore`):
   first push let the words vanish without a reason). Every refusal is
   announced, a second in a row included (`DraftStore.refusals`;
   CodeRabbit's review), since each is a keystroke that did nothing. A
-  failed save's notice, which matters more, is never replaced by it.
+  failed save's or restore's notice ("Message not saved", "Message not
+  restored"), which matters more, is never replaced by it; it stays
+  until a change is saved.
 - **Kept across launches.** The message is saved after every change to a
   small file, Application Support/Typing/draft.txt, written in one step
   so a crash leaves the old or the new message and never part of either.
@@ -5429,9 +6203,10 @@ one visit to the screen:
   row's height. Each row still shows whether it is chosen now. The next
   time the screen opens, the normal order (`VoiceList.rows`) decides
   again.
-- The Personal Voice card keeps its tallest height
-  (`settingsKeepsItsTallestHeight()`), so words that get shorter pull
-  nothing up.
+- The Personal Voice card keeps its tallest height at the text size
+  and width it has now (`settingsKeepsItsTallestHeight()`), so words
+  that get shorter pull nothing up, and a text size or width that comes
+  back leaves no blank gap (2026-12-13, "The Library in Settings").
 - "Speaking with …" keeps room for every voice on the device when the
   screen opened, and names only those. A voice that appears while it is
   open, such as a Personal Voice just allowed (iOS hides its name until
@@ -5559,7 +6334,12 @@ invariant 10). So the screen is placed from the row:
   its top showing (`SettingsOnHomeTests`). CI's run 43307160244, on
   `4729b20`, passed it on the iPad and the iPhone where the row showed
   whole; the arrival from a row that showed only in part was added
-  after that run (`192f8db`).
+  after that run (`192f8db`). A look on the part of the row hidden under
+  the navigation bar or past the screen's foot is left out; whether a
+  dwell can rest there is unproven until docs/DEVICE-CHECKS.md, "B4.
+  Held looks on rows the navigation bar covers", answers (*The Library's
+  question screens*, whose rule for these looks the owner accepted on
+  2026-12-19).
 - **Not scored:** iOS's Personal Voice question, which shows only under
   `PersonalVoiceAskPolicy.fromSettings` ("Personal Voice permission is
   asked at launch, for now") and only on a device that supports Personal
@@ -6035,11 +6815,71 @@ takes is that look's to decide, the owner's.
   hit shape (`contentShape`) still meets each profile's target floor at
   its corners. The adopting change measures each of these on CI's
   simulators before it ships.
+- **Settings' rows keep one corner, and their words keep room inside
+  it.** *2026-12-13, pull request #144: an objective fix of a defect,
+  reversible; the look may take another corner whose curve every label
+  clears.* Every row drawn with the system's bordered prominent button
+  (`settingsRowStyle`, and the choices of Voice Settings and setup)
+  takes a fixed corner of half the height of a row of one line
+  (`SettingsRowButtonStyle.shape`, 39 points: the label's 64-point least
+  height and the 7 points the system keeps above and below it, measured
+  on CI). A row of one line is the capsule it was; a taller row is a
+  rounded rectangle with that corner. The system's own shape, on iOS 26
+  and later, rounds a row of any height by half its height, which on the
+  Move question's tallest places, about 288 points tall on CI's iPhone
+  and 113 on its iPad, put the start of the first and last lines and the
+  icon off the fill, white on white, 1:1 (AGENTS.md, invariant 6, and
+  *Words never break*); docs/HANDOFF.md had recorded the cut icon on
+  rows several lines tall. That is a defect, not a style: a family
+  member cannot read words that are not there. Apple's guidelines say
+  how a taller button is shaped only for the Mac, where a
+  flexible-height push button, "for two lines of text or a tall icon",
+  uses "the same corner radius and content padding" as a regular one
+  "so they look consistent with other buttons in your interface" (*Human
+  Interface Guidelines*, Buttons, read 2026-12-13); their iOS section
+  says nothing of it. This follows that rule. The corner alone is not
+  enough: in CI's trees the icon of a row whose words fill it sits
+  beside the first line, 14.3 to 14.5 points in and 8.5 to 8.7 down,
+  from on the 39-point curve to 0.25 points past it, and a full last
+  line's end, 14 points in from the trailing edge and 7 up from the
+  foot, works out 1.6 points past the bottom corner's curve. So at the
+  standard text sizes a row's words keep 4 more points above and below
+  them inside the label's least height (`SettingsMetrics.wordsRoom(at:)`):
+  a row of one line, or of two at the default size, is centred in that
+  height and does not change; a row whose words fill it is 8 points
+  taller, its icon about 3 points inside the curve and its last line's
+  end about 1.5. Four is the least step of the spacing scale that keeps
+  the icon 2 points inside (2 leaves it 1.4 inside); the same room below
+  keeps the words centred. At the accessibility sizes the system leaves
+  more room by itself (17 points down and 27 in at the largest, on CI's
+  iPad), and the room would make every row of one line taller there, so
+  none is added. `LibraryTests` measures every built place's icon
+  against the corner on CI, with 2 points to spare;
+  `SettingsRowLabelTests` pins the room and that a row of one line keeps
+  its least height at every standard size; the dimmed look draws its
+  edge with the same corner round the same label, as a
+  `RoundedRectangle` of that radius, since the system's border shape
+  stroked on its own drew a capsule round a row two lines tall
+  (`SettingsRowEdgeTests`). The same pull request first took
+  this out, on the view that a row's shape is the look's to choose,
+  and put it back the same day once the Mac's audit showed the cut
+  words and icon on the screen people use (docs/log/2026-12-09-backup-resource-budget.md,
+  *Settings' rows: one corner again*). Chosen *over the system's shape
+  with the cut ends recorded as a gap*, which leaves words a family must
+  read unreadable, *over the corner alone*, which leaves an icon on its
+  curve, *over a smaller corner on every row* (about 31 points clears
+  that icon, as would the system's `.roundedRectangle`), which changes
+  every row of one line, the look's to choose, *over a corner worked
+  out from each row's height*, which measures every row and keeps no
+  one shape, *over room above the words only*, which puts them off the
+  row's centre, and *over the room at every size*, which makes every
+  row taller at the largest text sizes.
 
 Before: one fixed 12-point radius written into Home's button style and
 reused by its message field, the same number written again in Settings'
 card and the Library editor's field, and a capsule drawn round a dimmed
-Settings row. They stay as they are until the look adopts the shapes.
+Settings row, now the rows' one corner (above). They stay as they are
+until the look adopts the shapes.
 
 ## Show Borders and the Large Content Viewer on Home
 
@@ -6163,6 +7003,156 @@ pending a device check of what a slide does; the simulator measurement
 above replaced "held back" with "off". It also answered the old check's
 "hold Yes and lift: does it speak once?" with "not at all", from a press
 of 0.2 s.
+
+## Colour emoji in a person's words
+
+*Owner's call, 2026-12-19, pull request #144: asked "Allow Apple's
+contrast check to pass over two unfixable findings?", this one and
+"Words under the navigation bar", the owner answered "Yes, allow both".
+Proposed on 2026-12-13, because it adds an exception to how invariant 6
+is checked (`AGENTS.md`, Code Review Rules;
+[`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
+
+**Decision.** A UI test whose screen shows a person's own words with
+colour emoji says so (`colourEmojiShowing:`), and its accessibility
+audit then runs Apple's contrast check on its own first. There a
+contrast finding is excused only on a control whose words are the
+person's own (a Home phrase tile, a Library phrase row or a place of the
+Move question; `ColourEmojiContrast.showsAPersonsWords`) and hold a
+colour emoji (`ColourEmojiContrast.drawsInColour`). Apple reports such a
+finding on the control's words, an element with no identifier and the
+control's frame, so the finding is matched by its frame, to within half
+a point on every edge, to the buttons on screen as the audit starts
+(`ColourEmojiContrast.excusedControl`). A finding on no element, on any
+other control, or on words with no colour emoji fails the test. Every
+other kind of check then runs on the same screen with no exception.
+
+- **Why.** The Move question of a full category failed Apple's
+  contrast check on CI's iPhone. A run on the Mac traced the finding to
+  one place, a phrase of about 140 flag emoji: in that run the check
+  failed whenever that row was on screen and passed on the same layout
+  with plain words and on the places of family emoji, though later runs
+  did not always name it (*Why no rule that it is used*). The flag's
+  red, measured from CI's capture, is
+  1.58:1 on the Settings row's fill, 1.52:1 on Home's phrase tiles and
+  1.55:1 on Emergency's fill, under the 3:1 a control's graphics need.
+- **Why no fill can fix it.** An emoji is a picture the system draws
+  in its own colours. One fill gives 3:1 against a black square only
+  with a relative luminance of at least 0.10, against a white square
+  only at 0.30 or less, and against this red only at 0.04 or less or
+  0.76 or more. No colour meets all three, and a person's words can
+  hold all three.
+- **Why an exception fits.** WCAG's own guidance on non-text contrast
+  (1.4.11) names flags as essential: "Flags may not be identifiable if
+  the colors are changed to have sufficient contrast." The words are
+  the person's own, which nothing may rewrite (invariant 7), so the app
+  cannot strip or recolour their emoji. Every fill and every pair of
+  the app's own colours stays pinned in `PaletteTests`.
+- **Why so narrow.** In the audit's full run this finding names no
+  element, because the run's own Dynamic Type sweep rebuilds the rows;
+  the contrast check alone names the row's words and frame. Excusing
+  every contrast finding, or one on no element, would hide a failure of
+  the app's own colours.
+- **Why no rule that it is used.** Apple's check names the flags
+  place on some runs and not others. On CI on 2026-12-13 it failed it
+  on the iPhone and passed it on the iPad; the same day the Mac's
+  simulators did the opposite, with the place the same size on both
+  iPhones. A test that failed when nothing was excused, or when a row
+  of colour emoji was, would fail at random, and a gate that fails at
+  random gets retried or switched off. So the audit passes whether
+  Apple reports the finding or not, and the exception is narrow only in
+  what it may excuse.
+- **Where it applies.** Only the Move question test declares it, where
+  Apple's audit runs with the flags place showing and again with the
+  places of family emoji, so words of colour emoji are audited by every
+  kind of check on an iPhone and an iPad. The Move question's own
+  colours are audited in full, with no exception, on the starter
+  library, whose places are plain words, in light and dark
+  (`auditTheScreens`).
+- **Revisit.** Seen on 2026-12-13 on CI's iOS 27.2 simulators and on
+  the owner's Mac's (iOS 27.2, build 24B8117), both with Xcode 27.2
+  (27B52). The exception does not end itself, so with each new major
+  iOS the move to its Xcode runs the Move question's test without it
+  (docs/ACCESSIBILITY.md, "Keeping this list current"); if Apple's check no
+  longer names a row of colour emoji, it goes.
+- **Not findings.** This entry is the record *Not findings* means by
+  "a gap the base branch already records as accepted"; `AGENTS.md`
+  itself does not change.
+
+Rejected: *moving the test's screen* so the flags row is off it, which
+`AGENTS.md` forbids and which leaves the finding true of the screen;
+*another fill*, which no colour makes work and which would change every
+row's look; *an expected failure on the whole audit*, which would hide
+every other finding there; *removing or recolouring emoji*, which
+rewrites the person's words; *excusing every contrast finding, or one on
+no element*, which would hide the app's own colours failing.
+
+*Before:* every contrast finding failed its test, and no audited screen
+showed colour emoji until the Move question of a full category was
+audited.
+
+## Words under the navigation bar
+
+*Owner's call, 2026-12-19, pull request #144: asked "Allow Apple's
+contrast check to pass over two unfixable findings?", this one and
+"Colour emoji in a person's words", the owner answered "Yes, allow
+both". Proposed on 2026-12-13, because it adds an exception to how
+invariant 6 is checked (`AGENTS.md`, Code Review Rules;
+[`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)).*
+
+**Decision.** A UI test whose audit runs with a list scrolled under the
+navigation bar says so (`listUnderTheBar:`), and its audit then runs
+Apple's contrast check on its own first. There a contrast finding is
+also excused on a control whose words are the person's own
+(`ColourEmojiContrast.showsAPersonsWords`) and whose top is above the
+bar's foot, matched by its frame to the buttons on screen as the audit
+starts (`BarCoveredContrast.excusedControl`). A finding on the bar's own
+controls, on a control whole below the bar, on any other control, or on
+no element fails the test.
+
+- **Why.** On CI's iPad on 2026-12-13 the Move question's first place,
+  "Leave “Maybe.” Here", was the one contrast finding: it started above
+  the bar's foot, its words under the bar, where the system's scroll
+  edge effect fades what passes beneath. Every other place, the same
+  fill and the same words' colour, passed whole below the bar. An
+  engineer at Apple reproduced the same finding on rows under a
+  navigation bar (and behind a bottom search field), none between them,
+  and asked for a bug report; there is no fix to apply
+  ([Apple Developer Forums](https://developer.apple.com/forums/thread/854036)).
+- **Why the test cannot avoid it.** On the iPad the list shows 64
+  points under the bar and the places stand 16 points apart, so a
+  scrolled list always has a place under it; only the list's top has
+  none, and the places the test must audit, the ninth and eleventh of
+  a long category's first page, are below it.
+- **Why no rule that it is used.** The same day the Mac's iPhone
+  simulator named a place under the bar and CI's iPhone did not, since
+  on CI the place's centred words sat below the bar's foot. Whether a
+  place's words are under the bar depends on where the list stops, and
+  whether Apple names it varies by run, so, as for colour emoji, the
+  audit passes whether it is reported or not.
+- **Revisit.** Seen on 2026-12-13 on CI's iOS 27.2 simulators and on
+  the owner's Mac's (iOS 27.2, build 24B8117), both with Xcode 27.2
+  (27B52), and by Apple's engineer on iOS 27.2.1. With each new
+  major iOS the move to its Xcode runs the Move question's test without
+  it (docs/ACCESSIBILITY.md, "Keeping this list current"); if Apple's check
+  no longer names a row under the bar, it goes.
+- **Why so narrow.** The bar's own Back button and title are still
+  judged, and so is every place whole below the bar, which has the
+  excused place's colours. Excusing every finding near the top would
+  hide the bar's own contrast.
+- **Where it applies.** Only the Move question test declares it, where
+  it audits places scrolled to below the list's top.
+
+Rejected: *a hard scroll edge effect* or *hiding the effect*, which
+change what every person sees to suit a test; *auditing only the
+list's top*, which never reaches the places the test is for;
+*moving the screen until no place is under the bar*, which no position
+allows; *an expected failure on the audit*, which would hide every other
+finding there.
+
+*Before:* every contrast finding failed its test, and the Move
+question's audit far down the list failed on the iPad on the place
+under the bar.
 
 ## Tests
 

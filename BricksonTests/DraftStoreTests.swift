@@ -368,6 +368,27 @@ struct DraftStoreTests {
         #expect(draft.refusals == 1)
     }
 
+    /// Fails if a refused edit, which saves nothing, takes the place of the
+    /// notice that the earlier message could not be restored, or goes
+    /// untold; or if the next saved change keeps that notice.
+    @Test func aFailedRestoreOutranksARefusal() {
+        let storage = FakeStorage()
+        let draft = DraftStore(load: { throw LoadFailed() }, save: storage.save)
+        let joined = Array(repeating: "\u{1F44D}", count: 100).joined(separator: "\u{200D}")
+
+        draft.perform(.propose(joined))
+        #expect(draft.issue == .notRestored)
+        #expect(draft.latestRefusal == .characterNotAdded)
+        draft.perform(.propose(String(repeating: "a", count: MessageComposer.maximumLength + 1)))
+        #expect(draft.issue == .notRestored)
+        #expect(draft.latestRefusal == .reachedLimit)
+        #expect(draft.refusals == 2)
+        #expect(storage.saved.isEmpty)
+
+        draft.perform(.propose("New"))
+        #expect(draft.issue == nil)
+    }
+
     /// Fails if a refusal straight after another is not counted, so Home
     /// would tell VoiceOver only of the first: `issue` does not change
     /// between them.
@@ -387,12 +408,43 @@ struct DraftStoreTests {
     }
 
     /// Fails if a failed save or restore stops being told when it shows, or
-    /// the limit is told when it shows as well as on every refusal, which
+    /// a refusal is told when it shows as well as on every refusal, which
     /// would tell the first refusal twice.
-    @Test func onlyTheLimitIsToldOnEveryRefusalInstead() {
+    @Test func onlyRefusalsAreToldOnEveryRefusalInstead() {
         #expect(DraftIssue.notSaved.isAnnouncedWhenItShows)
         #expect(DraftIssue.notRestored.isAnnouncedWhenItShows)
         #expect(!DraftIssue.reachedLimit.isAnnouncedWhenItShows)
+        #expect(!DraftIssue.characterNotAdded.isAnnouncedWhenItShows)
+    }
+
+    // MARK: One character's parts
+
+    /// Fails if an edit refused for a character of too many parts passes
+    /// silently or is told as a full message, if a refusal at the length
+    /// limit after it is told with its words, or if the next saved change
+    /// keeps the notice (docs/DECISIONS.md, "Large libraries stay
+    /// responsive").
+    @Test func aCharacterOfTooManyPartsSaysItWasNotAdded() {
+        let draft = store(storage: FakeStorage())
+        draft.perform(.propose("Hi "))
+        let joined = Array(repeating: "\u{1F44D}", count: 100).joined(separator: "\u{200D}")
+
+        // Typed or pasted into the field, which then shows the draft again.
+        let refused = draft.perform(.propose("Hi " + joined))
+
+        #expect(refused.refusedCharacter && refused.fieldNeedsUpdate && !refused.reachedLimit)
+        #expect(draft.text == "Hi ")
+        #expect(draft.issue == .characterNotAdded)
+        #expect(draft.latestRefusal == .characterNotAdded)
+        #expect(draft.refusals == 1)
+
+        let full = String(repeating: "a", count: MessageComposer.maximumLength)
+        draft.perform(.propose(full))
+        #expect(draft.issue == nil)
+        draft.perform(.propose(full + "b"))
+        #expect(draft.issue == .reachedLimit)
+        #expect(draft.latestRefusal == .reachedLimit)
+        #expect(draft.refusals == 2)
     }
 
     // MARK: Messages
