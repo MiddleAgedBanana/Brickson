@@ -1318,11 +1318,11 @@ release in docs/ROADMAP.md when no thread has it yet.
   on every launch Apple's own log warns about that read: "Potential
   Structural Swift Concurrency Issue: unsafeForcedSync called from
   Swift Concurrent context". Not shown to be the app's fault, and not
-  ruled out. The code that crashed also runs on a person's device
-  whenever an assistive technology that loads accessibility support is
-  on (VoiceOver, Switch Control, Voice Control), so it is within a
-  person's reach in principle; no device has shown it. Evidence and the
-  check that would settle it:
+  ruled out. Apple does not document when that code runs; on a
+  simulator it runs when XCTest reads the app through accessibility, as
+  VoiceOver, Switch Control and Voice Control reach an app on a device,
+  so it may be within a person's reach; no device has shown it.
+  Evidence and the check that would settle it:
   [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md).
   *(the next thread, first after `main` is green: move the voice read
   off Swift's concurrency threads, with a Mac check)*

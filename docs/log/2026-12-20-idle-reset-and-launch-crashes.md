@@ -49,9 +49,9 @@ true-or-false `shortTimeouts`, and `LaunchOptions.timeouts` replaces
 
 **2. The app crashed 5.5 to 8.1 seconds after launch, four times since
 2026-12-08, inside Apple's own accessibility code.** `main`'s iPad part
-3 was one of them. Nothing in this pull request changes the app's code for
-it: the evidence does not show the app at fault, and the one change the
-evidence points to needs a Mac check first. Everything found, and what
+3 was one of them. Nothing in this pull request changes the app's code
+for it: the evidence does not show the app at fault, and the one change
+the evidence points to needs a Mac check first. Everything found, and what
 that check must show, is below (*The four launch crashes*) so the next
 piece of work can start from it. `docs/HANDOFF.md`, *Known gaps*, has
 one entry that points here.
@@ -59,12 +59,14 @@ one entry that points here.
 **3. Three corrections #144's record still needed** (listed in its pull
 request under "Found after the last push"):
 
-- `log/2026-12-09-backup-resource-budget.md` said its UI tests had run
-  only on `07e401e`, that the scroll between the Move question's audits
-  had not run, and that UI test part 2 took 70 of its 90 minutes on the
-  iPhone. They passed again on `96ba297` and `4f5421e`, the scroll
-  passed on `4f5421e`, and part 2 took 61.8, 66.7 and then 71.8 minutes
-  on `main`'s run of the merge. Corrected in place.
+- `log/2026-12-09-backup-resource-budget.md` said the Restore and
+  recovery questions' audits had run only on CI's run of `07e401e`,
+  that the scroll between the Move question's audits had not run, and
+  that UI test part 2 took 70 of its 90 minutes on the iPhone. Those
+  audits passed again on `96ba297` and `4f5421e`, the scroll passed on
+  `4f5421e`, and part 2 took 61.8 minutes on `96ba297`, 66.7 on
+  `4f5421e` and 71.8 on `main`'s run of the merge. Corrected in
+  place.
 - The comment on `BackupExportImportTests`'s
   `aPartRefusedForTheLibraryIsAddedOnceAnotherPartChangesIt` named code
   its test does not run. It now says the test runs only the restore
@@ -114,7 +116,10 @@ How each was read from its result bundle:
   (two looks of 30 seconds and one of 6; the wait's own limit is 60).
   The test captured the screen and checked that nothing was speaking,
   and at 05:41:43.6, 90 seconds after the tap, the step's text was
-  gone; the tap on Touch at 05:41:46.6 found no button.
+  gone; the tap on Touch at 05:41:46.6 found no button. The
+  accessibility hierarchy attached to that failure shows Settings'
+  first screen: its navigation bar "Settings" and its Family Setup
+  row.
 
 Why now: CI's waits are scaled by 3 since 2026-11-17, so a single wait
 may last 90 seconds there, the same as the idle limit, and the runners'
@@ -183,12 +188,14 @@ machine's load; a bug in iOS 27.2's accessibility loading. What is
 certain is that the read blocks a Swift concurrency thread with a call
 Apple warns about, and that is worth fixing on its own.
 
-**Who could meet it.** The crashing code also runs on a person's device
-whenever an assistive technology that loads accessibility support into
-apps is on, which includes VoiceOver, Switch Control and Voice Control,
-used by the people Brickson is for. So it is within a person's reach in
-principle. No device has shown it, and on CI it came 4 times in many
-thousands of launches on a starved machine.
+**Who could meet it.** Apple does not document when this loading code
+runs, and this record found no page that says. On a simulator it runs
+when XCTest reads the app through accessibility, which is how
+VoiceOver, Switch Control and Voice Control reach an app on a device,
+and the people Brickson is for use them. So it may be within a
+person's reach; no device has shown it. On CI it came 4 times in 12
+days, while each CI run launches the app well over a hundred times,
+on machines whose three cores are often fully busy.
 
 ## Commits
 
@@ -199,12 +206,24 @@ thousands of launches on a starved machine.
   step for agents), the decision in docs/DECISIONS.md, "Tests", its
   index line, the moved index line, and docs/LESSONS.md, "Machine load
   causes false failures".
+- The commit after it: corrections to this record and to the new
+  *Known gaps* entry from a check of the branch before the pull request
+  opened (the corrections' wording, the evidence for `b6f2a78`, the
+  checks' result, and what is known about when Apple's accessibility
+  code runs).
 
 ## Verified
 
 - The Python checks in AGENTS.md, *Build and test*, passed in this
-  cloud thread, and the privacy check ran with `--outgoing --no-list`
-  (there is no private list here).
+  cloud thread, but for three subtests of
+  `test-agent-bridge.py`'s
+  `test_a_codex_job_runs_a_clean_copy_of_the_guard`: they check that a
+  file is read-only with `os.access`, which is always true for the
+  root user this container runs as, and the test passes as an
+  unprivileged user. This pull request changes nothing in `scripts/`;
+  CI's "Script checks" job runs the whole suite. The privacy check ran
+  with `--no-list` (there is no private list here), so it does not
+  count as a pass.
 - The causes above were read from each run's result bundle: its
   activity log, screen recording, attached accessibility hierarchy,
   the app's own log and its crash report, with the timings measured
@@ -251,15 +270,16 @@ thousands of launches on a starved machine.
     Swift Concurrent context" warning gone from a launch's log on an
     iPad and an iPhone simulator; Home drawing before the read answers
     on a just-started simulator, as now; a phrase spoken during the
-    read; the unit and UI tests green. A crash seen 4 times in many
-    thousands of launches cannot be shown gone on one Mac: CI's record
+    read; the unit and UI tests green. A crash seen 4 times in 12 days
+    of CI runs cannot be shown gone on one Mac: CI's record
     over the following weeks is the evidence, and a crash after the
     change means the read was not the cause.
   - On a real device, once the Team ID allows device builds: launches
     with VoiceOver, Switch Control and Voice Control on
     (docs/DEVICE-CHECKS.md).
-- **UI test part 2 on CI's iPhone is near its 90-minute limit:** 61.8,
-  66.7 and 71.8 minutes on the last three runs that reached its end.
+- **UI test part 2 on CI's iPhone is near its 90-minute limit:** 61.8
+  and 66.7 minutes on #144's last two runs, 71.8 on `main`'s run of the
+  merge and 62.0 on #153's run of `b6f2a78`.
   Spreading `LibraryTests` over more parts (`scripts/ui-test-parts.py`)
   or a faster way back between its screens would give room; this pull
   request removes one drag and about 45 looks from it. *(the next
