@@ -1,8 +1,9 @@
 # The voice list is read outside Swift concurrency's threads
 
-*2026-12-20. Branch `claude/project-thread-1p21jk`. A Claude project
-thread in the cloud, which cannot build or run Swift: everything Swift
-here is untested until CI's run of this branch and a Mac check.*
+*2026-12-20. Pull request #155 (`claude/project-thread-1p21jk`). A
+Claude project thread in the cloud, which cannot build or run Swift:
+everything Swift here is untested until CI's run of this branch and a
+Mac check.*
 
 ## What changed and why
 
@@ -88,10 +89,16 @@ is a protocol with no ready-made executor that owns a thread.
 
 - `e2cb3e1` Read the voice list on a queue of its own, outside any
   task: the change and its two tests.
-- The commit that adds this line: this record, docs/DECISIONS.md (the
-  voice-list entry and the frameworks row), docs/LESSONS.md and
-  docs/HANDOFF.md (*Known gaps*, the off-main test line and the first
-  step for agents).
+- `7db9436` Record why the voice list is read outside Swift
+  concurrency: this record, docs/DECISIONS.md (the voice-list entry and
+  the frameworks row), docs/LESSONS.md and docs/HANDOFF.md (*Known
+  gaps*, the off-main test line and the first step for agents).
+- `95ae4cd` Record CI's run of the branch: the warning is gone from
+  every launch (*Verified*).
+- `b1e7740` Bring in main after #154's merge: a merge commit that
+  changes none of this branch's files.
+- The commit that adds this line: docs/HANDOFF.md's state line, and
+  this record's pull request number.
 
 ## Verified
 
@@ -146,8 +153,8 @@ is a protocol with no ready-made executor that owns a thread.
 
 ## Not verified
 
-- A launch on a Mac outside CI: the Mac check was under way when this
-  was written.
+- A launch on a Mac outside CI: the Mac check had not reported when
+  the pull request opened.
 - That the crashes stop (*What the evidence shows*).
 - A device with VoiceOver, Switch Control or Voice Control on.
 - `AVSpeechSynthesisVoice(identifier:)`, which
