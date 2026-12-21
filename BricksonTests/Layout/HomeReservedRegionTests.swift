@@ -140,6 +140,12 @@ nonisolated struct HomeReservedRegionTests {
             largest: Expected(viewport: CGRect(x: 16.0, y: 572.0, width: 353.0, height: 55.0), columns: 2, floor: 56.0, tileHeight: 56.0, scroll: 193.0, whole: 0, typing: false)),
     ]
 
+    /// The recorded spaces above, with their fold and camera, for tests of
+    /// what Home draws in the frames they give (`HomeLayoutEngineFontTests`).
+    static var recordedSpaces: [(name: String, space: HomeLayout.Space)] {
+        scenarios.map { (name: $0.name, space: HomeLayout.Space(size: $0.size, safeArea: $0.safe, regions: $0.regions)) }
+    }
+
     /// Fails if a resolved lane, viewport, floor or keyboard decision
     /// diverges from the recorded Spec, including a hidden below-floor fix.
     @Test(arguments: scenarios)

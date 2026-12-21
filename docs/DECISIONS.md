@@ -4962,8 +4962,9 @@ the default size, where each sentence takes three.
 - **In the headline style, semibold.** Measured for both sentences on
   every window the engine is tested on, for every request Home can make
   there (each profile, and the late stage with a rest board of six and of
-  eight phrases), at every text size, Bold Text off and on, at the
-  default size in each frame (4,788 cases):
+  eight phrases), at every text size from the default to AX5 (below the
+  default every frame has more room than the words need), Bold Text off
+  and on, at the default size in each frame (4,788 cases):
 
   | Style | Cases where a sentence cannot show whole |
   |---|---|
@@ -4972,15 +4973,20 @@ the default size, where each sentence takes three.
   | Title 3, the quick controls' | 84, all the hint on a 375 by 667 phone |
   | Headline, the categories' | 0 |
 
-  The headline is the largest of Apple's styles that holds them in every
-  frame; the tightest case, the hint on a 375 by 667 phone with Bold Text,
-  needs 70 of 73 points. Chosen over the message's style, which would
-  need the owner's wording changed or a taller frame for one state
-  (*Home's slot plan* gives frames from the window, profile and text size
-  only); over a style chosen by window, which Apple's own apps do not do
-  for one element; and over anything smaller, which nothing needs. It is
+  Measured the same way on the folding phone's recorded spaces and on
+  every window from 320 to 1,432 points wide, for every request, the
+  headline holds them everywhere too. It is the largest of Apple's styles
+  that does; in the tightest cases, such as the hint on a 375 by 667 phone
+  with Bold Text, three lines need 70 of the frame's 73 points. Chosen
+  over the message's style, which would need the owner's wording changed
+  or a taller frame for one state (*Home's slot plan* gives frames from
+  the window, profile and text size only); over a style chosen by window,
+  which Apple's own apps do not do for one element; and over anything
+  smaller, which nothing needs. It is
   a style Home already uses, in its primary ink, so no colour pair is new.
-  `HomeLayoutEngineFontTests` checks it on every case above.
+  `HomeLayoutEngineFontTests` checks it at all twelve text sizes on the
+  listed windows and the folding phone's spaces for every request, and on
+  every window from 320 to 1,432 points wide for touch.
 - **A spoken message fills its frame.** It shows as many lines as the
   frame holds and scrolls only past them (*Home version 0 is a stand-in*,
   *Messages shrink only for their widest word*), as the typing field

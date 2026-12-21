@@ -134,7 +134,13 @@ until CI's tests and a Mac run show them.
   | Title 3, the quick controls' (20) | 84, all the hint on a 375 by 667 phone, zoomed or not |
   | Headline, the categories' (17) | 0 |
 
-  The tightest case is the hint on a 375 by 667 phone at the default
+  Measured the same way for the headline on the folding phone's six
+  recorded spaces and on every window from 320 to 1,432 points wide,
+  every 4 points, at six heights from 568 to 1,376, for every request,
+  at all twelve text sizes, Bold Text off and on: no case fails, and the
+  tightest leave 3 points.
+
+  The tightest listed case is the hint on a 375 by 667 phone at the default
   size with Bold Text: three lines need 70 of 73 points. Below the
   default size every case has at least 9 points to spare. Chose the
   largest style that holds them everywhere over keeping the message's
@@ -150,6 +156,34 @@ until CI's tests and a Mac run show them.
   there, beside the screenshots before and after, over pushing a second
   branch holding only the test for CI to run, which would add a branch
   and a pull request's worth of CI for one fact the Mac shows anyway.
+- **The unit test checks every listed window and the folding phone for
+  every request, and a sweep of windows for touch.** The independent
+  check before opening found that "every message frame Home can have"
+  was more than the first test covered (the 19 listed windows). Chose to
+  widen the test over narrowing the words: it now also fits both
+  sentences on the folding phone's recorded spaces
+  (`HomeReservedRegionTests.recordedSpaces`, with the fold and camera)
+  and on every window from 320 to 1,432 points wide, every 4 points, at
+  the six heights the engine's own sweep uses, at all twelve text sizes.
+  The sweep asks for touch only: every request there would multiply its
+  layouts several times (a larger profile lays out each smaller one
+  too), for windows the Linux measurement already found safe; touch
+  keeps it near the engine's own sweep in time. SwiftUI's drawing is
+  checked on the listed windows and spaces only: once per frame size on
+  the sweep would be thousands of hosting controllers, and
+  `StarterLabelFitTests.expectFits` already pins SwiftUI's words to
+  `LabelFont`'s measure, which the sweep uses. The words of the records
+  say exactly this coverage.
+- **A spoken message's lines get a UI test of their own.** The same
+  check found that the change to a spoken message (the whole frame, not
+  two lines) had no test. Chose a UI test in `HomeLayoutTests` (CI's
+  last part, which runs every class not named) that speaks "Please ask
+  me yes or no questions." at the default size and reads the drawn words
+  (`RenderedWords`), over a unit test of frames, because the fault was
+  in what is drawn, not in the frames. The reading of the message area
+  moved from `HomeSizesTests` to `LaunchHelpers.swift` so both tests use
+  one helper. It costs one launch and one phrase on each of CI's two
+  simulators.
 - **The status line's fault is left for its own change.** It hides no
   words and has its own cause (above); fixing it means choosing between
   a taller status line and shorter status sentences, a decision about
@@ -164,13 +198,19 @@ until CI's tests and a Mac run show them.
   centre as today), `Brickson/Layout/LabelFont.swift` (the style for
   Home's own words), the tests below, and the records.
 - **Proof:**
-  - `HomeLayoutEngineFontTests.homesOwnWordsFitTheMessageWhole`: on
-    every window and profile above, at every text size, Bold Text off
-    and on, the hint and the placeholder fit the engine's message frame
-    at the default size by `LabelFont`'s measure and as SwiftUI draws
-    them. Fails if they are drawn in the message's style again (on a
-    375 by 667 phone at the default size), or the engine's frame
-    shrinks under them.
+  - `HomeLayoutEngineFontTests.homesOwnWordsFitTheMessageWhole`: at
+    all twelve text sizes, Bold Text off and on, the hint and the
+    placeholder fit the engine's message frame at the default size: on
+    every listed window and the folding phone's spaces for every
+    request, by `LabelFont`'s measure and as SwiftUI draws them; on
+    every window from 320 to 1,432 points wide for touch, by
+    `LabelFont`'s measure. Fails if they are drawn in the message's
+    style again (on a 375 by 667 phone at the default size), or the
+    engine's frame shrinks under them.
+  - `HomeLayoutTests.testASpokenMessageShowsEveryLineItsFrameHolds`:
+    speaks a phrase that takes three lines on CI's iPhone and fails
+    unless every word of it is drawn in the message area. Expected to
+    fail there with the old two-line window.
   - `HomeSizesTests.testTheLargerSizesPassTheAuditAndDrawTheirWordsWhole`
     also reads the words drawn in the message area on a first launch,
     at the default size and AX5, light and dark (`RenderedWords`), and

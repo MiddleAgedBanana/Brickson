@@ -194,4 +194,39 @@ final class HomeLayoutTests: XCTestCase {
             }
         }
     }
+
+    /// Fails unless every word of a spoken phrase shows in the message
+    /// area once it is spoken, at the default text size. The message has
+    /// the whole of the frame the layout engine keeps for it and scrolls
+    /// only past it (docs/DECISIONS.md, "Home version 0 is a stand-in",
+    /// *Messages shrink only for their widest word*). On CI's iPhone this
+    /// phrase sets in three lines of the message's width, which its frame
+    /// holds; shown in a window two lines tall, as before, "questions." is
+    /// not drawn there. A wider window sets it in fewer lines, so there the
+    /// test passes either way.
+    @MainActor
+    func testASpokenMessageShowsEveryLineItsFrameHolds() async throws {
+        let phrase = "Please ask me yes or no questions."
+        let app = launchedApp()
+        let context = "default text, light, window \(app.windows.firstMatch.frame.size)"
+        let category = app.buttons["Conversation"]
+        waitToAppear(category, "Home has no Conversation category (\(context))")
+        category.tap()
+        let tile = app.buttons[phrase]
+        waitToAppear(tile, "Conversation shows no \"\(phrase)\" (\(context))")
+        tile.tap()
+        let message = app.descendants(matching: .any)["homeRegion.message"].staticTexts[phrase]
+        waitToAppear(message, within: .quickResponse, "\"\(phrase)\" did not show as the message (\(context))")
+        // A still screen to read.
+        waitForSpeechToFinish(in: app, context: context)
+        attachCapture(app, name: "Home, \(context)")
+        let shown = try await wordsInTheMessageArea(of: app, context: context)
+        let missing = phrase.split(separator: " ")
+            .map { $0.trimmingCharacters(in: .punctuationCharacters) }
+            .filter { !RenderedWords.show($0, in: shown) }
+        XCTAssertTrue(
+            missing.isEmpty,
+            "The message area does not show \(missing) of \"\(phrase)\" (\(context)); recognized \(shown)"
+        )
+    }
 }

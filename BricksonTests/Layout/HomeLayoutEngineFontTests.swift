@@ -150,63 +150,125 @@ struct HomeLayoutEngineFontTests {
         }
     }
 
+    /// A request Home can make for its sizes: a profile and what its phrase
+    /// area shows.
+    private typealias Request = (profile: HomeLayout.Profile, phraseArea: HomeLayout.PhraseArea)
+
     /// Every request Home can make for its sizes: each profile with every
     /// category, and the late stage's with a rest board of six phrases
     /// and of eight (`ProfileChoice.requested`). A window that cannot hold
     /// the profile asked for takes a smaller one (`ProfileChoice.layout`).
-    private static let requests: [(profile: HomeLayout.Profile, phraseArea: HomeLayout.PhraseArea)] =
+    private static let requests: [Request] =
         HomeLayout.Profile.allCases.map { (profile: $0, phraseArea: HomeLayout.PhraseArea.everyCategory) }
             + [6, 8].map { (profile: HomeLayout.Profile.lateStage, phraseArea: HomeLayout.PhraseArea.restBoard(phrases: $0)) }
 
+    /// A space Home's message can be in, the requests checked there, and
+    /// whether it is one of the listed windows and spaces, whose cases are
+    /// recorded and drawn by SwiftUI too.
+    private typealias MessageSpace = (name: String, space: HomeLayout.Space, requests: [Request], listed: Bool)
+
+    /// Where Home's message can be, with the requests checked there: every
+    /// window people use (`HomeLayoutEngineTests.windows`) and the folding
+    /// phone's recorded spaces, with its fold and camera
+    /// (`HomeReservedRegionTests.recordedSpaces`), for every request; and
+    /// every window from 320 to 1,432 points wide, every 4 points, at the
+    /// heights `HomeLayoutEngineTests.everyLayout` sweeps, for touch, the
+    /// profile every window can hold. The sweep asks for touch only, which
+    /// keeps its 1,674 windows at twelve text sizes near the engine's own
+    /// sweep in time; asking for every request there would take several
+    /// times as long, since the larger profiles lay out each smaller one
+    /// too (`ProfileChoice.layout`).
+    private static var messageSpaces: [MessageSpace] {
+        let listed: [MessageSpace] = HomeLayoutEngineTests.windows.map { (name: $0.name, space: $0.space, requests: Self.requests, listed: true) }
+        let reserved: [MessageSpace] = HomeReservedRegionTests.recordedSpaces.map { (name: $0.name, space: $0.space, requests: Self.requests, listed: true) }
+        var spaces = listed + reserved
+        let touch: [Request] = [(profile: .touch, phraseArea: .everyCategory)]
+        for height: CGFloat in [568, 667, 744, 874, 1032, 1376] {
+            for width in stride(from: CGFloat(320), through: 1432, by: 4) {
+                spaces.append((
+                    name: "\(Int(width))×\(Int(height))",
+                    space: HomeLayout.Space(size: CGSize(width: width, height: height)),
+                    requests: touch, listed: false
+                ))
+            }
+        }
+        return spaces
+    }
+
     /// Fails if a sentence Home shows in the message area before anything
     /// is spoken (`EmptyMessage`) cannot be drawn whole in the message's
-    /// frame: on every window `HomeLayoutEngineTests.windows` lists, for
-    /// every request Home can make there, at every text size, with Bold
-    /// Text off and on. `FittedLabel` draws it at the person's size and
-    /// steps down no further than the default, so at that smallest size
-    /// its widest word must fit the width and its lines the height, by
-    /// `LabelFont`'s measure, and, at the default size, as SwiftUI draws
-    /// it. In the message's own style (`LabelFont.message`) it fails on a
-    /// 375 by 667 phone at the default size, where the frame holds two of
-    /// its lines and each sentence takes three; so does a frame made
-    /// shorter than they need. Every case is attached to the result.
+    /// frame, in every space `messageSpaces` holds, at every text size,
+    /// with Bold Text off and on. `FittedLabel` draws it at the person's
+    /// size and steps down no further than the default, so at that
+    /// smallest size its widest word must fit the width and its lines the
+    /// height: by `LabelFont`'s measure everywhere, which is what
+    /// `FittedLabel` fits by, and, in the listed windows and spaces at the
+    /// default size, as SwiftUI draws it (`StarterLabelFitTests.expectFits`,
+    /// which also pins SwiftUI's words to that measure). In the message's
+    /// own style (`LabelFont.message`) it fails on a 375 by 667 phone at
+    /// the default size, where the frame holds two of its lines and each
+    /// sentence takes three; so does a frame made shorter than they need.
+    /// The cases of the listed windows and spaces are attached to the
+    /// result, with the tightest case of all.
     @Test(arguments: [false, true])
     func homesOwnWordsFitTheMessageWhole(boldText: Bool) {
         let font = LabelFont.emptyMessage.legible(boldText ? .bold : .regular)
+        let texts = DynamicTypeSize.allCases.map { (size: $0, text: HomeLayout.Text.measured(at: $0, boldText: boldText)) }
+        // A sentence's lines and height depend only on the width and the
+        // size, which many frames share: measured once for each.
+        struct Measure { let lines: Int; let needs: CGFloat; let wordFits: Bool }
+        var measured: [String: Measure] = [:]
         var faults: [String] = []
-        var table = ["window\tasked for\tphrase area\ttext size\tmessage\tdrawn at\ttext\tlines\tneeds"]
+        var table = ["space\tasked for\tphrase area\ttext size\tmessage\tdrawn at\ttext\tlines\tneeds"]
+        var tightest: (room: CGFloat, context: String)?
         var drawnChecked: Set<String> = []
-        for window in HomeLayoutEngineTests.windows {
-            for (profile, phraseArea) in Self.requests {
-                for size in DynamicTypeSize.allCases {
+        for place in Self.messageSpaces {
+            for request in place.requests {
+                for (size, text) in texts {
                     let layout = ProfileChoice.layout(
-                        requested: profile, space: window.space,
-                        text: .measured(at: size, boldText: boldText),
-                        modes: .phrasesAndTyping, phraseArea: phraseArea
+                        requested: request.profile, space: place.space, text: text,
+                        modes: .phrasesAndTyping, phraseArea: request.phraseArea
                     )
                     let frame = layout.frame(.message)
                     let smallest = LabelFont.steps(downFrom: size).last ?? size
-                    let context = "\(window.name), asked for \(profile), \(phraseArea), \(size), Bold Text \(boldText), message \(frame.size)"
-                    for text in EmptyMessage.everyText {
-                        let lines = font.lines(text, width: frame.width, at: smallest)
-                        let needs = font.textHeight(text, width: frame.width, at: smallest)
-                        table.append(
-                            "\(window.name)\t\(profile)\t\(phraseArea)\t\(size)\t\(frame.width)×\(frame.height)\t\(smallest)\t\(text)\t\(lines.count)\t\(needs)"
-                        )
-                        if font.widestWord(text, at: smallest) + WordFit.widthSlack > frame.width {
-                            faults.append("\"\(text)\" has a word wider than the message (\(context))")
+                    let context = "\(place.name), asked for \(request.profile), \(request.phraseArea), \(size), Bold Text \(boldText), message \(frame.size)"
+                    for sentence in EmptyMessage.everyText {
+                        let key = "\(sentence)|\(frame.width)|\(smallest)"
+                        let measure: Measure
+                        if let known = measured[key] {
+                            measure = known
+                        } else {
+                            measure = Measure(
+                                lines: font.lines(sentence, width: frame.width, at: smallest).count,
+                                needs: font.textHeight(sentence, width: frame.width, at: smallest),
+                                wordFits: font.widestWord(sentence, at: smallest) + WordFit.widthSlack <= frame.width
+                            )
+                            measured[key] = measure
                         }
-                        if !font.fits(text, width: frame.width, height: frame.height, at: smallest) {
-                            faults.append("\"\(text)\" takes \(lines.count) lines, \(needs) points (\(context))")
+                        if place.listed {
+                            table.append(
+                                "\(place.name)\t\(request.profile)\t\(request.phraseArea)\t\(size)\t\(frame.width)×\(frame.height)\t\(smallest)\t\(sentence)\t\(measure.lines)\t\(measure.needs)"
+                            )
                         }
-                        // SwiftUI's own drawing, once for each frame.
-                        if smallest == .large, drawnChecked.insert("\(frame.size) \(text)").inserted {
-                            StarterLabelFitTests.expectFits(text, .emptyMessage, in: frame.size, context, boldText: boldText)
+                        if !measure.wordFits {
+                            faults.append("\"\(sentence)\" has a word wider than the message (\(context))")
+                        }
+                        let room = frame.height - measure.needs
+                        if room < 0 {
+                            faults.append("\"\(sentence)\" takes \(measure.lines) lines, \(measure.needs) points (\(context))")
+                        }
+                        if room < tightest?.room ?? .infinity {
+                            tightest = (room, "\"\(sentence)\", \(measure.lines) lines, \(measure.needs) points (\(context))")
+                        }
+                        // SwiftUI's own drawing, once for each listed frame.
+                        if place.listed, smallest == .large, drawnChecked.insert("\(frame.size) \(sentence)").inserted {
+                            StarterLabelFitTests.expectFits(sentence, .emptyMessage, in: frame.size, context, boldText: boldText)
                         }
                     }
                 }
             }
         }
+        table.append("tightest\t\(tightest?.room ?? 0) points to spare\t\(tightest?.context ?? "")")
         Attachment.record(table.joined(separator: "\n"), named: "empty-message-fit-\(boldText ? "bold" : "regular").tsv")
         // Counts in the expectation: a failure prints what it compared.
         let count = faults.count

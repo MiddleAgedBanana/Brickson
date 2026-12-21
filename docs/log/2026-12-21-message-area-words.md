@@ -33,8 +33,8 @@ What a person now sees:
   `FittedLabel` at the top of the message's frame, in the headline style
   (the categories' style, 17 points at the default size) instead of the
   message's title style (28 points). The headline is the largest of
-  Apple's styles that holds both sentences in every message frame Home
-  can have; the wording is unchanged.
+  Apple's styles that holds both sentences in every message frame
+  measured (below); the wording is unchanged.
 
 Follows docs/DECISIONS.md, "Home's own words in the message area" (new)
 and the updated *Messages shrink only for their widest word* in "Home
@@ -47,7 +47,11 @@ version 0 is a stand-in". The work file is
   file).
 - `d0df41d` Show Home's own words whole in the message area (the fix and
   its tests).
-- The commit that adds this record, the decision and the handoff's lines.
+- `5326e28` Record why Home's own words are drawn whole in the message
+  area (this record, the decision and the handoff's lines).
+- The commit that tests a spoken message's lines on Home and widens the
+  unit test to the folding phone and a sweep of windows, after the
+  report-only check before opening (the verifier).
 
 ## Verified
 
@@ -55,28 +59,48 @@ version 0 is a stand-in". The work file is
   `test-privacy.py`, `test-forbidden-code.py`, `test-runner.py`,
   `test-site.py` and `test-select-xcode.py` pass, and so do
   `scripts/forbidden-code.py` and `scripts/privacy-check.py --outgoing
-  --no-list` (no private list here). `test-agent-bridge.py` fails three
+  --no-list` and, once pushed, `--commits origin/main..HEAD --no-list`
+  (no private list here). `test-agent-bridge.py` fails three
   parts of `test_a_codex_job_runs_a_clean_copy_of_the_guard`, the same
   three on `main` (`0cf04d1`) in this session: it checks that the
   guard's copy cannot be written, and this session runs as root, which
   can write any file. CI runs it as an ordinary user.
 - The frames: the layout engine's own Swift files (Swift 6.4.2 on Linux)
   gave the message frame for every window in `HomeLayoutEngineTests`,
-  every request Home can make there, every text size and Bold Text off
-  and on (4,788 cases). The lines: SF Pro's shapes through HarfBuzz, at
-  the weights `LabelFont` measures, with `LabelFont`'s line heights.
+  every request Home can make there, every text size from the default to
+  AX5 and Bold Text off and on (4,788 cases). The lines: SF Pro's shapes
+  through HarfBuzz, at the weights `LabelFont` measures, with
+  `LabelFont`'s line heights.
   Title 1 fails 802 cases, title 2 126, title 3 84 and headline none.
-  These are measurements outside Xcode: predictions until CI and a Mac
-  run show them.
-- The new unit test's list of requests type-checked with Swift 6.4.2 on
-  Linux. Nothing else here was compiled.
+  Measured the same way for the headline on the folding phone's six
+  recorded spaces and on every window from 320 to 1,432 points wide,
+  every 4 points, at six heights from 568 to 1,376, for every request, at
+  all twelve text sizes, Bold Text off and on: no case fails, and the
+  tightest leave 3 points (three lines in 73). These are measurements
+  outside Xcode: predictions until CI and a Mac run show them.
+- The unit test's new code compiled and ran with Swift 6.4.2 on Linux
+  (debug, with stand-ins for UIKit's text measure and the test's
+  helpers): about 3 seconds for each Bold Text setting there, nearly all
+  of it laying out the sweep's windows. Nothing else here was compiled.
 
 New tests, and what would make each fail:
 
-- `HomeLayoutEngineFontTests.homesOwnWordsFitTheMessageWhole` fails if
-  Home's own words are drawn in the message's style again (on a 375 by
-  667 phone at the default size), or if the engine's message frame
-  shrinks under them.
+- `HomeLayoutEngineFontTests.homesOwnWordsFitTheMessageWhole` fits both
+  sentences in the message's frame at all twelve text sizes, Bold Text
+  off and on: on every window `HomeLayoutEngineTests` lists and the
+  folding phone's recorded spaces (`HomeReservedRegionTests`) for every
+  request, by `LabelFont`'s measure and as SwiftUI draws them; and on
+  every window from 320 to 1,432 points wide for touch, by `LabelFont`'s
+  measure. It fails if Home's own words are drawn in the message's style
+  again (on a 375 by 667 phone at the default size), or if the engine's
+  message frame shrinks under them.
+- `HomeLayoutTests.testASpokenMessageShowsEveryLineItsFrameHolds` speaks
+  "Please ask me yes or no questions." at the default size and reads the
+  words drawn in the message area. On CI's iPhone the phrase takes three
+  lines of the message's width; with the old two-line window,
+  "questions." is not drawn and the test is expected to fail there (a
+  prediction). On the iPad the phrase takes fewer lines, so it passes
+  either way.
 - `HomeSizesTests.testTheLargerSizesPassTheAuditAndDrawTheirWordsWhole`
   now also reads the words drawn in the message area on a first launch
   (`RenderedWords`) and fails unless every word of the hint shows. With
@@ -86,8 +110,9 @@ New tests, and what would make each fail:
 ## Not verified
 
 - Nothing was built or run here: CI on the pull request is the build.
-- That the UI test fails on the old code: needs a run of the new test
+- That the UI tests fail on the old code: needs a run of the new tests
   against `main` on a Mac.
+- How long the widened unit test takes on CI: read from the run.
 - How the hint and the placeholder look in the headline style, light and
   dark, at the default size and AX5, on the smallest and largest iPhone
   and an iPad: needs screenshots from the owner's Mac.

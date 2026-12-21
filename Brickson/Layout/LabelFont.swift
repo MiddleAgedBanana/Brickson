@@ -48,9 +48,9 @@ struct LabelFont: Equatable {
     static let message = LabelFont(textStyle: .title, weight: .semibold)
     /// What the message area says before anything is spoken
     /// (`EmptyMessage`): the categories' style, the largest of Apple's
-    /// styles that holds those sentences whole in every message frame
-    /// Home can have (`HomeLayoutEngineFontTests`; the message's own
-    /// style takes three lines where a 375 by 667 phone's frame holds two).
+    /// styles that holds those sentences whole in every message frame the
+    /// tests measure (`HomeLayoutEngineFontTests`; the message's own style
+    /// takes three lines where a 375 by 667 phone's frame holds two).
     static let emptyMessage = LabelFont(textStyle: .headline, weight: .semibold)
     /// Yes, No, Emergency and Again.
     static let quickControl = LabelFont(textStyle: .title3, weight: .semibold)

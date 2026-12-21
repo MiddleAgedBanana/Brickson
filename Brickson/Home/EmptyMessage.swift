@@ -7,8 +7,10 @@ import Foundation
 /// These are Home's own short sentences, not a person's message, so they
 /// are drawn like a label, whole in the message's frame
 /// (`LabelFont.emptyMessage`, `FittedLabel`), never scrolled like a long
-/// message. `HomeLayoutEngineFontTests` checks that every one fits every
-/// message frame Home can have.
+/// message. `HomeLayoutEngineFontTests` checks that every one fits the
+/// message's frame at every text size, Bold Text off and on: in every
+/// window people use and on the folding phone for every request Home can
+/// make, and in every window from 320 to 1,432 points wide for touch.
 nonisolated enum EmptyMessage {
     /// The placeholder, once the family has found setup.
     static var placeholder: String {

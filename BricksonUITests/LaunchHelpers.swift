@@ -283,6 +283,39 @@ extension XCTestCase {
         )
     }
 
+    /// The words drawn in Home's message area, the column beside Phrases
+    /// and Type from the message's top to its status line's foot, read
+    /// from a capture of the screen (`RenderedWords`). An element's
+    /// accessibility frame would not do: a word scrolled out of the
+    /// message's sight keeps its frame. The crop is attached.
+    @MainActor
+    func wordsInTheMessageArea(of app: XCUIApplication, context: String) async throws -> [String] {
+        let region = app.descendants(matching: .any)["homeRegion.message"]
+        let phrases = app.buttons["phrases"]
+        XCTAssertTrue(region.exists && phrases.exists, "Home's message area or Phrases is missing (\(context))")
+        let area = CGRect(
+            x: region.frame.minX, y: region.frame.minY,
+            width: phrases.frame.minX - region.frame.minX, height: region.frame.height
+        )
+        let screen = app.frame
+        let image = try XCTUnwrap(app.screenshot().image.cgImage, "no capture of Home (\(context))")
+        let scaleX = CGFloat(image.width) / screen.width
+        let scaleY = CGFloat(image.height) / screen.height
+        let pixels = CGRect(
+            x: (area.minX - screen.minX) * scaleX, y: (area.minY - screen.minY) * scaleY,
+            width: area.width * scaleX, height: area.height * scaleY
+        ).integral
+        let crop = try XCTUnwrap(
+            area.width > 0 ? image.cropping(to: pixels) : nil,
+            "the message area at \(area) is not on the screen (\(context))"
+        )
+        let attachment = XCTAttachment(image: UIImage(cgImage: crop))
+        attachment.name = "\(context), message area"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        return try await RenderedWords.read(crop)
+    }
+
     /// Samples the empty gutter between Yes and No, not the coloured
     /// controls (which occupy most of a phone screenshot and have the same
     /// fill in both appearances). The screenshot is independent evidence

@@ -483,8 +483,8 @@ private struct MessageField: View {
 /// label, whole in the frame and at its top, where a message starts: the
 /// person's text size, stepping down only as far as they need, never below
 /// the default (`FittedLabel`), in a style that holds them in every frame
-/// (`LabelFont.emptyMessage`). Drawn like a message, in two lines of its
-/// font, the hint's last word was out of sight on a phone.
+/// the tests measure (`LabelFont.emptyMessage`). Drawn like a message, in
+/// two lines of its font, the hint's last word was out of sight on a phone.
 private struct MessageText: View {
     @Environment(SpeechService.self) private var speech
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
