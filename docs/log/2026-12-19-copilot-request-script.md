@@ -121,8 +121,12 @@ review", 2026-12-19):
 - `11b8ff3`: `main` merged in after the backup recovery pull request;
   the decision index keeps `main`'s lines, with those it moved to the
   archive index, and this branch's "Code review" line.
+- `b6f2a78`: names the two commits above by their hashes and adds CI's
+  result for `30636f3`.
+- `bb71fe0`: `main` merged in after the fix for its failing tests
+  (docs/log/2026-12-20-idle-reset-and-launch-crashes.md); no conflict.
 - The commit that adds this line: names the two commits above by their
-  hashes and adds CI's result for `30636f3`.
+  hashes and adds CI's result for `b6f2a78`.
 
 ## Verified
 
@@ -177,6 +181,14 @@ app's code is untouched):
   docs/log/2026-12-08-remove-sonarqube-and-graphify.md; the same test
   passed on `a69d5a7` and `c0905e2`. The owner allowed one re-run of
   that job before `main` moved.
+- CI on `b6f2a78` passed every job but "UI tests on iPhone, part 1 of
+  3", where Settings' idle reset fired during
+  `HomeSizesTests.testHomeIsLargestUntilAnsweredAndTouchsOnceTouchIsChosen`
+  on a loaded runner. That failure and the iPad launch crash above are
+  `main`'s, recorded in
+  docs/log/2026-12-20-idle-reset-and-launch-crashes.md, which fixes the
+  first and lists the second among the known gaps; nothing was re-run,
+  and this branch waited for that fix.
 
 ## Not verified
 
