@@ -44,12 +44,20 @@ struct FittedLabel: View {
     let systemImage: String?
     let font: LabelFont
     let alignment: TextAlignment
+    /// Where the words sit in a space taller than they need: centred, as in
+    /// a control, or at the top, where Home's message starts
+    /// (`EmptyMessage`).
+    let verticalAlignment: VerticalAlignment
 
-    init(_ title: String, systemImage: String? = nil, font: LabelFont, alignment: TextAlignment = .center) {
+    init(
+        _ title: String, systemImage: String? = nil, font: LabelFont,
+        alignment: TextAlignment = .center, verticalAlignment: VerticalAlignment = .center
+    ) {
         self.title = title
         self.systemImage = systemImage
         self.font = font
         self.alignment = alignment
+        self.verticalAlignment = verticalAlignment
     }
 
     var body: some View {
@@ -112,10 +120,11 @@ struct FittedLabel: View {
     }
 
     private var frameAlignment: Alignment {
-        switch alignment {
+        let horizontal: HorizontalAlignment = switch alignment {
         case .leading: .leading
         case .trailing: .trailing
         default: .center
         }
+        return Alignment(horizontal: horizontal, vertical: verticalAlignment)
     }
 }

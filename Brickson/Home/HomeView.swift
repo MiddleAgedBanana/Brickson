@@ -465,15 +465,26 @@ private struct MessageField: View {
     }
 }
 
-/// The message itself. Two lines of the message font at the person's text
-/// size are always reserved, by an invisible placeholder, so nothing below
-/// moves when a message appears or changes. A longer message scrolls inside
-/// them. It shrinks only as far as its widest word needs to fit the width,
-/// never below the default size, set in lines and drawn at the person's own
-/// size, scaled down to fit (`MessageFit`). Every phrase start, Again
-/// included, shows the message from the top. Before anything is spoken it
-/// shows a placeholder, or, until Family Setup has been opened once, the
-/// line that tells a family where setup is (`FirstRunHint`).
+/// The message itself, in the whole of the frame the layout engine keeps
+/// for it (`MessageRegion`). The frame comes from the window, the profile
+/// and the text size, never from what is shown, so nothing moves when a
+/// message appears or changes. It holds at least two lines of the message
+/// font at the person's text size (`HomeLayout`); a message shows as many
+/// lines as it holds, and a longer one scrolls inside it, as the typing
+/// field does (`MessageField`). A message shrinks only as far as its
+/// widest word needs to fit the width, never below the default size, set
+/// in lines and drawn at the person's own size, scaled down to fit
+/// (`MessageFit`). Every phrase start, Again included, shows the message
+/// from the top.
+///
+/// Before anything is spoken it shows Home's own words instead: a
+/// placeholder, or, until Family Setup has been opened once, the line that
+/// tells a family where setup is (`EmptyMessage`). They are drawn like a
+/// label, whole in the frame and at its top, where a message starts: the
+/// person's text size, stepping down only as far as they need, never below
+/// the default (`FittedLabel`), in a style that holds them in every frame
+/// (`LabelFont.emptyMessage`). Drawn like a message, in two lines of its
+/// font, the hint's last word was out of sight on a phone.
 private struct MessageText: View {
     @Environment(SpeechService.self) private var speech
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -481,56 +492,57 @@ private struct MessageText: View {
     @Environment(\.showsSetupHint) private var showsSetupHint
 
     var body: some View {
-        let font = LabelFont.message
-        let completeText = speech.lastSpokenText ?? (showsSetupHint ? FirstRunHint.text : String(
-            localized: "Choose a phrase to speak it.",
-            comment: "Shown where the spoken message appears, before anything has been spoken."
-        ))
-        let text = HomePhraseLabel.visibleText(completeText)
+        if let spoken = speech.lastSpokenText {
+            message(spoken)
+        } else {
+            FittedLabel(
+                EmptyMessage.text(showsSetupHint: showsSetupHint),
+                font: .emptyMessage,
+                alignment: .leading,
+                verticalAlignment: .top
+            )
+        }
+    }
 
-        Text(verbatim: " ")
-            .font(font.font)
-            .lineLimit(2, reservesSpace: true)
-            .frame(maxWidth: .infinity)
-            .hidden()
-            .accessibilityHidden(true)
-            .overlay(alignment: .topLeading) {
-                GeometryReader { proxy in
-                    let passages = HomePhraseLabel.passages(in: text)
-                    ScrollView {
-                        Group {
-                            if passages.count <= 1 {
-                                passage(text, width: proxy.size.width)
-                            } else {
-                                LazyVStack(alignment: .leading, spacing: 0) {
-                                    ForEach(passages.indices, id: \.self) { index in
-                                        // The original unbroken word already exceeds the
-                                        // message width. Keep the same fallback size across
-                                        // all passages, as for one word that will not fit.
-                                        Text(verbatim: passages[index])
-                                            .font(font.font)
-                                            .textSize(min(dynamicTypeSize, .large))
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                }
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityAddTraits(.isStaticText)
+    /// A spoken message, which can be of any length.
+    private func message(_ completeText: String) -> some View {
+        let font = LabelFont.message
+        let text = HomePhraseLabel.visibleText(completeText)
+        return GeometryReader { proxy in
+            let passages = HomePhraseLabel.passages(in: text)
+            ScrollView {
+                Group {
+                    if passages.count <= 1 {
+                        passage(text, width: proxy.size.width)
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(passages.indices, id: \.self) { index in
+                                // The original unbroken word already exceeds the
+                                // message width. Keep the same fallback size across
+                                // all passages, as for one word that will not fit.
+                                Text(verbatim: passages[index])
+                                    .font(font.font)
+                                    .textSize(min(dynamicTypeSize, .large))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
-                        .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(completeText, visible: text)))
-                        .accessibilityHint(
-                            text == completeText
-                                ? Text(verbatim: "")
-                                : Text("The display shows part of the phrase. Again uses the full phrase.")
-                        )
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityAddTraits(.isStaticText)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    // A new view, so a new scroll position, on every phrase
-                    // start: Again and the same phrase chosen again show the
-                    // first words too, not where the last reader left it.
-                    .id(speech.phraseStartCount)
                 }
+                .accessibilityLabel(Text(verbatim: HomePhraseLabel.accessibleText(completeText, visible: text)))
+                .accessibilityHint(
+                    text == completeText
+                        ? Text(verbatim: "")
+                        : Text("The display shows part of the phrase. Again uses the full phrase.")
+                )
             }
+            .scrollBounceBehavior(.basedOnSize)
+            // A new view, so a new scroll position, on every phrase
+            // start: Again and the same phrase chosen again show the
+            // first words too, not where the last reader left it.
+            .id(speech.phraseStartCount)
+        }
     }
 
     /// Primary ink and the same Text view at every size, including when

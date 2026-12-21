@@ -29,6 +29,8 @@ final class HomeSizesTests: XCTestCase {
     /// What the first step says about sizes where they follow the answer.
     private static let sizesSentence =
         "Home's buttons take the size the answers need, as large as this screen has room for, and are largest until something is chosen. The new size shows when Settings closes."
+    /// What the message area says on a first launch (`FirstRunHint`).
+    private static let firstRunHint = "Family: help with setting up is in Settings."
     /// The quick controls, whose words every window must draw whole.
     private static let quickControls = ["Yes", "No", "Emergency", "Get Attention", "Again"]
     /// The controls whose words are read too at the larger sizes: Phrases
@@ -124,9 +126,14 @@ final class HomeSizesTests: XCTestCase {
     /// below would not be of the larger sizes; if a quick control's words,
     /// and at the larger sizes those of Phrases, Type and the everyday
     /// categories too, are not each drawn whole (`RenderedWords`, without
-    /// the expected words or language correction); or if Apple's
-    /// accessibility audit finds anything. On a phone Home has touch's
-    /// sizes, whose other words this pull request does not change.
+    /// the expected words or language correction); if any word of the line
+    /// that tells a family where setup is does not show in the message
+    /// area (`wordsInTheMessageArea`); or if Apple's accessibility audit
+    /// finds anything. On a phone Home has touch's sizes, whose other
+    /// words the larger sizes do not change. With the message shown in a
+    /// window two lines tall, as before, the line's last word, "Settings.",
+    /// is not drawn on CI's iPhone at the default size, nor on its iPad
+    /// at AX5.
     @MainActor
     func testTheLargerSizesPassTheAuditAndDrawTheirWordsWhole() async throws {
         for textSize in [UITestTextSize.large, .ax5] {
@@ -159,9 +166,51 @@ final class HomeSizesTests: XCTestCase {
                         "Rendered \(label) is unreadable (\(context)); recognized \(words)"
                     )
                 }
+                XCTAssertTrue(app.staticTexts[Self.firstRunHint].exists, "a first launch shows no setup hint (\(context))")
+                let shown = try await wordsInTheMessageArea(of: app, context: context)
+                let missing = Self.firstRunHint.split(separator: " ")
+                    .map { $0.trimmingCharacters(in: .punctuationCharacters) }
+                    .filter { !RenderedWords.show($0, in: shown) }
+                XCTAssertTrue(
+                    missing.isEmpty,
+                    "The message area does not show \(missing) of \"\(Self.firstRunHint)\" (\(context)); recognized \(shown)"
+                )
                 try assertPassesAccessibilityAudit(app, context: context)
             }
         }
+    }
+
+    /// The words drawn in Home's message area, the column beside Phrases
+    /// and Type from the message's top to its status line's foot, read
+    /// from a capture of the screen (`RenderedWords`). An element's
+    /// accessibility frame would not do: a word scrolled out of the
+    /// message's sight keeps its frame. The capture is attached.
+    @MainActor
+    private func wordsInTheMessageArea(of app: XCUIApplication, context: String) async throws -> [String] {
+        let region = app.descendants(matching: .any)["homeRegion.message"]
+        let phrases = app.buttons["phrases"]
+        XCTAssertTrue(region.exists && phrases.exists, "Home's message area or Phrases is missing (\(context))")
+        let area = CGRect(
+            x: region.frame.minX, y: region.frame.minY,
+            width: phrases.frame.minX - region.frame.minX, height: region.frame.height
+        )
+        let screen = app.frame
+        let image = try XCTUnwrap(app.screenshot().image.cgImage, "no capture of Home (\(context))")
+        let scaleX = CGFloat(image.width) / screen.width
+        let scaleY = CGFloat(image.height) / screen.height
+        let pixels = CGRect(
+            x: (area.minX - screen.minX) * scaleX, y: (area.minY - screen.minY) * scaleY,
+            width: area.width * scaleX, height: area.height * scaleY
+        ).integral
+        let crop = try XCTUnwrap(
+            area.width > 0 ? image.cropping(to: pixels) : nil,
+            "the message area at \(area) is not on the screen (\(context))"
+        )
+        let attachment = XCTAttachment(image: UIImage(cgImage: crop))
+        attachment.name = "\(context), message area"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        return try await RenderedWords.read(crop)
     }
 
     /// A person's launch: fails if, before anyone answers,

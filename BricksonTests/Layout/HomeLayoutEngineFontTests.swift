@@ -99,7 +99,9 @@ struct HomeLayoutEngineFontTests {
     /// on the first-run hint, in the narrower message Phrases and Type leave
     /// on a phone), may shrink below the default size, or sets a line wider
     /// than the message at the default size. Fails too if a word too wide
-    /// even at the default size is no longer capped there.
+    /// even at the default size is no longer capped there. The hint, drawn
+    /// as a message then and as a label now (`EmptyMessage`), stands in for
+    /// a spoken message of its length.
     @Test(arguments: [false, true])
     func theMessageFollowsThePersonsTextSize(boldText: Bool) throws {
         let legibility: LegibilityWeight = boldText ? .bold : .regular
@@ -121,10 +123,11 @@ struct HomeLayoutEngineFontTests {
         #expect(tooWide == MessageFit(lines: nil, smallestScale: 1, cap: .large))
     }
 
-    /// Fails if the message's two reserved lines, or the status line under
-    /// them, draw taller than the engine keeps for them (two and one
-    /// `LabelFont.lineHeight(at:)`), at any text size, with Bold Text off
-    /// and on: they would spill into the gap above the safety row.
+    /// Fails if two lines of the message, the least its frame always holds,
+    /// or the status line under them, draw taller than the engine keeps for
+    /// them (two and one `LabelFont.lineHeight(at:)`), at any text size,
+    /// with Bold Text off and on: they would spill into the gap above the
+    /// safety row.
     @Test(arguments: [false, true])
     func theMessageAndStatusLinesFitTheirRegion(boldText: Bool) {
         let legibility: LegibilityWeight = boldText ? .bold : .regular
@@ -145,6 +148,69 @@ struct HomeLayoutEngineFontTests {
             #expect(messageHeight <= 2 * text.messageLine, "message at \(size): draws \(messageHeight), has \(2 * text.messageLine)")
             #expect(statusHeight <= text.statusLine, "status line at \(size): draws \(statusHeight), has \(text.statusLine)")
         }
+    }
+
+    /// Every request Home can make for its sizes: each profile with every
+    /// category, and the late stage's with a rest board of six phrases
+    /// and of eight (`ProfileChoice.requested`). A window that cannot hold
+    /// the profile asked for takes a smaller one (`ProfileChoice.layout`).
+    private static let requests: [(profile: HomeLayout.Profile, phraseArea: HomeLayout.PhraseArea)] =
+        HomeLayout.Profile.allCases.map { (profile: $0, phraseArea: HomeLayout.PhraseArea.everyCategory) }
+            + [6, 8].map { (profile: HomeLayout.Profile.lateStage, phraseArea: HomeLayout.PhraseArea.restBoard(phrases: $0)) }
+
+    /// Fails if a sentence Home shows in the message area before anything
+    /// is spoken (`EmptyMessage`) cannot be drawn whole in the message's
+    /// frame: on every window `HomeLayoutEngineTests.windows` lists, for
+    /// every request Home can make there, at every text size, with Bold
+    /// Text off and on. `FittedLabel` draws it at the person's size and
+    /// steps down no further than the default, so at that smallest size
+    /// its widest word must fit the width and its lines the height, by
+    /// `LabelFont`'s measure, and, at the default size, as SwiftUI draws
+    /// it. In the message's own style (`LabelFont.message`) it fails on a
+    /// 375 by 667 phone at the default size, where the frame holds two of
+    /// its lines and each sentence takes three; so does a frame made
+    /// shorter than they need. Every case is attached to the result.
+    @Test(arguments: [false, true])
+    func homesOwnWordsFitTheMessageWhole(boldText: Bool) {
+        let font = LabelFont.emptyMessage.legible(boldText ? .bold : .regular)
+        var faults: [String] = []
+        var table = ["window\tasked for\tphrase area\ttext size\tmessage\tdrawn at\ttext\tlines\tneeds"]
+        var drawnChecked: Set<String> = []
+        for window in HomeLayoutEngineTests.windows {
+            for (profile, phraseArea) in Self.requests {
+                for size in DynamicTypeSize.allCases {
+                    let layout = ProfileChoice.layout(
+                        requested: profile, space: window.space,
+                        text: .measured(at: size, boldText: boldText),
+                        modes: .phrasesAndTyping, phraseArea: phraseArea
+                    )
+                    let frame = layout.frame(.message)
+                    let smallest = LabelFont.steps(downFrom: size).last ?? size
+                    let context = "\(window.name), asked for \(profile), \(phraseArea), \(size), Bold Text \(boldText), message \(frame.size)"
+                    for text in EmptyMessage.everyText {
+                        let lines = font.lines(text, width: frame.width, at: smallest)
+                        let needs = font.textHeight(text, width: frame.width, at: smallest)
+                        table.append(
+                            "\(window.name)\t\(profile)\t\(phraseArea)\t\(size)\t\(frame.width)×\(frame.height)\t\(smallest)\t\(text)\t\(lines.count)\t\(needs)"
+                        )
+                        if font.widestWord(text, at: smallest) + WordFit.widthSlack > frame.width {
+                            faults.append("\"\(text)\" has a word wider than the message (\(context))")
+                        }
+                        if !font.fits(text, width: frame.width, height: frame.height, at: smallest) {
+                            faults.append("\"\(text)\" takes \(lines.count) lines, \(needs) points (\(context))")
+                        }
+                        // SwiftUI's own drawing, once for each frame.
+                        if smallest == .large, drawnChecked.insert("\(frame.size) \(text)").inserted {
+                            StarterLabelFitTests.expectFits(text, .emptyMessage, in: frame.size, context, boldText: boldText)
+                        }
+                    }
+                }
+            }
+        }
+        Attachment.record(table.joined(separator: "\n"), named: "empty-message-fit-\(boldText ? "bold" : "regular").tsv")
+        // Counts in the expectation: a failure prints what it compared.
+        let count = faults.count
+        #expect(count == 0, "first: \(faults.first ?? "")")
     }
 
     /// Fails if a starter phrase does not fit a tile at any of the floors
