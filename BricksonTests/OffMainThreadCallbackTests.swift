@@ -218,8 +218,9 @@ struct OffMainThreadCallbackTests {
     /// reader says where it ran in the voice it returns. Fails if the read
     /// runs on the main thread, or inside a task, as it did through a
     /// `@concurrent` function before 2026-12-20, or if the list arrives
-    /// anywhere but the main thread. The time limit ends the wait if the
-    /// list never arrives.
+    /// anywhere but the main thread. The list is awaited through a stream,
+    /// which a cancelled test stops waiting on, so the time limit ends the
+    /// test if the list never arrives.
     @Test(.timeLimit(.minutes(1))) @MainActor
     func theSystemVoiceListIsReadAwayFromTheMainThreadAndOutsideAnyTask() async {
         let catalog = SystemVoiceCatalog(read: {
@@ -234,40 +235,59 @@ struct OffMainThreadCallbackTests {
             return [VoiceDescriptor(id: place, name: place, languageCode: "en-US", quality: .standard, isPersonalVoice: false)]
         })
 
-        let delivered: (voices: [VoiceDescriptor], onMain: Bool) = await withCheckedContinuation { continuation in
-            catalog.readInstalledVoices { voices in
-                continuation.resume(returning: (voices, Thread.isMainThread))
-            }
+        let (deliveries, delivery) = AsyncStream.makeStream(of: (voices: [VoiceDescriptor], onMain: Bool).self)
+
+        catalog.readInstalledVoices { voices in
+            delivery.yield((voices, Thread.isMainThread))
+        }
+        var delivered: (voices: [VoiceDescriptor], onMain: Bool)?
+        for await arrival in deliveries {
+            delivered = arrival
+            break
         }
 
-        #expect(delivered.voices.map(\.id) == ["outside any task"])
-        #expect(delivered.onMain)
+        #expect(delivered?.voices.map(\.id) == ["outside any task"])
+        #expect(delivered?.onMain == true)
     }
 
-    /// A read the system holds up holds up nothing else:
-    /// `readInstalledVoices` returns while the read still waits, and the
-    /// list arrives once the read is let go. The stand-in waits on a
-    /// semaphore, as the speech framework's own read does, for at most ten
-    /// seconds, so a regression fails instead of hanging the run. Fails if
-    /// the caller waits for the read, on its own thread or through a
-    /// queue's `sync`: the read then gives up before the test lets it go.
-    /// The time limit ends the wait if the list never arrives.
+    /// A read the system holds up holds up nothing else. The stand-in read
+    /// says when it has started, then waits on a semaphore, as the speech
+    /// framework's own read does, for at most ten seconds, so a regression
+    /// fails instead of hanging the run. The test waits for that start
+    /// without blocking the main actor, then lets the read go from the main
+    /// actor while the read is still held, so the list says "let go" only
+    /// if the main actor stayed free all through the read. Fails if
+    /// anything on the main actor waits for the read: `readInstalledVoices`
+    /// itself, a queue's `sync`, or the task that awaits the queue. The
+    /// read then gives up before the test can let it go. Both waits go
+    /// through streams, which a cancelled test stops waiting on, so the
+    /// time limit ends the test if the read never starts or the list never
+    /// arrives.
     @Test(.timeLimit(.minutes(1))) @MainActor
     func aHeldVoiceReadHoldsUpNothing() async {
         let release = DispatchSemaphore(value: 0)
+        let (starts, start) = AsyncStream.makeStream(of: Void.self)
         let catalog = SystemVoiceCatalog(read: {
+            start.yield()
             let answer = release.wait(timeout: .now() + .seconds(10)) == .success ? "let go" : "gave up"
             return [VoiceDescriptor(id: answer, name: answer, languageCode: "en-US", quality: .standard, isPersonalVoice: false)]
         })
+        let (deliveries, delivery) = AsyncStream.makeStream(of: [VoiceDescriptor].self)
 
-        let delivered: [VoiceDescriptor] = await withCheckedContinuation { continuation in
-            catalog.readInstalledVoices { voices in
-                continuation.resume(returning: voices)
-            }
-            release.signal()
+        catalog.readInstalledVoices { voices in
+            delivery.yield(voices)
+        }
+        for await _ in starts {
+            break
+        }
+        release.signal()
+        var delivered: [VoiceDescriptor]?
+        for await voices in deliveries {
+            delivered = voices
+            break
         }
 
-        #expect(delivered.map(\.id) == ["let go"])
+        #expect(delivered?.map(\.id) == ["let go"])
     }
 
     /// AVAudioPlayer gives no thread guarantee for its delegate either.
