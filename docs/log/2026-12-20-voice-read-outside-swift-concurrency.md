@@ -110,12 +110,17 @@ is a protocol with no ready-made executor that owns a thread.
   request number.
 - `ac07a7e` Make the voice-read tests hold the read and end at their
   time limit (*Verified*).
-- The commit that adds this line: the Linux and Mac results below, and
-  corrections from a review before the pull request opened:
+- `29abfb5` Record the Linux and Mac results, and correct what a review
+  found: the Linux and Mac results below, and corrections from a review
+  before the pull request opened:
   docs/DECISIONS.md and this record quote Apple's forum answer in full,
   docs/LESSONS.md's rule says only what the change shows, and this
   record gives CI's own unit-test count and how the crash time was
   read.
+- The commit that adds this line: what a later crash at launch would
+  show, corrected in docs/HANDOFF.md and *Follow-ups* after a review of
+  the pull request found that the old words claimed more than such a
+  crash could show; and the pull request's CI run (*Verified*).
 
 ## Verified
 
@@ -208,11 +213,17 @@ is a protocol with no ready-made executor that owns a thread.
     read started). On `main` the read was on Swift's shared pool.
   - Home was fully drawn five seconds after launch, with Yes, No,
     Emergency and Get Attention showing, from both builds.
+- **The pull request's CI run of `29abfb5`**
+  ([50834312623](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50834312623))
+  passed every job at its first attempt, on CI's iPhone 17 and iPad Pro
+  13-inch (M5) simulators with iOS 27.2, with no test failing and run
+  again. The two tests above passed in their
+  form here, among unit-test counts the same as the run of `7db9436`.
+  The six UI test parts' 242 launches logged no "unsafeForcedSync"
+  line, and each logged the voice service's answer.
 
 ## Not verified
 
-- The tests in their form here, on iOS: they first run in this pull
-  request's CI.
 - That the crashes stop (*What the evidence shows*).
 - A device with VoiceOver, Switch Control or Voice Control on.
 - `AVSpeechSynthesisVoice(identifier:)`, which
@@ -226,10 +237,18 @@ is a protocol with no ready-made executor that owns a thread.
 ## Follow-ups
 
 - **Watch CI for another crash at launch inside Apple's accessibility
-  code** over the weeks after this merges. One after it means the read
-  was not the cause; its crash report then goes to Apple through
-  Feedback Assistant, with this record's evidence. *(CI reliability
-  work; the report is the owner's to send)*
+  code** over the weeks after this merges. One after it shows only
+  that moving the read did not prevent the crashes, not that the read
+  plays no part; its crash report then goes to Apple through Feedback
+  Assistant, with this record's evidence. *(CI reliability work; the
+  report is the owner's to send)*
+- **The same claim in an earlier record:**
+  docs/log/2026-12-20-idle-reset-and-launch-crashes.md, *Follow-ups*,
+  says a crash after this change "means the read was not the cause".
+  That claims more than such a crash could show, as a review of this
+  pull request found; the item above and docs/HANDOFF.md, *Known gaps*,
+  say what it would show. Proposed fix: the same words in that record.
+  *(CI reliability work, with the item above)*
 - **On a real device, once one is available:** launches with VoiceOver,
   Switch Control and Voice Control on, reading the device's log for
   the warning and for a crash. *(the owner, with docs/DEVICE-CHECKS.md)*

@@ -1329,9 +1329,10 @@ release in docs/ROADMAP.md when no thread has it yet.
   Swift's concurrency threads, as Apple's warning asks
   ([`log/2026-12-20-voice-read-outside-swift-concurrency.md`](log/2026-12-20-voice-read-outside-swift-concurrency.md));
   that is not shown to end the crashes, and only CI's record over the
-  following weeks can show it. A crash after that change means the read
-  was not the cause, and its report goes to Apple. *(CI reliability
-  work; the report to Apple is the owner's to send)*
+  following weeks can show it. A crash after that change shows only
+  that the move did not prevent it, not that the read plays no part;
+  its report goes to Apple. *(CI reliability work; the report to Apple
+  is the owner's to send)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound
