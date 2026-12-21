@@ -6189,13 +6189,20 @@ a semaphore until it answers, so the read held one of those threads,
 and the framework logged "Potential Structural Swift Concurrency Issue:
 unsafeForcedSync called from Swift Concurrent context" on every launch
 in CI's app logs. Apple's Developer Technical Support says the message
-is not noise when the call comes from the app's own code: it warns that
-Swift's thread pool may run out, and so deadlock, and the way out is to
-move the work out of the Swift async function
-([Apple Developer Forums, thread 802423](https://developer.apple.com/forums/thread/802423));
-Apple's guidance for a blocking call is to run it on a Dispatch queue
-and bridge it to the task with a continuation (WWDC22, "Visualize and
-optimize Swift concurrency"). The list has no asynchronous API. So the
+"is not just noise": it warns that Swift's thread pool may run out, and
+so deadlock. What to do about it, the same answer says, is "one of
+those classic engineering trade-offs": leave it for Apple to resolve,
+or take "heroic measures" to move the work out of the Swift async
+function, and its author's "inclination is to just leave it to Apple".
+A later answer in the thread says it is worth worrying about when the
+backtrace leads to the app's own code, and noise when it shows only
+system code
+([Apple Developer Forums, thread 802423](https://developer.apple.com/forums/thread/802423)).
+Brickson's backtrace leads to its own read, and moving the read here
+takes one queue and a continuation, not heroic measures. Apple's
+guidance for a blocking call is to run it on a Dispatch queue and bridge
+it to the task with a continuation (WWDC22, "Visualize and optimize
+Swift concurrency"). The list has no asynchronous API. So the
 read runs on a serial Dispatch queue of the catalog's own, at
 user-initiated priority, and resumes the waiting task through
 `withCheckedContinuation` (*Apple's current frameworks first*). The

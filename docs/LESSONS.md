@@ -154,11 +154,12 @@ it until four crashes at launch sent someone to those logs
 (docs/log/2026-12-20-voice-read-outside-swift-concurrency.md).
 
 **Rule.** A synchronous system call that can wait on another thread or
-process runs on a Dispatch queue of its own, bridged to its caller with
-`withCheckedContinuation`; a `@concurrent` function or a task only moves
-it onto Swift's pool. A system framework's warning in the app's own log
-is a finding: read the app's log in a CI result bundle before calling a
-run clean.
+process is never made inside a task: a `@concurrent` function only
+moves it onto Swift's pool. Where such a call must not hold up the main
+thread, it runs on a Dispatch queue of its own, bridged to its caller
+with `withCheckedContinuation`. A system framework's warning in the
+app's own log is a finding: read the app's log in a CI result bundle
+before calling a run clean.
 
 ## Typing and the keyboard
 

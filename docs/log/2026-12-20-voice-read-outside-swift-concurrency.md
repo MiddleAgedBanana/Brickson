@@ -64,14 +64,22 @@ part's result bundle.
   Brickson frame on them. The read overlaps XCTest connecting to the app
   in most launches, crashed or not: in `main`'s crashing launch XCTest's
   connection came at 05:09:07.76, the warning at 07.98 and the crash at
-  about 08.5. So its presence in two of the four crashes says little,
+  about 08.5 (the report's launch time, 05:09:02.99, plus the 5.5
+  seconds between its start and exit times; the report itself was
+  written at 09.37). So its presence in two of the four crashes says little,
   and the other two had no read running.
 
 So the change is made because it is right on its own: Apple's framework
 reports the app's call as a fault, and Apple's Developer Technical
-Support says the message "is not just noise" when the call comes from
-the app's own code
+Support says the message "is not just noise", since it warns of Swift's
+thread pool running out and so of a deadlock, and is worth worrying
+about when the backtrace leads to the app's own code, as Brickson's
+does
 ([Apple Developer Forums, thread 802423](https://developer.apple.com/forums/thread/802423)).
+The same answer calls the fix a trade-off, moving the work out by
+"heroic measures" or leaving it to Apple, and leans towards leaving it
+to Apple; here the move takes one queue and a continuation
+(docs/DECISIONS.md, "The voice list never holds up launch").
 Whether the crashes stop is shown only by CI's record over the weeks
 after it merges.
 
@@ -97,8 +105,17 @@ is a protocol with no ready-made executor that owns a thread.
   every launch (*Verified*).
 - `b1e7740` Bring in main after #154's merge: a merge commit that
   changes none of this branch's files.
-- The commit that adds this line: docs/HANDOFF.md's state line, and
-  this record's pull request number.
+- `cbf6dec` Bring the state line and this record up to date after
+  #154's merge: docs/HANDOFF.md's state line, and this record's pull
+  request number.
+- `ac07a7e` Make the voice-read tests hold the read and end at their
+  time limit (*Verified*).
+- The commit that adds this line: the Linux and Mac results below, and
+  corrections from a review before the pull request opened:
+  docs/DECISIONS.md and this record quote Apple's forum answer in full,
+  docs/LESSONS.md's rule says only what the change shows, and this
+  record gives CI's own unit-test count and how the crash time was
+  read.
 
 ## Verified
 
@@ -110,12 +127,25 @@ is a protocol with no ready-made executor that owns a thread.
     task (`withUnsafeCurrentTask`) or outside any task. Fails if the
     read runs on the main thread, inside a task (as through the
     `@concurrent` function it replaces), or if the list arrives
-    anywhere but the main thread.
-  - `aHeldVoiceReadHoldsUpNothing`: its stand-in read waits on a
-    semaphore that the test releases only after `readInstalledVoices`
-    has returned, for at most ten seconds. Fails if the caller waits for
-    the read, on its own thread or through a queue's `sync`: the read
-    then gives up first.
+    anywhere but the main thread, or never.
+  - `aHeldVoiceReadHoldsUpNothing`: its stand-in read says when it has
+    started, then waits on a semaphore for at most ten seconds. The test
+    waits for that start without blocking the main actor, and only then
+    lets the read go, from the main actor. Fails if anything on the main
+    actor waits for the read (`readInstalledVoices` itself, a queue's
+    `sync`, or the task that awaits the queue): the read then gives up
+    before the test can let it go.
+  - Both wait for the list through a stream, which a test cancelled at
+    its one-minute limit stops waiting on, so a list that never arrives
+    fails the test instead of holding the unit-test job to its own
+    limit.
+  - Their first form, which CI's run of `7db9436` and the Mac run below
+    ran, waited through `withCheckedContinuation`, which ignores
+    cancellation, so a list that never arrived would have hung the run;
+    and the held-read test let the read go before the read could start,
+    so it caught only a wait inside `readInstalledVoices` itself. A
+    report-only review of the branch before the pull request opened
+    found both, and `ac07a7e` rewrote the tests.
 - On Linux, with Swift 6.4.2 from swift.org, a package made from this
   branch's own text of `SystemVoiceCatalog`, its protocol,
   `VoiceDescriptor` and the two tests, with a stand-in for AVFoundation
@@ -123,26 +153,39 @@ is a protocol with no ready-made executor that owns a thread.
   complete strict concurrency, main-actor default isolation,
   nonisolated async functions running on their caller's actor, inferred
   isolated conformances, warnings as errors):
-  - It compiled with no warning.
-  - Both tests' checks of the read passed, three runs of three. The
-    check that the list arrives on the main thread cannot run there:
-    on Linux even a bare main-actor test reports that it is not on the
-    main thread.
-  - With the code before this change, the first test failed (the read
-    ran inside a task). With the read made to wait in the caller
-    (`voiceQueue.sync`), both failed. With the read run in a task on
-    the main actor, the first failed.
+  - Both forms of the tests compiled with no warning.
+  - With this change, both tests' checks of the read passed. The check
+    that the list arrives on the main thread cannot run there: on Linux
+    even a bare main-actor test reports that it is not on the main
+    thread.
+  - The faults each test must catch, made one at a time in the
+    package's copy of the code:
+    - The code before this change: the first test failed (the read ran
+      inside a task).
+    - The read made to wait in `readInstalledVoices`
+      (`voiceQueue.sync`): both failed, after the read's ten seconds.
+    - The read made to wait in the task that awaits it, on the main
+      actor (`voiceQueue.sync` in place of `readOnTheVoiceQueue`): both
+      failed, after ten seconds. The held-read test's first form passed
+      it.
+    - The list never handed over: both failed at their one-minute limit
+      and the run ended. With the first form, the run was still waiting
+      when it was stopped at 200 seconds.
 
 - CI's run of `7db9436`, started by hand on the branch before the pull
   request opened
   ([50620082994](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50620082994)),
   passed every job at its first attempt, on CI's iPhone 17 and iPad Pro
-  13-inch (M5) simulators with iOS 27.2. The unit tests: 1,286 ran, the two above
-  among them; 1,271 passed, 14 had expected failures (a parameterized
-  test with some expected-failure cases counted once) and 1 was skipped.
-  Counted the same way, pull request #154's last run (`fbc8912`) had
-  1,285: 1,270, 14 and 1; the renamed test and the new one are the only
-  differences.
+  13-inch (M5) simulators with iOS 27.2. The unit tests: CI's own line
+  reads "1286 tests ran …: 1272 passed, 0 failed, 1 skipped, 13
+  expected failures", the two above among them in their first form
+  (below). Counted from the result bundle, with
+  `HomeLayoutEngineTests/theStarterLibraryFitsWhereTheTableSays(window:)`,
+  a parameterized test with 9 expected-failure cases among its 19,
+  counted as an expected failure rather than a pass, that is 1,271
+  passed, 14 expected failures and 1 skipped; counted the same way, pull
+  request #154's last run (`fbc8912`) had 1,285: 1,270, 14 and 1. The
+  renamed test and the new one are the only differences.
 - **Apple's warning is gone from every launch in that run:** the app's
   own log in the six UI test parts' result bundles holds 242 launches
   and no "unsafeForcedSync" line, against 133 lines in 47 launches in
@@ -150,11 +193,26 @@ is a protocol with no ready-made executor that owns a thread.
   service's answer ("VoiceDBClient"), so the read ran. In iPad part 3
   the list arrived a median 0.9 seconds after the app's first speech
   line (longest 2.7), against 1.3 (longest 3.4) in `main`'s part 3.
+- **A Mac run of `95ae4cd`** (2026-12-21), whose app code and tests are
+  those of `cbf6dec`, against `main` at `0cf04d1`, with Xcode 27.3 on
+  iPad Pro 13-inch (M5) and iPhone 17 simulators with iOS 27.3:
+  - Unit tests: 1,286 ran, none failed, 1 was skipped and 13 were
+    expected failures, the two above passing in their first form.
+    `main` gave the same result for every test, with one test fewer.
+  - Apple's warning: none in the branch's 20 launches, 10 on each
+    simulator; every one of `main`'s 20 launches logged it (30 lines on
+    iPad, 29 on iPhone).
+  - A sample of the running app found the read on the queue
+    "Brickson.SystemVoiceCatalog", with no frame of Swift's shared pool
+    beneath it (on iPad at the second try; the first came before the
+    read started). On `main` the read was on Swift's shared pool.
+  - Home was fully drawn five seconds after launch, with Yes, No,
+    Emergency and Get Attention showing, from both builds.
 
 ## Not verified
 
-- A launch on a Mac outside CI: the Mac check had not reported when
-  the pull request opened.
+- The tests in their form here, on iOS: they first run in this pull
+  request's CI.
 - That the crashes stop (*What the evidence shows*).
 - A device with VoiceOver, Switch Control or Voice Control on.
 - `AVSpeechSynthesisVoice(identifier:)`, which
