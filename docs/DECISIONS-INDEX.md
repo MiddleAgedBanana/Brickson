@@ -19,7 +19,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Xcode's JSON project format": XcodeGen stays until a trial and its gates pass; then one planned pull request moves.
 - "Build with Apple's current Xcode": Chose the newest released Xcode over a pinned version or a beta.
 - "Warnings are errors": Chose failing builds over warnings nobody reads; a silenced warning needs its line there.
-- "Minimum iOS, iPhone and iPad": iOS 26.0 on iPhone and iPad, because every eye-tracking-capable device runs it.
 - "Apple's current frameworks first": Chose SwiftUI, SwiftData, Swift Testing, App Intents and Observation over legacy APIs; exceptions have rows.
 - "No servers, accounts, ads or analytics": None of them, so no one's words leave the device (invariant 9).
 
@@ -122,7 +121,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 
 ## Tests and checks
-- "Tests": Swift Testing for unit tests, XCTest only for UI tests; launchedApp stops animations; Python checks get their own job.
+- "Tests": Swift Testing for unit tests, XCTest only for UI tests; launchedApp stops animations; Python checks get their own job; slow UI tests get idle limits of a day.
 - "A check for code the app must never contain": Chose a script for rules a script can decide over reviewers remembering them.
 - "A probe app for the experiments, kept out of Brickson": Chose a separate BricksonProbe target on public API that CI builds.
 - "A design review sheet in debug builds": A debug-only sheet rendering the real Palette, so the owner picks colours from real renders.
