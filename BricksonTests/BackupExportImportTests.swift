@@ -429,10 +429,11 @@ struct RestoreChoicesTests {
     /// (`RecoveryMark`), so it is the board again, in two parts: sixty-four
     /// phrases, then one. The second alone would bring the board back with
     /// one phrase, so it is refused; once the first has brought it back,
-    /// the same part adds its phrase. Fails if a refusal for what the
-    /// library holds were final, as the part question once kept it for the
-    /// whole visit (`RecoveryPartOutcomes` offers such a part again after
-    /// a save).
+    /// the same part adds its phrase. Fails if the restore planner kept a
+    /// refusal for what the library holds once the library had changed.
+    /// This test runs only the planner; that the part question offers
+    /// such a part again after a save (`RecoveryPartOutcomes`) is checked
+    /// by `RestoreChoiceRowTests.aSaveOffersAgainOnlyAPartAnotherAddCanLift`.
     @Test func aPartRefusedForTheLibraryIsAddedOnceAnotherPartChangesIt() async throws {
         let source = LibrarySnapshot(categories: [
             .init(

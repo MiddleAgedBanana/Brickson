@@ -2842,8 +2842,9 @@ app, since no save can be held open there (*Copilot's review*). The
 Home grid's check at every rest had not run when it was written: CI's
 run of the push that adds it is its first. The Restore and recovery
 questions' audits one kind at a time, at their end (*The audit's own
-moves*), have run only on CI's run of `07e401e`, on its iPhone 17 and
-iPad Pro 13-inch (M5) simulators, not on a Mac, and at the largest text
+moves*), ran first on CI's run of `07e401e`, on its iPhone 17 and
+iPad Pro 13-inch (M5) simulators, and passed again on CI's runs of
+`96ba297` and `4f5421e`, never on a Mac; at the largest text
 no audit judges those questions' own words (*CI on `07e401e`*). The
 fixes for CodeRabbit's review of `07e401e` ran on Linux as pure types and
 unit tests before their push; no run has seen Previous Places or Next
@@ -2851,9 +2852,8 @@ Places dimmed while a move saves, since no save can be held open in the
 app, or a recovery part offered again after another part saved, which
 needs the steps that test follows. The narrowing after cubic's review of
 `96ba297` ran on Linux in the same way. The scroll between the Move
-question's two audits (*CI on `96ba297`*) has not run: a cloud session
-cannot build the UI tests, so CI's run of the push that adds it is its
-first.
+question's two audits (*CI on `96ba297`*) passed on CI's run of
+`4f5421e`, the push that added it.
 
 ## Follow-ups
 
@@ -2871,7 +2871,8 @@ that case, and the recovery line could follow them in a later change. See the
 real-device checks in docs/HANDOFF.md for what still needs hardware.
 
 Since the Restore and recovery questions are audited at their end, UI
-test part 2 takes 70 of its 90 minutes on CI's iPhone (*CI on
-`07e401e`*). A faster way back to a question's end after the text size
-comes back, or `LibraryTests` split across two parts, would give it
-room again; either needs its own CI run to prove.
+test part 2 takes most of its 90 minutes on CI's iPhone: 70 on
+`07e401e`'s run (*CI on `07e401e`*), then 61.8 on `96ba297`'s and 66.7
+on `4f5421e`'s. A faster way back to a question's end after the text
+size comes back, or `LibraryTests` split across two parts, would give
+it room again; either needs its own CI run to prove.

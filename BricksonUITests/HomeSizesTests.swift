@@ -19,7 +19,8 @@ import XCTest
 /// gaze comfort, which needs a device (docs/HANDOFF.md).
 ///
 /// The flow walks Settings to Family Setup's first step, so it launches
-/// without the short idle limits, which could reset Settings part way.
+/// with the long idle limits: the short ones, or the real ones on a busy
+/// machine, could reset Settings part way.
 final class HomeSizesTests: XCTestCase {
     /// Eye Tracking's floors (`HomeLayout.Profile`): quick controls and
     /// phrase tiles.
@@ -48,7 +49,7 @@ final class HomeSizesTests: XCTestCase {
     /// launch that asks for them.
     @MainActor
     private func touchFrames() -> [String: CGRect] {
-        quickFrames(in: launchedApp(sizes: .touch, shortTimeouts: false))
+        quickFrames(in: launchedApp(sizes: .touch, idleLimits: .long))
     }
 
     /// Whether two frames are the same, to half a point.
@@ -175,7 +176,7 @@ final class HomeSizesTests: XCTestCase {
     @MainActor
     func testHomeIsLargestUntilAnsweredAndTouchsOnceTouchIsChosen() throws {
         let touchFrames = touchFrames()
-        let app = launchedApp(sizes: .asShipped, shortTimeouts: false)
+        let app = launchedApp(sizes: .asShipped, idleLimits: .long)
         let window = app.windows.firstMatch.frame
         let holdsEyeTracking = Self.holdsEyeTracking(window)
         let context = "window \(window.size)"

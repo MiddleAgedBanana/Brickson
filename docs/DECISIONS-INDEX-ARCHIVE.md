@@ -13,6 +13,7 @@ Lines moved out of docs/DECISIONS-INDEX.md to keep it short enough to read befor
 ## Build and platform
 - "Generated Xcode project": Chose XcodeGen from project.yml over a committed project, for reviewable settings and no merge conflicts.
 - "No outside packages": Apple's frameworks only, never third-party packages or SDKs.
+- "Minimum iOS, iPhone and iPad": iOS 26.0 on iPhone and iPad, because every eye-tracking-capable device runs it.
 
 ## Data and saving
 - "Versioned storage": Chose a versioned SwiftData schema and migration plan from 1.0 over an unversioned model.

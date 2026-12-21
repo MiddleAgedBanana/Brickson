@@ -21,8 +21,9 @@ import XCTest
 /// category's three rows on the iPhone, so its tiles give Yes and No some
 /// of their height and its words sit in other frames than a board of
 /// six's (`LateStageProfileTests.boardTableForEight`). The flow walks
-/// Settings to the second step, so it launches without the short idle
-/// limits, which could reset Settings part way.
+/// Settings to the second step, so it launches with the long idle limits:
+/// the short ones, or the real ones on a busy machine, could reset Settings
+/// part way.
 final class HomeRestBoardTests: XCTestCase {
     /// The late stage's floors (`HomeLayout.Profile.lateStage`): quick
     /// controls and phrase tiles.
@@ -163,7 +164,7 @@ final class HomeRestBoardTests: XCTestCase {
     /// where it was.
     @MainActor
     func testTheRestBoardShowsOneCategoryAndEveryCategoryPutsHomeBack() throws {
-        let app = launchedApp(sizes: .asShipped, shortTimeouts: false)
+        let app = launchedApp(sizes: .asShipped, idleLimits: .long)
         let window = app.windows.firstMatch.frame
         let holdsLateStage = Self.holdsLateStage(window)
         let context = "window \(window.size)"
@@ -258,7 +259,7 @@ final class HomeRestBoardTests: XCTestCase {
     /// correction); or if Apple's accessibility audit finds anything.
     @MainActor
     private func assertPassesTheAuditAndDrawsItsWordsWhole(board: String, phrases: Int) async throws {
-        let first = launchedApp(sizes: .asShipped, shortTimeouts: false)
+        let first = launchedApp(sizes: .asShipped, idleLimits: .long)
         try choose("restBoardCategory", label: board, in: first, context: "choosing \(board)")
         let dimmed = Self.everyday.filter { $0 != board }
         XCTAssertEqual(dimmed.count, Self.everyday.count - 1, "\(board) is not an everyday category")

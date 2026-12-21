@@ -40,9 +40,9 @@ final class LibraryTests: XCTestCase {
     /// place once it has deleted, or if the deleted phrase is still on Home.
     @MainActor
     func testAPhraseIsAddedChangedMovedAndDeleted() throws {
-        // Settings' full idle limit: typing and saving take longer than the
+        // The long idle limits: typing and saving take longer than the
         // 3-second test limit, and a reset part way would lose the screen.
-        let app = launchedApp(shortTimeouts: false)
+        let app = launchedApp(idleLimits: .long)
         openLibrary(in: app)
         open("libraryCategory0", leaving: "libraryAddCategory", in: app)
         waitToAppear(app.navigationBars["Basics"], "Basics did not open")
@@ -157,7 +157,7 @@ final class LibraryTests: XCTestCase {
     @MainActor
     func testAPhraseNamedLikeAControlIsSavedWithANote() throws {
         let note = "Another button on Home answers to these words too, so Voice Control may ask which one is meant."
-        let app = launchedApp(shortTimeouts: false)
+        let app = launchedApp(idleLimits: .long)
         openLibrary(in: app)
         open("libraryCategory0", leaving: "libraryAddCategory", in: app)
         waitToAppear(app.navigationBars["Basics"], "Basics did not open")
@@ -239,7 +239,7 @@ final class LibraryTests: XCTestCase {
     /// every category").
     @MainActor
     func testCategoriesStayBetweenThreeAndFour() throws {
-        let app = launchedApp(shortTimeouts: false)
+        let app = launchedApp(idleLimits: .long)
         openLibrary(in: app)
         XCTAssertFalse(app.buttons["libraryAddCategory"].isEnabled, "Add a Category is on with four categories")
 
@@ -313,7 +313,7 @@ final class LibraryTests: XCTestCase {
     /// moving it, or if Home does not show the phrase.
     @MainActor
     func testASampleBackupIsAdded() throws {
-        let app = launchedApp(arguments: ["--restore-sample-backup"], shortTimeouts: false)
+        let app = launchedApp(arguments: ["--restore-sample-backup"], idleLimits: .long)
         openLibrary(in: app)
         let restore = app.buttons["libraryRestore"]
         waitToAppear(restore, "the Library has no Restore from a Backup")
@@ -374,7 +374,7 @@ final class LibraryTests: XCTestCase {
     private func checkRestoreChoiceLabels(textSize: UITestTextSize, appearance: UITestAppearance) async throws {
         continueAfterFailure = true
         let app = launchedApp(
-            textSize: textSize, appearance: appearance, arguments: ["--restore-sample-backup"], shortTimeouts: false
+            textSize: textSize, appearance: appearance, arguments: ["--restore-sample-backup"], idleLimits: .long
         )
         let setting = "\(textSize.name), \(appearance.rawValue)"
         let add = app.buttons["libraryRestoreAdd"]
@@ -442,7 +442,7 @@ final class LibraryTests: XCTestCase {
     /// about half a minute to lay out one such category.
     @MainActor
     func testTheLargestBackupLeavesHomeResponsive() throws {
-        let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
+        let app = launchedApp(arguments: ["--restore-largest-backup"], idleLimits: .long)
         addTheBackup(in: app)
         closeSettings(in: app)
 
@@ -530,7 +530,7 @@ final class LibraryTests: XCTestCase {
     /// (docs/log/2026-12-09-backup-resource-budget.md).
     @MainActor
     func testLongListsShowAPageAtATime() throws {
-        let app = launchedApp(arguments: ["--restore-largest-backup"], shortTimeouts: false)
+        let app = launchedApp(arguments: ["--restore-largest-backup"], idleLimits: .long)
         addTheBackup(in: app)
         open("libraryCategory0", leaving: "libraryAddCategory", in: app)
         waitToAppear(app.navigationBars["Basics"], "Basics did not open")
@@ -598,10 +598,7 @@ final class LibraryTests: XCTestCase {
         // Then the places of family emoji, which the screen with the
         // flags left out on the Mac's iPhone: every kind again, with the
         // same narrow exception, so a person's words of colour emoji are
-        // audited on every device. A scroll between the two audits starts
-        // Settings' idle wait again, which both audits together outlast
-        // on a busy simulator (`scrollAsUse`).
-        try scrollAsUse(in: app, window: window, "between the Move question's two audits")
+        // audited on every device.
         let family = "\(LibraryChains.movePlacePrefix)10"
         try showWhole(family, in: app, window: window)
         XCTAssertTrue(
@@ -642,7 +639,7 @@ final class LibraryTests: XCTestCase {
     /// last page*; docs/DECISIONS.md, "Long lists show a page at a time").
     @MainActor
     func testATurnToAOneRowPageMovesNothing() throws {
-        let app = launchedApp(arguments: ["--restore-one-past-a-page"], shortTimeouts: false)
+        let app = launchedApp(arguments: ["--restore-one-past-a-page"], idleLimits: .long)
         addTheBackup(in: app)
         open("libraryCategory0", leaving: "libraryAddCategory", in: app)
         waitToAppear(app.navigationBars["Basics"], "Basics did not open")
@@ -883,7 +880,7 @@ final class LibraryTests: XCTestCase {
     @MainActor
     func testTheLibrarysScreensPassTheAuditInLight() throws {
         continueAfterFailure = true
-        let app = launchedApp(arguments: ["--restore-sample-backup"], shortTimeouts: false)
+        let app = launchedApp(arguments: ["--restore-sample-backup"], idleLimits: .long)
         try auditTheScreens(in: app, appearance: "light", all: true)
     }
 
@@ -892,7 +889,7 @@ final class LibraryTests: XCTestCase {
     @MainActor
     func testTheLibrarysScreensPassTheAuditInDark() throws {
         continueAfterFailure = true
-        let app = launchedApp(appearance: .dark, shortTimeouts: false)
+        let app = launchedApp(appearance: .dark, idleLimits: .long)
         try auditTheScreens(in: app, appearance: "dark", all: false)
     }
 
@@ -1118,7 +1115,7 @@ final class LibraryTests: XCTestCase {
         continueAfterFailure = true
         let app = launchedApp(
             textSize: textSize, appearance: recovery && textSize == .ax5 ? .dark : .light,
-            arguments: recovery ? ["--restore-recovery-backup"] : [], shortTimeouts: false
+            arguments: recovery ? ["--restore-recovery-backup"] : [], idleLimits: .long
         )
         let window = app.windows.firstMatch.frame
         let context = "\(textSize.name), \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"), window \(window.size)"
@@ -1389,31 +1386,6 @@ final class LibraryTests: XCTestCase {
         try showWhole(
             place, in: app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch, app: app,
             "the Move question", file: file, line: line
-        ) {
-            try moveQuestionControls(in: app, window: window)
-        }
-    }
-
-    /// One held drag of the Move question toward its foot, the shortest
-    /// `heldDrag` makes, so that Settings counts the screen as used and
-    /// its 90-second idle wait starts again (`SettingsIdleClock`), as a
-    /// family member's scroll would. Apple's audit runs here one kind at
-    /// a time, and two audits with nothing used between them outlasted
-    /// that wait on CI's iPad on 2026-12-19: Settings went back to its
-    /// first screen, as it should, and the next drag found no question
-    /// (docs/log/2026-12-09-backup-resource-budget.md, *CI on `96ba297`*).
-    /// The page's places run thousands of points past the screen's foot,
-    /// so the list always has room to follow the finger.
-    @MainActor
-    private func scrollAsUse(
-        in app: XCUIApplication, window: CGRect, _ context: String, file: StaticString = #filePath, line: UInt = #line
-    ) throws {
-        let question = app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch
-        let top = app.navigationBars.firstMatch.frame.maxY + Self.gutter
-        let bottom = question.frame.maxY - Self.gutter
-        try heldDrag(
-            in: question, between: top, and: bottom, by: Self.leastHeldDrag, "\(context), as use of Settings",
-            file: file, line: line
         ) {
             try moveQuestionControls(in: app, window: window)
         }
@@ -1743,9 +1715,13 @@ final class LibraryTests: XCTestCase {
         try showWhole(app.buttons[Self.deepPhraseRow], in: list, app: app, "Basics' screen", file: file, line: line) {
             try categoryRows(in: app, window: window)
         }
+        // Each frame read from XCTest is a look at the app, a second or
+        // more on a busy machine, so the list's foot is read once, not
+        // once a row.
         let barBottom = app.navigationBars.firstMatch.frame.maxY
+        let listBottom = list.frame.maxY
         let rows = try settledCategoryRows(in: app, window: window, "with \(Self.deepPhraseRow) showing", file: file, line: line)
-        let shown = rows.filter { Self.isPhraseRow($0.name) && $0.frame.minY >= barBottom && $0.frame.maxY <= list.frame.maxY }
+        let shown = rows.filter { Self.isPhraseRow($0.name) && $0.frame.minY >= barBottom && $0.frame.maxY <= listBottom }
         XCTAssertFalse(shown.isEmpty, "no phrase row shows whole in Basics' screen with \(Self.deepPhraseRow) showing: \(rows)", file: file, line: line)
         let context = "Basics' screen with \(shown.map(\.name).joined(separator: ", ")) showing"
         attachCapture(app, name: "library-\(context)".replacingOccurrences(of: ", ", with: "-"))

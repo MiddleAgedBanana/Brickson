@@ -18,14 +18,14 @@ final class FoldOffsetUITests: XCTestCase {
 
     @MainActor
     private func checkTopDivision(appearance: UITestAppearance) throws {
-        let ordinary = launchedApp(appearance: appearance, shortTimeouts: false)
+        let ordinary = launchedApp(appearance: appearance, idleLimits: .long)
         let baseline = try button("phrases", in: ordinary.snapshot())
         attachCapture(ordinary, name: "top-division-\(appearance.rawValue)-ordinary")
 
         let app = launchedApp(
             appearance: appearance,
             arguments: ["--layout-fixture=top-division"],
-            shortTimeouts: false
+            idleLimits: .long
         )
         let home = try app.snapshot()
         let phrases = try button("phrases", in: home)

@@ -7578,6 +7578,42 @@ request merges only when they pass.
   in no job. Revisit if "Script checks" passes 45 minutes on a run.
   Record:
   [`log/2026-12-13-script-checks-job.md`](log/2026-12-13-script-checks-job.md).
+- **2026-12-20, default, reversible:** a UI test slower than the
+  3-second test limits launches with idle limits of a day
+  (`--long-timeouts`, `AppTimeouts.long`; `idleLimits: .long` in
+  `launchedApp`), not the real ones. Settings' idle reset stays 90
+  seconds for people ("Settings resets when idle and never closes"), and
+  launch arguments are read only in debug builds, so no build a person
+  installs can have the long limits. They are one more value of the
+  debug-only switch that already gave tests the 3-second limits
+  (`--short-timeouts`), not a new kind of option. The test of the idle
+  reset keeps the 3-second limit, and one quick test, `SettingsTests`'s
+  privacy policy test, keeps the real limits (docs/LESSONS.md, "Machine
+  load causes false failures"). Why: on CI a test's pace is set by the
+  machine, not by a person. A single wait may last 90 seconds there
+  (the scale of 3, 2026-11-17, above), and XCTest's own looks at one
+  screen took over a minute on loaded runners, so the real limit ran out
+  part way through tests that were not about it: Settings went back to
+  its first screen, as it should, and the test then found the wrong
+  screen. It failed `LibraryTests` on pull request #144's run of
+  `96ba297` and on `main`'s run of `5ec638d` (after 77 seconds of
+  looks, one per row), and `HomeSizesTests` on pull request #153's run
+  of `b6f2a78` (after 66 seconds waiting for a screen to leave). The
+  only difference a test could see from the real limit is a reset part
+  way through it, which fails it, so the real limit tested nothing about
+  the app there and added a race against the machine. **Reverses** the
+  choice in
+  [`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
+  *CI on `96ba297`*, of a held drag between two audits over a longer
+  idle limit, made so that test would still run Settings as it ships:
+  the drag fixed one stretch, and the next stretch of the same test
+  failed on `main` the same way. Chosen over more such drags (every slow
+  stretch of every test would need one, and they change what the tests
+  do) and over making each test fast enough (no test can promise that
+  on a machine where one look can take a minute). Revisit if a test
+  about an idle timer is written that cannot use the short limits.
+  Record:
+  [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md).
 
 ## Guards for Apple's look
 

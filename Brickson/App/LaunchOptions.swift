@@ -19,6 +19,9 @@ import SwiftData
 ///   if newly installed: the starter phrases and no saved settings.
 /// - `--short-timeouts`: idle limits use their short test values
 ///   (`AppTimeouts`), so tests don't wait minutes.
+/// - `--long-timeouts`: every idle limit is a day (`AppTimeouts.long`), so
+///   a test slower than the short limits never meets one part way. Given
+///   with `--short-timeouts`, the short limits win, in whichever order.
 /// - `--screen=keyboard-probe`: start on the typing work's keyboard probe
 ///   instead of Home.
 /// - `--screen=design-review`: start on the design review sheet
@@ -138,7 +141,8 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     static let homeSizesFromTheAnswer = "from-answer"
 
     var storage = Storage.standard
-    var usesShortTimeouts = false
+    /// Idle limits for this launch.
+    var timeouts = AppTimeouts.standard
     var startScreen = StartScreen.home
     /// Nil leaves the system in control. This is never a saved setting.
     var appearance: Appearance?
@@ -208,7 +212,12 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
             case ("fresh-test-storage", nil):
                 options.storage = .freshTest
             case ("short-timeouts", nil):
-                options.usesShortTimeouts = true
+                options.timeouts = .short
+            case ("long-timeouts", nil):
+                // Short wins, in whichever order the two are given.
+                if options.timeouts != .short {
+                    options.timeouts = .long
+                }
             case ("screen", let value?) where StartScreen(rawValue: value) != nil:
                 options.startScreen = StartScreen(rawValue: value) ?? .home
             case ("appearance", let value?) where Appearance(rawValue: value) != nil:
@@ -479,11 +488,6 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
             return .standard
         }
         return suite
-    }
-
-    /// Idle limits for this launch.
-    var timeouts: AppTimeouts {
-        usesShortTimeouts ? .short : .standard
     }
 
     /// Erases the test storage when this launch asked to start fresh. Runs
