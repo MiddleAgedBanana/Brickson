@@ -1,0 +1,149 @@
+# Home's message area shows its words whole
+
+*Roadmap: R0, a fix to Home's message area (no item of its own). Owner:
+the thread "Fix the cut-off hint on Home". Status: building.*
+
+## Intent
+
+- **Problem:** on a first launch on an iPhone, the line that tells a
+  family where setup is ("Family: help with setting up is in
+  Settings.", `FirstRunHint`) shows without its last word. A check on
+  the owner's Mac on 2026-12-21 (iPhone 17 simulator, the default text
+  size) found it; the family is not told where to go, and the person
+  sees a sentence cut short. The same fault hides words elsewhere in the
+  message area (below).
+- **Proposed outcome:** whatever the message area shows before anything
+  is spoken is drawn whole, on every supported window, profile, text
+  size and Bold Text setting; a spoken message shows as many lines as
+  its place holds before it scrolls.
+- **Who and what it affects:** everyone on Home, most of all on a phone
+  and at the larger text sizes; families on a first launch. Only the
+  message area's drawing changes: no frame, place or order moves.
+- **Constraints:** invariant 8 and *Home's slot plan* (frames come from
+  the window, profile and text size, never from state, so the hint
+  cannot ask for a taller frame); *Words never break* (never below the
+  default text size); invariant 6 (no new colour pair); the hint's
+  wording is the owner's and does not change.
+
+## The cause, from the code
+
+`MessageText` (`Brickson/Home/HomeView.swift`) shows the message in a
+scroll view sized by an invisible two-line placeholder
+(`Text(" ").lineLimit(2, reservesSpace: true)`), at the top of the frame
+the layout engine gives the message. Two things together hide words:
+
+1. **The window is two lines, the frame is taller.** Since Phrases and
+   Type stand beside the message, the engine makes the message's region
+   at least as tall as the two of them (`HomeLayout`,
+   `messageRegionFloor` and `modeTarget`), so the frame holds more than
+   two lines. On iPhone 17 at the default size the frame is 228 by 113
+   points; the window shows about 68 of them. The hint, set in the
+   message font (title 1, semibold, 28 points) in 228 points, takes
+   three lines: "Family: help with" / "setting up is in" / "Settings.".
+   The third sits under the window, scrolled out of sight. The typing
+   field in the same frame already shows as many lines as it holds
+   (`MessageField`); the placeholder kept "two lines" from before the
+   frame grew.
+2. **Home's own words are drawn like a spoken message.** The hint and
+   the placeholder ("Choose a phrase to speak it.") shrink only for
+   their widest word and then scroll, as a person's long message does.
+   Where the frame itself is too short for them at the default size
+   they cannot show whole, whatever the window: on a 375 by 667 phone
+   (the smallest iPhone iOS 26 runs on) the frame at the default size
+   is 201 by 73 points, two lines of the message font, and both take
+   three.
+
+Measured on Linux with the engine's own code (Swift 6.4.2, the files of
+`Brickson/Layout` the engine needs) for the frames, and SF Pro's shapes
+(HarfBuzz, the variable font at weight 600, and at 1000 for Bold Text,
+as `LabelFont` measures it at `.black`) for the lines, with
+`LabelFont`'s rules for line heights (`mostLines`). These are predictions
+until CI's tests and a Mac run show them.
+
+## What else shows the same fault
+
+- **The placeholder**, hidden on a 375 by 667 phone at the default size
+  and on every phone above xLarge: the same cause; fixed here.
+- **Spoken messages of three lines or more** on phones where the frame
+  holds three (iPhone 17 at the default size: "Please ask me yes or no
+  questions." takes three lines and showed two): cause 1; fixed here.
+  A message longer than its frame still scrolls inside it, as decided
+  (docs/DECISIONS.md, "Home version 0 is a stand-in", *Messages shrink
+  only for their widest word*).
+- **The status line** (`StatusLines`, `FittedLine`) keeps its height
+  for its tallest text and fits its words to its width: not this fault.
+- **The library warnings** under the grid (`LibraryWarnings`) take the
+  height their words need: not this fault.
+- **Controls' labels** fit their frames through `FittedLabel`, which
+  `StarterLabelFitTests` and `HomeLayoutEngineFontTests` check: not this
+  fault.
+
+## Decisions, each with its reason
+
+- **The message fills its frame.** Chose a scroll window as tall as the
+  engine's frame over the two-line window, because the frame is what the
+  engine keeps for the message at that window, profile and text size,
+  and the typing field already fills it. Nothing below moves: the frame,
+  not the placeholder, now keeps the space, and it never changes with
+  what is shown. Updates *Messages shrink only for their widest word*
+  ("reserves two lines" becomes "at least two lines, and shows as many
+  as its frame holds").
+- **Home's own words are fitted like a label, not scrolled like a
+  message.** The hint and the placeholder are drawn by `FittedLabel`
+  in the whole frame: the person's text size, stepping down only as far
+  as needed, never below the default, top-leading where a message
+  starts. Chose this over a scroll view because they are Home's own
+  short sentences, not a person's message of any length, and a hidden
+  part of them is never what anyone wants.
+- **Home's own words use the headline style (17 points, semibold, at the
+  default size).** Measured over every window the engine tests
+  (`HomeLayoutEngineTests.windows`, 19 of them), every profile Home can
+  take there (touch, switch, head and Eye Tracking, and the late stage
+  with a rest board of six and of eight), every text size from the
+  default to AX5 and Bold Text off and on, at the default size in each
+  frame:
+
+  | Style (default size) | Cases where the hint or the placeholder cannot show whole |
+  |---|---|
+  | Title 1, the message's (28) | 350 |
+  | Title 2 (22) | 30 |
+  | Title 3, the quick controls' (20) | 12, the hint on a 375 by 667 phone |
+  | Headline, the categories' (17) | 0 |
+
+  The tightest case is a 375 by 667 phone at the default size with Bold
+  Text: three lines need 70 of 73 points. Chose the largest style that
+  holds them everywhere over keeping the message's style, which would
+  mean rewording the hint (the owner's) or a taller frame for one state
+  (*Home's slot plan* forbids it); over choosing a style by window,
+  which Apple's own apps do not do for one element; and over a smaller
+  or lighter style, which nothing needs. It is a style Home already
+  uses, in Home's weight and primary ink, so there is no new colour
+  pair. A person's spoken message keeps the message's style.
+
+## Plan
+
+- **Files that change:** `Brickson/Home/HomeView.swift` (`MessageText`),
+  `Brickson/Layout/FittedLabel.swift` (a vertical placement, default
+  centre as today), `Brickson/Layout/LabelFont.swift` (the style for
+  Home's own words), the tests below, and the records.
+- **Proof:**
+  - `HomeLayoutEngineFontTests.homesOwnWordsFitTheMessageWhole`: on
+    every window and profile above, at every text size, Bold Text off
+    and on, the hint and the placeholder fit the engine's message frame
+    at the default size by `LabelFont`'s measure and as SwiftUI draws
+    them. Fails if they are drawn in the message's style again (on a
+    375 by 667 phone at the default size), or the engine's frame
+    shrinks under them.
+  - `HomeSizesTests.testTheLargerSizesPassTheAuditAndDrawTheirWordsWhole`
+    also reads the words drawn in the message area on a first launch,
+    at the default size and AX5, light and dark (`RenderedWords`), and
+    fails unless every word of the hint is there. On `main` it fails on
+    CI's iPhone at the default size ("Settings." is not drawn) and on
+    CI's iPad at AX5.
+- **Checks on the owner's Mac** (report only): screenshots of Home on a
+  first launch, before and after, on the smallest and the largest
+  iPhone and on an iPad, at the default size and AX5, light and dark,
+  with Bold Text once.
+- **Overlap:** pull request #137 (marking the spoken word) rewrites
+  `MessageText` around the same two-line window; whichever merges
+  second takes the other's change in.
