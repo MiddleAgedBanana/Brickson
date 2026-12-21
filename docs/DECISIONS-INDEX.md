@@ -24,7 +24,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 
 ## Data and saving
 - "Every save is explicit": Autosave off; plan, then apply in a separate context, so a failed save changes nothing.
-- "The screen stays awake": The screen stays on while Brickson is open (invariant 12).
 
 ## Speech and audio
 - "Get Attention": A start-only looping tone with a separate Stop, ducked under speech, not silenced.
@@ -67,6 +66,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Settings on Home": Settings is the last cell of the categories region.
 - "Get Attention and Stop on Home": In the safety row under Emergency, never beside the message; Stop has its own place.
 - "One chain engine for dwell safety": Chose one ChainEngine scoring held-activation chains on every screen over per-screen scripts.
+- "Home's own words in the message area": Hint and placeholder fitted whole like a label, in headline, the largest style every message frame holds.
 
 ## Typing
 - "Typing is a state of Home": Chose typing inside Home, safety controls above the keyboard, over a screen that hides them.

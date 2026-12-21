@@ -6,7 +6,11 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-20: `main` is at `5ec638d`, pull request #144,
+**State as of 2026-12-21: `main` is at `0cf04d1`, pull request #154,
+which keeps Settings' idle reset out of slow UI tests and records four
+launch crashes
+([`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md)),
+merged 2026-12-21 with CI green on `main`, after #144 (`5ec638d`),
 bounded backup restores and long lists shown a page at a time
 ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)),
 merged 2026-12-20, whose first CI run on `main` failed: Settings' idle
@@ -54,8 +58,10 @@ merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
 #147, from Codex (a cleanup of speech and layout code, source checks
-and reviewer settings); and #153, which has every agent ask for
-Copilot's review with one script.
+and reviewer settings); #153, which has every agent ask for Copilot's
+review with one script; #155, which reads the voice list outside Swift
+concurrency's threads; and #156, which shows Home's own words whole in
+the message area.
 #143's pre-push hook keeps Python's isolated mode and #145's second
 argument, the push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
@@ -111,8 +117,9 @@ and 390-point phones with Bold Text). A tile
 speaks at once, in the person's Personal Voice when one exists and is
 allowed (in the system's voice while the voice list is being read,
 which nothing waits for: docs/DECISIONS.md, "The voice list never holds
-up launch"); the sentence stays on screen in the message's reserved lines,
-and a longer message scrolls inside them. A phrase the system's speech
+up launch"); the sentence stays on screen in the message's frame, which
+shows as many of its lines as it holds, and a longer message scrolls
+inside it. A phrase the system's speech
 service has not begun 15 seconds after it was chosen is stopped, and Home
 shows "Stopped — Again" in place of "Speaking" (docs/DECISIONS.md, "A
 phrase that does not start"). The phrase grid keeps native
@@ -156,7 +163,8 @@ Apple's user guides on 2026-10-23. Brickson asks for full screen in
 Assistive Access, and inside it the guides give written Settings paths
 instead of links (docs/DECISIONS.md, "Accessibility API coverage").
 Until Family Setup has been opened once, Home's message area says where
-setup is. Settings' Back to Talking sits over Home's Phrases, so a look
+setup is, drawn whole like a label (docs/DECISIONS.md, "Home's own words
+in the message area"). Settings' Back to Talking sits over Home's Phrases, so a look
 still resting on it when Settings closes meets Phrases, which does
 nothing while the phrases show. Settings' Family Setup row is placed
 from Home's frames, and Family Setup opens with Set Up Step by Step in
@@ -569,6 +577,16 @@ release in docs/ROADMAP.md when no thread has it yet.
   address reach one repository, as on GitHub. A server that answered
   reads from another repository could make it skip, unscanned, commits
   the destination lacks.
+- **A status sentence wider than its line.** On a 375 by 667 phone with
+  Display Zoom, Home's status line is 156 points wide (150 with Bold
+  Text) at every text size, narrower than "Message not restored" at the
+  default size (and "Character not added" with Bold Text), so
+  `FittedLine` wraps it and the line is drawn two lines tall where the
+  engine keeps one; every word still shows. Measured outside Xcode, so
+  a prediction until a test or a Mac run shows it; no test checks the
+  status sentences' widths today
+  ([`log/2026-12-21-message-area-words.md`](log/2026-12-21-message-area-words.md)).
+  *(R0, the next thread on Home's layout.)*
 - Home's larger sizes (2026-10-30) have not been tried by a person on
   a device: the switch and head floors are proposals, and no phone holds
   more than touch's sizes, so a gaze, head or switch answer on a phone

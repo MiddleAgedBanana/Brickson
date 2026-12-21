@@ -2923,9 +2923,10 @@ How it behaves, and where it knowingly falls short:
   category row; the Emergency quick control opens it and shows a check
   mark while it is open. Two buttons with the same name confused Voice
   Control and the UI tests, and the reference app did the same.
-- **Messages shrink only for their widest word.** The message row always
-  reserves two lines of its font at the person's text size; a longer
-  message scrolls inside them. It steps down through Apple's text sizes
+- **Messages shrink only for their widest word.** The message has the
+  whole of the frame the layout engine keeps for it, at least two lines
+  of its font at the person's text size; it shows as many lines as the
+  frame holds, and a longer message scrolls inside it. It steps down through Apple's text sizes
   only while its widest word is wider than the row, never below the
   default size (2026-10-21, *Home's stand-in layout*). Since 2026-10-25
   (PR #53) it is drawn at the person's own size in the lines it takes at
@@ -2937,7 +2938,12 @@ How it behaves, and where it knowingly falls short:
   the top. *Before:* it never shrank (`0260099`, which reversed shrinking
   to half), and on 2026-10-21 PR #13 gave compact widths one reserved line
   with a full-width Again below it, because at the largest text sizes on a
-  phone a long word was wider than the row and broke.
+  phone a long word was wider than the row and broke. *Before
+  2026-12-21:* the message showed in a window two lines tall at the top
+  of its frame, though Phrases and Type beside it had made the frame
+  taller, so a third line was out of sight; Home's own words before
+  anything is spoken are no longer drawn as a message at all (*Home's
+  own words in the message area*).
 - **Speech and audio share one status line that keeps its space.** The line
   under the message always holds the height of the tallest of "Speaking"
   and the short audio warnings ("Volume low", "Audio failed"), so nothing
@@ -4927,6 +4933,65 @@ a gate. Until Family Setup has been opened once, Home's empty message
 area shows one passive line, `FirstRunHint.text` ("Family: help with
 setting up is in Settings."), through the `showsSetupHint` environment
 value. The line does not name the app, so it survives a rename.
+*2026-12-21:* it is drawn whole, like a label, in the headline style
+(*Home's own words in the message area*).
+
+## Home's own words in the message area
+
+*2026-12-21. Default, under the owner's standing word of 2026-11-15 that
+objective engineering is the threads' to decide; reversible if the owner
+objects ([record](log/2026-12-21-message-area-words.md)).*
+
+Before anything is spoken, Home's message area says one of two short
+sentences of its own (`EmptyMessage`): the line that tells a family where
+setup is (*First launch opens Home; setup lives in Settings*), then "Choose
+a phrase to speak it." They were drawn as a spoken message is, in the
+message's style (title 1, semibold), shrinking only for their widest word
+and scrolling in a window two lines tall. On a phone the hint's last word,
+"Settings.", was out of sight: Phrases and Type beside the message make
+its frame taller than two lines, and the window kept to two; and on a 375
+by 667 phone the frame itself holds two lines of the message's style at
+the default size, where each sentence takes three.
+
+- **They are fitted like a label.** `FittedLabel` draws them whole in the
+  message's frame, at its top and leading edge, where a message starts:
+  at the person's text size, stepping down only as far as they need,
+  never below the default size (AGENTS.md, *Words never break*). They
+  are Home's own short sentences, not a person's message of any length,
+  so a part of them out of sight is never what anyone wants.
+- **In the headline style, semibold.** Measured for both sentences on
+  every window the engine is tested on, for every request Home can make
+  there (each profile, and the late stage with a rest board of six and of
+  eight phrases), at every text size, Bold Text off and on, at the
+  default size in each frame (4,788 cases):
+
+  | Style | Cases where a sentence cannot show whole |
+  |---|---|
+  | Title 1, the message's | 802 |
+  | Title 2 | 126 |
+  | Title 3, the quick controls' | 84, all the hint on a 375 by 667 phone |
+  | Headline, the categories' | 0 |
+
+  The headline is the largest of Apple's styles that holds them in every
+  frame; the tightest case, the hint on a 375 by 667 phone with Bold Text,
+  needs 70 of 73 points. Chosen over the message's style, which would
+  need the owner's wording changed or a taller frame for one state
+  (*Home's slot plan* gives frames from the window, profile and text size
+  only); over a style chosen by window, which Apple's own apps do not do
+  for one element; and over anything smaller, which nothing needs. It is
+  a style Home already uses, in its primary ink, so no colour pair is new.
+  `HomeLayoutEngineFontTests` checks it on every case above.
+- **A spoken message fills its frame.** It shows as many lines as the
+  frame holds and scrolls only past them (*Home version 0 is a stand-in*,
+  *Messages shrink only for their widest word*), as the typing field
+  already did. The frame comes from the engine, never from what is shown,
+  so nothing moves.
+
+*Not fixed here:* on a 375 by 667 phone with Display Zoom, the status line
+under the message is narrower than "Message not restored" at the default
+size, so that sentence wraps and the line is drawn two lines tall where
+the engine keeps one; every word still shows. It has its own cause and
+its own change ([record](log/2026-12-21-message-area-words.md)).
 
 ## Settings is a cover with a fixed safety bar
 

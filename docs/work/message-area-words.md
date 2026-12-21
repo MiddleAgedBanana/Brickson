@@ -71,12 +71,35 @@ until CI's tests and a Mac run show them.
   (docs/DECISIONS.md, "Home version 0 is a stand-in", *Messages shrink
   only for their widest word*).
 - **The status line** (`StatusLines`, `FittedLine`) keeps its height
-  for its tallest text and fits its words to its width: not this fault.
+  for its tallest text and fits its words to its width, so it hides no
+  words: not this fault. One different fault was found beside it, and is
+  not fixed here (follow-up below).
 - **The library warnings** under the grid (`LibraryWarnings`) take the
   height their words need: not this fault.
 - **Controls' labels** fit their frames through `FittedLabel`, which
   `StarterLabelFitTests` and `HomeLayoutEngineFontTests` check: not this
   fault.
+
+## Follow-up, not fixed here
+
+- **A status sentence can need two lines on the narrowest window.** On a
+  375 by 667 phone with Display Zoom (320 points wide) the message, and
+  the status line under it, are 156 points wide (150 with Bold Text) at
+  every text size. "Message not restored" needs about 156 points at the
+  default size (169 with Bold Text) and "Character not added" about 160
+  with Bold Text, so `FittedLine` wraps them, as it is written to do
+  when even the default size is too wide. Since `StatusLines` keeps the
+  height of its tallest sentence, the status line there is always two
+  lines tall, one more than the engine keeps for it
+  (`HomeLayout.Text.statusLine`), and reaches into the gap under it.
+  Every word still shows; the cause is a one-line place for a sentence
+  wider than it, not a window shorter than its frame, so it is its own
+  change: either the engine keeps two status lines where a sentence
+  needs them, or a test pins every status sentence to one line on every
+  window. Measured the same way as above, so a prediction until a test
+  or a Mac run shows it. `theMessageAndStatusLinesFitTheirRegion`
+  checks the status line's height for "Speaking" only, which is why no
+  test catches it today.
 
 ## Decisions, each with its reason
 
@@ -96,33 +119,47 @@ until CI's tests and a Mac run show them.
   short sentences, not a person's message of any length, and a hidden
   part of them is never what anyone wants.
 - **Home's own words use the headline style (17 points, semibold, at the
-  default size).** Measured over every window the engine tests
-  (`HomeLayoutEngineTests.windows`, 19 of them), every profile Home can
-  take there (touch, switch, head and Eye Tracking, and the late stage
-  with a rest board of six and of eight), every text size from the
-  default to AX5 and Bold Text off and on, at the default size in each
+  default size).** Measured for both sentences on every window the
+  engine tests (`HomeLayoutEngineTests.windows`, 19 of them), for every
+  request Home can make there (touch, Switch Control, head tracking and
+  Eye Tracking, the late stage, and the late stage with a rest board of
+  six and of eight phrases), at every text size from the default to
+  AX5, Bold Text off and on (4,788 cases), at the default size in each
   frame:
 
-  | Style (default size) | Cases where the hint or the placeholder cannot show whole |
+  | Style (default size) | Cases where a sentence cannot show whole |
   |---|---|
-  | Title 1, the message's (28) | 350 |
-  | Title 2 (22) | 30 |
-  | Title 3, the quick controls' (20) | 12, the hint on a 375 by 667 phone |
+  | Title 1, the message's (28) | 802 |
+  | Title 2 (22) | 126 |
+  | Title 3, the quick controls' (20) | 84, all the hint on a 375 by 667 phone, zoomed or not |
   | Headline, the categories' (17) | 0 |
 
-  The tightest case is a 375 by 667 phone at the default size with Bold
-  Text: three lines need 70 of 73 points. Chose the largest style that
-  holds them everywhere over keeping the message's style, which would
-  mean rewording the hint (the owner's) or a taller frame for one state
-  (*Home's slot plan* forbids it); over choosing a style by window,
-  which Apple's own apps do not do for one element; and over a smaller
-  or lighter style, which nothing needs. It is a style Home already
+  The tightest case is the hint on a 375 by 667 phone at the default
+  size with Bold Text: three lines need 70 of 73 points. Below the
+  default size every case has at least 9 points to spare. Chose the
+  largest style that holds them everywhere over keeping the message's
+  style, which would mean rewording the hint (the owner's) or a taller
+  frame for one state (*Home's slot plan* forbids it); over choosing a
+  style by window, which Apple's own apps do not do for one element;
+  and over a smaller or lighter style, which nothing needs. It is a style Home already
   uses, in Home's weight and primary ink, so there is no new colour
   pair. A person's spoken message keeps the message's style.
+
+- **The proof that the UI test fails on the old code comes from the
+  owner's Mac.** Chose a report-only run of the new test against `main`
+  there, beside the screenshots before and after, over pushing a second
+  branch holding only the test for CI to run, which would add a branch
+  and a pull request's worth of CI for one fact the Mac shows anyway.
+- **The status line's fault is left for its own change.** It hides no
+  words and has its own cause (above); fixing it means choosing between
+  a taller status line and shorter status sentences, a decision about
+  Home's layout this change does not need.
 
 ## Plan
 
 - **Files that change:** `Brickson/Home/HomeView.swift` (`MessageText`),
+  `Brickson/Home/EmptyMessage.swift` (new: the two sentences, so the
+  view and the tests read the same words),
   `Brickson/Layout/FittedLabel.swift` (a vertical placement, default
   centre as today), `Brickson/Layout/LabelFont.swift` (the style for
   Home's own words), the tests below, and the records.
