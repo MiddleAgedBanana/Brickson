@@ -1,7 +1,7 @@
 # Home's message area shows its words whole
 
 *Roadmap: R0, a fix to Home's message area (no item of its own). Owner:
-the thread "Fix the cut-off hint on Home". Status: building.*
+the thread "Fix the cut-off hint on Home". Status: in review (pull request #156).*
 
 ## Intent
 
@@ -146,10 +146,52 @@ until CI's tests and a Mac run show them.
   largest style that holds them everywhere over keeping the message's
   style, which would mean rewording the hint (the owner's) or a taller
   frame for one state (*Home's slot plan* forbids it); over choosing a
-  style by window, which Apple's own apps do not do for one element;
-  and over a smaller or lighter style, which nothing needs. It is a style Home already
+  style by the frame (next decision); and over a smaller or lighter
+  style, which nothing needs. It is a style Home already
   uses, in Home's weight and primary ink, so there is no new colour
   pair. A person's spoken message keeps the message's style.
+- **One style in every window, after the owner's Mac check.** The check
+  (2026-12-21, report only, at `47c6a1d`) raised two things: on a
+  13-inch iPad at the default size the message's style already showed
+  the hint whole on one line, and the headline makes it smaller there;
+  and on a 375 by 667 phone at AX5 the hint's letters are about half as
+  tall as those of Yes and No. Measured the obvious alternative, the
+  message's style wherever one of its sizes holds the words and the
+  headline elsewhere, on the same 4,788 cases: it never fails, keeps the
+  message's style in 3,986 of them, and keeps main's size in every case
+  where main already fit, but in 101 cases the hint gets smaller as the
+  person raises the text size, by up to 9 points. The worst is the most
+  common: on iPhone 17, 17 Pro Max, Air and 16e the frame is 113 points
+  tall at the default size, just three lines of the message's style,
+  and 110 one size up, so the hint would go from 28 points to the
+  headline's 19. The headline alone has 2 such cases (33 to 28 points,
+  one late-stage request on the largest iPhone). Taking the largest of
+  four styles that fits (title 1, 2, 3 or the headline) gives 194 such
+  cases and changes style as the text size rises (title 1, title 2,
+  title 1, headline on iPhone 17). Apple's *Typography* guidance asks to
+  "maintain the relative hierarchy and visual distinction of text
+  elements when people adjust text sizes", and a person who asks for
+  larger text should not get a smaller hint. Chose one style over both:
+  an objective call. Showing the message's style only in windows that
+  hold it at every text size (the 13-inch iPads, of those measured)
+  avoids the shrinking but gives one sentence two looks and changes
+  when an iPad window is resized: a choice of look, left to the owner.
+  The second finding breaks no floor (the hint is not a control, and it
+  never draws below the headline's default size), and no style can do
+  much better there: in that frame (201 by 142 points) no size much
+  above 29 points holds the hint at all (26 with Bold Text), against the
+  headline's 28 (23). Recorded in docs/DECISIONS.md, "Home's own words
+  in the message area".
+- **The first review round.** Copilot found that nothing checked that
+  Home's own words sit at the top of the frame: centred, every test
+  still passed. Chose a check of the hint's frame against the message
+  area's in `HomeSizesTests` (top and leading edges within 2 points,
+  since CI's iPhone draws the line 0.7 points low at AX5) over a unit
+  test, because the placement is SwiftUI's drawing, which only a
+  running app shows; centred, the line would start 8 to 70 points lower
+  on CI's two simulators. cubic found the fourth commit listed without
+  its hash and the status-line gap stated as proven in the decision:
+  both fixed. CodeRabbit and Codex found nothing.
 
 - **The proof that the UI test fails on the old code comes from the
   owner's Mac.** Chose a report-only run of the new test against `main`
@@ -205,8 +247,9 @@ until CI's tests and a Mac run show them.
     request, by `LabelFont`'s measure and as SwiftUI draws them; on
     every window from 320 to 1,432 points wide for touch, by
     `LabelFont`'s measure. Fails if they are drawn in the message's
-    style again (on a 375 by 667 phone at the default size), or the
-    engine's frame shrinks under them.
+    style again (on iPhone 17 from one size above the default, and on a
+    375 by 667 phone at the default size: shown on the owner's Mac), or
+    the engine's frame shrinks under them.
   - `HomeLayoutTests.testASpokenMessageShowsEveryLineItsFrameHolds`:
     speaks a phrase that takes three lines on CI's iPhone and fails
     unless every word of it is drawn in the message area. Expected to
@@ -214,9 +257,10 @@ until CI's tests and a Mac run show them.
   - `HomeSizesTests.testTheLargerSizesPassTheAuditAndDrawTheirWordsWhole`
     also reads the words drawn in the message area on a first launch,
     at the default size and AX5, light and dark (`RenderedWords`), and
-    fails unless every word of the hint is there. On `main` it fails on
-    CI's iPhone at the default size ("Settings." is not drawn) and on
-    CI's iPad at AX5.
+    fails unless every word of the hint is there and the line starts at
+    the area's top leading corner. On `main` it fails on the iPhone at
+    the default size ("Settings." is not drawn) and at AX5 (only
+    "Family: help with"), and on the iPad at AX5 (the owner's Mac).
 - **Checks on the owner's Mac** (report only): screenshots of Home on a
   first launch, before and after, on the smallest and the largest
   iPhone and on an iPad, at the default size and AX5, light and dark,

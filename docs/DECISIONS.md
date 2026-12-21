@@ -4980,9 +4980,34 @@ the default size, where each sentence takes three.
   with Bold Text, three lines need 70 of the frame's 73 points. Chosen
   over the message's style, which would need the owner's wording changed
   or a taller frame for one state (*Home's slot plan* gives frames from
-  the window, profile and text size only); over a style chosen by window,
-  which Apple's own apps do not do for one element; and over anything
-  smaller, which nothing needs. It is
+  the window, profile and text size only); over anything smaller, which
+  nothing needs; and over a style chosen by the frame:
+  - *The message's style where it fits, the headline elsewhere,* would
+    shrink the hint when the person asks for larger text. On iPhone 17,
+    17 Pro Max, Air and 16e the frame is 113 points tall at the default
+    size, just room for three lines of the message's style, and 110 one
+    size up, so the hint would go from 28 points to the headline's 19:
+    101 cases in the table's windows where it gets smaller as the text
+    size goes up (by up to 9 points), against 2 in the headline (33 to
+    28 points, in one late-stage request on the largest iPhone). Apple
+    asks apps to "maintain the relative hierarchy and visual distinction
+    of text elements when people adjust text sizes" (Human Interface
+    Guidelines, *Typography*); one style keeps the hint beside the
+    categories' words at every size.
+  - *The message's style only in windows that hold it at every text
+    size* (of those measured, the 13-inch iPads) would not shrink, but
+    gives one sentence two looks by window, which changes when an iPad
+    window is resized. That is a choice of look, the owner's.
+
+  What one style costs, as the owner's Mac showed on 2026-12-21: on a
+  13-inch iPad at the default size the hint is a short line, smaller
+  than before, where the message's style already showed it whole on one
+  line; and on a 375 by 667 phone at AX5 its letters are about half as
+  tall as those of Yes and No. Neither breaks a floor: it is not a
+  control, and it never draws below the headline's default size. In that
+  phone's frame no size much above 29 points holds the hint at all (26
+  with Bold Text), against the headline's 28 (23); Yes and No hold one
+  short word each in larger frames. It is
   a style Home already uses, in its primary ink, so no colour pair is new.
   `HomeLayoutEngineFontTests` checks it at all twelve text sizes on the
   listed windows and the folding phone's spaces for every request, and on
@@ -4996,7 +5021,8 @@ the default size, where each sentence takes three.
 *Not fixed here:* on a 375 by 667 phone with Display Zoom, the status line
 under the message is narrower than "Message not restored" at the default
 size, so that sentence wraps and the line is drawn two lines tall where
-the engine keeps one; every word still shows. It has its own cause and
+the engine keeps one; every word still shows. Measured outside Xcode, so
+a prediction until a test or a Mac run shows it. It has its own cause and
 its own change ([record](log/2026-12-21-message-area-words.md)).
 
 ## Settings is a cover with a fixed safety bar

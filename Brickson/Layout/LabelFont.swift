@@ -50,7 +50,11 @@ struct LabelFont: Equatable {
     /// (`EmptyMessage`): the categories' style, the largest of Apple's
     /// styles that holds those sentences whole in every message frame the
     /// tests measure (`HomeLayoutEngineFontTests`; the message's own style
-    /// takes three lines where a 375 by 667 phone's frame holds two).
+    /// takes three lines where a 375 by 667 phone's frame holds two). One
+    /// style in every window, so the words grow with the person's text
+    /// size: the message's style where it fits would shrink the hint on
+    /// iPhone 17 from 28 points at the default size to 19 one size up
+    /// (docs/DECISIONS.md, "Home's own words in the message area").
     static let emptyMessage = LabelFont(textStyle: .headline, weight: .semibold)
     /// Yes, No, Emergency and Again.
     static let quickControl = LabelFont(textStyle: .title3, weight: .semibold)

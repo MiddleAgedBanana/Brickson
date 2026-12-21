@@ -128,12 +128,17 @@ final class HomeSizesTests: XCTestCase {
     /// categories too, are not each drawn whole (`RenderedWords`, without
     /// the expected words or language correction); if any word of the line
     /// that tells a family where setup is does not show in the message
-    /// area (`wordsInTheMessageArea`); or if Apple's accessibility audit
-    /// finds anything. On a phone Home has touch's sizes, whose other
-    /// words the larger sizes do not change. With the message shown in a
-    /// window two lines tall, as before, the line's last word, "Settings.",
-    /// is not drawn on CI's iPhone at the default size, nor on its iPad
-    /// at AX5.
+    /// area (`wordsInTheMessageArea`), or the line does not start at the
+    /// area's top leading corner, where a spoken message starts; or if
+    /// Apple's accessibility audit finds anything. On a phone Home has
+    /// touch's sizes, whose other words the larger sizes do not change.
+    /// With the message shown in a window two lines tall, as before, the
+    /// line's last word, "Settings.", is not drawn on CI's iPhone at the
+    /// default size, nor on its iPad at AX5; the owner's Mac showed the
+    /// iPhone at AX5 drawing only "Family: help with". Centred in the
+    /// area instead, the line would start lower by about 35 points on
+    /// CI's iPhone and 70 on its iPad at the default size, and by about 11
+    /// and 8 at AX5.
     @MainActor
     func testTheLargerSizesPassTheAuditAndDrawTheirWordsWhole() async throws {
         for textSize in [UITestTextSize.large, .ax5] {
@@ -166,7 +171,16 @@ final class HomeSizesTests: XCTestCase {
                         "Rendered \(label) is unreadable (\(context)); recognized \(words)"
                     )
                 }
-                XCTAssertTrue(app.staticTexts[Self.firstRunHint].exists, "a first launch shows no setup hint (\(context))")
+                let hint = app.staticTexts[Self.firstRunHint]
+                XCTAssertTrue(hint.exists, "a first launch shows no setup hint (\(context))")
+                if hint.exists {
+                    // Within 2 points: the line's frame rounds to the
+                    // screen's pixels (CI's iPhone draws it 0.7 points low
+                    // at AX5).
+                    let area = app.descendants(matching: .any)["homeRegion.message"].frame
+                    XCTAssertEqual(hint.frame.minY, area.minY, accuracy: 2, "The setup hint at \(hint.frame) does not start at the top of the message area at \(area) (\(context))")
+                    XCTAssertEqual(hint.frame.minX, area.minX, accuracy: 2, "The setup hint at \(hint.frame) does not start at the leading edge of the message area at \(area) (\(context))")
+                }
                 let shown = try await wordsInTheMessageArea(of: app, context: context)
                 let missing = Self.firstRunHint.split(separator: " ")
                     .map { $0.trimmingCharacters(in: .punctuationCharacters) }

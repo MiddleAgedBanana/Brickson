@@ -205,9 +205,12 @@ struct HomeLayoutEngineFontTests {
     /// `FittedLabel` fits by, and, in the listed windows and spaces at the
     /// default size, as SwiftUI draws it (`StarterLabelFitTests.expectFits`,
     /// which also pins SwiftUI's words to that measure). In the message's
-    /// own style (`LabelFont.message`) it fails on a 375 by 667 phone at
-    /// the default size, where the frame holds two of its lines and each
-    /// sentence takes three; so does a frame made shorter than they need.
+    /// own style (`LabelFont.message`) it fails on iPhone 17 from one size
+    /// above the default, where the frame (110 points at xLarge) is
+    /// shorter than the hint's three lines (113), and on a 375 by 667
+    /// phone already at the default size, where the frame holds two of
+    /// its lines and each sentence takes three (both shown on the owner's
+    /// Mac, 2026-12-21); so does a frame made shorter than they need.
     /// The cases of the listed windows and spaces are attached to the
     /// result, with the tightest case of all.
     @Test(arguments: [false, true])

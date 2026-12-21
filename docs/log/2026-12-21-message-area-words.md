@@ -34,7 +34,11 @@ What a person now sees:
   (the categories' style, 17 points at the default size) instead of the
   message's title style (28 points). The headline is the largest of
   Apple's styles that holds both sentences in every message frame
-  measured (below); the wording is unchanged.
+  measured (below); the wording is unchanged. One style in every
+  window, so the words grow with the person's text size: the message's
+  style where it fits would make the hint smaller as the text size goes
+  up on the commonest phones (docs/DECISIONS.md, "Home's own words in
+  the message area").
 
 Follows docs/DECISIONS.md, "Home's own words in the message area" (new)
 and the updated *Messages shrink only for their widest word* in "Home
@@ -49,9 +53,15 @@ version 0 is a stand-in". The work file is
   its tests).
 - `5326e28` Record why Home's own words are drawn whole in the message
   area (this record, the decision and the handoff's lines).
-- The commit that tests a spoken message's lines on Home and widens the
-  unit test to the folding phone and a sweep of windows, after the
-  report-only check before opening (the verifier).
+- `47c6a1d` Test a spoken message's lines and fit Home's own words on
+  more windows (after the report-only check before opening, the
+  verifier, found both gaps).
+- The commit that adds this line: the owner's Mac check of `47c6a1d`
+  and CI's results for it; why one style, not the message's where it
+  fits; the first review round (a check that the hint starts at the
+  message area's top leading corner, the status-line gap marked as a
+  prediction in the decision, this list's hash); and the comments that
+  said where the message's style fails.
 
 ## Verified
 
@@ -76,12 +86,49 @@ version 0 is a stand-in". The work file is
   recorded spaces and on every window from 320 to 1,432 points wide,
   every 4 points, at six heights from 568 to 1,376, for every request, at
   all twelve text sizes, Bold Text off and on: no case fails, and the
-  tightest leave 3 points (three lines in 73). These are measurements
-  outside Xcode: predictions until CI and a Mac run show them.
+  tightest leave 3 points (three lines in 73). The message's style where
+  it fits and the headline elsewhere, measured on the same 4,788 cases,
+  never fails but makes the hint smaller as the text size goes up in 101
+  of them (28 points to 19 on iPhone 17 one size up), the headline alone
+  in 2. These are measurements outside Xcode; the owner's Mac matched
+  them wherever both measured the same frame (iPhone 17: 110 and 101
+  points at xLarge and AX1; the small phone: 73 at the default size).
 - The unit test's new code compiled and ran with Swift 6.4.2 on Linux
   (debug, with stand-ins for UIKit's text measure and the test's
   helpers): about 3 seconds for each Bold Text setting there, nearly all
   of it laying out the sweep's windows. Nothing else here was compiled.
+- **The owner's Mac, 2026-12-21** (report only): `47c6a1d` against
+  `main` (`0cf04d1`), in worktrees, Xcode 27.3, iOS 27.3 simulators (CI
+  tests on iOS 27.2).
+  - `HomeSizesTests.testTheLargerSizesPassTheAuditAndDrawTheirWordsWhole`
+    and `HomeLayoutTests.testASpokenMessageShowsEveryLineItsFrameHolds`,
+    with `main`'s app and the branch's three UI test files: on iPhone 17
+    both fail on `main` ("Settings" not drawn at the default size, light
+    and dark; at AX5 only "Family: help with"; "questions" not drawn
+    after speaking); on iPad Pro 13-inch (M5) the first fails at AX5
+    ("Settings" not drawn) and the second passes. On the branch all four
+    runs pass, the accessibility audit included.
+  - `homesOwnWordsFitTheMessageWhole(boldText:)` passes on the branch
+    (4.5 seconds for each setting), and fails with `.title` in place of
+    `.headline` in `LabelFont.emptyMessage`: 41 failures without Bold
+    Text and 57 with it. The first is iPhone 17 at AX1 (SwiftUI draws
+    the hint 101.5 points tall in a 101-point frame); by `LabelFont`'s
+    measure the first is iPhone 17 at xLarge (113 points in 110); and it
+    fails on a 375 by 667 phone at the default size for both sentences.
+    The comments that named only the small phone now say both.
+  - The whole unit suite on the branch: 1,286 tests, 0 failed, the
+    known skip and 13 expected failures; the String Catalog unchanged.
+  - Screenshots of a first launch on a 375 by 667 iPhone and the
+    largest iPhone, default size and AX5, light and dark, and the small
+    phone with Bold Text: every word of the hint shows on the branch;
+    on `main` it is cut short in every one (on the small phone at AX5 a
+    third line is cut through its letters). Between `main` and the
+    branch only the hint's pixels change; every control is where it was.
+- **CI on `47c6a1d`:** every job passed (all six UI test parts, the unit
+  tests on iOS 27.2: 1,286 tests, 0 failed, the known skip and 13
+  expected failures). `homesOwnWordsFitTheMessageWhole` took about 12
+  seconds for each Bold Text setting there; the longest unit tests take
+  30 to 75.
 
 New tests, and what would make each fail:
 
@@ -92,35 +139,37 @@ New tests, and what would make each fail:
   request, by `LabelFont`'s measure and as SwiftUI draws them; and on
   every window from 320 to 1,432 points wide for touch, by `LabelFont`'s
   measure. It fails if Home's own words are drawn in the message's style
-  again (on a 375 by 667 phone at the default size), or if the engine's
-  message frame shrinks under them.
+  again (on iPhone 17 from one size above the default, and on a 375 by
+  667 phone at the default size), or if the engine's message frame
+  shrinks under them.
 - `HomeLayoutTests.testASpokenMessageShowsEveryLineItsFrameHolds` speaks
   "Please ask me yes or no questions." at the default size and reads the
   words drawn in the message area. On CI's iPhone the phrase takes three
   lines of the message's width; with the old two-line window,
-  "questions." is not drawn and the test is expected to fail there (a
-  prediction). On the iPad the phrase takes fewer lines, so it passes
-  either way.
+  "questions." is not drawn and the test fails there (the owner's Mac).
+  On the iPad the phrase takes fewer lines, so it passes either way.
 - `HomeSizesTests.testTheLargerSizesPassTheAuditAndDrawTheirWordsWhole`
   now also reads the words drawn in the message area on a first launch
   (`RenderedWords`) and fails unless every word of the hint shows. With
-  the old two-line window it is expected to fail on CI's iPhone at the
-  default size, and on CI's iPad at AX5: a prediction.
+  the old two-line window it fails on the iPhone at the default size and
+  AX5, and on the iPad at AX5 (the owner's Mac). It also fails unless
+  the hint's line starts at the message area's top leading corner,
+  within 2 points: centred, it would start about 35 points lower on
+  CI's iPhone and 70 on its iPad at the default size, and 11 and 8 at
+  AX5 (from CI's frames for `47c6a1d`; this check itself first runs on
+  CI).
 
 ## Not verified
 
-- Nothing was built or run here: CI on the pull request is the build.
-- That the UI tests fail on the old code: needs a run of the new tests
-  against `main` on a Mac.
-- How long the widened unit test takes on CI: read from the run.
-- How the hint and the placeholder look in the headline style, light and
-  dark, at the default size and AX5, on the smallest and largest iPhone
-  and an iPad: needs screenshots from the owner's Mac.
-- `LaunchTests.testTheTextSizeSettingTakesEffect` still measures the
-  hint's height and expects it to grow by more than half at AX5; by
-  measure it grows about 2.8 times on a phone and more on an iPad.
-- That the String Catalog does not change: the placeholder keeps its
-  key and comment, moved to `EmptyMessage`.
+- Nothing was built or run in this cloud session: CI on the pull request
+  and the owner's Mac (above) are the builds. The Mac ran `47c6a1d`; the
+  placement check and the comments added after it run on CI only.
+- How the hint looks in the headline style is the owner's to judge, from
+  the screenshots: smaller than a spoken message everywhere, and on a
+  13-inch iPad at the default size smaller than before, where the
+  message's style already fitted.
+- Nothing was checked on a real device: a simulator shows nothing about
+  gaze comfort or dwell over the message area.
 
 ## Follow-ups
 
