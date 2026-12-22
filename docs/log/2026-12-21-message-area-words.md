@@ -60,13 +60,21 @@ version 0 is a stand-in". The work file is
 - `6db23ae` Check where Home's own words start and record the Mac
   check: the owner's Mac check of `47c6a1d` and CI's results for it;
   why one style, not the message's where it fits; the first review
-  round (a check that the hint starts at the message area's top leading
-  corner, the status-line gap marked as a prediction in the decision,
-  this list's hash); and the comments that said where the message's
-  style fails.
-- The commit that adds this line: the second review round (the two
-  cases where the headline steps down as the text size rises, named;
-  what this session did not build or run, said exactly).
+  round (Copilot: nothing checked that the hint starts at the message
+  area's top leading corner, so a check that it does; cubic: the
+  status-line gap marked as a prediction in the decision, this list's
+  hash; CodeRabbit and Codex found nothing); and the comments that said
+  where the message's style fails.
+- `811a383` Name the two cases where Home's own words step down, and
+  say what ran: the second review round (cubic: the two cases where the
+  headline steps down as the text size rises, named; what this session
+  did not build or run, said exactly).
+- `16f5e39` The merge of `main` at `5db62bd` (#155 and #153), whose
+  state line in docs/HANDOFF.md conflicted with this pull request's:
+  resolved with `main`'s wording, the two merges added to it, and the
+  list of open pull requests corrected.
+- The commit that adds this line: the review history moved here from
+  the work file, which keeps only decisions (cubic, on `811a383`).
 
 ## Verified
 
@@ -139,7 +147,8 @@ version 0 is a stand-in". The work file is
   seconds for each Bold Text setting there; the longest unit tests take
   30 to 75.
 - **CI on `6db23ae`:** every job passed, the placement check included
-  (`HomeSizesTests` in UI part 1 on the iPhone and the iPad).
+  (`HomeSizesTests` in UI part 1 on the iPhone and the iPad). **On
+  `811a383`:** every job passed.
 
 New tests, and what would make each fail:
 
