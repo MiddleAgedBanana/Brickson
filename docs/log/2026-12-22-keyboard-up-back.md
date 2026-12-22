@@ -11,7 +11,7 @@ tests stopped at their 90-minute limit on the iPad with no test failed
 (pull request #156, `58a345c`,
 [run 50952234808](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50952234808),
 part 2). `LibraryTests.testAPhraseIsAddedChangedMovedAndDeleted` alone
-took 2,925 seconds. The tests now meet that fault for one to three
+took 2,925 seconds. The tests now meet that fault for about three
 minutes instead of 48 (docs/DECISIONS.md, "Tests", 2026-12-22).
 
 **The cause.** While a test drives the app, Apple's test tool, XCTest,
@@ -55,8 +55,12 @@ from before UI tests turned UIKit's animations off.
 **What the tests do now:**
 
 - `goBackWithTheKeyboardUp` taps Back, runs the checks it is given, and
-  always closes the app. The test goes on in a new launch that keeps the
-  storage.
+  closes the app, also when a check fails. The test goes on in a new
+  launch that keeps the storage.
+- Each edit is looked for on Home before the app closes. A new launch
+  reads Home's phrases afresh, so it would hide an edit that never
+  reached Home, as on 2026-11-05
+  ([`2026-11-05-library-screen.md`](2026-11-05-library-screen.md)).
 - `back(to:in:)` fails when a keyboard is up, and says why.
 - `testAPhraseNamedLikeAControlIsSavedWithANote` opens New Phrase a
   second time when Apple's suggestion bar shows no words. It went back

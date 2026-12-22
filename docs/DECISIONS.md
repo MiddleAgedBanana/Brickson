@@ -7662,8 +7662,9 @@ request merges only when they pass.
   with its keyboard still up closes the app within a step or two, and
   goes on in a new launch with the same storage. In `LibraryTests`,
   `goBackWithTheKeyboardUp` taps Back, runs the checks given to it and
-  closes the app itself, and `back(to:in:)` fails when a keyboard is up,
-  so no launch can go on past such a step by mistake.
+  closes the app itself, also when a check fails, and `back(to:in:)`
+  fails when a keyboard is up, so no launch can go on past such a step
+  by mistake.
   Why: on 2026-12-22 `testAPhraseIsAddedChangedMovedAndDeleted` took
   2,925 seconds on CI's iPad, against 38 to 66 in earlier runs. From a
   tap on Back with the keyboard up, 48 of XCTest's waits for UIKit's
@@ -7683,24 +7684,25 @@ request merges only when they pass.
   [persona](https://github.com/nwverse/persona/issues/7623)); in
   Brickson's build that part is inferred, not seen. A person cannot meet
   the wait, since nothing counts outside a test. The count goes with the
-  app, so closing it limits a stall to one to three minutes. It does not
+  app, so closing it limits a stall to about three minutes. It does not
   prevent one: about 1 such Back in 500 stalled in the bundles kept from
-  2026-12-08 to 12-22. **Nothing is checked less:** what Back shows is
-  checked before the app closes, and the tests now also show that a
-  phrase and its change survive the closing. The cost is two more
-  launches for each family, about 25 seconds. Not chosen: closing the
-  app after Save on New Category too, which also changes screens after
-  typing (its field is turned off while the category saves, so the
-  keyboard goes first, and in six runs on the owner's Mac XCTest was
-  never waiting for an animation there); putting the keyboard away
-  before every Back, which people do not do, and the iPhone's keyboard
-  has no key for it; changing the app, which does nothing wrong and
-  keeps the keyboard up after Save on purpose, ready for the next
-  phrase; a longer job limit, which only buys more waiting; XCTest's
-  private switches. So one "App animations complete notification not
-  received" line right after such a step is expected now and then;
-  anywhere else it is new. Revisit with each new Xcode, as for
-  2026-11-13. Record:
+  2026-12-08 to 12-22. **Nothing is checked less:** what Back shows, and
+  what the edit did to Home, are checked before the app closes, since a
+  new launch reads Home's phrases afresh and would hide an edit that
+  never reached it; the tests now also show that a phrase and its change
+  survive the closing. The cost is two more launches for each family,
+  about 25 seconds. Not chosen: closing the app after Save on New
+  Category too, which also changes screens after typing (its field is
+  turned off while the category saves, so the keyboard goes first, and
+  in six runs on the owner's Mac XCTest was never waiting for an
+  animation there); putting the keyboard away before every Back, which
+  people do not do, and the iPhone's keyboard has no key for it;
+  changing the app, which does nothing wrong and keeps the keyboard up
+  after Save on purpose, ready for the next phrase; a longer job limit,
+  which only buys more waiting; XCTest's private switches. So one "App
+  animations complete notification not received" line right after such a
+  step is expected now and then; anywhere else it is new. Revisit with
+  each new Xcode, as for 2026-11-13. Record:
   [`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md).
 
 ## Guards for Apple's look
