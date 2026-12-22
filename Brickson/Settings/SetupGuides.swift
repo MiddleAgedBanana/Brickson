@@ -3,9 +3,10 @@ import SwiftUI
 
 // Passive guides for the family. Steps name Apple's own menus, checked
 // against Apple's iPhone, iPad and Apple Watch User Guides for iOS 26 and
-// iOS 27 on 2026-10-23 (docs/log/2026-10-23-apples-doors-in-family-setup.md);
-// re-check them against the current pages when iOS changes (docs/DECISIONS.md,
-// "Setup answers are kept as offered, never as completed").
+// iOS 27 and Apple's support articles on 2026-12-22, when iOS 27.3.1 was the
+// newest (docs/log/2026-12-22-settings-paths-recheck.md); re-check them
+// against the current pages when iOS changes (docs/DECISIONS.md, "Setup
+// answers are kept as offered, never as completed").
 
 /// How each of Apple's input methods is turned on.
 struct ReachingTheScreenView: View {
@@ -92,8 +93,9 @@ struct ReachingTheScreenContent: View {
         case .voiceControl:
             SettingsHeading("Voice Control")
             SettingsSteps(steps: [
+                "The first time, connect the iPhone or iPad to Wi-Fi: iOS downloads a file once. After that, Voice Control needs no internet connection.",
                 "Open Settings > Accessibility > Voice Control.",
-                "Turn on Voice Control.",
+                "Choose Set Up Voice Control, where the screen offers it, and follow the steps it shows. Otherwise, turn on Voice Control.",
                 "Say the name of a button to choose it, such as “Tap Yes”.",
             ])
         case .switchControl:
@@ -222,17 +224,19 @@ struct KeepOpenContent: View {
             "Open Settings > Accessibility > Guided Access and turn it on.",
             "In Passcode Settings, set a passcode.",
             "If a triple-click is used to turn features such as Switch Control on or off, turn on Accessibility Shortcut on the same screen, so it still works during Guided Access.",
-            "Open \(AppName.display), then triple-click the side or top button (the Home button, on a model that has one) and choose Start.",
-            "To end it, triple-click again, enter the passcode and choose End.",
+            "Open \(AppName.display), then triple-click the side or top button (the Home button, on a model that has one). If a list appears, choose Guided Access.",
+            "In Session Settings, make sure Touch, Software Keyboards and Volume Buttons are on, so \(AppName.display) can be used, typed in and turned up. Choose Done, then Start.",
+            "To end it, triple-click again and enter the passcode. If a list appears, choose Guided Access. Then choose End.",
         ])
-        SettingsParagraph("During Guided Access, emergency calls and Crash Detection are not available. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device.")
+        SettingsParagraph("After the first time, Guided Access starts in \(AppName.display) right away, with the settings used last time.")
+        SettingsParagraph("During Guided Access, emergency calls and Crash Detection are not available. To make an emergency call, end the session first. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device.")
 
         SettingsHeading("Assistive Access")
         SettingsParagraph("A simpler iPhone or iPad with only the apps chosen for it. Inside it, \(AppName.display) fills the screen above the Back button.")
         SettingsSteps(steps: [
             "Open Settings > Accessibility > Assistive Access and choose Set Up Assistive Access.",
             "When asked for apps, add \(AppName.display).",
-            "Create an Assistive Access passcode.",
+            "Create an Assistive Access passcode, and then the recovery Apple Account the setup offers. Without one, a forgotten passcode means resetting the iPhone or iPad.",
             "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode.",
         ])
         SettingsParagraph("Most settings, these guides' steps included, are changed only after leaving Assistive Access.")

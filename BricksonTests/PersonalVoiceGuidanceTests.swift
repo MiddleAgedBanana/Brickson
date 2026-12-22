@@ -30,7 +30,26 @@ struct PersonalVoiceGuidanceTests {
         let turnedOff = guidance(.denied)
 
         #expect(turnedOff.action == .openPersonalVoiceSettings)
-        #expect(turnedOff.settingsPath == PersonalVoiceGuidance.allowAppsPath)
+        #expect(turnedOff.settingsPath == PersonalVoiceGuidance.personalVoicePath)
+    }
+
+    /// Apple's guides name one switch, Allow Apps to Request to Use, and
+    /// no list of apps, so the words name that switch and promise no list
+    /// (docs/DEVICE-CHECKS.md, P2). Fails if the switch is not named, or
+    /// if the words say again that Brickson is in a list.
+    @Test func turnedOffNamesTheSwitchAppleNames() {
+        let message = guidance(.denied).message
+
+        #expect(message.contains("turn on Allow Apps to Request to Use"))
+        #expect(message.contains("if it is listed"))
+        #expect(!message.contains("in this list"))
+    }
+
+    /// Apple shows Create a Personal Voice only once the device has a
+    /// passcode, so the card says so: a family that missed it would find no
+    /// button, while the person can still record. Fails if the words drop it.
+    @Test func makingOneNamesThePasscodeItNeeds() {
+        #expect(guidance(.authorized).message.contains("once the iPhone or iPad has a passcode"))
     }
 
     /// The written path is the fallback when the button can't open Settings.
@@ -82,7 +101,7 @@ struct PersonalVoiceGuidanceTests {
         let refused = guidance(.denied, canAsk: true, canOpen: true, asked: true)
 
         #expect(refused.action == nil)
-        #expect(refused.settingsPath == PersonalVoiceGuidance.allowAppsPath)
+        #expect(refused.settingsPath == PersonalVoiceGuidance.personalVoicePath)
         // The next visit offers it again.
         #expect(guidance(.denied, canAsk: true, canOpen: true).action == .openPersonalVoiceSettings)
     }

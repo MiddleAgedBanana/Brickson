@@ -433,16 +433,27 @@ final class SettingsTests: XCTestCase {
 
     /// Every guide in Family Setup, and About, passes the audit. Two titles
     /// carry the app's name, which is not final, so each guide is known by
-    /// words of its own instead of its title.
+    /// words of its own instead of its title. `steps` are words of steps a
+    /// family cannot do without, read on the same visit; fails if a guide
+    /// drops one.
     @MainActor
     func testFamilySetupGuidesPassTheAccessibilityAudit() throws {
         continueAfterFailure = true
-        let guides: [(row: String, name: String, words: String)] = [
-            ("reachingTheScreen", "Reaching the Screen", "needs no setup of its own"),
-            ("keepOpen", "Keep Open", "Guided Access and turn it on"),
-            ("callsSiriAndShortcuts", "Calls, Siri and Shortcuts", "Live Speech"),
-            ("moreAccessibility", "More Accessibility Settings", "Accessibility Shortcut"),
-            ("about", "About", "Version"),
+        let guides: [(row: String, name: String, words: String, steps: [String])] = [
+            ("reachingTheScreen", "Reaching the Screen", "needs no setup of its own", ["Set Up Voice Control"]),
+            (
+                "keepOpen", "Keep Open", "Guided Access and turn it on",
+                [
+                    "choose Guided Access", "Choose Done, then Start", "Then choose End", "end the session first",
+                    "the recovery Apple Account the setup offers",
+                ]
+            ),
+            ("callsSiriAndShortcuts", "Calls, Siri and Shortcuts", "Live Speech", ["then type the words and choose Speak"]),
+            (
+                "moreAccessibility", "More Accessibility Settings", "Accessibility Shortcut",
+                ["drag the handle at the bottom of the lens", "Choose Share Accessibility Settings again"]
+            ),
+            ("about", "About", "Version", []),
         ]
         let app = openSettings()
         open("familySetup", in: app, waitingFor: "Family Setup")
@@ -457,6 +468,15 @@ final class SettingsTests: XCTestCase {
                 words,
                 "\(guide.name) did not open, or no longer says \"\(guide.words)\""
             )
+            for step in guide.steps {
+                XCTAssertTrue(
+                    app.descendants(matching: .any)
+                        .matching(NSPredicate(format: "label CONTAINS %@", step))
+                        .firstMatch
+                        .exists,
+                    "\(guide.name) no longer says \"\(step)\""
+                )
+            }
             attachCapture(app, name: guide.name)
             try assertPassesAccessibilityAudit(app, context: "\(guide.name), light")
 

@@ -809,9 +809,8 @@ person's words.
    answer (end Guided Access to turn Eye Tracking on, then start it
    again; the trace keeps running). Note the battery level every hour.
    A triple-click and the passcode end Guided Access. Then the iPhone,
-   for four hours, at touch's answer, without Guided Access: Apple's
-   iPhone guide says emergency calls and Crash Detection are not
-   available during it.
+   for four hours, at touch's answer, without Guided Access: Apple says
+   emergency calls and Crash Detection are not available during it.
 3. *Passes* when the screen never dims or locks; at the end every
    control works as at the start (speak a phrase, Yes, No, Emergency
    and back, Get Attention and Stop, type and speak); and
@@ -895,10 +894,13 @@ Settings").*
 
 1. **Owner:** with Brickson allowed and speaking in the Personal Voice,
    put it in the background and turn its access off in the Settings
-   app. Brickson's own guide points to a list of apps under Settings >
-   Accessibility > Personal Voice > Allow Apps to Request to Use; Apple's
-   iPhone and iPad guides do not describe one, so note the path that
-   worked (and, if the guide is wrong, it is a G1 finding).
+   app, in Settings > Accessibility > Personal Voice. Apple's iPhone and
+   iPad guides name one switch there, Allow Apps to Request to Use, and
+   no list of apps, so Brickson's card says "and Brickson if it is
+   listed". Note whether apps are listed there, and what turned
+   Brickson's access off and on again. *Recorded when* the card's words
+   can say exactly what the screen shows (if they are wrong, it is a G1
+   finding).
 2. *Passes* when, back in Brickson, a phrase speaks in another voice,
    and turning access back on brings the Personal Voice back.
 
@@ -1230,6 +1232,16 @@ method, and typing checks 1 to 8 in
    Watch (watchOS 10 or later: the Watch's Settings app > Accessibility
    > Live Speech). *Passes* when every path and name matches the
    device. Note every difference word for word.
+2. **Owner:** note what Apple's pages leave open or word in two ways:
+   what Voice Control's screen shows before it has been set up, and once
+   it has (Set Up Voice Control, or a switch); whether Touch
+   Accommodations is in Accessibility Shortcut's list, as the guide says
+   (Apple's pages do not list what is in it); the name of the switch in
+   Settings > Privacy & Security > Analytics & Improvements that the
+   privacy policy calls Share With App Developers (Apple's one page that
+   names it gives steps for iOS 9 and earlier); and, for this file's own
+   steps, whether Switch Control's screen has Switch Control Mode with
+   Gliding Cursor and Head Tracking (no Apple page names it).
 
 ### G2. The buttons that open Settings
 
@@ -1250,14 +1262,21 @@ method, and typing checks 1 to 8 in
 1. **Owner:** Settings > Accessibility > Guided Access, turn it on, set
    a passcode (Passcode Settings), turn on Accessibility Shortcut there,
    and set Display Auto-Lock (on the same screen) to its shortest. Start
-   it in Brickson with a triple-click (Session Settings: leave Touch
-   on). Apple's iPhone guide: emergency calls and Crash Detection are
-   not available during Guided Access.
+   it in Brickson with a triple-click (Session Settings: leave Touch,
+   Software Keyboards and Volume Buttons on). Apple's support article
+   111795, for iPhone and iPad: emergency calls and Crash Detection are
+   not available during Guided Access until the session is ended. End it
+   and start it once more: Apple says it then starts at once, with the
+   settings used last.
 2. **Owner:** with each input method in turn (Eye Tracking first),
    run the task list.
 3. **Owner:** in a session with Display Auto-Lock at its shortest, set
    the device down facing away from anyone and leave it untouched for
-   15 minutes, as in M4.
+   15 minutes, as in M4. Apple's pages differ here: the guides give
+   Guided Access its own Display Auto-Lock, while the iPad guide's
+   Auto-Lock page for iPadOS 27 says "Guided Access disables Auto-Lock
+   while it's active". Also note whether Display Auto-Lock locks the
+   screen in another app.
 4. *Passes* when each input method works throughout, the screen never
    dims or locks during step 3's wait while Brickson keeps it awake
    despite the short Display Auto-Lock, and a triple-click and the
@@ -1266,12 +1285,19 @@ method, and typing checks 1 to 8 in
 ### G4. Assistive Access
 
 1. **Owner:** Settings > Accessibility > Assistive Access > Set Up
-   Assistive Access, add Brickson. Brickson declares
+   Assistive Access, add Brickson, and create the recovery Apple Account
+   it offers. Brickson declares
    `UISupportsFullScreenInAssistiveAccess`, which lets its window
    "expand into all the available space above the Back button" (Apple).
 2. **Owner:** Start Assistive Access. Note Brickson's window size (all
    the space above Back?), run the task list with Eye Tracking and with
-   Switch Control, and open the guides.
+   Switch Control, and open the guides. Then, with Accessibility
+   Shortcut turned on in Assistive Access's settings and Switch Control
+   chosen in the Accessibility Shortcut, note whether a triple-click
+   inside Assistive Access turns Switch Control on and off, and whether
+   Exit Assistive Access is still offered. Apple's pages disagree: the
+   Assistive Access guide says the shortcut works inside it, and the
+   iPhone guide says it only enters and leaves Assistive Access.
 3. *Passes* when the window fills the space above Back, both methods
    work, and the guides show no Open … Settings button and say to leave
    Assistive Access first. Leave by triple-click, Exit Assistive Access

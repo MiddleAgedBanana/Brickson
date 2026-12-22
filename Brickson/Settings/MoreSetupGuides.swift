@@ -2,11 +2,11 @@ import SwiftUI
 
 // Two more passive guides, to Apple's features beyond reaching the screen.
 // Steps name Apple's own menus, checked against Apple's iPhone, iPad and
-// Apple Watch User Guides for iOS 26 and iOS 27 on 2026-10-23
-// (docs/log/2026-10-23-apples-doors-in-family-setup.md); re-check them
-// against the current pages when iOS changes. iOS opens none of these
-// pages directly (`AccessibilitySettings.Feature`), so every step is a
-// written path.
+// Apple Watch User Guides for iOS 26 and iOS 27 on 2026-12-22, when
+// iOS 27.3.1 was the newest (docs/log/2026-12-22-settings-paths-recheck.md);
+// re-check them against the current pages when iOS changes. iOS opens none
+// of these pages directly (`AccessibilitySettings.Feature`), so every step
+// is a written path.
 
 /// Live Speech, Vocal Shortcuts, Siri and the Action button: Apple's own
 /// ways to speak and to run the device beyond Brickson.
@@ -30,7 +30,7 @@ struct CallsSiriAndShortcutsView: View {
         SettingsSteps(steps: [
             "Open Settings > Accessibility > Live Speech and turn it on.",
             "On the same screen, save phrases used often under Phrases.",
-            "To speak, triple-click the side or top button (the Home button, on a model that has one), choose Live Speech if a list appears, then type the words and choose the button that speaks them.",
+            "To speak, triple-click the side or top button (the Home button, on a model that has one), choose Live Speech if a list appears, then type the words and choose Speak.",
         ])
         SettingsParagraph("Live Speech's phrases are its own: \(AppName.display)'s phrases are not in it, so type in the few used most.")
     }
@@ -111,7 +111,8 @@ struct MoreAccessibilityView: View {
         SettingsParagraph("Magnifies the screen.")
         SettingsSteps(steps: [
             "Open Settings > Accessibility > Zoom and turn on Zoom.",
-            "Double-tap the screen with three fingers to zoom in or out, and drag with three fingers to move around.",
+            "Double-tap the screen with three fingers to zoom in or out.",
+            "To move around, drag with three fingers. With Window Zoom, which magnifies only part of the screen, drag the handle at the bottom of the lens instead.",
         ])
         SettingsParagraph("If three-finger gestures are hard, add Zoom to the Accessibility Shortcut, and turn on Zoom Controller in Zoom's settings.")
     }
@@ -122,7 +123,7 @@ struct MoreAccessibilityView: View {
         SettingsParagraph("Lends the person's accessibility settings to another iPhone or iPad for a while. Sharing ends with Stop Sharing, a triple-click or locking the device, or when the two are more than 30 feet (about 9 m) apart.")
         SettingsSteps(steps: [
             "Turn on Bluetooth and Wi-Fi on both devices.",
-            "Open Settings > Accessibility > Share Accessibility Settings, then choose Continue.",
+            "Open Settings > Accessibility > Share Accessibility Settings. Choose Share Accessibility Settings again on that screen, then Continue.",
             "Choose the other device as the screen shows, then choose Accept on it.",
         ])
     }

@@ -10,7 +10,7 @@
     "%@ can speak in a voice that sounds like you, made with Apple's Personal Voice. iOS asks once whether %@ may use it; choose Allow." : {
 
     },
-    "%@ may use a Personal Voice, but none is on this device. One is made in the Settings app by reading phrases aloud:" : {
+    "%@ may use a Personal Voice, but none is on this device. One is made in the Settings app by reading phrases aloud, once the iPhone or iPad has a passcode:" : {
 
     },
     "%@ may use your Personal Voice. It is listed below; Automatic chooses it." : {
@@ -136,6 +136,9 @@
     "Added. New categories: %lld. New phrases: %lld. Nothing was removed or moved." : {
 
     },
+    "After the first time, Guided Access starts in %@ right away, with the settings used last time." : {
+
+    },
     "After “%@”" : {
 
     },
@@ -257,6 +260,9 @@
     "Checking the backup…" : {
 
     },
+    "Choose Set Up Voice Control, where the screen offers it, and follow the steps it shows. Otherwise, turn on Voice Control." : {
+
+    },
     "Choose a phrase to speak it." : {
       "comment" : "Shown where the spoken message appears, before anything has been spoken."
     },
@@ -311,7 +317,7 @@
     "Couldn't save, so nothing was changed. Try again." : {
 
     },
-    "Create an Assistive Access passcode." : {
+    "Create an Assistive Access passcode, and then the recovery Apple Account the setup offers. Without one, a forgotten passcode means resetting the iPhone or iPad." : {
 
     },
     "Cup and Saucer" : {
@@ -344,13 +350,13 @@
     "Done" : {
 
     },
-    "Double-tap the screen with three fingers to zoom in or out, and drag with three fingers to move around." : {
+    "Double-tap the screen with three fingers to zoom in or out." : {
 
     },
     "During Guided Access, a triple-click reaches them only if Accessibility Shortcut is turned on in Settings > Accessibility > Guided Access. Assistive Access has its own Accessibility Shortcut setting, in Settings > Accessibility > Assistive Access." : {
 
     },
-    "During Guided Access, emergency calls and Crash Detection are not available. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device." : {
+    "During Guided Access, emergency calls and Crash Detection are not available. To make an emergency call, end the session first. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device." : {
 
     },
     "Dwell Control, on the same screen, chooses a button by looking at it for a moment." : {
@@ -554,6 +560,9 @@
     "In Passcode Settings, set a passcode." : {
 
     },
+    "In Session Settings, make sure Touch, Software Keyboards and Volume Buttons are on, so %@ can be used, typed in and turned up. Choose Done, then Start." : {
+
+    },
     "In Use" : {
 
     },
@@ -605,7 +614,7 @@
     "Magnifies the screen." : {
 
     },
-    "Making a Personal Voice means reading phrases aloud, so it is easiest while speaking is comfortable. Apple keeps it encrypted on this device, and in iCloud only if Share Across Devices is on. %@ never receives the voice or its recordings." : {
+    "Making a Personal Voice means reading phrases aloud, so it is easiest while speaking is comfortable. Apple keeps it encrypted on this device, and a copy in iCloud if Share Across Devices is on. %@ never receives the voice or its recordings." : {
 
     },
     "Message" : {
@@ -713,7 +722,7 @@
     "On the same screen, save phrases used often under Phrases." : {
 
     },
-    "Open %@, then triple-click the side or top button (the Home button, on a model that has one) and choose Start." : {
+    "Open %@, then triple-click the side or top button (the Home button, on a model that has one). If a list appears, choose Guided Access." : {
 
     },
     "Open Dwell Control Settings" : {
@@ -743,7 +752,7 @@
     "Open Settings > Accessibility > Live Speech and turn it on." : {
 
     },
-    "Open Settings > Accessibility > Share Accessibility Settings, then choose Continue." : {
+    "Open Settings > Accessibility > Share Accessibility Settings. Choose Share Accessibility Settings again on that screen, then Continue." : {
 
     },
     "Open Settings > Accessibility > Siri." : {
@@ -941,9 +950,6 @@
     "Settings > Accessibility > Personal Voice" : {
 
     },
-    "Settings > Accessibility > Personal Voice > Allow Apps to Request to Use" : {
-
-    },
     "Settings could not be opened. Follow the steps above in the Settings app." : {
 
     },
@@ -1070,6 +1076,9 @@
     "The file couldn't be opened. Nothing was changed." : {
 
     },
+    "The first time, connect the iPhone or iPad to Wi-Fi: iOS downloads a file once. After that, Voice Control needs no internet connection." : {
+
+    },
     "The full phrase is spoken when this is chosen." : {
 
     },
@@ -1172,19 +1181,22 @@
     "Time for a check-in" : {
 
     },
-    "To end it, triple-click again, enter the passcode and choose End." : {
+    "To end it, triple-click again and enter the passcode. If a list appears, choose Guided Access. Then choose End." : {
 
     },
     "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode." : {
 
     },
-    "To let %@ speak in your Personal Voice, turn %@ on in this list:" : {
+    "To let %@ speak in your Personal Voice, turn on Allow Apps to Request to Use, and %@ if it is listed, here:" : {
+
+    },
+    "To move around, drag with three fingers. With Window Zoom, which magnifies only part of the screen, drag the handle at the bottom of the lens instead." : {
 
     },
     "To speak, triple-click the Digital Crown, choose Live Speech if a list appears, then type or choose a phrase and choose Send." : {
 
     },
-    "To speak, triple-click the side or top button (the Home button, on a model that has one), choose Live Speech if a list appears, then type the words and choose the button that speaks them." : {
+    "To speak, triple-click the side or top button (the Home button, on a model that has one), choose Live Speech if a list appears, then type the words and choose Speak." : {
 
     },
     "Touch" : {
@@ -1203,9 +1215,6 @@
 
     },
     "Turn on Touch Accommodations, or choose Set Up Touch Accommodations where the screen offers it, and choose the settings that help." : {
-
-    },
-    "Turn on Voice Control." : {
 
     },
     "Turn on what is used" : {

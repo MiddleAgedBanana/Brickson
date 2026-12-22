@@ -444,7 +444,7 @@ private struct PersonalVoiceWords: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if guidance.suggestsMakingOne {
-                SettingsParagraph("Making a Personal Voice means reading phrases aloud, so it is easiest while speaking is comfortable. Apple keeps it encrypted on this device, and in iCloud only if Share Across Devices is on. \(AppName.display) never receives the voice or its recordings.")
+                SettingsParagraph("Making a Personal Voice means reading phrases aloud, so it is easiest while speaking is comfortable. Apple keeps it encrypted on this device, and a copy in iCloud if Share Across Devices is on. \(AppName.display) never receives the voice or its recordings.")
             }
         }
     }

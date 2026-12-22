@@ -153,7 +153,10 @@ Brickson open (Guided Access, Assistive Access, screen lock), calls,
 Siri and shortcuts (Live Speech, also on Apple Watch, Vocal Shortcuts,
 Listen for Atypical Speech, the Action button), and the Accessibility
 Shortcut, Zoom and Share Accessibility Settings, each checked against
-Apple's user guides on 2026-10-23. Brickson asks for full screen in
+Apple's user guides for iOS 26 and iOS 27 (27.3.1 the newest) on
+2026-12-22; check them again when iOS changes
+([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md)).
+Brickson asks for full screen in
 Assistive Access, and inside it the guides give written Settings paths
 instead of links (docs/DECISIONS.md, "Accessibility API coverage").
 Until Family Setup has been opened once, Home's message area says where
@@ -2035,7 +2038,7 @@ settings, date) and summarise it here.
 | D5: with two Personal Voices, the order the system lists them in, and whether each keeps its identifier across a relaunch, a restore and Share Across Devices | "Automatic keeps the person's Personal Voice" |
 | Personal Voice appears and is chosen once permission is given, and keeps speaking after the screen locks | Voice choice and when to ask |
 | Opening Settings by a stray dwell, and leaving it by Back to Talking, lands on nothing that speaks or alarms (`SettingsOnHomeTests` scores it on the simulator's frames); Voice Settings opened by a stray dwell, from Family Setup scrolled or not, lands on Back to Family Setup and changes nothing; a look held on Next or Done through Set Up Step by Step's later steps, where three hazards are open (docs/DECISIONS.md, "The later setup steps, reached with a held look"; docs/DEVICE-CHECKS.md, F4, step 4); the idle reset under real dwell. Physical iPad and iPhone checks remain unverified; use the [2026-10-26 mounted-device procedure](log/2026-10-26-settings-simulator-checks.md#environment-and-settings-for-the-physical-run), including the phone at AX5. | Settings' safety bar and root (docs/DECISIONS.md, "Settings is a cover with a fixed safety bar") |
-| Each Family Setup guide's steps match the device, on iOS 26 and iOS 27, iPhone, iPad and (Live Speech) Apple Watch, and Brickson works inside Guided Access and Assistive Access | Family Setup's guides ([`log/2026-10-23-apples-doors-in-family-setup.md`](log/2026-10-23-apples-doors-in-family-setup.md)) |
+| Each Family Setup guide's steps match the device, on iOS 26 and iOS 27, iPhone, iPad and (Live Speech) Apple Watch, and Brickson works inside Guided Access and Assistive Access | Family Setup's guides ([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md)) |
 | Open Personal Voice Settings and Open Dwell Control Settings open the right page | `AccessibilitySettings.openSettings(for:)` |
 | Each input method reaches every control: touch, Voice Control, Switch Control, Full Keyboard Access, AssistiveTouch Dwell, head tracking, Eye Tracking | That standard buttons are the whole integration (invariant 1) |
 | A Switch Control double activation does not make a phrase stutter | Repeat absorption (invariant 10) |
@@ -2283,7 +2286,7 @@ settings, date) and summarise it here.
   *Code review*).
 - The [website](https://middleagedbanana.github.io/Brickson/), its
   [privacy policy](https://middleagedbanana.github.io/Brickson/privacy/)
-  (Effective October 24, 2026, since typing came to Home; the page since PR #40) and its
+  (Effective December 22, 2026, when the steps to leave iCloud Backup were completed; the page since PR #40) and its
   [accessibility page](https://middleagedbanana.github.io/Brickson/accessibility/)
   (since PR #40; the App Store's Accessibility URL, updated 2026-10-27 for
   current Home, Settings and simulator checks, with Largest Text layout fixes
