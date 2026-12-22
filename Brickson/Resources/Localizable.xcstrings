@@ -136,7 +136,7 @@
     "Added. New categories: %lld. New phrases: %lld. Nothing was removed or moved." : {
 
     },
-    "After the first time, Guided Access starts in %@ right away, with the settings used last time." : {
+    "After the first time, Guided Access starts in %@ right away, with the settings used last time. To change them, triple-click and enter the passcode as if to end it, but choose Session Settings, then Done, then Resume." : {
 
     },
     "After “%@”" : {
@@ -260,7 +260,7 @@
     "Checking the backup…" : {
 
     },
-    "Choose Set Up Voice Control, where the screen offers it, and follow the steps it shows. Otherwise, turn on Voice Control." : {
+    "Choose Set Up Voice Control, where the screen offers it, follow the steps it shows, and wait for the download to finish. Otherwise, turn on Voice Control." : {
 
     },
     "Choose a phrase to speak it." : {
@@ -428,7 +428,7 @@
     "First Aid Kit" : {
 
     },
-    "First, know how to turn it off. Turning on Touch Accommodations adds it to the Accessibility Shortcut, so if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears." : {
+    "First, know how to turn it off. Turning on Touch Accommodations adds it to the Accessibility Shortcut, so if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it." : {
 
     },
     "Follow the dot with the eyes to calibrate. This happens each time Eye Tracking is turned on." : {
@@ -551,7 +551,7 @@
     "If a triple-click is too fast, a slower click speed is set in Settings > Accessibility > Side Button (Top Button or Home Button on some models)." : {
 
     },
-    "If a triple-click is used to turn features such as Switch Control on or off, turn on Accessibility Shortcut on the same screen, so it still works during Guided Access." : {
+    "If a triple-click is used to turn features such as Switch Control on or off, turn on Accessibility Shortcut in Settings > Accessibility > Guided Access, so it still works during Guided Access." : {
 
     },
     "If three-finger gestures are hard, add Zoom to the Accessibility Shortcut, and turn on Zoom Controller in Zoom's settings." : {
@@ -1205,10 +1205,16 @@
     "To move around, drag with three fingers. With Window Zoom, which magnifies only part of the screen, drag the handle at the bottom of the lens instead." : {
 
     },
+    "To speak a saved phrase, open Live Speech the same way and choose Phrases, or Keyboard where the top of its window shows that. Then choose a category and the phrase." : {
+
+    },
     "To speak, triple-click the Digital Crown, choose Live Speech if a list appears, then type or choose a phrase and choose Send." : {
 
     },
     "To speak, triple-click the side or top button (the Home button, on a model that has one), choose Live Speech if a list appears, then type the words and choose Speak." : {
+
+    },
+    "To start it, choose Start Using Assistive Access at the end of the setup or, later, Start Assistive Access in Settings > Accessibility > Assistive Access. Each asks for the passcode." : {
 
     },
     "Touch" : {

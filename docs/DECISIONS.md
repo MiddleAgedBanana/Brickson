@@ -5470,22 +5470,29 @@ leave the person unable to reach the app or be heard:
   that list offers it before then, so the guide now has the family check
   it there afterwards. Device check G1 settles it. On iOS and iPadOS 27,
   Set Up Touch Accommodations comes first, and Settings, on the same
-  screen, changes its choices later; the guide gives both ways.
+  screen, changes its choices later; the guide gives both ways. It says
+  to hold a touch longer if a quick tap does nothing, since the list a
+  triple-click shows is on the same screen that ignores quick taps.
 - **Eye Tracking and Head Tracking** say that on iPhone Duo they work only
   while it is closed or fully open: a phone left partially folded takes
-  away the one way in a person may have.
+  away the one way in a person may have. Apple's Switch Control page says
+  only fully open; device check W3 settles it.
 - **The Action button** needs the button below Accessibility or Shortcut
   chosen, or, Apple says, it does nothing.
 - **Voice Control** starts with Wi-Fi and Set Up Voice Control, because
-  iOS downloads a file the first time. *Before:* "Turn on Voice
-  Control", which is not what the screen offers first.
+  iOS downloads a file the first time, and waits for it, since Voice
+  Control is not on until then. *Before:* "Turn on Voice Control", which
+  is not what the screen offers first.
 - **Guided Access** names the list a triple-click can show, says that a
   session starts at once after the first time, and says to end the
   session to make an emergency call. It asks for Touch, Software
   Keyboards and Volume Buttons to be on in Session Settings: with the
   first two off the app cannot be used by touch or typed in, and with
-  the third off its sound cannot be turned up from the buttons. *Before:*
-  "triple-click … and choose Start".
+  the third off its sound cannot be turned up from the buttons. It also
+  says how to reach Session Settings once a session starts at once, and
+  gives Accessibility Shortcut's own path. *Before:* "triple-click … and
+  choose Start", and "on the same screen", which read in order was
+  Passcode Settings.
 - **Personal Voice, turned off for Brickson.** The card names the switch
   Apple's guides name, Allow Apps to Request to Use, on Personal Voice's
   own page, and Brickson "if it is listed", because no Apple page says
@@ -5499,12 +5506,14 @@ leave the person unable to reach the app or be heard:
   set-up offers: without one, Apple says, a forgotten passcode means
   resetting the device. It says to use an Apple Account the family
   already has, since Apple's set-up page says "create" where its passcode
-  page asks for an existing account's sign-in, and where to add one later.
+  page asks for an existing account's sign-in, and where to add one
+  later. It says how to start Assistive Access, and start it again.
 - **Zoom**'s guide gives the way to move a Window Zoom lens, which three
   fingers do not move, and **Share Accessibility Settings**' guide says
   that its name is chosen a second time on its own screen.
 - **Live Speech**'s guide names the Speak button, the same word on
-  iOS 26 and iOS 27.
+  iOS 26 and iOS 27, and says how to speak a phrase it had the family
+  save.
 
 Voice Settings no longer says that a Personal Voice is in iCloud "only
 if" Share Across Devices is on. Apple says that sharing keeps a copy
@@ -5513,8 +5522,8 @@ the privacy policy already did.
 
 The privacy policy's steps for taking Brickson out of iCloud Backup are
 Apple's whole steps now, and say what they leave alone: Apple deletes the
-Brickson data already in that backup, not a backup file the family
-exported to iCloud Drive.
+Brickson data already in that backup, not the backup files the family
+exported.
 
 ## Sizes that follow how the screen is reached
 

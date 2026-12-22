@@ -31,6 +31,7 @@ struct CallsSiriAndShortcutsView: View {
             "Open Settings > Accessibility > Live Speech and turn it on.",
             "On the same screen, save phrases used often under Phrases.",
             "To speak, triple-click the side or top button (the Home button, on a model that has one), choose Live Speech if a list appears, then type the words and choose Speak.",
+            "To speak a saved phrase, open Live Speech the same way and choose Phrases, or Keyboard where the top of its window shows that. Then choose a category and the phrase.",
         ])
         SettingsParagraph("Live Speech's phrases are its own: \(AppName.display)'s phrases are not in it, so type in the few used most.")
     }

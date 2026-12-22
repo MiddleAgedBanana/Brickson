@@ -1208,15 +1208,16 @@ method, and typing checks 1 to 8 in
 
 1. **Owner:** only with a folding iPhone at hand. Open, partially folded
    and closed, and in Stage Manager, Slide Over and iPhone Mirroring
-   windows. Apple says Eye Tracking and Head Tracking work only fully
-   open, and the part of the inner display where the camera sits goes
-   dark while either is on.
+   windows. Apple's pages for Eye Tracking and Head Tracking say each
+   works only closed or fully open (its Switch Control page says only
+   fully open), and the part of the inner display where the camera sits
+   goes dark while either is on.
 2. *Passes* when nothing safety-critical is hidden or split, nothing a
    person uses sits in the fold, Dwell keeps working as it folds and
-   unfolds, Eye Tracking and Head Tracking come back when it opens fully
-   with nothing moved, and the inner camera's reserved region covers
-   the dark part. Also Q2's iPhone Duo items (docs/DECISIONS.md, "iPhone
-   Duo").
+   unfolds, Eye Tracking and Head Tracking work while it is closed and
+   come back when it is closed or fully open again with nothing moved,
+   and the inner camera's reserved region covers the dark part. Also
+   Q2's iPhone Duo items (docs/DECISIONS.md, "iPhone Duo").
 
 ### W4. An external display
 
@@ -1234,16 +1235,17 @@ method, and typing checks 1 to 8 in
    Watch (watchOS 10 or later: the Watch's Settings app > Accessibility
    > Live Speech). *Passes* when every path and name matches the
    device. Note every difference word for word.
-2. **Owner:** note what Apple's pages leave open or word in two ways:
-   what Voice Control's screen shows before it has been set up, and once
-   it has (Set Up Voice Control, or a switch); whether turning on Touch
+2. **Owner:** note what Apple's pages leave open or word in two ways: what
+   Voice Control's screen shows before it has been set up, and once it has
+   (Set Up Voice Control, or a switch); whether turning on Touch
    Accommodations adds it to the Accessibility Shortcut by itself, as
    Apple's support article 102222 says, so that a triple-click turns it
-   off, and whether Accessibility Shortcut lists it before it is turned
-   on; whether Dwell Control in AssistiveTouch is a screen of its own or
-   a switch with its settings below it; and the name of the switch in
-   Settings > Privacy & Security > Analytics & Improvements that the
-   privacy policy calls Share With App Developers (Apple names it only
+   off, whether Accessibility Shortcut lists it before it is turned on, and
+   whether a quick tap works in the list a triple-click shows while Hold
+   Duration is on; whether Dwell Control in AssistiveTouch is a screen of
+   its own or a switch with its settings below it; and the name of the
+   switch in Settings > Privacy & Security > Analytics & Improvements that
+   the privacy policy calls Share With App Developers (Apple names it only
    in an article from 2023 and in steps for iOS 9 and earlier).
 
 ### G2. The buttons that open Settings

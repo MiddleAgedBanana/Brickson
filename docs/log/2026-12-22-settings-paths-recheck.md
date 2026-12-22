@@ -10,7 +10,7 @@ Family Setup's guides tell a family where, in Apple's Settings app, to
 turn on the features a person may depend on: Switch Control, Eye
 Tracking, Guided Access and others. A wrong step can stop a family
 turning on the one input method the person can still use. The guides were
-last checked on 2026-10-23, and iOS 27.1, 27.2, 27.3 and 27.3.1 came out
+last checked on 2026-10-23, and iOS 27.2, 27.2.1, 27.3 and 27.3.1 came out
 since, so every Settings path, name and step in the app, the website and
 the current documents (63 statements) was checked against Apple's
 published guides again.
@@ -23,8 +23,8 @@ never as completed", the 2026-12-22 paragraph):
 - **Voice Control** (Reaching the Screen, and Set Up Step by Step). The
   guide said "Turn on Voice Control". The first time, Apple's guides have
   the family join Wi-Fi, choose Set Up Voice Control and wait for a file
-  to download. The guide says so now, and still fits a device where it is
-  set up already.
+  to download; it is not on until then. The guide says so now, and still
+  fits a device where it is set up already.
 - **Guided Access** (Keep Brickson Open). A triple-click can show a list
   before Guided Access starts or ends; the guide now says what to choose
   in it. After the first time a session starts at once, with the settings
@@ -32,7 +32,10 @@ never as completed", the 2026-12-22 paragraph):
   look like a fault. It also asks for Touch, Software Keyboards and Volume
   Buttons to be on in Session Settings, since a session with one of them
   off can leave the person unable to use the app by touch, type or turn
-  the sound up, and it says to end the session to make an emergency call.
+  the sound up, says how to reach those settings again once sessions
+  start at once, and says to end the session to make an emergency call.
+  "Turn on Accessibility Shortcut on the same screen" came right after a
+  step inside Passcode Settings, where it is not: it has its own path now.
 - **Personal Voice, when it is turned off for Brickson** (Voice Settings).
   The card said "turn Brickson on in this list". Apple's guides name one
   switch, Allow Apps to Request to Use, and no list, so the card now names
@@ -40,9 +43,10 @@ never as completed", the 2026-12-22 paragraph):
   is a device check (docs/DEVICE-CHECKS.md, P2).
 - **The privacy policy's steps to take Brickson out of iCloud Backup**
   left out the device's name and the last button, and did not say that
-  Apple then deletes the Brickson data already in that backup, nor that a
-  backup file exported to iCloud Drive stays. The page has a new Effective
-  date, December 22, 2026; the copy inside the app is the same file.
+  Apple then deletes the Brickson data already in that backup, nor that
+  backup files the family exported stay where they were saved. The page
+  has a new Effective date, December 22, 2026; the copy inside the app is
+  the same file.
 
 Two more readings of the same 63 statements, each made without seeing the
 others' answers, agreed about the paths, except for one name below, and
@@ -61,12 +65,16 @@ are in now:
   way back must be known first, still holds. The guide also gives both
   ways in: Set Up Touch Accommodations, which iOS and iPadOS 27 offer
   first, with Settings on the same screen to change a choice later, and
-  the plain list and switch of iOS and iPadOS 26.
+  the plain list and switch of iOS and iPadOS 26; and it says to hold a
+  touch longer if a quick tap does nothing, since the list a triple-click
+  shows can ignore quick taps too.
 - **Eye Tracking and Head Tracking on iPhone Duo** stop while it is
   partially folded, and Eye Tracking asks for calibration again when it is
-  opened, closed or rotated. Both guides say so. Apple's pages now say
-  "closed or fully open"; docs/ROADMAP.md said only fully open, and is
-  corrected in its two places.
+  opened, closed or rotated. Both guides say so. Apple's pages for the two
+  now say "closed or fully open"; its Switch Control page still says only
+  fully open, of Switch Control's own Head Tracking and Eye Tracking.
+  docs/ROADMAP.md, docs/HANDOFF.md and device check W3 said only fully
+  open, and are corrected.
 - **The Action button** does nothing until the button below Accessibility
   or Shortcut is chosen too, and an item picked there.
 - **Making a Personal Voice needs a device passcode first.** Apple shows
@@ -78,7 +86,8 @@ are in now:
   asks for it, with an Apple Account the family already has: Apple's
   set-up page says to "create" one, but its passcode page asks for an
   existing account's email address or phone number and password. It also
-  says where to add one later.
+  says where to add one later, and how to start Assistive Access and start
+  it again, which the guide never said.
 - **Zoom**: three fingers do not move a Window Zoom lens; the handle at
   its bottom does.
 - **Share Accessibility Settings** is chosen twice, once in Accessibility
@@ -90,12 +99,13 @@ are in now:
   wrong.
 
 Three smaller ones: Live Speech's guide names the Speak button, the same
-word on iOS 26 and iOS 27; Voice Settings says that a copy of a Personal
-Voice is in iCloud "if" Share Across Devices is on, no longer "only if",
-which no Apple page says; and docs/DEVICE-CHECKS.md's Guided Access and
-Assistive Access steps name the places where Apple's own pages differ or
-say nothing, and its Switch Control steps say that a change of mode waits
-until Switch Control is turned on again.
+word on iOS 26 and iOS 27, and says how to speak a saved phrase; Voice
+Settings says that a copy of a Personal Voice is in iCloud "if" Share
+Across Devices is on, no longer "only if", which no Apple page says; and
+docs/DEVICE-CHECKS.md's Guided Access and Assistive Access steps name the
+places where Apple's own pages differ or say nothing, and its Switch
+Control steps say that a change of mode waits until Switch Control is
+turned on again.
 
 The guides' code comments, docs/DECISIONS.md and docs/HANDOFF.md carry
 the new date and the version it was checked for, and still say to check
@@ -157,7 +167,8 @@ request's commit list.
 - Every statement was read against Apple's page for it, on iOS and iPadOS
   26 and 27 where Apple has both, and twice more by readers who had not
   seen the first answers. Where the three disagreed, Apple's page was
-  opened again and decided it.
+  opened again and decided it. The whole change was then read once more
+  against the same pages, as a family following each guide would.
 - Python checks, in this cloud session: `test-docs.py`, `test-hooks.py`,
   `test-privacy.py`, `test-forbidden-code.py`, `test-site.py`,
   `test-runner.py`, `test-select-xcode.py` and `test-copilot-review.py`
@@ -170,7 +181,8 @@ request's commit list.
   `turnedOffNamesTheSwitchAppleNames` (the card says "in this list" again,
   or drops the switch's name), `makingOneNamesThePasscodeItNeeds` (the
   card drops the passcode), and `testFamilySetupGuidesPassTheAccessibilityAudit`,
-  which now also reads the steps above on each guide.
+  which now also reads the main steps above on each guide, by words only
+  one step has.
 
 ## Not verified
 
@@ -180,13 +192,15 @@ request's commit list.
 - Apple's pages do not settle, so each is a device check now
   (docs/DEVICE-CHECKS.md): whether Personal Voice's page lists apps (P2);
   what Voice Control's screen shows before and after its set-up, whether
-  Accessibility Shortcut lists Touch Accommodations before it is turned
-  on, whether Dwell Control is a screen of its own in AssistiveTouch, and
-  the present name of Share With App Developers (G1); whether Guided
-  Access's own Display Auto-Lock still locks the screen, since one page
-  says Guided Access turns Auto-Lock off (G3); and whether a triple-click
-  reaches other features inside Assistive Access, where two of Apple's
-  pages say opposite things (G4).
+  Accessibility Shortcut lists Touch Accommodations before it is turned on,
+  whether a quick tap works in the list a triple-click shows while Hold
+  Duration is on, whether Dwell Control is a screen of its own in
+  AssistiveTouch, and the present name of Share With App Developers (G1);
+  whether Eye Tracking and Head Tracking work on a closed iPhone Duo (W3);
+  whether Guided Access's own Display Auto-Lock still locks the screen,
+  since one page says Guided Access turns Auto-Lock off (G3); and whether a
+  triple-click reaches other features inside Assistive Access, where two of
+  Apple's pages say opposite things (G4).
 
 ## Follow-ups
 

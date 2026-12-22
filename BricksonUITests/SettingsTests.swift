@@ -443,20 +443,26 @@ final class SettingsTests: XCTestCase {
             (
                 "reachingTheScreen", "Reaching the Screen", "needs no setup of its own",
                 [
-                    "First, know how to turn it off", "turn on Touch Accommodations last", "Set Up Voice Control",
-                    "AssistiveTouch, under Dwell Control", "Eye Tracking works only while the iPhone is closed or fully open",
+                    "First, know how to turn it off", "hold the finger there a little longer",
+                    "turn on Touch Accommodations last", "wait for the download to finish",
+                    "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control",
+                    "Eye Tracking works only while the iPhone is closed or fully open",
+                    "How long a dwell takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control",
+                    "Head Tracking works only while the iPhone is closed or fully open",
                 ]
             ),
             (
                 "keepOpen", "Keep Open", "Guided Access and turn it on",
                 [
-                    "choose Guided Access", "Choose Done, then Start", "Then choose End", "end the session first",
-                    "enter an Apple Account the family already has",
+                    "Accessibility Shortcut in Settings > Accessibility > Guided Access",
+                    "model that has one). If a list appears, choose Guided Access", "Choose Done, then Start",
+                    "If a list appears, choose Guided Access. Then choose End", "choose Session Settings, then Done, then Resume",
+                    "end the session first", "enter an Apple Account the family already has", "Start Using Assistive Access",
                 ]
             ),
             (
                 "callsSiriAndShortcuts", "Calls, Siri and Shortcuts", "Live Speech",
-                ["then type the words and choose Speak", "choose the button below it"]
+                ["then type the words and choose Speak", "To speak a saved phrase", "choose the button below it"]
             ),
             (
                 "moreAccessibility", "More Accessibility Settings", "Accessibility Shortcut",

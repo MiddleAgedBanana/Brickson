@@ -85,7 +85,7 @@ struct ReachingTheScreenContent: View {
             SettingsHeading("Touch")
             SettingsParagraph("Nothing to turn on. If tapping is hard, Touch Accommodations can help: Hold Duration ignores touches shorter than a set time, Ignore Repeat treats several quick touches as one, and Tap Assistance uses the first or last place touched.")
             SettingsSteps(steps: [
-                "First, know how to turn it off. Turning on Touch Accommodations adds it to the Accessibility Shortcut, so if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears.",
+                "First, know how to turn it off. Turning on Touch Accommodations adds it to the Accessibility Shortcut, so if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it.",
                 "Open Settings > Accessibility > Touch > Touch Accommodations.",
                 "Where the screen offers Set Up Touch Accommodations, choose it, follow the steps it shows, and turn on what helps. Settings, on the same screen, changes each one later.",
                 "Where it does not, choose the settings that help first, and turn on Touch Accommodations last.",
@@ -97,7 +97,7 @@ struct ReachingTheScreenContent: View {
             SettingsSteps(steps: [
                 "The first time, connect the iPhone or iPad to Wi-Fi: iOS downloads a file once. After that, Voice Control needs no internet connection.",
                 "Open Settings > Accessibility > Voice Control.",
-                "Choose Set Up Voice Control, where the screen offers it, and follow the steps it shows. Otherwise, turn on Voice Control.",
+                "Choose Set Up Voice Control, where the screen offers it, follow the steps it shows, and wait for the download to finish. Otherwise, turn on Voice Control.",
                 "Say the name of a button to choose it, such as “Tap Yes”.",
             ])
         case .switchControl:
@@ -227,12 +227,12 @@ struct KeepOpenContent: View {
         SettingsSteps(steps: [
             "Open Settings > Accessibility > Guided Access and turn it on.",
             "In Passcode Settings, set a passcode.",
-            "If a triple-click is used to turn features such as Switch Control on or off, turn on Accessibility Shortcut on the same screen, so it still works during Guided Access.",
+            "If a triple-click is used to turn features such as Switch Control on or off, turn on Accessibility Shortcut in Settings > Accessibility > Guided Access, so it still works during Guided Access.",
             "Open \(AppName.display), then triple-click the side or top button (the Home button, on a model that has one). If a list appears, choose Guided Access.",
             "In Session Settings, make sure Touch, Software Keyboards and Volume Buttons are on, so \(AppName.display) can be used, typed in and turned up. Choose Done, then Start.",
             "To end it, triple-click again and enter the passcode. If a list appears, choose Guided Access. Then choose End.",
         ])
-        SettingsParagraph("After the first time, Guided Access starts in \(AppName.display) right away, with the settings used last time.")
+        SettingsParagraph("After the first time, Guided Access starts in \(AppName.display) right away, with the settings used last time. To change them, triple-click and enter the passcode as if to end it, but choose Session Settings, then Done, then Resume.")
         SettingsParagraph("During Guided Access, emergency calls and Crash Detection are not available. To make an emergency call, end the session first. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device.")
 
         SettingsHeading("Assistive Access")
@@ -241,6 +241,7 @@ struct KeepOpenContent: View {
             "Open Settings > Accessibility > Assistive Access and choose Set Up Assistive Access.",
             "When asked for apps, add \(AppName.display).",
             "Create an Assistive Access passcode. When the setup offers a recovery Apple Account, choose it and enter an Apple Account the family already has. Without one, a forgotten passcode means resetting the iPhone or iPad.",
+            "To start it, choose Start Using Assistive Access at the end of the setup or, later, Start Assistive Access in Settings > Accessibility > Assistive Access. Each asks for the passcode.",
             "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode.",
         ])
         SettingsParagraph("Most settings, these guides' steps included, are changed only after leaving Assistive Access.")
