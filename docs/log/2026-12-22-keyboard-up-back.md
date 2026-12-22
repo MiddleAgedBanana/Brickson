@@ -86,7 +86,12 @@ kept from 2026-12-08 to 12-22 shows it, and not in the Library.
 - `21b8eda`: each edit looked for on Home before the app closes, and the
   closing also when a check fails, both from a review before the pull
   request opened.
-- The commit after it: these results.
+- `702396c`: the last runs on the Mac, and the pull request opened.
+- The commit that adds this line: what the reviews of the opened pull
+  request asked for: the order of the steps in `AGENTS.md`, a different
+  phrase each time and a prompt Back in the device check, what a
+  60-second line means in docs/DECISIONS.md, and this record; and CI's
+  first run, with what the tests cost there.
 
 ## Verified
 
@@ -134,7 +139,51 @@ software keyboard:
   `test_a_codex_job_runs_a_clean_copy_of_the_guard` fails, there only
   because that machine runs as root, who can write to a read-only file.
   It passes there as an ordinary user.
-- **GitHub CI:** on the pull request.
+- **GitHub CI** on `702396c`
+  ([run 51140204469](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51140204469),
+  Xcode 27.3, iOS 27.2 simulators): every job passed but UI test part 2
+  on the iPad, where one test of 26 failed (*CI on `702396c`*, below),
+  and so the required "UI tests" job. The three tests this changes
+  passed on both, with no 60-second wait in part 2. The phrase test took
+  92 seconds on the iPad and 81 on the iPhone, against medians of 54 and
+  47 in 18 earlier runs of each: the two more launches cost about 35
+  seconds.
+
+### CI on `702396c`
+
+`LibraryTests.testLongListsShowAPageAtATime` failed on the iPad: Apple's
+audit reported "Dynamic Type font sizes are partially unsupported" on the
+texts of the phrase rows showing on Basics' screen, 12 findings, and
+nothing else failed. It passed on the iPhone. This pull request does not
+reach that step: the app is unchanged but for a comment, and up to there
+the test uses no helper this changed. It is the finding of
+[issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149).
+Each step of
+[`2026-12-19-step-4-dynamic-type-audit.md`](2026-12-19-step-4-dynamic-type-audit.md),
+*If it happens again*, was read:
+
+1. **The screen recording.** The failed sweep, 259.5 to 267.9 seconds
+   into it, shows eleven text sizes and then the default size again,
+   where a whole one shows twelve. The digits' height goes 25, 26, 27,
+   28, 31, 34, 36, 44, 52, 60 and 69 pixels and then back to 28, so the
+   twelfth size, the largest, is missing, as on 2026-12-15. Every word
+   grew with each size shown.
+2. **The app's own output.** It has 40 lines "does not support these font
+   sizes", all from 19:46:32.19 to 19:46:32.38 UTC, as the screen went
+   back to the default size, and none anywhere else in the part.
+3. **The machine.** The load was 35 to 37 on 3 processors, the middle of
+   that test's range and lower than in the samples of 2026-12-15 and
+   12-19. Two lock-screen wallpaper extensions were paused at 19:46:32,
+   after 1.0 and 0.8 seconds of processor time, as the sweep ended.
+
+So the reading on record still fits, that the check measured one size
+before the app's redraw reached the screen, and is still not proven. A
+very high load is not needed for it. Nothing found says a person using
+large text is affected; no device was measured. The finding is not
+excused and no test changes for it: the issue stays open, and CI's run of
+the next push is a new run of the same audit, whose passing would say
+nothing about the cause. The run's result bundle can be downloaded until
+2027-01-05.
 
 ## Not verified
 

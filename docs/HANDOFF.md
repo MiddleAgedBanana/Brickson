@@ -1301,6 +1301,11 @@ release in docs/ROADMAP.md when no thread has it yet.
   ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
   *CI on `07e401e`*), and the run after it audited that screen in the
   same order with no Dynamic Type finding either (*CI on `96ba297`*).
+  It came again on 2026-12-22 on Basics' phrase rows, with no frame at
+  the twelfth size (run 51140204469, on `702396c`, pull request #158,
+  whose change does not reach that check;
+  [`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md),
+  *CI on `702396c`*).
   If it comes back, count each sweep's frames in
   the recording first
   ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).

@@ -7691,7 +7691,8 @@ request merges only when they pass.
   new launch reads Home's phrases afresh and would hide an edit that
   never reached it; the tests now also show that a phrase and its change
   survive the closing. The cost is two more launches for each family,
-  about 25 seconds. Not chosen: closing the app after Save on New
+  about 35 seconds on CI (92 on the iPad and 81 on the iPhone, against
+  medians of 54 and 47 in 18 earlier runs of each). Not chosen: closing the app after Save on New
   Category too, which also changes screens after typing (its field is
   turned off while the category saves, so the keyboard goes first, and
   in six runs on the owner's Mac XCTest was never waiting for an
@@ -7699,10 +7700,12 @@ request merges only when they pass.
   people do not do, and the iPhone's keyboard has no key for it;
   changing the app, which does nothing wrong and keeps the keyboard up
   after Save on purpose, ready for the next phrase; a longer job limit,
-  which only buys more waiting; XCTest's private switches. So one "App
+  which only buys more waiting; XCTest's private switches. So an "App
   animations complete notification not received" line right after such a
-  step is expected now and then; anywhere else it is new. Revisit with
-  each new Xcode, as for 2026-11-13. Record:
+  step is this fault, cut short by the closing; anywhere else it is new
+  and needs a look. That is only how to read a log: no check looks for
+  the line yet, so none is told to ignore one. Revisit with each new
+  Xcode, as for 2026-11-13. Record:
   [`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md).
 
 ## Guards for Apple's look
