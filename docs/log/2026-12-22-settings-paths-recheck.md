@@ -177,9 +177,9 @@ and
 
 1. **The screen recording.** Each failed sweep shows eleven text sizes
    and then the default size again, where a whole one shows twelve.
-   - Basics' rows, 327.1 to 337.4 seconds into the recording: the seventh size
-     is missing, the largest before the accessibility sizes. The height
-     of the rows' capitals goes 25, 26, 28, 29, 32, 34, then 44, 53, 61,
+   - Basics' rows, 327.1 to 337.4 seconds into the recording: the
+     seventh size is missing, the largest before the accessibility sizes.
+     The height of the rows' capitals goes 25, 26, 28, 29, 32, 34, then 44, 53, 61,
      70 and 78 pixels; the missing size would be about 37 (the rows use
      Title 3).
    - The Move question, 606.8 to 615.9 seconds: the eleventh size is
@@ -204,11 +204,11 @@ and
 
 So it is the same race as before, on the best reading: the check
 measured one size before the app's redraw reached the screen. That still
-fits and is not proven. What is new is that a wallpaper burst is not
-needed for it: a slow redraw of a heavy screen is enough. Keeping the
-wallpaper extensions from starting, the follow-up on record, would
-therefore not end it alone (docs/HANDOFF.md, *Known gaps*). Nothing found
-says a person using large text is affected; no device was measured.
+fits and is not proven. What is new is that one of these two sweeps
+failed with no wallpaper burst at all, so a burst is not needed for it.
+Keeping the wallpaper extensions from starting, the follow-up on record,
+would therefore not end it alone (docs/HANDOFF.md, *Known gaps*). Nothing
+found says a person using large text is affected; no device was measured.
 
 Nothing in the app or its tests changes for it here, and the finding is
 not excused: issue #149 stays open, and CI's run of the push that adds
