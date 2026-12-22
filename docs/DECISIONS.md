@@ -7656,6 +7656,48 @@ request merges only when they pass.
   about an idle timer is written that cannot use the short limits.
   Record:
   [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md).
+- **2026-12-22, default, reversible:** UI tests launch the app so that
+  it draws a new text size before anything else its run loop has to do.
+  `launchedApp` passes `--text-size-redraw=first`; the app reads it only
+  in a debug build with test storage, and then, each time the text size
+  changes, queues a run loop block that lays out its windows
+  (`LaunchOptions.applyTextSizeRedraw(in:)`). Why: Apple's two text-size
+  checks (Dynamic Type and clipped text) run inside the app. For each of
+  twelve sizes they set the size, turn the run loop for about a fifth of
+  a second and measure whatever is drawn, without asking whether the app
+  has drawn yet. The app draws on the screen's next refresh, on the
+  owner's Mac about 4 thousandths of a second into that wait. When the
+  app gets no processor time until the wait is over, that size is never
+  drawn, the check measures the size before it, and it reports every
+  text on the screen as "partially unsupported". Pausing the app there
+  gives exactly what four CI iPad runs showed from 2026-12-15 to 12-22
+  ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)):
+  every sweep that failed was short of one size, on screens whose text
+  grows at every size. A block queued from the change runs
+  first in the check's own wait, so the size is drawn however late that
+  wait gets its turn. **Nothing is excused:** no finding is retried,
+  skipped or loosened, the check still measures what Brickson draws, and
+  a text that does not grow was still reported in every measured sweep,
+  with the option and without it. It also closes a hole: a size that is
+  never drawn was never checked, and the check does not always say so
+  (on the owner's Mac, 6 of 16 sweeps that missed sizes reported nothing
+  on Brickson's own text). With the app paused at the start of each
+  wait, `LibraryTests.testLongListsShowAPageAtATime` failed 6 of 6 runs
+  there without the option and passed 12 of 12 with it. A person's
+  launch draws on the next refresh, as every app does, and no fault a
+  person could meet was found: a size the check missed was one it
+  replaced a fifth of a second later. The cost: UI tests no longer see
+  how soon after a change the app would have drawn by itself, which no
+  test measures. Not chosen: trying the audit again or excusing the
+  finding, which would hide a text that truly does not grow; fewer sizes
+  or a check of our own, which would test less than Apple's; keeping
+  iOS's wallpaper extensions from starting, which only makes a busy
+  moment rarer; and drawing inside the change itself, which also ended
+  the failure but adds each redraw to the check's wait: the longest
+  sweeps already take up to 13 seconds on CI, and Apple's check gives up
+  at about 15. Revisit when Apple's check waits until a size is drawn,
+  or if a sweep misses a size again. Record:
+  [`log/2026-12-22-text-size-check-race.md`](log/2026-12-22-text-size-check-race.md).
 
 ## Guards for Apple's look
 

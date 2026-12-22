@@ -6,7 +6,13 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-21: `main` is at `0cf04d1`, pull request #154,
+**State as of 2026-12-22: `main` is at `5db62bd`, pull request #153,
+one script with which every agent asks for Copilot's review
+([`log/2026-12-19-copilot-request-script.md`](log/2026-12-19-copilot-request-script.md)),
+merged 2026-12-22, after #155 (`be362c5`), which reads the voice list
+outside Swift concurrency's threads
+([`log/2026-12-20-voice-read-outside-swift-concurrency.md`](log/2026-12-20-voice-read-outside-swift-concurrency.md)),
+merged the same day, and #154 (`0cf04d1`),
 idle limits slow UI tests cannot outlast and the record of four app
 crashes at launch inside Apple's accessibility code (*Known gaps*;
 [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md)),
@@ -55,8 +61,10 @@ merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
 #147, from Codex (a cleanup of speech and layout code, source checks
-and reviewer settings); and #153, which has every agent ask for
-Copilot's review with one script.
+and reviewer settings); #156, which shows Home's own words whole in the
+message area; #157, which names every step Apple describes in the setup
+guides; and #158, which stops a UI test from waiting minutes after Back
+with the keyboard up.
 #143's pre-push hook keeps Python's isolated mode and #145's second
 argument, the push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
@@ -1271,42 +1279,29 @@ release in docs/ROADMAP.md when no thread has it yet.
   Cause unknown; on #127 a second try did not clear it. *(the next
   thread on corners or CI)*
 - Apple's audit reported "Dynamic Type font sizes are partially
-  unsupported" on almost every text of Set Up Step by Step's Step 4 on
-  CI's iPad once, on 2026-12-15 (run 49434991681, attempt 1, on
-  `194c430`, iOS 27.2;
-  [issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)),
-  and once more on 2026-12-19, on all eight places showing in the Move
-  question of a full category (run 50513154410, on `072ec10`, pull
-  request #144). Step 4's commit passed on a second try, and Step 4 in
-  `main`'s app passed 20 checks on the owner's Mac (iOS 27.3), 9 of them
-  through a temporary test, idle and under load like CI's. Shown: in the
-  failing test's recording, Step 4's text-size sweep has no frame at the
-  largest of its twelve sizes, while every other sweep there, and six
-  recorded under load on the Mac, have all twelve; the Move question's
-  has none at the eleventh, and the app logged its font-size lines only
-  as that sweep ended
-  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
-  *One text size missing on CI's iPad*). The most likely reading, not
-  seen directly: the check raced the app's redraw on the fully busy CI
-  machine, so at that one size every text looked unchanged. What made
-  the redraw late is not known; a burst of lock-screen wallpaper
-  extensions during the sweep is a lead from both samples. Nothing found
-  says a person using large text is affected (no device measured).
-  Nothing changed to answer it, and the finding is never re-run away.
-  CI's next run passed that test, but the same pull request had
-  changed the order of the audit's kinds, Dynamic Type's sixth where it
-  ran second, so it was not the same audit
-  ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
-  *CI on `07e401e`*), and the run after it audited that screen in the
-  same order with no Dynamic Type finding either (*CI on `96ba297`*).
-  If it comes back, count each sweep's frames in
-  the recording first
-  ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
-  Keeping wallpaper extensions from starting during UI tests would
-  remove the lead's condition, untried; it changes
-  `scripts/simulator-load.py`, as #147 does. *(issue #149 was closed on
-  2026-12-19 and reopened on 2026-12-20 with the second sample on it;
-  the next thread on CI, after #147, for the follow-up)*
+  unsupported" on every text of a screen at once in four CI iPad runs
+  from 2026-12-15 to 12-22, on three screens
+  ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)).
+  The cause is shown: Apple's check gives each of its twelve text sizes
+  about a fifth of a second and measures whatever is drawn. An app that
+  gets no processor time in it, as on a busy CI machine, never draws
+  that size, and pausing the app there gives the same finding. No fault
+  a person could meet was found: the app draws a new size within a few
+  hundredths of a second, and its text grows at every size (no device
+  measured). UI-test launches now draw a new size first in that wait
+  (docs/DECISIONS.md, "Tests", 2026-12-22;
+  [`log/2026-12-22-text-size-check-race.md`](log/2026-12-22-text-size-check-race.md)).
+  On the owner's Mac, with the app paused in every wait, the test that
+  failed on CI failed 6 of 6 runs without this and passed 12 of 12 with
+  it; what CI does with it shows only over time. If it comes back, count
+  that sweep's sizes in the recording first
+  ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md),
+  *If it happens again*): twelve sizes and a finding is a real text that
+  does not grow. Still open: the longest text-size sweeps, on a full
+  category's screen and its Move question, take 7 to 13 seconds on CI,
+  and Apple's check gives up at about 15, so a slower machine could one
+  day run out of time there. *(the owner closes the issue; the next
+  thread on CI for the time limit)*
 - Brickson crashed 5.5 to 8.1 seconds after launch in four CI UI tests
   in 12 days, on different tests and branches (2026-12-08, 2026-12-10
   and twice on 2026-12-20, one of them `main`'s run of `5ec638d`), each
