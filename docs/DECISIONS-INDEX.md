@@ -121,7 +121,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Guards for Apple's look": Chose a script refusing app-added glass, PrimitiveButtonStyle and the like over review alone.
 
 ## Tests and checks
-- "Tests": Swift Testing for unit tests, XCTest only for UI tests; launchedApp stops animations; Python checks get their own job; slow UI tests get idle limits of a day.
+- "Tests": Swift Testing for unit tests, XCTest only for UI tests; launchedApp stops animations; Python checks get their own job; slow UI tests get idle limits of a day; a test that leaves a screen with its keyboard up closes the app.
 - "A check for code the app must never contain": Chose a script for rules a script can decide over reviewers remembering them.
 - "A probe app for the experiments, kept out of Brickson": Chose a separate BricksonProbe target on public API that CI builds.
 - "A design review sheet in debug builds": A debug-only sheet rendering the real Palette, so the owner picks colours from real renders.

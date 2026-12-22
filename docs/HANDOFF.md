@@ -1126,17 +1126,19 @@ release in docs/ROADMAP.md when no thread has it yet.
   iOS 26 with this Xcode. It stays disabled and the rule stands, because
   Brickson also runs on iOS 26. The result is on issue #19. *(nothing
   left for the probe)*
-- On the owner's Mac, on the iPhone simulator, the app sometimes reports
+- On the owner's Mac, on the iPhone simulator, the app sometimes reported
   no idle for over a minute after Save on New Category, so
-  `LibraryTests.testCategoriesStayBetweenThreeAndFour` runs past
-  Settings' 90-second reset and fails. Run five times each on 2026-11-06,
+  `LibraryTests.testCategoriesStayBetweenThreeAndFour` ran past
+  Settings' 90-second reset and failed. Run five times each on 2026-11-06,
   unchanged `main` and PR #82's branch both failed once and ran slow
-  once; it has not failed on CI. Cause unknown
+  once; it has not failed on CI
   ([`log/2026-11-05-phrases-named-like-controls.md`](log/2026-11-05-phrases-named-like-controls.md)).
-  It may be the fault UI tests are meant to avoid by launching with
-  UIKit's animations off, as the keyboard goes there too
-  (docs/DECISIONS.md, "Tests", 2026-11-13); not checked.
-  *(a Mac thread)*
+  Probably the fault that turning UIKit's animations off in UI tests
+  ended a week later (docs/DECISIONS.md, "Tests", 2026-11-13): on
+  2026-12-22 six runs on that Mac passed with XCTest waiting for no
+  animation after that Save
+  ([`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md)).
+  *(nothing left to do unless it comes back)*
 - GitHub's `xcode-27` machines do not all run one image while a new one
   rolls out, so one run's jobs can differ and a re-run can land on
   another image. On 2026-11-06, PR #82's jobs ran on image 20261104.0337,
@@ -2081,7 +2083,7 @@ settings, date) and summarise it here.
 | Two hours each on the mounted iPad with Eye Tracking and Dwell with Snap to Item, Head Tracking with Dwell, Switch Control's auto scanning and its Gliding Cursor (point scanning), and half an hour each on the iPhone with Switch Control and Eye Tracking, following Q11's script: every activation not meant and where the pointer rested before it, activations per common task, recalibrations and rests | Q11, and invariant 10 over hours rather than one activation |
 | Export a Backup to Files, iCloud Drive, AirDrop and Mail, and restore it on the other device from iCloud Drive and the Files app; a `.json` file that is not a backup is refused; the share sheet left open past Settings' idle time changes nothing | The Library's backups (docs/DECISIONS.md, "Exporting and restoring a backup") |
 | With a phrase saved as "Again", or a restored "Help", "Yes" or category named "Yes": what Voice Control does on "Tap Again", "Tap Help" and "Tap Yes", with Flexible Item Names off and on, on "Tap Help" and "Tap Yes" while typing, that with only "Help me." and "Yes, please." showing each takes one command, and that "Tap Get Attention" still sounds the alarm at once | docs/DECISIONS.md, "Phrases named like Home's controls" |
-| Editing phrases and categories with Voice Control (pictures by name), Switch Control, Full Keyboard Access and Dwell with Snap to Item; a look held on Delete for Good, and resting under the lowest asking rows; and a look resting on a category dimmed on Home for having fewer than four phrases | The Library's question screens; docs/DECISIONS.md, "Four phrases in every category" |
+| Editing phrases and categories with Voice Control (pictures by name), Switch Control, Full Keyboard Access and Dwell with Snap to Item; a look held on Delete for Good, and resting under the lowest asking rows; a look resting on a category dimmed on Home for having fewer than four phrases; and Back from New Phrase with the keyboard still up, then the next control at once | The Library's question screens; docs/DECISIONS.md, "Four phrases in every category" and "Tests" (2026-12-22) |
 | Crossing a list of more than 64 rows (with the largest backup added: Home's phrases, then a category's screen and the Move question, page by page) with Full Keyboard Access, VoiceOver and Switch Control, one item at a time, Home from the first tile through the 100th, then to the last and back, and each page turn heard; with Voice Control's numbers and Dwell with Snap to Item; and a place on the second page and the last place chosen. Passes before any build goes to TestFlight | Whether Home's long grid stays lazy, and whether a page turn needs words of its own (docs/DECISIONS.md, "Large libraries stay responsive" and "Long lists show a page at a time") |
 
 ## Repository, CI and website

@@ -1458,6 +1458,13 @@ Library's question screens" and "Four phrases in every category".*
    down what was heard, in order, and it goes to a thread
    (docs/DECISIONS.md, "The Library's question screens": a move shows
    where it went).
+5. **Owner:** with Switch Control, then VoiceOver: open New Phrase, add
+   a phrase, and once "Added" shows go Back with the keyboard still up,
+   then activate the next control at once. Ten times with each. *Passes*
+   when that control answers each time as quickly as any other. Apple's
+   test tool stalls at this step in UI tests on a simulator, and a
+   person should not (docs/DECISIONS.md, "Tests", 2026-12-22): this is
+   the check on a real device.
 
 ### B3. Long lists with VoiceOver, Switch Control and Full Keyboard Access
 

@@ -516,10 +516,10 @@ Apple's skills again after each new Xcode release.
 - One simulator per agent, chosen with `DESTINATION` (`scripts/test.sh`
   passes its own `-destination`).
 - UI tests launch through `launchedApp`, which turns UIKit's animations
-  off (a test that must see them sets `keepsUIKitAnimations`;
-  docs/DECISIONS.md, "Tests"); wait for a change after `tap()` before
-  checking it, and check that something did *not* change only after
-  waiting for the change that did.
+  off (`keepsUIKitAnimations` keeps them; docs/DECISIONS.md, "Tests").
+  After leaving a screen with its keyboard up, close the app. After
+  `tap()`, wait for the change before checking it, or that something
+  else did *not* change.
 - Outside `scripts/test.sh ui`, show the full software keyboard before a
   typing test: `xcrun simctl spawn <udid> defaults write
   com.apple.keyboard.preferences` with `AutomaticMinimizationEnabled -bool
