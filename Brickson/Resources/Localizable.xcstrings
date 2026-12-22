@@ -614,7 +614,7 @@
     "Magnifies the screen." : {
 
     },
-    "Making a Personal Voice means reading phrases aloud, so it is easiest while speaking is comfortable. Apple keeps it encrypted on this device, and a copy in iCloud if Share Across Devices is on. %@ never receives the voice or its recordings." : {
+    "Making a Personal Voice means reading phrases aloud, so it is easiest while speaking is comfortable. Apple keeps it encrypted on this device. If Share Across Devices is on, Apple also keeps an end-to-end encrypted copy in iCloud. %@ never receives the voice or its recordings." : {
 
     },
     "Message" : {

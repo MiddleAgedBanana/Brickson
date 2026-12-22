@@ -450,11 +450,11 @@ controls kept off the fold, and an even number of columns on a display
 that folds, behind `#available(iOS 27.1, *)`. Apple's Eye Tracking and
 Head Tracking guides add one thing to check: on iPhone Duo each works
 only closed or fully open, and while either is on, the inner display is
-dark where its camera sits. The simulator can show at most where the inner camera's
-region lies, inactive included (`.includeInactive`); Apple says you can
-leave room for an inactive region so a layout does not jump when the
-camera starts; whether that region covers the dark area is checked on a
-real iPhone Duo. How Home keeps clear of it is this item's to settle,
+dark where its camera sits. The simulator can show at most where the
+inner camera's region lies, inactive included (`.includeInactive`); Apple
+says you can leave room for an inactive region so a layout does not jump
+when the camera starts; whether that region covers the dark area is
+checked on a real iPhone Duo. How Home keeps clear of it is this item's to settle,
 with nothing moving when Eye Tracking or Head Tracking starts
 (invariant 8).
 *Rows:* section 10's `ReservedRegion`. *Needs:* the owner's Mac, using
@@ -639,7 +639,10 @@ itself; Apple's user guides document external eye trackers for iPad only;
 and no mount maker offers a holder for it open yet. No AAC study,
 clinician or vendor has said anything about folding phones. Sources and
 reasoning:
-[`recon/2026-10-23/folding-phones-for-aac.md`](recon/2026-10-23/folding-phones-for-aac.md).
+[`recon/2026-10-23/folding-phones-for-aac.md`](recon/2026-10-23/folding-phones-for-aac.md),
+written when Apple's pages still said "only when the device is fully
+open"; the change is in
+[the 2026-12-22 record](log/2026-12-22-settings-paths-recheck.md).
 Low priority; it changes nothing in R0 item 13.
 
 ## The quality bar

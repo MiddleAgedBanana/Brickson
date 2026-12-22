@@ -812,7 +812,8 @@ person's words.
    again; the trace keeps running). Note the battery level every hour.
    A triple-click and the passcode end Guided Access. Then the iPhone,
    for four hours, at touch's answer, without Guided Access: Apple says
-   emergency calls and Crash Detection are not available during it.
+   emergency calls and Crash Detection are not available during a Guided
+   Access session, so this long run leaves it off.
 3. *Passes* when the screen never dims or locks; at the end every
    control works as at the start (speak a phrase, Yes, No, Emergency
    and back, Get Attention and Stop, type and speak); and

@@ -101,8 +101,9 @@ are in now:
 
 Three smaller ones: Live Speech's guide names the Speak button, the same
 word on iOS 26 and iOS 27, and says how to speak a saved phrase; Voice
-Settings says that a copy of a Personal Voice is in iCloud "if" Share
-Across Devices is on, no longer "only if", which no Apple page says; and
+Settings says, in the privacy policy's words, that Apple also keeps an
+end-to-end encrypted copy of a Personal Voice in iCloud "if" Share Across
+Devices is on, no longer "only if", which no Apple page says; and
 docs/DEVICE-CHECKS.md's Guided Access and Assistive Access steps name the
 places where Apple's own pages differ or say nothing, and its Switch
 Control steps say that a change of mode waits until Switch Control is
@@ -176,8 +177,6 @@ request's commit list.
   passed. `test-agent-bridge.py` was left to CI: nothing it reads changed.
 - `privacy-check.py --outgoing --no-list`: nothing found. This session has
   no private list, so that is not a pass by itself.
-- The app was built and its tests run by CI only; the result is on the
-  pull request.
 - Tests that would fail without the change:
   `turnedOffNamesTheSwitchAppleNames` (the card says "in this list" again,
   or drops the switch's name), `makingOneNamesThePasscodeItNeeds` (the
@@ -187,6 +186,9 @@ request's commit list.
 
 ## Not verified
 
+- **The app's build and its tests, by this session:** it is in the cloud
+  and cannot build or run Swift. GitHub CI is the build; the pull request
+  shows its result.
 - No device or simulator was used by this session: Apple's words were
   read, the Settings app was not. Device check G1 is still the proof that
   each step matches a real iPhone, iPad and Apple Watch.
