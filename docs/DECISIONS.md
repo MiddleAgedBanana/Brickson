@@ -5463,20 +5463,23 @@ Apple describes when a family that skipped it could be stuck, or could
 leave the person unable to reach the app or be heard:
 
 - **Touch Accommodations** opens with the way to turn it off, since with
-  it on ordinary touches can seem to do nothing: Apple says that turning
-  it on adds it to the Accessibility Shortcut, and to choose its settings
-  first. *Before (2026-10-23):* select it in Accessibility Shortcut first,
-  so that the way back existed before it was turned on. No Apple page says
-  that list offers it before then, so the guide now has the family check
-  it there afterwards. Device check G1 settles it. On iOS and iPadOS 27,
+  it on ordinary touches can seem to do nothing: select it in
+  Accessibility Shortcut if it is listed there, know the triple-click,
+  choose its settings before turning it on, as Apple recommends, and look
+  in Accessibility Shortcut again at the end. *Before (2026-10-23):*
+  select it there first, and nothing at the end. Apple's article 102222
+  (April 2026, before iOS 27) says turning it on adds it there, and no
+  Apple page says whether the list offers it sooner, so the guide works
+  either way. Device check G1 settles it. On iOS and iPadOS 27,
   Set Up Touch Accommodations comes first, and Settings, on the same
   screen, changes its choices later; the guide gives both ways. It says
   to hold a touch longer if a quick tap does nothing, since the list a
-  triple-click shows is on the same screen that ignores quick taps.
+  triple-click shows can ignore quick taps too.
 - **Eye Tracking and Head Tracking** say that on iPhone Duo they work only
   while it is closed or fully open: a phone left partially folded takes
   away the one way in a person may have. Apple's Switch Control page says
-  only fully open; device check W3 settles it.
+  only fully open, of Switch Control's own Head Tracking and Eye Tracking;
+  the guide does not go into those modes. Device check W3 looks at both.
 - **The Action button** needs the button below Accessibility or Shortcut
   chosen, or, Apple says, it does nothing.
 - **Voice Control** starts with Wi-Fi and Set Up Voice Control, because
@@ -5507,7 +5510,9 @@ leave the person unable to reach the app or be heard:
   resetting the device. It says to use an Apple Account the family
   already has, since Apple's set-up page says "create" where its passcode
   page asks for an existing account's sign-in, and where to add one
-  later. It says how to start Assistive Access, and start it again.
+  later. It says how to start Assistive Access, and start it again, and,
+  for iPhone only, as Apple does, that the triple-click that leaves it is
+  also the way to an emergency call without the passcode.
 - **Zoom**'s guide gives the way to move a Window Zoom lens, which three
   fingers do not move, and **Share Accessibility Settings**' guide says
   that its name is chosen a second time on its own screen.

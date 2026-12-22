@@ -428,7 +428,7 @@
     "First Aid Kit" : {
 
     },
-    "First, know how to turn it off. Turning on Touch Accommodations adds it to the Accessibility Shortcut, so if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it." : {
+    "First, open Settings > Accessibility > Accessibility Shortcut, and select Touch Accommodations if it is listed there." : {
 
     },
     "Follow the dot with the eyes to calibrate. This happens each time Eye Tracking is turned on." : {
@@ -584,6 +584,9 @@
     "Keeps the iPhone or iPad in one app until a passcode is entered." : {
 
     },
+    "Know how to turn it off before turning it on: if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it." : {
+
+    },
     "Leaf" : {
 
     },
@@ -731,6 +734,9 @@
     "Open %@, then triple-click the side or top button (the Home button, on a model that has one). If a list appears, choose Guided Access." : {
 
     },
+    "Open Accessibility Shortcut again and make sure Touch Accommodations is selected there, so that a triple-click turns it off." : {
+
+    },
     "Open Dwell Control Settings" : {
 
     },
@@ -738,9 +744,6 @@
 
     },
     "Open Settings > Accessibility > Accessibility Shortcut and make sure Live Speech is selected, so a triple-click of the Digital Crown opens it." : {
-
-    },
-    "Open Settings > Accessibility > Accessibility Shortcut and make sure Touch Accommodations is selected there." : {
 
     },
     "Open Settings > Accessibility > Accessibility Shortcut." : {
@@ -1196,7 +1199,7 @@
     "To end it, triple-click again and enter the passcode. If a list appears, choose Guided Access. Then choose End." : {
 
     },
-    "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode." : {
+    "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode. On iPhone, the triple-click also gives a way to make an emergency call, without the passcode." : {
 
     },
     "To let %@ speak in your Personal Voice, turn on Allow Apps to Request to Use, and %@ if it is listed, here:" : {

@@ -1210,9 +1210,10 @@ method, and typing checks 1 to 8 in
 1. **Owner:** only with a folding iPhone at hand. Open, partially folded
    and closed, and in Stage Manager, Slide Over and iPhone Mirroring
    windows. Apple's pages for Eye Tracking and Head Tracking say each
-   works only closed or fully open (its Switch Control page says only
-   fully open), and the part of the inner display where the camera sits
-   goes dark while either is on.
+   works only closed or fully open, and its Switch Control page says of
+   Switch Control's own Head Tracking and Eye Tracking only fully open:
+   try those two modes closed as well, and note the result. The part of
+   the inner display where the camera sits goes dark while either is on.
 2. *Passes* when nothing safety-critical is hidden or split, nothing a
    person uses sits in the fold, Dwell keeps working as it folds and
    unfolds, Eye Tracking and Head Tracking work while it is closed and
@@ -1240,10 +1241,10 @@ method, and typing checks 1 to 8 in
    Voice Control's screen shows before it has been set up, and once it has
    (Set Up Voice Control, or a switch); whether turning on Touch
    Accommodations adds it to the Accessibility Shortcut by itself, as
-   Apple's support article 102222 says, so that a triple-click turns it
-   off, whether Accessibility Shortcut lists it before it is turned on, and
-   whether a quick tap works in the list a triple-click shows while Hold
-   Duration is on; whether Dwell Control in AssistiveTouch is a screen of
+   Apple's support article 102222 (April 2026, before iOS 27) says, so
+   that a triple-click turns it off, whether Accessibility Shortcut lists
+   it before it is turned on, and whether a quick tap works in the list a
+   triple-click shows while Hold Duration is on; whether Dwell Control in AssistiveTouch is a screen of
    its own or a switch with its settings below it; and the name of the
    switch in Settings > Privacy & Security > Analytics & Improvements that
    the privacy policy calls Share With App Developers (Apple names it only
@@ -1307,7 +1308,10 @@ method, and typing checks 1 to 8 in
 3. *Passes* when the window fills the space above Back, both methods
    work, and the guides show no Open … Settings button and say to leave
    Assistive Access first. Leave by triple-click, Exit Assistive Access
-   and its own passcode.
+   and its own passcode. On iPhone, also look, without calling, that the
+   triple-click offers an emergency call, as Apple's iPhone guide says and
+   ours repeats; note what an iPad shows, where Apple's guide does not
+   say.
 
 ### G5. "Open Brickson"
 

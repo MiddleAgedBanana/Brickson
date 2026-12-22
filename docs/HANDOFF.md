@@ -1297,9 +1297,12 @@ release in docs/ROADMAP.md when no thread has it yet.
   *One text size missing on CI's iPad*). The most likely reading, not
   seen directly: the check raced the app's redraw on the fully busy CI
   machine, so at that one size every text looked unchanged. What made
-  the redraw late is not known; a burst of lock-screen wallpaper
-  extensions came during three of the four failed sweeps, and during the
-  fourth none did, with Brickson itself using all of one processor.
+  the redraw late is not known. A burst of lock-screen wallpaper
+  extensions is neither needed for it nor enough: one came during three
+  of the four failed sweeps and none during the fourth, and one came
+  during a sweep that passed. Nor do the machine's load and Brickson's
+  own processor time set the third run's failed sweeps apart from the
+  ones that passed beside them.
   Nothing found says a person using large text is affected (no device
   measured).
   Nothing changed to answer it, and the finding is never re-run away.
@@ -1313,7 +1316,7 @@ release in docs/ROADMAP.md when no thread has it yet.
   the recording first
   ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
   Keeping wallpaper extensions from starting during UI tests is untried
-  and, after the fourth sweep, would not end it alone; it changes
+  and would not end it alone; it changes
   `scripts/simulator-load.py`, as #147 does. The next things to find:
   what Apple's check waits for between two sizes, and why each size takes
   the Library's long lists about a second there. *(issue #149 was closed

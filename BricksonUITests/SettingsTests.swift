@@ -443,7 +443,8 @@ final class SettingsTests: XCTestCase {
             (
                 "reachingTheScreen", "Reaching the Screen", "needs no setup of its own",
                 [
-                    "First, know how to turn it off", "hold the finger there a little longer",
+                    "select Touch Accommodations if it is listed there", "Know how to turn it off before turning it on",
+                    "hold the finger there a little longer", "so that a triple-click turns it off",
                     "turn on Touch Accommodations last", "wait for the download to finish",
                     "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control",
                     "Eye Tracking works only while the iPhone is closed or fully open",
@@ -458,6 +459,7 @@ final class SettingsTests: XCTestCase {
                     "model that has one). If a list appears, choose Guided Access", "Choose Done, then Start",
                     "If a list appears, choose Guided Access. Then choose End", "choose Session Settings, then Done, then Resume",
                     "end the session first", "enter an Apple Account the family already has", "Start Using Assistive Access",
+                    "a way to make an emergency call, without the passcode",
                 ]
             ),
             (

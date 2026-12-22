@@ -15,10 +15,12 @@ since, so every Settings path, name and step in the app, the website and
 the current documents (63 statements) was checked against Apple's
 published guides again.
 
-**Every path the guides write out leads to the right screen**, on iOS and
-iPadOS 26 and 27. One line without a path, "on the same screen" in Guided
-Access, did not. Four places left out a step or a choice Apple describes,
-or named one Apple does not (docs/DECISIONS.md, "Setup answers are kept as offered,
+**No path the guides wrote out led to a wrong screen**, by Apple's pages
+for iOS and iPadOS 26 and 27. Two ended in a switch's name as if it were a
+screen (Allow Apps to Request to Use, and Dwell Control, both below), and
+one line without a path, "on the same screen" in Guided Access, pointed to
+the wrong one. Four places left out a step or a choice Apple describes, or
+named one Apple does not (docs/DECISIONS.md, "Setup answers are kept as offered,
 never as completed", the 2026-12-22 paragraph):
 
 - **Voice Control** (Reaching the Screen, and Set Up Step by Step). The
@@ -54,16 +56,18 @@ others' answers, agreed about the paths, except for one name below, and
 found steps Apple describes that a family could be stuck without. They
 are in now:
 
-- **Touch Accommodations: how to turn it off comes first.** With it on,
-  ordinary touches can seem to do nothing. The guide had the family select
-  it in Accessibility Shortcut *before* turning it on. Apple's article
-  102222 says that turning it on is what adds it there, and no Apple page
-  says the list offers it sooner, so that first step may have had nothing
-  to select. The guide now opens with the way to turn it off, has the
-  settings chosen before the feature is turned on, as Apple recommends,
-  and has the family look in Accessibility Shortcut afterwards. This
-  replaces the order the 2026-10-23 record describes; its reason, that the
-  way back must be known first, still holds. The guide also gives both
+- **Touch Accommodations: the way to turn it off comes first, and is
+  checked at the end.** With it on, ordinary touches can seem to do
+  nothing. The guide had the family select it in Accessibility Shortcut
+  *before* turning it on. Apple's article 102222 says that turning it on
+  is what adds it there, and no Apple page says whether the list offers it
+  sooner, so that first step may have had nothing to select. That article
+  is from April 2026, before iOS 27, whose guide pages do not say either.
+  So the guide leans on neither: select it there first *if it is listed*,
+  learn how to turn it off, choose its settings before turning it on, as
+  Apple recommends, and look in Accessibility Shortcut again at the end.
+  The order the 2026-10-23 record describes stays, with the check at the
+  end added. The guide also gives both
   ways in: Set Up Touch Accommodations, which iOS and iPadOS 27 offer
   first, with Settings on the same screen to change a choice later, and
   the plain list and switch of iOS and iPadOS 26; and it says to hold a
@@ -88,7 +92,10 @@ are in now:
   set-up page says to "create" one, but its passcode page asks for an
   existing account's email address or phone number and password. It also
   says where to add one later, and how to start Assistive Access and start
-  it again, which the guide never said.
+  it again, which the guide never said. On iPhone, Apple's page adds, the
+  triple-click that leaves Assistive Access is also the way to an
+  emergency call, without the passcode; the iPad's page does not say so,
+  and the guide says "On iPhone".
 - **Zoom**: three fingers do not move a Window Zoom lens; the handle at
   its bottom does.
 - **Share Accessibility Settings** is chosen twice, once in Accessibility
@@ -163,8 +170,10 @@ use; they have no entry for 27.1.
 
 CI's run on `c5ca030`
 ([run 51081124714](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51081124714))
-passed every job but UI test part 2 on the iPad, where one test of 26
-failed: `LibraryTests.testLongListsShowAPageAtATime`. Apple's audit
+failed on UI test part 2 on the iPad, and so on the required "UI tests"
+job, which needs every part; every other job passed. One test of the 26
+in that part failed: `LibraryTests.testLongListsShowAPageAtATime`. Apple's
+audit
 reported "Dynamic Type font sizes are partially unsupported" on the 12
 phrase rows of Basics' screen, and again on the eight places of the Move
 question's second audit (*the Move question's places of family emoji*).
@@ -179,41 +188,52 @@ and
    and then the default size again, where a whole one shows twelve.
    - Basics' rows, 327.1 to 337.4 seconds into the recording: the
      seventh size is missing, the largest before the accessibility sizes.
-     The height of the rows' capitals goes 25, 26, 28, 29, 32, 34, then 44, 53, 61,
-     70 and 78 pixels; the missing size would be about 37 (the rows use
-     Title 3).
+     The height of the rows' capitals goes 25, 26, 28, 29, 32, 34, then
+     44, 53, 61, 70 and 78 pixels; the missing size would be about 37 (the
+     rows use Title 3).
    - The Move question, 606.8 to 615.9 seconds: the eleventh size is
      missing, as on 2026-12-19. The other three sweeps of that question in
      the same test (its first audit's two and the text clipping one right
      after the failure) show all twelve, the eleventh among them.
    - Each missing size falls in its sweep's longest gap between two
-     frames, 1.3 and 1.4 seconds. Every word grew with each size shown.
+     frames, 1.3 and 1.4 seconds. That does not set them apart: a sweep
+     that showed all twelve has a gap of 1.4 seconds too. Every word grew
+     with each size shown.
 2. **The app's own output.** It has 58 lines "does not support these font
    sizes": 40 at 15:57:31.5 and 18 at 16:02:10.0 UTC, each the moment a
    failed sweep went back to the default size, and none anywhere else in
    the part.
-3. **The machine.** It was slower than usual: the load during this test
-   had a median of 99 on 3 processors, against 40, 41 and 57 in the three
-   passing runs of the same part read beside it (50940070379,
-   51076806328 and 50938499977), and the test took 705 seconds against 391
-   to 523. In the first sweep, three lock-screen wallpaper extensions were
-   paused at 15:57:25 and 15:57:26, after 4.1 seconds of processor time
-   between them, just when the missing size was due. **In the second there
-   was no burst**: none was paused between 16:01:47 and 16:02:16, and
-   Brickson itself was using all of one processor.
+3. **The machine.** It was slower than usual: the load over the whole
+   test had a median of 99 on 3 processors, against 40, 41 and 57 in the
+   three passing runs of the same part read beside it (50940070379,
+   51076806328 and 50938499977), and the test took 705 seconds, about 80
+   of them saving the findings, against 391 to 523. But nothing read here
+   sets the two failed sweeps apart from the ones that passed beside them:
+   - *Load.* The first failed sweep ran at 104 to 106 and the second at 61
+     to 64, while two sweeps that passed less than a minute before the
+     second ran at 68 to 90.
+   - *Wallpaper extensions.* Three were paused at 15:57:25 and 15:57:26,
+     after 4.1 seconds of processor time between them, during the first
+     failed sweep. **None was during the second** (none was paused between
+     16:01:47 and 16:02:16), and two were at 16:01:10, during a sweep that
+     passed.
+   - *Brickson.* It used all of one processor in the second failed sweep,
+     and in sweeps that passed.
 
-So it is the same race as before, on the best reading: the check
-measured one size before the app's redraw reached the screen. That still
-fits and is not proven. What is new is that one of these two sweeps
-failed with no wallpaper burst at all, so a burst is not needed for it.
-Keeping the wallpaper extensions from starting, the follow-up on record,
-would therefore not end it alone (docs/HANDOFF.md, *Known gaps*). Nothing
-found says a person using large text is affected; no device was measured.
+The reading on record, that the check measured one size before the app's
+redraw reached the screen, still fits and is still not proven. What is new
+is that a wallpaper burst is neither needed for it nor enough: one sweep
+failed with none, and one passed with one. Keeping the wallpaper extensions
+from starting, the follow-up on record, would therefore not end it alone
+(docs/HANDOFF.md, *Known gaps*). Nothing found says a person using large
+text is affected; no device was measured.
 
 Nothing in the app or its tests changes for it here, and the finding is
 not excused: issue #149 stays open, and CI's run of the push that adds
 this section is a new run of the same audit, whose passing would say
-nothing about the race.
+nothing about its cause. The sample is not on issue #149 yet: a comment
+there goes out in the owner's name, so it waits for the owner. The run's
+result bundle can be downloaded until 2027-01-05.
 
 ## Commits
 
@@ -233,12 +253,16 @@ request's commit list.
   passed. `test-agent-bridge.py` was left to CI: nothing it reads changed.
 - `privacy-check.py --outgoing --no-list`: nothing found. This session has
   no private list, so that is not a pass by itself.
-- CI on `c5ca030`: the app built, and the unit tests, the script checks,
-  UI test parts 1 and 3 on the iPad and all three on the iPhone passed
+- CI on `c5ca030`, which has every change to the guides but the last
+  wording of Touch Accommodations and Assistive Access: the app built, and
+  the unit tests, the script checks, the privacy check, UI test parts 1
+  and 3 on the iPad and all three on the iPhone passed
   (iPad Pro 13-inch (M5) and iPhone 17 simulators, iOS 27.2), among them
   every test this change touches: `testFamilySetupGuidesPassTheAccessibilityAudit`
-  ran on both. The iPad's part 2 failed on one test this change does not
-  touch (*The Dynamic Type finding on CI, a third time*).
+  ran on both. The iPad's part 2, and with it the required "UI tests"
+  job, failed on one test this change does not touch (*The Dynamic Type
+  finding on CI, a third time*). The pull request shows the run of the
+  last push.
 - Tests that would fail without the change:
   `turnedOffNamesTheSwitchAppleNames` (the card says "in this list" again,
   or drops the switch's name), `makingOneNamesThePasscodeItNeeds` (the
@@ -257,23 +281,30 @@ request's commit list.
 - Apple's pages do not settle, so each is a device check now
   (docs/DEVICE-CHECKS.md): whether Personal Voice's page lists apps (P2);
   what Voice Control's screen shows before and after its set-up, whether
-  Accessibility Shortcut lists Touch Accommodations before it is turned on,
-  whether a quick tap works in the list a triple-click shows while Hold
-  Duration is on, whether Dwell Control is a screen of its own in
-  AssistiveTouch, and the present name of Share With App Developers (G1);
-  whether Eye Tracking and Head Tracking work on a closed iPhone Duo (W3);
-  whether Guided Access's own Display Auto-Lock still locks the screen,
-  since one page says Guided Access turns Auto-Lock off (G3); and whether a
-  triple-click reaches other features inside Assistive Access, where two of
-  Apple's pages say opposite things (G4).
+  Accessibility Shortcut lists Touch Accommodations before it is turned on
+  and, on iOS 27, by itself afterwards, whether a quick tap works in the
+  list a triple-click shows while Hold Duration is on, whether Dwell
+  Control is a screen of its own in AssistiveTouch, and the present name of
+  Share With App Developers (G1); whether Eye Tracking and Head Tracking,
+  and Switch Control's own modes with those names, work on a closed iPhone
+  Duo (W3); whether Guided Access's own Display Auto-Lock still locks the
+  screen, since one page says Guided Access turns Auto-Lock off (G3); and
+  whether a triple-click reaches other features inside Assistive Access,
+  where two of Apple's pages say opposite things, and whether an iPad's
+  offers an emergency call too, which its guide does not say (G4).
+- The longer guides were audited on simulators in light appearance, from
+  the default text size. Nobody opened them in dark appearance or at the
+  largest text size.
 
 ## Follow-ups
 
-- **The Dynamic Type race in CI's audits** (issue #149) has now failed
-  three runs in eight days. A cause that needs no wallpaper burst wants
-  its own look: what Apple's check waits for between two text sizes, and
-  why each size took the Library's long lists 0.6 to 1.4 seconds there,
-  where Step 4's took 0.1 to 0.5. *(the next thread on CI)*
+- **The Dynamic Type finding in CI's audits** (issue #149) has now failed
+  three runs in eight days. Its cause wants its own look, with the
+  wallpaper extensions set aside: what Apple's check waits for between two
+  text sizes, and why each size took the Library's long lists 0.6 to 1.4
+  seconds there, where Step 4's took 0.1 to 0.5. *(the next thread on CI)*
+- **Add this sample to issue #149**, once the owner says yes to the
+  comment. *(the next thread on CI)*
 - **Check the guides again** when iOS or iPadOS changes: each new
   version, and iOS 28's first release at the latest. *(the next thread on
   the setup guides)*

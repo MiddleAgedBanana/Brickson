@@ -85,11 +85,12 @@ struct ReachingTheScreenContent: View {
             SettingsHeading("Touch")
             SettingsParagraph("Nothing to turn on. If tapping is hard, Touch Accommodations can help: Hold Duration ignores touches shorter than a set time, Ignore Repeat treats several quick touches as one, and Tap Assistance uses the first or last place touched.")
             SettingsSteps(steps: [
-                "First, know how to turn it off. Turning on Touch Accommodations adds it to the Accessibility Shortcut, so if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it.",
+                "First, open Settings > Accessibility > Accessibility Shortcut, and select Touch Accommodations if it is listed there.",
+                "Know how to turn it off before turning it on: if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it.",
                 "Open Settings > Accessibility > Touch > Touch Accommodations.",
                 "Where the screen offers Set Up Touch Accommodations, choose it, follow the steps it shows, and turn on what helps. Settings, on the same screen, changes each one later.",
                 "Where it does not, choose the settings that help first, and turn on Touch Accommodations last.",
-                "Open Settings > Accessibility > Accessibility Shortcut and make sure Touch Accommodations is selected there.",
+                "Open Accessibility Shortcut again and make sure Touch Accommodations is selected there, so that a triple-click turns it off.",
             ])
             SettingsParagraph("With it on, quick taps and swipes can seem to do nothing. AssistiveTouch, in Settings > Accessibility > Touch > AssistiveTouch, puts a menu on the screen for gestures that are hard to make.")
         case .voiceControl:
@@ -242,7 +243,7 @@ struct KeepOpenContent: View {
             "When asked for apps, add \(AppName.display).",
             "Create an Assistive Access passcode. When the setup offers a recovery Apple Account, choose it and enter an Apple Account the family already has. Without one, a forgotten passcode means resetting the iPhone or iPad.",
             "To start it, choose Start Using Assistive Access at the end of the setup or, later, Start Assistive Access in Settings > Accessibility > Assistive Access. Each asks for the passcode.",
-            "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode.",
+            "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode. On iPhone, the triple-click also gives a way to make an emergency call, without the passcode.",
         ])
         SettingsParagraph("Most settings, these guides' steps included, are changed only after leaving Assistive Access.")
         SettingsParagraph("To add a recovery Apple Account later, open Settings > Accessibility > Assistive Access > Passcode Settings and choose Change Assistive Access Passcode. The screen offers it after the new passcode.")
