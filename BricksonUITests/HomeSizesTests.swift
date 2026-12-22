@@ -31,6 +31,9 @@ final class HomeSizesTests: XCTestCase {
         "Home's buttons take the size the answers need, as large as this screen has room for, and are largest until something is chosen. The new size shows when Settings closes."
     /// What the message area says on a first launch (`FirstRunHint`).
     private static let firstRunHint = "Family: help with setting up is in Settings."
+    /// What it says once Family Setup has been opened
+    /// (`EmptyMessage.placeholder`).
+    private static let placeholder = "Choose a phrase to speak it."
     /// The quick controls, whose words every window must draw whole.
     private static let quickControls = ["Yes", "No", "Emergency", "Get Attention", "Again"]
     /// The controls whose words are read too at the larger sizes: Phrases
@@ -126,12 +129,11 @@ final class HomeSizesTests: XCTestCase {
     /// below would not be of the larger sizes; if a quick control's words,
     /// and at the larger sizes those of Phrases, Type and the everyday
     /// categories too, are not each drawn whole (`RenderedWords`, without
-    /// the expected words or language correction); if any word of the line
-    /// that tells a family where setup is does not show in the message
-    /// area (`wordsInTheMessageArea`), or the line does not start at the
-    /// area's top leading corner, where a spoken message starts; or if
-    /// Apple's accessibility audit finds anything. On a phone Home has
-    /// touch's sizes, whose other words the larger sizes do not change.
+    /// the expected words or language correction); if the line that tells
+    /// a family where setup is is not drawn whole at the message area's top
+    /// leading corner (`assertDrawnWhole`); or if Apple's accessibility
+    /// audit finds anything. On a phone Home has touch's sizes, whose other
+    /// words the larger sizes do not change.
     /// With the message shown in a window two lines tall, as before, the
     /// line's last word, "Settings.", is not drawn on CI's iPhone at the
     /// default size, nor on its iPad at AX5; the owner's Mac showed the
@@ -171,24 +173,7 @@ final class HomeSizesTests: XCTestCase {
                         "Rendered \(label) is unreadable (\(context)); recognized \(words)"
                     )
                 }
-                let hint = app.staticTexts[Self.firstRunHint]
-                XCTAssertTrue(hint.exists, "a first launch shows no setup hint (\(context))")
-                if hint.exists {
-                    // Within 2 points: the line's frame rounds to the
-                    // screen's pixels (CI's iPhone draws it 0.7 points low
-                    // at AX5).
-                    let area = app.descendants(matching: .any)["homeRegion.message"].frame
-                    XCTAssertEqual(hint.frame.minY, area.minY, accuracy: 2, "The setup hint at \(hint.frame) does not start at the top of the message area at \(area) (\(context))")
-                    XCTAssertEqual(hint.frame.minX, area.minX, accuracy: 2, "The setup hint at \(hint.frame) does not start at the leading edge of the message area at \(area) (\(context))")
-                }
-                let shown = try await wordsInTheMessageArea(of: app, context: context)
-                let missing = Self.firstRunHint.split(separator: " ")
-                    .map { $0.trimmingCharacters(in: .punctuationCharacters) }
-                    .filter { !RenderedWords.show($0, in: shown) }
-                XCTAssertTrue(
-                    missing.isEmpty,
-                    "The message area does not show \(missing) of \"\(Self.firstRunHint)\" (\(context)); recognized \(shown)"
-                )
+                try await assertDrawnWhole(Self.firstRunHint, in: app, context: context)
                 try assertPassesAccessibilityAudit(app, context: context)
             }
         }
@@ -202,9 +187,14 @@ final class HomeSizesTests: XCTestCase {
     /// over that Home fails Apple's accessibility audit, or the first step
     /// does not say what the answers do; then, once Touch alone is chosen
     /// in Family Setup and Settings closes, if Home's quick controls are
-    /// not back to touch's frames.
+    /// not back to touch's frames; and, launched again at the largest text
+    /// size, if the placeholder that has taken the setup hint's place is
+    /// not drawn whole at the message area's top leading corner
+    /// (`assertDrawnWhole`). With the message shown in a window two lines
+    /// tall, as before, only "Choose" and "a phrase" are drawn there on
+    /// iPhone 17, as the owner's Mac showed.
     @MainActor
-    func testHomeIsLargestUntilAnsweredAndTouchsOnceTouchIsChosen() throws {
+    func testHomeIsLargestUntilAnsweredAndTouchsOnceTouchIsChosen() async throws {
         let touchFrames = touchFrames()
         let app = launchedApp(sizes: .asShipped, idleLimits: .long)
         let window = app.windows.firstMatch.frame
@@ -247,5 +237,38 @@ final class HomeSizesTests: XCTestCase {
         for (name, frame) in quickFrames(in: app) {
             XCTAssertTrue(Self.same(frame, touchFrames[name]), "\(name) at \(frame) after Touch, touch's \(String(describing: touchFrames[name])) (\(context))")
         }
+
+        // The same storage, so Family Setup stays opened and the
+        // placeholder shows in place of the hint.
+        let largest = launchedApp(textSize: .ax5, storage: .kept, sizes: .asShipped)
+        let largestContext = "the placeholder, \(UITestTextSize.ax5.name), \(context)"
+        attachCapture(largest, name: largestContext)
+        try await assertDrawnWhole(Self.placeholder, in: largest, context: largestContext)
+    }
+
+    /// Fails unless `sentence`, one of Home's own lines before anything is
+    /// spoken, shows; starts at the message area's top leading corner,
+    /// where a spoken message starts; and has every word drawn in the
+    /// message area (`wordsInTheMessageArea`, read without the expected
+    /// words or language correction).
+    @MainActor
+    private func assertDrawnWhole(_ sentence: String, in app: XCUIApplication, context: String) async throws {
+        let line = app.staticTexts[sentence]
+        XCTAssertTrue(line.exists, "Home does not show \"\(sentence)\" (\(context))")
+        if line.exists {
+            // Within 2 points: the line's frame rounds to the screen's
+            // pixels (CI's iPhone draws the hint 0.7 points low at AX5).
+            let area = app.descendants(matching: .any)["homeRegion.message"].frame
+            XCTAssertEqual(line.frame.minY, area.minY, accuracy: 2, "\"\(sentence)\" at \(line.frame) does not start at the top of the message area at \(area) (\(context))")
+            XCTAssertEqual(line.frame.minX, area.minX, accuracy: 2, "\"\(sentence)\" at \(line.frame) does not start at the leading edge of the message area at \(area) (\(context))")
+        }
+        let shown = try await wordsInTheMessageArea(of: app, context: context)
+        let missing = sentence.split(separator: " ")
+            .map { $0.trimmingCharacters(in: .punctuationCharacters) }
+            .filter { !RenderedWords.show($0, in: shown) }
+        XCTAssertTrue(
+            missing.isEmpty,
+            "The message area does not show \(missing) of \"\(sentence)\" (\(context)); recognized \(shown)"
+        )
     }
 }

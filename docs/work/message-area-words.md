@@ -188,7 +188,16 @@ until CI's tests and a Mac run show them.
   iPhone draws the line 0.7 points low at AX5) over a unit test,
   because the placement is SwiftUI's drawing, which only a running app
   shows; centred, the line would start 8 to 70 points lower on CI's two
-  simulators.
+  simulators. The placeholder gets the same check (`assertDrawnWhole`).
+- **The placeholder is read drawn after a launch at AX5 that keeps the
+  setup test's storage.** Codex's review on the owner's Mac found that
+  nothing read it drawn. Chose to extend the setup test in
+  `HomeSizesTests`, which already opens Family Setup, with one launch at
+  AX5 that keeps its storage, over a new test, which would walk Settings
+  again, or a launch argument marking Family Setup opened, which would
+  add a path to the app that only tests take. AX5 because there the old
+  two-line window drew two of the placeholder's four lines on CI's
+  iPhone; at the default size it takes two lines there and showed whole.
 
 - **The proof that the UI test fails on the old code comes from the
   owner's Mac.** Chose a report-only run of the new test against `main`
@@ -258,6 +267,11 @@ until CI's tests and a Mac run show them.
     the area's top leading corner. On `main` it fails on the iPhone at
     the default size ("Settings." is not drawn) and at AX5 (only
     "Family: help with"), and on the iPad at AX5 (the owner's Mac).
+  - `HomeSizesTests.testHomeIsLargestUntilAnsweredAndTouchsOnceTouchIsChosen`
+    also launches again at AX5 once Family Setup has been opened and
+    fails unless the placeholder starts at the area's top leading corner
+    with every word drawn. On `main` it fails on the iPhone (only
+    "Choose" and "a phrase"; the owner's Mac).
 - **Checks on the owner's Mac** (report only): screenshots of Home on a
   first launch, before and after, on the smallest and the largest
   iPhone and on an iPad, at the default size and AX5, light and dark,

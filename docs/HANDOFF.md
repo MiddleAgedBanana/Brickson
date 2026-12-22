@@ -2158,12 +2158,22 @@ settings, date) and summarise it here.
   being answered, and every later wait in that launch ran out at 60
   seconds. Since 2026-11-13 UI tests
   launch with UIKit's animations off, which stopped the same message in
-  other projects (docs/DECISIONS.md, "Tests"). Count it fixed here only
-  once about 20 iPad runs show no "App animations complete notification
-  not received" line in their result bundles
+  other projects (docs/DECISIONS.md, "Tests"). It came back on
+  2026-12-22 in the Library, with animations off, on pull request
+  #156's run at `58a345c`: from a tap on Back with the keyboard still
+  up, every later wait in that launch ran out at 60 seconds
+  (`LibraryTests.testAPhraseIsAddedChangedMovedAndDeleted` took 2,925
+  seconds against 38 to 66 in 15 earlier runs, and passed), and the
+  iPad's part 2 was stopped at its limit with no test failed. The app
+  was idle: what sticks is XCTest's own count of the animations under
+  way, most likely at the keyboard's closing one, which "off" does not
+  stop. The fix, in the tests only, is a pull request of its own, not
+  opened yet
+  ([`log/2026-12-21-message-area-words.md`](log/2026-12-21-message-area-words.md)).
+  To find the stall in a run, look for "App animations complete
+  notification not received"
   ([`log/2026-11-13-ipad-ui-test-stall.md`](log/2026-11-13-ipad-ui-test-stall.md)
-  says how to read them). On 2026-11-12, iPad runs without it took 54
-  to 81 minutes, so the margin is still thinner than it was.
+  says how).
   The stop on #103 was different: there XCTest's wait for the
   simulator's home screen ran out, from a turn back to portrait to the
   end of the job; nothing in the app can fix that, and the record gives the owner's options

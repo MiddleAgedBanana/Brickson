@@ -73,8 +73,12 @@ version 0 is a stand-in". The work file is
   state line in docs/HANDOFF.md conflicted with this pull request's:
   resolved with `main`'s wording, the two merges added to it, and the
   list of open pull requests corrected.
-- The commit that adds this line: the review history moved here from
-  the work file, which keeps only decisions (cubic, on `811a383`).
+- `58a345c` Move the review history from the work file to the log
+  (cubic, on `811a383`): the work file keeps only decisions.
+- The commit that adds this line: Codex's review, run on the owner's
+  Mac after the pull request opened, found that no test reads the
+  placeholder drawn; the setup test in `HomeSizesTests` now does, at
+  AX5, through one check shared with the hint's (`assertDrawnWhole`).
 
 ## Verified
 
@@ -141,6 +145,22 @@ version 0 is a stand-in". The work file is
     on `main` it is cut short in every one (on the small phone at AX5 a
     third line is cut through its letters). Between `main` and the
     branch only the hint's pixels change; every control is where it was.
+- **The owner's Mac, 2026-12-22** (report only): the placeholder's check,
+  as the commit that adds this line holds it apart from a comment, on
+  `58a345c` against `main` (`5db62bd`), in worktrees, Xcode 27.3, iOS
+  27.3 simulators.
+  - `HomeSizesTests.testHomeIsLargestUntilAnsweredAndTouchsOnceTouchIsChosen`,
+    with `main`'s app and the branch's three UI test files, fails on
+    iPhone 17 at that check only: "to", "speak" and "it" are not drawn,
+    "Choose", "a" and "phrase" are. On the branch it passes there (19.9
+    seconds) and on iPad Pro 13-inch (M5) (24.0 seconds).
+  - `testTheLargerSizesPassTheAuditAndDrawTheirWordsWhole`, whose checks
+    moved into the shared `assertDrawnWhole`, passes on the branch on
+    both.
+  - Screenshots of the placeholder at AX5 on iPhone 17: "Choose" and "a
+    phrase" on `main`; "Choose a", "phrase to" and "speak it." on the
+    branch, in smaller letters, from the same top leading corner. Every
+    control has the same frame in both.
 - **CI on `47c6a1d`:** every job passed (all six UI test parts, the unit
   tests on iOS 27.2: 1,286 tests, 0 failed, the known skip and 13
   expected failures). `homesOwnWordsFitTheMessageWhole` took about 12
@@ -149,6 +169,43 @@ version 0 is a stand-in". The work file is
 - **CI on `6db23ae`:** every job passed, the placement check included
   (`HomeSizesTests` in UI part 1 on the iPhone and the iPad). **On
   `811a383`:** every job passed.
+- **CI on `58a345c`:** red, with no test failed. The unit tests, the
+  iPhone's parts 1 and 2 and the iPad's parts 1 and 3 passed; two jobs
+  did not finish:
+  - The iPhone's part 3 ran no test: the check before the tests
+    (`scripts/simulator-load.py`) could not confirm that the simulator's
+    processes were back at normal priority, new ones still appearing
+    after 5 passes, and stops the job by design.
+  - The iPad's part 2 was stopped at its 90-minute limit with 23 tests
+    passed, none failed and one running. One of them,
+    `LibraryTests.testAPhraseIsAddedChangedMovedAndDeleted`, took 2,925
+    seconds: from its tap on Back after typing and saving a phrase, 48
+    of XCTest's waits for the app's animations ran out at 60 seconds
+    ("App animations complete notification not received"), the stall
+    [`2026-11-13-ipad-ui-test-stall.md`](2026-11-13-ipad-ui-test-stall.md)
+    describes, here with UIKit's animations off. The app was idle
+    meanwhile. In 15 earlier runs that passed (2026-12-19 to 12-22,
+    three of them this branch's, with the same Home code), the test took
+    38 to 66 seconds and no iPad part shows such a wait. This change adds
+    no animation and does not touch the Library. A separate
+    investigation the same day read the 529 UI test result bundles
+    GitHub still kept from 2026-12-08 to 12-22 and found the wait in this
+    one only. It points to XCTest, not the app: XCTest counts the
+    animations under way inside the app, and the count stuck above zero
+    after Back was tapped with the keyboard still up. That the
+    keyboard's own closing animation is the one miscounted is likely,
+    from the timing and from other projects' reports, and not seen in
+    this app's build. Its fix, in the tests only, is a pull request of
+    its own.
+- **Codex's review** (gpt-6.2-sol at xhigh effort, read-only), run on
+  the owner's Mac through `scripts/agent-bridge.py codex-review --base
+  origin/main` at `58a345c`, `main` at `5db62bd`, after the pull request
+  opened (this session has no Codex CLI): it finished, with one finding
+  (P2): the placeholder Home shows once Family Setup has been opened had
+  no check that its words are drawn, only that it is in the
+  accessibility tree (`SettingsOnHomeTests`) and fits by measure (the
+  unit test). Verified against the code and fixed in the commit that
+  adds this line.
 
 New tests, and what would make each fail:
 
@@ -178,14 +235,23 @@ New tests, and what would make each fail:
   CI's iPhone and 70 on its iPad at the default size, and 11 and 8 at
   AX5 (from CI's frames for `47c6a1d`; the check passed on CI for
   `6db23ae`).
+- `HomeSizesTests.testHomeIsLargestUntilAnsweredAndTouchsOnceTouchIsChosen`
+  now also launches again at AX5, keeping the storage in which Family
+  Setup was opened, and fails unless the placeholder ("Choose a phrase
+  to speak it.") starts at the message area's top leading corner and
+  every word of it is drawn there. With the old two-line window it fails
+  on iPhone 17, where only "Choose" and "a phrase" are drawn (the
+  owner's Mac). At the default size the placeholder takes two lines on
+  CI's iPhone and the old window showed it whole, by measure, so the
+  check is at AX5. It was not run with the old window on an iPad.
 
 ## Not verified
 
 - The app was not built, and none of its tests ran, in this cloud
   session: only the unit test's new code, with stand-ins, on Linux
   (above). CI on the pull request and the owner's Mac (above) are the
-  builds. The Mac ran `47c6a1d`; the placement check and the comments
-  added after it ran on CI only.
+  builds. The Mac ran `47c6a1d` and, on 2026-12-22, only the two tests
+  above on `58a345c`, not the whole suites.
 - How the hint looks in the headline style is the owner's to judge, from
   the screenshots: smaller than a spoken message everywhere, and on a
   13-inch iPad at the default size smaller than before, where the
