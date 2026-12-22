@@ -1278,23 +1278,30 @@ release in docs/ROADMAP.md when no thread has it yet.
   CI's iPad once, on 2026-12-15 (run 49434991681, attempt 1, on
   `194c430`, iOS 27.2;
   [issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)),
-  and once more on 2026-12-19, on all eight places showing in the Move
+  once more on 2026-12-19, on all eight places showing in the Move
   question of a full category (run 50513154410, on `072ec10`, pull
-  request #144). Step 4's commit passed on a second try, and Step 4 in
-  `main`'s app passed 20 checks on the owner's Mac (iOS 27.3), 9 of them
+  request #144), and a third time on 2026-12-22, on the Library's rows of
+  phrases and on that question's places in one test (run 51081124714, on
+  `c5ca030`, pull request #157, which touches neither screen;
+  [`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md),
+  *The Dynamic Type finding on CI, a third time*). Step 4's commit
+  passed on a second try, and Step 4 in `main`'s app passed 20 checks on the owner's Mac (iOS 27.3), 9 of them
   through a temporary test, idle and under load like CI's. Shown: in the
   failing test's recording, Step 4's text-size sweep has no frame at the
   largest of its twelve sizes, while every other sweep there, and six
   recorded under load on the Mac, have all twelve; the Move question's
-  has none at the eleventh, and the app logged its font-size lines only
-  as that sweep ended
+  has none at the eleventh, both times, and the Library's rows none at
+  the seventh, and the app logged its font-size lines only as each of
+  those sweeps ended
   ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
   *One text size missing on CI's iPad*). The most likely reading, not
   seen directly: the check raced the app's redraw on the fully busy CI
   machine, so at that one size every text looked unchanged. What made
   the redraw late is not known; a burst of lock-screen wallpaper
-  extensions during the sweep is a lead from both samples. Nothing found
-  says a person using large text is affected (no device measured).
+  extensions came during three of the four failed sweeps, and during the
+  fourth none did, with Brickson itself using all of one processor.
+  Nothing found says a person using large text is affected (no device
+  measured).
   Nothing changed to answer it, and the finding is never re-run away.
   CI's next run passed that test, but the same pull request had
   changed the order of the audit's kinds, Dynamic Type's sixth where it
@@ -1305,10 +1312,12 @@ release in docs/ROADMAP.md when no thread has it yet.
   If it comes back, count each sweep's frames in
   the recording first
   ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
-  Keeping wallpaper extensions from starting during UI tests would
-  remove the lead's condition, untried; it changes
-  `scripts/simulator-load.py`, as #147 does. *(issue #149 was closed on
-  2026-12-19 and reopened on 2026-12-20 with the second sample on it;
+  Keeping wallpaper extensions from starting during UI tests is untried
+  and, after the fourth sweep, would not end it alone; it changes
+  `scripts/simulator-load.py`, as #147 does. The next things to find:
+  what Apple's check waits for between two sizes, and why each size takes
+  the Library's long lists about a second there. *(issue #149 was closed
+  on 2026-12-19 and reopened on 2026-12-20 with the second sample on it;
   the next thread on CI, after #147, for the follow-up)*
 - Brickson crashed 5.5 to 8.1 seconds after launch in four CI UI tests
   in 12 days, on different tests and branches (2026-12-08, 2026-12-10
