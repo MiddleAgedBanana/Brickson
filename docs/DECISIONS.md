@@ -5468,7 +5468,9 @@ leave the person unable to reach the app or be heard:
   first. *Before (2026-10-23):* select it in Accessibility Shortcut first,
   so that the way back existed before it was turned on. No Apple page says
   that list offers it before then, so the guide now has the family check
-  it there afterwards. Device check G1 settles it.
+  it there afterwards. Device check G1 settles it. On iOS and iPadOS 27,
+  Set Up Touch Accommodations comes first, and Settings, on the same
+  screen, changes its choices later; the guide gives both ways.
 - **Eye Tracking and Head Tracking** say that on iPhone Duo they work only
   while it is closed or fully open: a phone left partially folded takes
   away the one way in a person may have.
@@ -5495,7 +5497,9 @@ leave the person unable to reach the app or be heard:
   read aloud.
 - **Assistive Access**'s guide asks for the recovery Apple Account its
   set-up offers: without one, Apple says, a forgotten passcode means
-  resetting the device.
+  resetting the device. It says to use an Apple Account the family
+  already has, since Apple's set-up page says "create" where its passcode
+  page asks for an existing account's sign-in, and where to add one later.
 - **Zoom**'s guide gives the way to move a Window Zoom lens, which three
   fingers do not move, and **Share Accessibility Settings**' guide says
   that its name is chosen a second time on its own screen.
@@ -5506,6 +5510,11 @@ Voice Settings no longer says that a Personal Voice is in iCloud "only
 if" Share Across Devices is on. Apple says that sharing keeps a copy
 there, not that nothing else does, so the card says what Apple says, as
 the privacy policy already did.
+
+The privacy policy's steps for taking Brickson out of iCloud Backup are
+Apple's whole steps now, and say what they leave alone: Apple deletes the
+Brickson data already in that backup, not a backup file the family
+exported to iCloud Drive.
 
 ## Sizes that follow how the screen is reached
 

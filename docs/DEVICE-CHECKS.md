@@ -1288,8 +1288,8 @@ method, and typing checks 1 to 8 in
 ### G4. Assistive Access
 
 1. **Owner:** Settings > Accessibility > Assistive Access > Set Up
-   Assistive Access, add Brickson, and create the recovery Apple Account
-   it offers. Brickson declares
+   Assistive Access, add Brickson, and set the recovery Apple Account it
+   offers, with an Apple Account already in use. Brickson declares
    `UISupportsFullScreenInAssistiveAccess`, which lets its window
    "expand into all the available space above the Back button" (Apple).
 2. **Owner:** Start Assistive Access. Note Brickson's window size (all

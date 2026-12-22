@@ -87,7 +87,8 @@ struct ReachingTheScreenContent: View {
             SettingsSteps(steps: [
                 "First, know how to turn it off. Turning on Touch Accommodations adds it to the Accessibility Shortcut, so if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears.",
                 "Open Settings > Accessibility > Touch > Touch Accommodations.",
-                "Choose Set Up Touch Accommodations, where the screen offers it. Otherwise, choose the settings that help first, and turn on Touch Accommodations last.",
+                "Where the screen offers Set Up Touch Accommodations, choose it, follow the steps it shows, and turn on what helps. Settings, on the same screen, changes each one later.",
+                "Where it does not, choose the settings that help first, and turn on Touch Accommodations last.",
                 "Open Settings > Accessibility > Accessibility Shortcut and make sure Touch Accommodations is selected there.",
             ])
             SettingsParagraph("With it on, quick taps and swipes can seem to do nothing. AssistiveTouch, in Settings > Accessibility > Touch > AssistiveTouch, puts a menu on the screen for gestures that are hard to make.")
@@ -239,10 +240,11 @@ struct KeepOpenContent: View {
         SettingsSteps(steps: [
             "Open Settings > Accessibility > Assistive Access and choose Set Up Assistive Access.",
             "When asked for apps, add \(AppName.display).",
-            "Create an Assistive Access passcode, and then the recovery Apple Account the setup offers. Without one, a forgotten passcode means resetting the iPhone or iPad.",
+            "Create an Assistive Access passcode. When the setup offers a recovery Apple Account, choose it and enter an Apple Account the family already has. Without one, a forgotten passcode means resetting the iPhone or iPad.",
             "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode.",
         ])
         SettingsParagraph("Most settings, these guides' steps included, are changed only after leaving Assistive Access.")
+        SettingsParagraph("To add a recovery Apple Account later, open Settings > Accessibility > Assistive Access > Passcode Settings and choose Change Assistive Access Passcode. The screen offers it after the new passcode.")
 
         SettingsHeading("Screen lock")
         SettingsParagraph("Auto-Lock, in Settings > Display & Brightness > Auto-Lock, sets when the screen locks in other apps. While Low Power Mode is on, Auto-Lock is 30 seconds.")

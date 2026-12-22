@@ -451,7 +451,7 @@ final class SettingsTests: XCTestCase {
                 "keepOpen", "Keep Open", "Guided Access and turn it on",
                 [
                     "choose Guided Access", "Choose Done, then Start", "Then choose End", "end the session first",
-                    "the recovery Apple Account the setup offers",
+                    "enter an Apple Account the family already has",
                 ]
             ),
             (

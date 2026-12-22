@@ -40,9 +40,9 @@ never as completed", the 2026-12-22 paragraph):
   is a device check (docs/DEVICE-CHECKS.md, P2).
 - **The privacy policy's steps to take Brickson out of iCloud Backup**
   left out the device's name and the last button, and did not say that
-  Apple then removes the app's backed-up information from iCloud. The page
-  has a new Effective date, December 22, 2026; the copy inside the app is
-  the same file.
+  Apple then deletes the Brickson data already in that backup, nor that a
+  backup file exported to iCloud Drive stays. The page has a new Effective
+  date, December 22, 2026; the copy inside the app is the same file.
 
 Two more readings of the same 63 statements, each made without seeing the
 others' answers, agreed about the paths, except for one name below, and
@@ -58,7 +58,10 @@ are in now:
   settings chosen before the feature is turned on, as Apple recommends,
   and has the family look in Accessibility Shortcut afterwards. This
   replaces the order the 2026-10-23 record describes; its reason, that the
-  way back must be known first, still holds.
+  way back must be known first, still holds. The guide also gives both
+  ways in: Set Up Touch Accommodations, which iOS and iPadOS 27 offer
+  first, with Settings on the same screen to change a choice later, and
+  the plain list and switch of iOS and iPadOS 26.
 - **Eye Tracking and Head Tracking on iPhone Duo** stop while it is
   partially folded, and Eye Tracking asks for calibration again when it is
   opened, closed or rotated. Both guides say so. Apple's pages now say
@@ -72,7 +75,10 @@ are in now:
   yet" card says it.
 - **Assistive Access offers a recovery Apple Account** as it is set up.
   Without one, a forgotten passcode means resetting the device. The guide
-  asks for it.
+  asks for it, with an Apple Account the family already has: Apple's
+  set-up page says to "create" one, but its passcode page asks for an
+  existing account's email address or phone number and password. It also
+  says where to add one later.
 - **Zoom**: three fingers do not move a Window Zoom lens; the handle at
   its bottom does.
 - **Share Accessibility Settings** is chosen twice, once in Accessibility
@@ -118,7 +124,7 @@ where Apple has one (the same address ending `/26/ios/26` or
 | Pointer Control | [iPhone](https://support.apple.com/guide/iphone/adjust-pointer-settings-iphec6e1e60b/27/ios/27), [iPad](https://support.apple.com/guide/ipad/adjust-pointer-settings-ipad80138591/27/ipados/27) |
 | Full Keyboard Access | [iPhone](https://support.apple.com/guide/iphone/control-iphone-with-an-external-keyboard-ipha4375873f/27/ios/27), [iPad](https://support.apple.com/guide/ipad/control-ipad-with-an-external-keyboard-ipad5f765d6f/27/ipados/27) |
 | Guided Access | [iPhone](https://support.apple.com/guide/iphone/lock-iphone-to-one-app-iph7fad0d10/27/ios/27), [iPad](https://support.apple.com/guide/ipad/lock-ipad-to-one-app-ipada16d1374/27/ipados/27); [111795](https://support.apple.com/en-us/111795) (July 24, 2026) |
-| Assistive Access | [set up, iPhone](https://support.apple.com/guide/assistive-access-iphone/set-up-assistive-access-devcd5016d31/27/ios/27), [iPad](https://support.apple.com/guide/assistive-access-ipad/set-up-assistive-access-devcd5016d31/27/ipados/27), [enter and exit, iPhone](https://support.apple.com/guide/assistive-access-iphone/enter-and-exit-assistive-access-devdedddc678/27/ios/27), [iPad](https://support.apple.com/guide/assistive-access-ipad/enter-and-exit-assistive-access-devdedddc678/27/ipados/27), [change settings, iPhone](https://support.apple.com/guide/assistive-access-iphone/change-settings-dev073880b40/ios), [iPad](https://support.apple.com/guide/assistive-access-ipad/change-settings-dev073880b40/27/ipados/27) |
+| Assistive Access | [set up, iPhone](https://support.apple.com/guide/assistive-access-iphone/set-up-assistive-access-devcd5016d31/27/ios/27), [iPad](https://support.apple.com/guide/assistive-access-ipad/set-up-assistive-access-devcd5016d31/27/ipados/27), [enter and exit, iPhone](https://support.apple.com/guide/assistive-access-iphone/enter-and-exit-assistive-access-devdedddc678/27/ios/27), [iPad](https://support.apple.com/guide/assistive-access-ipad/enter-and-exit-assistive-access-devdedddc678/27/ipados/27), [change settings, iPhone](https://support.apple.com/guide/assistive-access-iphone/change-settings-dev073880b40/ios), [iPad](https://support.apple.com/guide/assistive-access-ipad/change-settings-dev073880b40/27/ipados/27), [passcode, iPhone](https://support.apple.com/guide/assistive-access-iphone/change-the-assistive-access-passcode-dev813e51961/ios), [iPad](https://support.apple.com/guide/assistive-access-ipad/change-the-assistive-access-passcode-dev813e51961/ipados) |
 | Auto-Lock, Low Power Mode | [iPhone](https://support.apple.com/guide/iphone/keep-the-iphone-display-on-longer-iph7117338a8/27/ios/27), [iPad](https://support.apple.com/guide/ipad/keep-the-ipad-display-on-longer-ipad11dbabaf/27/ipados/27); [power, iPhone](https://support.apple.com/guide/iphone/save-battery-life-with-power-modes-on-iphone-iphcab9aecd1/27/ios/27), [iPad](https://support.apple.com/guide/ipad/use-low-power-mode-to-save-battery-life-ipadbaefc31d/27/ipados/27); [101604](https://support.apple.com/en-us/101604) |
 | Live Speech | [iPhone](https://support.apple.com/guide/iphone/type-to-speak-iphcf92d2d9b/27/ios/27), [iPad](https://support.apple.com/guide/ipad/type-to-speak-ipad32ad5293/27/ipados/27), [Apple Watch](https://support.apple.com/guide/watch/type-to-speak-apd86a007717/27/watchos/27); [105018](https://support.apple.com/en-us/105018) |
 | Personal Voice | [iPhone](https://support.apple.com/guide/iphone/record-your-personal-voice-iph51936468d/27/ios/27), [iPad](https://support.apple.com/guide/ipad/record-your-personal-voice-ipad474cabc0/27/ipados/27); [104993](https://support.apple.com/en-us/104993) |

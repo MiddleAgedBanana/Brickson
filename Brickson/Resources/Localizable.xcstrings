@@ -260,9 +260,6 @@
     "Checking the backup…" : {
 
     },
-    "Choose Set Up Touch Accommodations, where the screen offers it. Otherwise, choose the settings that help first, and turn on Touch Accommodations last." : {
-
-    },
     "Choose Set Up Voice Control, where the screen offers it, and follow the steps it shows. Otherwise, turn on Voice Control." : {
 
     },
@@ -320,7 +317,7 @@
     "Couldn't save, so nothing was changed. Try again." : {
 
     },
-    "Create an Assistive Access passcode, and then the recovery Apple Account the setup offers. Without one, a forgotten passcode means resetting the iPhone or iPad." : {
+    "Create an Assistive Access passcode. When the setup offers a recovery Apple Account, choose it and enter an Apple Account the family already has. Without one, a forgotten passcode means resetting the iPhone or iPad." : {
 
     },
     "Cup and Saucer" : {
@@ -1193,6 +1190,9 @@
     "Time for a check-in" : {
 
     },
+    "To add a recovery Apple Account later, open Settings > Accessibility > Assistive Access > Passcode Settings and choose Change Assistive Access Passcode. The screen offers it after the new passcode." : {
+
+    },
     "To end it, triple-click again and enter the passcode. If a list appears, choose Guided Access. Then choose End." : {
 
     },
@@ -1296,6 +1296,12 @@
 
     },
     "When asked for apps, add %@." : {
+
+    },
+    "Where it does not, choose the settings that help first, and turn on Touch Accommodations last." : {
+
+    },
+    "Where the screen offers Set Up Touch Accommodations, choose it, follow the steps it shows, and turn on what helps. Settings, on the same screen, changes each one later." : {
 
     },
     "Which phrases does Home show?" : {
