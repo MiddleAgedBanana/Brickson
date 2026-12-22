@@ -189,7 +189,7 @@ iPad guides for iOS 26 and 27.
   changeable in Dwell Control's Hot Corners); calibration also starts
   by itself after the face or the device moves, if it is needed.
 - **Dwell's timing**, for Eye Tracking, Head Tracking and AssistiveTouch
-  alike: Settings > Accessibility > Touch > AssistiveTouch > Dwell
+  alike: Settings > Accessibility > Touch > AssistiveTouch, under Dwell
   Control. Fallback Action, Movement Tolerance, Hot Corners, the
   keyboard's Key Dwell Time, and the time a dwell takes, set with
   Decrement and Increment. Apple gives no unit for that time: note the
@@ -199,8 +199,9 @@ iPad guides for iOS 26 and 27.
   iPadOS 26 and later). Options: Actions (facial expressions, with
   Sensitivity), Pointer, Pointer Speed, Snap to Item and Dwell Control.
   Switch Control also has a Head Tracking mode (Settings > Accessibility
-  > Switch Control > Switch Control Mode); this file means the first
-  unless it says so.
+  > Switch Control > Switch Control Mode, once its own Head Tracking,
+  on the same screen, is on); this file means the first unless it says
+  so.
 - **AssistiveTouch with Dwell:** connect a mouse or trackpad, then
   Settings > Accessibility > Touch > AssistiveTouch, turn it on, and turn
   on Dwell Control. Apple documents Snap to Item there only for an
@@ -217,10 +218,11 @@ iPad guides for iOS 26 and 27.
   ("resumes scanning at an item you tap or from the beginning"), Hold
   Duration and Ignore Repeat; turn Switch Control on at the top of that
   screen, once the Accessibility Shortcut is set up. Point scanning is
-  Switch Control Mode > Gliding Cursor. In item
-  mode, selecting an item opens the Scanner menu, where Tap activates
-  it; with Group Items on, the first selection picks a group. Note Tap
-  Behavior and Group Items in every record.
+  Switch Control Mode > Gliding Cursor; after changing the mode, turn
+  Switch Control off and on again, since Apple says a change waits for
+  that. In item mode, selecting an item opens the Scanner menu, where Tap
+  activates it; with Group Items on, the first selection picks a group.
+  Note Tap Behavior and Group Items in every record.
 - **Voice Control:** Settings > Accessibility > Voice Control > Set Up
   Voice Control (a one-time download over Wi-Fi). Commands used here:
   "Show names", "Show numbers", "Show grid", "Tap" and an item's name,
@@ -1234,14 +1236,15 @@ method, and typing checks 1 to 8 in
    device. Note every difference word for word.
 2. **Owner:** note what Apple's pages leave open or word in two ways:
    what Voice Control's screen shows before it has been set up, and once
-   it has (Set Up Voice Control, or a switch); whether Touch
-   Accommodations is in Accessibility Shortcut's list, as the guide says
-   (Apple's pages do not list what is in it); the name of the switch in
+   it has (Set Up Voice Control, or a switch); whether turning on Touch
+   Accommodations adds it to the Accessibility Shortcut by itself, as
+   Apple's support article 102222 says, so that a triple-click turns it
+   off, and whether Accessibility Shortcut lists it before it is turned
+   on; whether Dwell Control in AssistiveTouch is a screen of its own or
+   a switch with its settings below it; and the name of the switch in
    Settings > Privacy & Security > Analytics & Improvements that the
-   privacy policy calls Share With App Developers (Apple's one page that
-   names it gives steps for iOS 9 and earlier); and, for this file's own
-   steps, whether Switch Control's screen has Switch Control Mode with
-   Gliding Cursor and Head Tracking (no Apple page names it).
+   privacy policy calls Share With App Developers (Apple names it only
+   in an article from 2023 and in steps for iOS 9 and earlier).
 
 ### G2. The buttons that open Settings
 

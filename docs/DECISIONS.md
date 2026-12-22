@@ -5462,6 +5462,18 @@ the guides: reversible if the owner objects.* A guide also names a step
 Apple describes when a family that skipped it could be stuck, or could
 leave the person unable to reach the app or be heard:
 
+- **Touch Accommodations** opens with the way to turn it off, since with
+  it on ordinary touches can seem to do nothing: Apple says that turning
+  it on adds it to the Accessibility Shortcut, and to choose its settings
+  first. *Before (2026-10-23):* select it in Accessibility Shortcut first,
+  so that the way back existed before it was turned on. No Apple page says
+  that list offers it before then, so the guide now has the family check
+  it there afterwards. Device check G1 settles it.
+- **Eye Tracking and Head Tracking** say that on iPhone Duo they work only
+  while it is closed or fully open: a phone left partially folded takes
+  away the one way in a person may have.
+- **The Action button** needs the button below Accessibility or Shortcut
+  chosen, or, Apple says, it does nothing.
 - **Voice Control** starts with Wi-Fi and Set Up Voice Control, because
   iOS downloads a file the first time. *Before:* "Turn on Voice
   Control", which is not what the screen offers first.

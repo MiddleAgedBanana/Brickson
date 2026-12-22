@@ -260,6 +260,9 @@
     "Checking the backup…" : {
 
     },
+    "Choose Set Up Touch Accommodations, where the screen offers it. Otherwise, choose the settings that help first, and turn on Touch Accommodations last." : {
+
+    },
     "Choose Set Up Voice Control, where the screen offers it, and follow the steps it shows. Otherwise, turn on Voice Control." : {
 
     },
@@ -428,7 +431,7 @@
     "First Aid Kit" : {
 
     },
-    "First, open Settings > Accessibility > Accessibility Shortcut and make sure Touch Accommodations is selected, so a triple-click can turn it off again if touches stop working as expected." : {
+    "First, know how to turn it off. Turning on Touch Accommodations adds it to the Accessibility Shortcut, so if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears." : {
 
     },
     "Follow the dot with the eyes to calibrate. This happens each time Eye Tracking is turned on." : {
@@ -542,10 +545,10 @@
     "How is the screen reached?" : {
 
     },
-    "How long a dwell takes is set in Settings > Accessibility > Touch > AssistiveTouch > Dwell Control." : {
+    "How long a dwell takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control." : {
 
     },
-    "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch > Dwell Control." : {
+    "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control." : {
 
     },
     "If a triple-click is too fast, a slower click speed is set in Settings > Accessibility > Side Button (Top Button or Home Button on some models)." : {
@@ -716,6 +719,12 @@
     "On iPad, an eye-tracking device made for iPad can move the pointer instead of the camera. Apple describes this for iPad, not iPhone." : {
 
     },
+    "On iPhone Duo, Eye Tracking works only while the iPhone is closed or fully open, not partially folded. Opening, closing or rotating it asks for calibration again." : {
+
+    },
+    "On iPhone Duo, Head Tracking works only while the iPhone is closed or fully open, not partially folded." : {
+
+    },
     "On the Apple Watch, open Settings > Accessibility > Live Speech and turn it on." : {
 
     },
@@ -732,6 +741,9 @@
 
     },
     "Open Settings > Accessibility > Accessibility Shortcut and make sure Live Speech is selected, so a triple-click of the Digital Crown opens it." : {
+
+    },
+    "Open Settings > Accessibility > Accessibility Shortcut and make sure Touch Accommodations is selected there." : {
 
     },
     "Open Settings > Accessibility > Accessibility Shortcut." : {
@@ -1034,7 +1046,7 @@
     "Sun" : {
 
     },
-    "Swipe to Accessibility and choose a feature, or to Shortcut and choose a shortcut. Without a choice, the button does nothing." : {
+    "Swipe to Accessibility or Shortcut, choose the button below it, and pick a feature or a shortcut. Without a choice, the Action button does nothing." : {
 
     },
     "Switch Control" : {
@@ -1212,9 +1224,6 @@
 
     },
     "Turn on Switch Control last, in Settings > Accessibility > Switch Control." : {
-
-    },
-    "Turn on Touch Accommodations, or choose Set Up Touch Accommodations where the screen offers it, and choose the settings that help." : {
 
     },
     "Turn on what is used" : {

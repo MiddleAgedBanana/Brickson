@@ -75,7 +75,7 @@ struct CallsSiriAndShortcutsView: View {
         SettingsParagraph("On an iPhone with an Action button, pressing and holding it can use an accessibility feature or run a shortcut.")
         SettingsSteps(steps: [
             "Open Settings > Action Button.",
-            "Swipe to Accessibility and choose a feature, or to Shortcut and choose a shortcut. Without a choice, the button does nothing.",
+            "Swipe to Accessibility or Shortcut, choose the button below it, and pick a feature or a shortcut. Without a choice, the Action button does nothing.",
             "Press and hold the Action button to use it.",
         ])
     }

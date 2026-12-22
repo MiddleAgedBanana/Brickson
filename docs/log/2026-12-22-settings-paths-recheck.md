@@ -44,10 +44,28 @@ never as completed", the 2026-12-22 paragraph):
   has a new Effective date, December 22, 2026; the copy inside the app is
   the same file.
 
-A second reading of the same 63 statements, made without seeing the
-first one's answers, agreed that none is wrong, and found steps Apple
-describes that a family could be stuck without. They are in now:
+Two more readings of the same 63 statements, each made without seeing the
+others' answers, agreed about the paths, except for one name below, and
+found steps Apple describes that a family could be stuck without. They
+are in now:
 
+- **Touch Accommodations: how to turn it off comes first.** With it on,
+  ordinary touches can seem to do nothing. The guide had the family select
+  it in Accessibility Shortcut *before* turning it on. Apple's article
+  102222 says that turning it on is what adds it there, and no Apple page
+  says the list offers it sooner, so that first step may have had nothing
+  to select. The guide now opens with the way to turn it off, has the
+  settings chosen before the feature is turned on, as Apple recommends,
+  and has the family look in Accessibility Shortcut afterwards. This
+  replaces the order the 2026-10-23 record describes; its reason, that the
+  way back must be known first, still holds.
+- **Eye Tracking and Head Tracking on iPhone Duo** stop while it is
+  partially folded, and Eye Tracking asks for calibration again when it is
+  opened, closed or rotated. Both guides say so. Apple's pages now say
+  "closed or fully open"; docs/ROADMAP.md said only fully open, and is
+  corrected in its two places.
+- **The Action button** does nothing until the button below Accessibility
+  or Shortcut is chosen too, and an item picked there.
 - **Making a Personal Voice needs a device passcode first.** Apple shows
   Create a Personal Voice only once one is set, and a voice can be made
   only while the person can still read aloud, so the "No Personal Voice
@@ -59,13 +77,19 @@ describes that a family could be stuck without. They are in now:
   its bottom does.
 - **Share Accessibility Settings** is chosen twice, once in Accessibility
   and again on its own screen.
+- **How long a look takes** is set in AssistiveTouch "under Dwell
+  Control". The guide gave Dwell Control as a screen of its own; Apple's
+  pages describe a switch in AssistiveTouch with its settings after it,
+  so the words now fit either. This is the one name a reading called
+  wrong.
 
 Three smaller ones: Live Speech's guide names the Speak button, the same
 word on iOS 26 and iOS 27; Voice Settings says that a copy of a Personal
 Voice is in iCloud "if" Share Across Devices is on, no longer "only if",
 which no Apple page says; and docs/DEVICE-CHECKS.md's Guided Access and
 Assistive Access steps name the places where Apple's own pages differ or
-say nothing.
+say nothing, and its Switch Control steps say that a change of mode waits
+until Switch Control is turned on again.
 
 The guides' code comments, docs/DECISIONS.md and docs/HANDOFF.md carry
 the new date and the version it was checked for, and still say to check
@@ -84,10 +108,10 @@ where Apple has one (the same address ending `/26/ios/26` or
 
 | Subject | Pages |
 |---|---|
-| Touch Accommodations | [iPhone](https://support.apple.com/guide/iphone/adjust-how-iphone-responds-to-your-touch-iph77bcdd132/27/ios/27), [iPad](https://support.apple.com/guide/ipad/adjust-how-ipad-responds-to-your-touch-ipadc70af050/27/ipados/27) |
+| Touch Accommodations | [iPhone](https://support.apple.com/guide/iphone/adjust-how-iphone-responds-to-your-touch-iph77bcdd132/27/ios/27), [iPad](https://support.apple.com/guide/ipad/adjust-how-ipad-responds-to-your-touch-ipadc70af050/27/ipados/27); [102222](https://support.apple.com/en-us/102222) (April 30, 2026) |
 | AssistiveTouch, Dwell Control | [iPhone](https://support.apple.com/guide/iphone/use-assistivetouch-iph96b21954/27/ios/27), [iPad](https://support.apple.com/guide/ipad/use-assistivetouch-ipad9a2466d3/27/ipados/27) |
 | Voice Control | [iPhone](https://support.apple.com/guide/iphone/use-voice-control-iph2c21a3c88/27/ios/27), [iPad](https://support.apple.com/guide/ipad/use-voice-control-ipad4b6c9ee4/27/ipados/27) |
-| Switch Control | [iPhone](https://support.apple.com/guide/iphone/set-up-and-turn-on-switch-control-iph400b2f114/27/ios/27), [iPad](https://support.apple.com/guide/ipad/set-up-and-turn-on-switch-control-ipad93dce3d5/27/ipados/27); Auto Tap: [119835](https://support.apple.com/en-us/119835) |
+| Switch Control | [iPhone](https://support.apple.com/guide/iphone/set-up-and-turn-on-switch-control-iph400b2f114/27/ios/27), [iPad](https://support.apple.com/guide/ipad/set-up-and-turn-on-switch-control-ipad93dce3d5/27/ipados/27); its modes: [iPhone](https://support.apple.com/guide/iphone/select-items-perform-actions-and-more-iph8de250c54/27/ios/27), [iPad](https://support.apple.com/guide/ipad/select-items-perform-actions-and-more-ipad850ed4e3/27/ipados/27); Auto Tap: [119835](https://support.apple.com/en-us/119835) |
 | Pairing a Bluetooth switch | [iPhone](https://support.apple.com/guide/iphone/connect-bluetooth-accessories-iph3c50f191/27/ios/27), [iPad](https://support.apple.com/guide/ipad/connect-bluetooth-accessories-ipad997da4cf/27/ipados/27) |
 | Eye Tracking, eye trackers for iPad | [iPhone](https://support.apple.com/guide/iphone/control-iphone-with-the-movement-of-your-eyes-iph66057d0f6/27/ios/27), [iPad](https://support.apple.com/guide/ipad/control-ipad-with-the-movement-of-your-eyes-ipad2cd35723/27/ipados/27) |
 | Head Tracking | [iPhone](https://support.apple.com/guide/iphone/control-iphone-with-the-movement-of-your-head-iph9c3dc17cf/27/ios/27), [iPad](https://support.apple.com/guide/ipad/control-ipad-with-the-movement-of-your-head-ipad06393f31/27/ipados/27) |
@@ -108,7 +132,7 @@ where Apple has one (the same address ending `/26/ios/26` or
 | Predictions | [iPhone](https://support.apple.com/guide/iphone/use-predictive-text-iphd4ea90231/27/ios/27), [iPad](https://support.apple.com/guide/ipad/use-predictive-text-ipad736a3ca8/27/ipados/27) |
 | iPad windows | [iPad](https://support.apple.com/guide/ipad/change-multitasking-gestures-settings-ipad-ipad2q9j404h2/27/ipados/27); [125309](https://support.apple.com/en-us/125309) |
 | iCloud Backup | [iPhone](https://support.apple.com/guide/iphone/back-up-iphone-iph3ecf67d29/27/ios/27), [iPad](https://support.apple.com/guide/ipad/back-up-ipad-ipad9a74df05xx/27/ipados/27); [108922](https://support.apple.com/en-us/108922), [108770](https://support.apple.com/en-us/108770) |
-| Share With App Developers | [108971](https://support.apple.com/en-us/108971) |
+| Share With App Developers | [108971](https://support.apple.com/en-us/108971), [102093](https://support.apple.com/en-us/102093) |
 | What changed in iOS and iPadOS 27 | [iOS 27 updates](https://support.apple.com/en-us/149076), [iPadOS 27 updates](https://support.apple.com/en-us/149075) (both up to 27.3.1); [what's new, iPhone](https://support.apple.com/guide/iphone/whats-new-in-ios-27-iphfed2c4091/27/ios/27), [iPad](https://support.apple.com/guide/ipad/whats-new-in-ipados-27-ipad8d9d296d/27/ipados/27) |
 
 Where iOS 26 and iOS 27 differ: Display Zoom, Text Size and Bold Text
@@ -125,9 +149,9 @@ request's commit list.
 ## Verified
 
 - Every statement was read against Apple's page for it, on iOS and iPadOS
-  26 and 27 where Apple has both, and again by a second reader who had
-  not seen the first answers. Every quotation both relied on was matched
-  against the page's text by a script.
+  26 and 27 where Apple has both, and twice more by readers who had not
+  seen the first answers. Where the three disagreed, Apple's page was
+  opened again and decided it.
 - Python checks, in this cloud session: `test-docs.py`, `test-hooks.py`,
   `test-privacy.py`, `test-forbidden-code.py`, `test-site.py`,
   `test-runner.py`, `test-select-xcode.py` and `test-copilot-review.py`
@@ -150,21 +174,23 @@ request's commit list.
 - Apple's pages do not settle, so each is a device check now
   (docs/DEVICE-CHECKS.md): whether Personal Voice's page lists apps (P2);
   what Voice Control's screen shows before and after its set-up, whether
-  Touch Accommodations is in Accessibility Shortcut's list, and the
-  present names of Share With App Developers and Switch Control Mode
-  (G1); whether Guided Access's own Display Auto-Lock still locks the
-  screen, since one page says Guided Access turns Auto-Lock off (G3); and
-  whether a triple-click reaches other features inside Assistive Access,
-  where two of Apple's pages say opposite things (G4).
+  Accessibility Shortcut lists Touch Accommodations before it is turned
+  on, whether Dwell Control is a screen of its own in AssistiveTouch, and
+  the present name of Share With App Developers (G1); whether Guided
+  Access's own Display Auto-Lock still locks the screen, since one page
+  says Guided Access turns Auto-Lock off (G3); and whether a triple-click
+  reaches other features inside Assistive Access, where two of Apple's
+  pages say opposite things (G4).
 
 ## Follow-ups
 
 - **Check the guides again** when iOS or iPadOS changes: each new
   version, and iOS 28's first release at the latest. *(the next thread on
   the setup guides)*
-- **Three lines the guides could add**, found on the same pages. They are
+- **Four lines the guides could add**, found on the same pages. They are
   advice, not steps that were wrong: Control Center's Bluetooth button
   disconnects a Bluetooth switch until the next day; Swipe Gestures, in
   Touch Accommodations, makes swiping easier while Hold Duration is on;
-  and Low Power Mode can come on by itself at 20 percent battery. *(the
+  Low Power Mode can come on by itself at 20 percent battery; and Live
+  Speech on Apple Watch can use another voice, once it is downloaded. *(the
   next thread on the setup guides)*

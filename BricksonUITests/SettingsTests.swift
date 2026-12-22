@@ -440,7 +440,13 @@ final class SettingsTests: XCTestCase {
     func testFamilySetupGuidesPassTheAccessibilityAudit() throws {
         continueAfterFailure = true
         let guides: [(row: String, name: String, words: String, steps: [String])] = [
-            ("reachingTheScreen", "Reaching the Screen", "needs no setup of its own", ["Set Up Voice Control"]),
+            (
+                "reachingTheScreen", "Reaching the Screen", "needs no setup of its own",
+                [
+                    "First, know how to turn it off", "turn on Touch Accommodations last", "Set Up Voice Control",
+                    "AssistiveTouch, under Dwell Control", "Eye Tracking works only while the iPhone is closed or fully open",
+                ]
+            ),
             (
                 "keepOpen", "Keep Open", "Guided Access and turn it on",
                 [
@@ -448,7 +454,10 @@ final class SettingsTests: XCTestCase {
                     "the recovery Apple Account the setup offers",
                 ]
             ),
-            ("callsSiriAndShortcuts", "Calls, Siri and Shortcuts", "Live Speech", ["then type the words and choose Speak"]),
+            (
+                "callsSiriAndShortcuts", "Calls, Siri and Shortcuts", "Live Speech",
+                ["then type the words and choose Speak", "choose the button below it"]
+            ),
             (
                 "moreAccessibility", "More Accessibility Settings", "Accessibility Shortcut",
                 ["drag the handle at the bottom of the lens", "Choose Share Accessibility Settings again"]
