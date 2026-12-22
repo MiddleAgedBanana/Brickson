@@ -6,18 +6,22 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-21: `main` is at `0cf04d1`, pull request #154,
-which keeps Settings' idle reset out of slow UI tests and records four
-launch crashes
-([`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md)),
-merged 2026-12-21 with CI green on `main`, after #144 (`5ec638d`),
-bounded backup restores and long lists shown a page at a time
-([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)),
-merged 2026-12-20, whose first CI run on `main` failed: Settings' idle
-reset in a slow UI test, and an app crash inside Apple's accessibility
-code (*Known gaps*;
+**State as of 2026-12-22: `main` is at `5db62bd`, pull request #153,
+which has every agent ask for Copilot's review with one script,
+`scripts/request-copilot-review.py`
+([`log/2026-12-19-copilot-request-script.md`](log/2026-12-19-copilot-request-script.md)),
+merged 2026-12-22, after #155 (`be362c5`), which reads the voice list
+outside Swift concurrency's threads
+([`log/2026-12-20-voice-read-outside-swift-concurrency.md`](log/2026-12-20-voice-read-outside-swift-concurrency.md)),
+merged the same day, after #154 (`0cf04d1`),
+idle limits slow UI tests cannot outlast and the record of four app
+crashes at launch inside Apple's accessibility code (*Known gaps*;
 [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md)),
-after #152 (`e3f2dcf`), the record of issue #149's Dynamic Type finding
+merged 2026-12-21, after #144 (`5ec638d`), bounded backup restores and
+long lists shown a page at a time
+([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md)),
+merged 2026-12-20, whose first CI run on `main` failed for those two
+reasons, after #152 (`e3f2dcf`), the record of issue #149's Dynamic Type finding
 ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)),
 merged 2026-12-19, after #151 (`801dcde`), which records that agent
 skills now live once on the owner's Mac
@@ -58,9 +62,7 @@ merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
 requests: #137, which marks the word being spoken in Home's message;
 #147, from Codex (a cleanup of speech and layout code, source checks
-and reviewer settings); #153, which has every agent ask for Copilot's
-review with one script; #155, which reads the voice list outside Swift
-concurrency's threads; and #156, which shows Home's own words whole in
+and reviewer settings); and #156, which shows Home's own words whole in
 the message area.
 #143's pre-push hook keeps Python's isolated mode and #145's second
 argument, the push address.
@@ -1340,10 +1342,16 @@ release in docs/ROADMAP.md when no thread has it yet.
   simulator it runs when XCTest reads the app through accessibility, as
   VoiceOver, Switch Control and Voice Control reach an app on a device,
   so it may be within a person's reach; no device has shown it.
-  Evidence and the check that would settle it:
+  Evidence:
   [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md).
-  *(the next thread, first after `main` is green: move the voice read
-  off Swift's concurrency threads, with a Mac check)*
+  Since 2026-12-20 the voice read runs on a queue of its own, outside
+  Swift's concurrency threads, as Apple's warning asks
+  ([`log/2026-12-20-voice-read-outside-swift-concurrency.md`](log/2026-12-20-voice-read-outside-swift-concurrency.md));
+  that is not shown to end the crashes, and only CI's record over the
+  following weeks can show it. A crash after that change shows only
+  that the move did not prevent it, not that the read plays no part;
+  its report goes to Apple. *(CI reliability work; the report to Apple
+  is the owner's to send)*
 - Settings' Get Attention place is still empty, although AGENTS.md's
   design rules say "Settings opens on a large way back and a start-only
   Get Attention". Scored on 2026-10-24, Get Attention there would sound
@@ -1478,7 +1486,7 @@ release in docs/ROADMAP.md when no thread has it yet.
   `SystemPersonalVoice.forwardingAnswer`, and the answer awaited through
   `SpeechService`) and a session notice are tested from a background
   thread, and the voice list is tested to be read away from the main
-  thread (docs/LESSONS.md). *(R0, item 4)*
+  thread and outside any task (docs/LESSONS.md). *(R0, item 4)*
 - The audio session stays active after speech, so other apps' audio does
   not resume by itself. This is a decision, not an oversight
   (docs/DECISIONS.md, "Background audio"); `.releaseWhenIdle` waits on a
@@ -1803,11 +1811,7 @@ docs/ROADMAP.md, *The quality bar*, Q24):
      (Settings → Organization → Data & Privacy → "Help us improve
      Greptile").
 
-For agents: first, once `main` is green, the launch crash inside
-Apple's accessibility code (*Known gaps*): its record's *Follow-ups*
-says what to change and what a Mac check must show
-([`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md)).
-No build goes to App Review until every gate of
+For agents: no build goes to App Review until every gate of
 docs/ROADMAP.md, *The quality bar*, has passed, the owner's answer last
 (owner, 2026-10-30), unless the owner decides that one urgent fix goes
 sooner (docs/DECISIONS.md, "Every release passes the quality bar"); a
@@ -2269,8 +2273,11 @@ settings, date) and summarise it here.
 - Codex reviews every push to a pull request; Copilot reviews a pull
   request that changes code once, when the agent asks right after
   opening it, its local Codex review answered (since 2026-11-08; AI
-  Scan is off since that day; Copilot has no credits until
-  2026-12-01);
+  Scan is off since that day), with
+  `python3 scripts/request-copilot-review.py <number>`, which every
+  agent can run and which asks nothing on a documents-only pull request
+  or once GitHub shows Copilot was asked or declined (since 2026-12-19,
+  [record](log/2026-12-19-copilot-request-script.md));
   Greptile reviews once, when a pull request opens; cubic reviews when
   one opens and after each push, and is asked with
   `@cubic-dev-ai review this PR` only if it has not reviewed; CodeRabbit
@@ -2448,8 +2455,9 @@ settings, date) and summarise it here.
   refuses `git add -A`, force pushes, pushes to `main`, merges, approvals
   and Copilot reviews and tasks asked for by a Copilot tool, `gh`, the
   REST API, a GitHub tool's reviewer or assignee field or a GraphQL agent
-  assignment, except one review per pull request through
-  `request_copilot_review`, which it records after it runs; an
+  assignment, Copilot's own review tool and review endpoint included:
+  agents ask with `scripts/request-copilot-review.py`, which asks once
+  per code pull request from GitHub's own record; an
   `@copilot` mention and other GraphQL requests are held by AGENTS.md
   alone. It also refuses a commit or a post that holds a
   personal detail, a push from a checkout whose pushes skip the privacy
@@ -2490,8 +2498,9 @@ settings, date) and summarise it here.
   docs/DECISIONS.md. Record: [the change](log/2026-11-12-agents-md-trim.md).
   `scripts/test.sh checks` runs the docs cross-reference check
   (`scripts/test-docs.py`), the guard's tests, the privacy check's tests
-  (`scripts/test-privacy.py`), the agent bridge's tests and the check for
-  code the app must never contain (`scripts/test-forbidden-code.py`);
+  (`scripts/test-privacy.py`), the agent bridge's tests, the check for
+  code the app must never contain (`scripts/test-forbidden-code.py`) and
+  the Copilot request script's tests (`scripts/test-copilot-review.py`);
   CI runs it in the "Script checks" job, beside the unit tests, and
   "UI tests" fails unless it passed (docs/DECISIONS.md, "Tests",
   2026-12-13; [record](log/2026-12-13-script-checks-job.md)). That check

@@ -777,6 +777,7 @@ one replaces with no loss.
 | `UIColor.systemBackground` | `Palette.screen` | The colour `PaletteTests` measures as "the screen", and pins `Palette.screen` to. SwiftUI has no colour of its own for it, and its background style changes with the container. | SwiftUI gains a system background colour |
 | `SFSafariViewController` in a `UIViewControllerRepresentable` | `PrivacyPolicyView` | The web version opens in Safari's in-app view (*The privacy policy ships inside the app*). SafariServices has no SwiftUI view. iOS 26's `OpenURLAction.Result.systemAction(_:prefersInApp:)` only prefers an in-app browser: Apple does not say how it is presented or when it opens Safari outside Brickson instead, and it gives Settings no state to hold its idle reset while the page is open. | Apple documents that presentation |
 | `DispatchQueue.main.async` | `SpeechSynthesizing` (`forward`) | The main queue runs blocks in order; separate tasks do not. A finish that overtook the progress report before it would make a cut-off phrase read as complete (*A phrase the system cuts off*; `OffMainThreadCallbackTests`). An `AsyncStream` keeps order but changes how speech reports interleave with the session's notices. | — |
+| A serial `DispatchQueue` of its own, whose work resumes the waiting task through `withCheckedContinuation`; in its test, a `DispatchSemaphore` holding the stand-in read | `SpeechSynthesizing` (`SystemVoiceCatalog`), `OffMainThreadCallbackTests` | Reading the installed voices. `AVSpeechSynthesisVoice.speechVoices()` is the only way to list them and is synchronous, and inside it iOS's speech framework blocks the calling thread on a semaphore while its own executor fetches the list. From a task, that blocks one of Swift concurrency's few threads, and the framework logs "unsafeForcedSync called from Swift Concurrent context". Apple's guidance for a blocking call is a Dispatch queue bridged with a continuation (WWDC22, "Visualize and optimize Swift concurrency"). A task executor of the app's own would still run the read inside a task, which is what the framework's check flags, and needs a thread beneath it anyway. The test's semaphore waits as the framework's read does, with a timeout on a monotonic clock, so a regression fails instead of hanging; `NSCondition` times out only at a `Date` (*The voice list never holds up launch*). | AVFoundation gains an asynchronous voice list |
 | `NotificationCenter.addObserver(forName:object:queue:using:)` | `AudioSessionEvents`, `SpeechService` | Foundation's typed messages (iOS 26) exist for none of these notices: interruption, route change, media services, available voices. iOS 27's life-cycle notice has one (`AVAudioSession.DidBecomeInactiveMessage`), but Apple does not say what it does with a notice that has no context, and `AudioSessionEventsTests` posts one. | Under *Planned moves* |
 | Key-value observation of `outputVolume` | `AudioSafetyMonitor` | Apple offers no other way to observe the system volume. | — |
 | `UIColor` and `UITraitCollection` | `PaletteTests` | Invariant 6 measures every pair under Increase Contrast too. SwiftUI's `colorSchemeContrast` "depends entirely on user settings, and you can't change it", so SwiftUI cannot resolve a colour for Increase Contrast. | SwiftUI can |
@@ -6227,8 +6228,8 @@ For a person, that is an app that does not open when they need to speak.
 So:
 
 - **The list is read away from the main thread** and handed back on it
-  (`SystemVoiceCatalog`, through a `@concurrent` function), and nothing
-  waits for it: Home draws at once.
+  (`SystemVoiceCatalog`, on a queue of its own since 2026-12-20, below),
+  and nothing waits for it: Home draws at once.
 - **While the list is being read, a phrase goes to the synthesizer at
   once, in the system's default voice:** before the first list arrives,
   and while a later read is out (after the app comes back to the front,
@@ -6274,6 +6275,46 @@ measured (docs/HANDOFF.md, *Checks that need a real device*).
 Not chosen: keeping the read where it was and making CI wait longer for
 the voice service before the first test. That would hide the wait from
 the tests and leave it in front of people.
+
+**Outside Swift concurrency's threads (2026-12-20; the project's
+choice, reversible if the owner objects).** From 2026-11-01 the read
+ran in a `@concurrent` function, on the pool of threads Swift
+concurrency runs every task on, about one per core. Inside
+`AVSpeechSynthesisVoice.speechVoices()`, iOS's speech framework fetches
+the list on an executor of its own and blocks the thread that asked on
+a semaphore until it answers, so the read held one of those threads,
+and the framework logged "Potential Structural Swift Concurrency Issue:
+unsafeForcedSync called from Swift Concurrent context" on every launch
+in CI's app logs. Apple's Developer Technical Support says the message
+"is not just noise": it warns that Swift's thread pool may run out, and
+so deadlock. What to do about it, the same answer says, is "one of
+those classic engineering trade-offs": leave it for Apple to resolve,
+or take "heroic measures" to move the work out of the Swift async
+function, and its author's "inclination is to just leave it to Apple".
+A later answer in the thread says it is worth worrying about when the
+backtrace leads to the app's own code, and noise when it shows only
+system code
+([Apple Developer Forums, thread 802423](https://developer.apple.com/forums/thread/802423)).
+Brickson's backtrace leads to its own read, and moving the read here
+takes one queue and a continuation, not heroic measures. Apple's
+guidance for a blocking call is to run it on a Dispatch queue and bridge
+it to the task with a continuation (WWDC22, "Visualize and optimize
+Swift concurrency"). The list has no asynchronous API. So the
+read runs on a serial Dispatch queue of the catalog's own, at
+user-initiated priority, and resumes the waiting task through
+`withCheckedContinuation` (*Apple's current frameworks first*). The
+rest of this entry is unchanged: nothing waits for the list, one read
+at a time, and the system voice while it is read.
+
+Not chosen: a task executor of the app's own, which would still run the
+read inside a task, the condition the framework's check reports, and
+needs a thread of its own beneath it anyway; a `Thread` for each read,
+which Apple's guidance does not name. This move is not shown to prevent
+the four crashes at launch inside Apple's accessibility code that
+docs/log/2026-12-20-idle-reset-and-launch-crashes.md describes: it ends
+the app's own blocking call on Swift's threads, which the framework
+warns about whether or not that call shares in the crashes
+(docs/log/2026-12-20-voice-read-outside-swift-concurrency.md).
 
 ## Voice Settings keeps its places while it is open
 
@@ -8758,8 +8799,82 @@ review setup does not quietly break them.
     (*`main` ruleset* below), so each new reviewer is more to answer;
     the owner chose the coverage. Record:
     [`log/2026-11-07-reviewer-roster.md`](log/2026-11-07-reviewer-roster.md).
+- **2026-12-19, owner: every agent asks for Copilot's review the same
+  way, with one script.** The rule below stands: one Copilot review on
+  each pull request that changes code, asked for right after it opens,
+  none on a pull request that changes only documents. But the only
+  allowed way to ask was the GitHub tool `request_copilot_review`, which
+  cloud threads and Codex do not have, so pull requests #139, #143,
+  #144, #145 and #147 were never asked for, while #137, #140, #142, #146
+  and #148, opened where the tool was, were (#144's was made by hand on
+  2026-12-19). The owner's direction that day: "there's no reason not to
+  ask, even if i did cancel, the worst possible thing would be it saying
+  it has no credits... but not requesting it all, actually has negative
+  consequnces with no positive upside." So:
+  - Every agent asks with `python3 scripts/request-copilot-review.py
+    <number>`, which needs only a signed-in `gh`: a cloud thread, the
+    owner's Mac, Codex and Antigravity all have one. It asks through
+    GitHub's endpoint for Copilot code review
+    (`POST /repos/{owner}/{repo}/pulls/{number}/copilot-code-review`,
+    [GitHub's documentation](https://docs.github.com/en/rest/pulls/copilot-code-review)),
+    chosen over adding Copilot as a reviewer (what the tool does) because
+    it answers at once with GitHub's reason when it will not start a
+    review, and with 409 when one is already pending.
+  - The script decides "changes code" from the pull request's files, so
+    no agent judges it differently: when every changed file, and every
+    renamed file's old name, is a `.md` file or sits under `docs/`, it
+    asks nothing; anything else is code, and so is a file list GitHub
+    cuts short. That matches every documents-only pull request before it
+    (#127, #141, #150, #151).
+  - "Once" is held by GitHub's own record, which every session on every
+    machine reads alike: a Copilot review request or a Copilot review in
+    the pull request's timeline means none is owed, and a timeline or
+    comment list too long to read whole asks nothing, since it cannot
+    show that none was made. The guard's record
+    in one clone's Git folder knew only that clone's requests, so it and
+    its hook after the tool are gone; a
+    `.git/brickson-copilot-reviews.json` left in a clone is no longer
+    read and can be deleted. Two runs at the same moment are not locked
+    against each other, a review finding declined on purpose: only the
+    session that opens a pull request asks, GitHub answers 409 while a
+    request is pending, and a lock every machine shares would need a
+    server.
+  - When GitHub declines (a 422 with its reason, such as no credits left,
+    or a 403 `ACTOR_FLAGGED`), the script leaves one comment on the pull
+    request saying so, and the agent says so in its thread: never asked
+    again on that pull request. Anyone can comment on a public pull
+    request, so only that comment word for word, left by the owner or
+    someone the repository lets write, counts. If it cannot be left,
+    running the script again asks once more, which a decline makes free,
+    and records the answer.
+    Anything else (409 pending, 429, a token without the right)
+    spends nothing and records nothing, so it can be run again. An
+    answer that never came back, or GitHub's own failure (5xx), may hide
+    a request or record GitHub took: the script says it is not known,
+    and running it again reads the history first. The
+    2026-11-26 rule that none is asked for until the next month after a
+    decline ends: by the owner's direction every code pull request is
+    asked, and a decline costs nothing.
+  - A missed request is caught: `--check <number>` asks nothing and exits
+    1 while a request is owed (4 when GitHub cannot be read, which is
+    not a miss); the verifier (`.claude/agents/verifier.md`)
+    runs it before any pull request is called ready, and the pull
+    request template asks about it. `scripts/test-copilot-review.py`
+    runs in CI's "Script checks".
+  - The guard keeps the one door: it refuses `request_copilot_review`
+    (which skips the script's checks), `gh` or `curl` sent straight to
+    the endpoint, and, as before, Copilot as a reviewer or assignee and
+    every Copilot task. `.claude/settings.json` denies the tool too.
+  - The ruleset's automatic Copilot review stays off, on purpose: the
+    owner turned it off so the reviews are staggered and an agent asks
+    at the right moment (*`main` ruleset* below).
+
+  Record:
+  [`log/2026-12-19-copilot-request-script.md`](log/2026-12-19-copilot-request-script.md).
 - **2026-11-08, owner: Copilot reviews again, once per code pull
-  request; AI Scan is off.** The owner keeps the Copilot Pro plan, so
+  request; AI Scan is off.** *How an agent asks, how "once" is held and
+  what follows a decline changed on 2026-12-19 (the bullet above); the
+  rest stands.* The owner keeps the Copilot Pro plan, so
   the 2026-11-04 bullet below no longer holds. The owner's figures, from
   GitHub's AI usage page: AI Scan for pull requests used 1,044 of the
   plan's 1,500 monthly AI credits in October and 1,288 in the first
@@ -8979,7 +9094,9 @@ review setup does not quietly break them.
     request that fails that way is said in the pull request and the
     thread and never retried, and none is asked for until the 1st of the
     next month: GitHub's Copilot billing documentation says the
-    allowance resets on the 1st of each month at 00:00 UTC.
+    allowance resets on the 1st of each month at 00:00 UTC. *This held
+    until 2026-12-19; since then every code pull request is asked, as a
+    decline costs nothing (the 2026-12-19 bullet above).*
   - **Gitar** still comments as pushes arrive, but its trial ends about
     2026-11-29 (its footer on #135, 2026-11-25: "Your trial ends in 4
     days"); after that it gives summaries only. Auto-apply stays off.
@@ -9375,7 +9492,7 @@ through its API on 2026-10-15:
 | Require branches to be up to date | Off | Each update reruns the Mac tests; `main` is tested again after every merge anyway. |
 | Require conversation resolution | On | Every reviewer's comment (Codex, CodeRabbit, Greptile, cubic, Copilot, Gitar), and every CodeQL alert posted on the pull request, gets an answer before a merge. Graphify's comments and SonarQube Cloud's alerts were answered too until 2026-12-08 (*SonarQube Cloud and Graphify removed*, above). AI Scan findings were answered too, by practice, while it was on (until 2026-11-08, *Code scanning* above). |
 | Require code scanning results | CodeQL: errors, high or higher | A workflow change that CodeQL flags as an error, or as a high or critical security problem, cannot merge. It did not cover Dependabot's first pull request, which got no CodeQL analysis before merging (*Code scanning* above). |
-| Automatically request Copilot code review | Off since 2026-11-03 (on before, with new pushes and drafts off) | The agent asks for Copilot's review once per code pull request, after Codex's review is answered (since 2026-11-08, *Code review* above). |
+| Automatically request Copilot code review | Off since 2026-11-03 (on before, with new pushes and drafts off) | The agent asks for Copilot's review once per code pull request, right after opening it (since 2026-11-08, *Code review* above), with `scripts/request-copilot-review.py` (since 2026-12-19). Off on purpose: the owner turned it off so the reviews are staggered and an agent asks at the right moment (the owner, 2026-12-19). |
 | Block force pushes, restrict deletions | On | History on `main` never changes. |
 | Bypass | Repository admin, for pull requests only | The owner can still merge in an emergency, such as GitHub's Mac machines being down, but never push straight to `main`. |
 
