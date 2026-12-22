@@ -2055,9 +2055,18 @@ final class LibraryTests: XCTestCase {
         waitToDisappear(app.buttons[leaving], "\(name) did not open its screen", file: file, line: line)
     }
 
-    /// Goes back with the standard Back button to the screen titled `title`.
+    /// Goes back with the standard Back button to the screen titled `title`,
+    /// from a screen with no keyboard up. Fails if one is: after a Back
+    /// that takes the keyboard away with its screen, XCTest can wait a
+    /// minute before and after every later tap of the launch
+    /// (docs/DECISIONS.md, "Tests", 2026-12-22).
     @MainActor
     private func back(to title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(
+            app.keyboards.firstMatch.exists,
+            "the keyboard is up, so going back to \(title) could stall every later step of this launch",
+            file: file, line: line
+        )
         app.buttons["BackButton"].tap()
         waitToAppear(app.navigationBars[title], "Back did not return to \(title)", file: file, line: line)
     }
