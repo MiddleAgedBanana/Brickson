@@ -15,9 +15,10 @@ since, so every Settings path, name and step in the app, the website and
 the current documents (63 statements) was checked against Apple's
 published guides again.
 
-**No path sends a family to the wrong screen**, on iOS or iPadOS 26 or
-27. Four places left out a step or a choice Apple describes, or named one
-Apple does not (docs/DECISIONS.md, "Setup answers are kept as offered,
+**Every path the guides write out leads to the right screen**, on iOS and
+iPadOS 26 and 27. One line without a path, "on the same screen" in Guided
+Access, did not. Four places left out a step or a choice Apple describes,
+or named one Apple does not (docs/DECISIONS.md, "Setup answers are kept as offered,
 never as completed", the 2026-12-22 paragraph):
 
 - **Voice Control** (Reaching the Screen, and Set Up Step by Step). The
