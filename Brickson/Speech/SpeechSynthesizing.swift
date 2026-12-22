@@ -203,7 +203,7 @@ protocol SpeechVoiceCatalog {
 
 struct SystemVoiceCatalog: SpeechVoiceCatalog {
     /// What reads the list: the system's voice service, unless a test
-    /// gives a stand-in to see which thread it runs on
+    /// gives a stand-in to see where it runs or to hold it
     /// (`OffMainThreadCallbackTests`).
     private let read: @Sendable () -> [VoiceDescriptor]
 
@@ -214,22 +214,42 @@ struct SystemVoiceCatalog: SpeechVoiceCatalog {
     func readInstalledVoices(then deliver: @escaping @MainActor ([VoiceDescriptor]) -> Void) {
         let read = self.read
         Task {
-            let voices = await Self.readAwayFromTheMainThread(read)
+            let voices = await Self.readOnTheVoiceQueue(read)
             deliver(voices)
         }
     }
 
-    /// `@concurrent` runs the read on the concurrent pool. Without it, the
-    /// project's approachable concurrency would run this nonisolated async
-    /// function on its caller's actor, the main actor, and the launch
-    /// would wait for the voice service again. The read blocks the pool
-    /// thread it runs on until the service answers, so the speech service
-    /// keeps only one read out at a time (`SpeechService.refreshVoices()`).
-    @concurrent
-    nonisolated static func readAwayFromTheMainThread(
-        _ read: @Sendable () -> [VoiceDescriptor]
+    /// The list's own queue, so the read runs outside every thread Swift
+    /// concurrency runs tasks on. Serial, so two reads would wait in turn
+    /// rather than hold two threads; the speech service keeps only one
+    /// read out at a time anyway (`SpeechService.refreshVoices()`).
+    /// User-initiated, the priority the read had as a task started from the
+    /// main thread, so the list arrives as soon as before.
+    private nonisolated static let voiceQueue = DispatchQueue(label: "Brickson.SystemVoiceCatalog", qos: .userInitiated)
+
+    /// Runs `read` on `voiceQueue` and resumes the caller with the list.
+    /// Inside `AVSpeechSynthesisVoice.speechVoices()`, iOS's speech
+    /// framework fetches the list on an executor of its own and blocks the
+    /// thread that asked on a semaphore until it answers, which took more
+    /// than a minute on CI simulators that had just started. From inside a
+    /// task, that thread is one of the few Swift concurrency runs every
+    /// task on: the framework logs "unsafeForcedSync called from Swift
+    /// Concurrent context", and enough such waits at once would leave no
+    /// thread for other tasks. The framework has no asynchronous list, and
+    /// Apple's answer for a blocking call is a Dispatch queue whose work
+    /// resumes the task through a continuation (docs/DECISIONS.md, "The
+    /// voice list never holds up launch"). The caller is suspended, not
+    /// blocked, while it waits, and nothing a person does waits for the
+    /// list: a phrase spoken during a read uses the system voice
+    /// (`SpeechService`).
+    nonisolated static func readOnTheVoiceQueue(
+        _ read: @escaping @Sendable () -> [VoiceDescriptor]
     ) async -> [VoiceDescriptor] {
-        read()
+        await withCheckedContinuation { continuation in
+            voiceQueue.async {
+                continuation.resume(returning: read())
+            }
+        }
     }
 
     nonisolated static func systemVoices() -> [VoiceDescriptor] {

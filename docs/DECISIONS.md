@@ -777,6 +777,7 @@ one replaces with no loss.
 | `UIColor.systemBackground` | `Palette.screen` | The colour `PaletteTests` measures as "the screen", and pins `Palette.screen` to. SwiftUI has no colour of its own for it, and its background style changes with the container. | SwiftUI gains a system background colour |
 | `SFSafariViewController` in a `UIViewControllerRepresentable` | `PrivacyPolicyView` | The web version opens in Safari's in-app view (*The privacy policy ships inside the app*). SafariServices has no SwiftUI view. iOS 26's `OpenURLAction.Result.systemAction(_:prefersInApp:)` only prefers an in-app browser: Apple does not say how it is presented or when it opens Safari outside Brickson instead, and it gives Settings no state to hold its idle reset while the page is open. | Apple documents that presentation |
 | `DispatchQueue.main.async` | `SpeechSynthesizing` (`forward`) | The main queue runs blocks in order; separate tasks do not. A finish that overtook the progress report before it would make a cut-off phrase read as complete (*A phrase the system cuts off*; `OffMainThreadCallbackTests`). An `AsyncStream` keeps order but changes how speech reports interleave with the session's notices. | — |
+| A serial `DispatchQueue` of its own, whose work resumes the waiting task through `withCheckedContinuation`; in its test, a `DispatchSemaphore` holding the stand-in read | `SpeechSynthesizing` (`SystemVoiceCatalog`), `OffMainThreadCallbackTests` | Reading the installed voices. `AVSpeechSynthesisVoice.speechVoices()` is the only way to list them and is synchronous, and inside it iOS's speech framework blocks the calling thread on a semaphore while its own executor fetches the list. From a task, that blocks one of Swift concurrency's few threads, and the framework logs "unsafeForcedSync called from Swift Concurrent context". Apple's guidance for a blocking call is a Dispatch queue bridged with a continuation (WWDC22, "Visualize and optimize Swift concurrency"). A task executor of the app's own would still run the read inside a task, which is what the framework's check flags, and needs a thread beneath it anyway. The test's semaphore waits as the framework's read does, with a timeout on a monotonic clock, so a regression fails instead of hanging; `NSCondition` times out only at a `Date` (*The voice list never holds up launch*). | AVFoundation gains an asynchronous voice list |
 | `NotificationCenter.addObserver(forName:object:queue:using:)` | `AudioSessionEvents`, `SpeechService` | Foundation's typed messages (iOS 26) exist for none of these notices: interruption, route change, media services, available voices. iOS 27's life-cycle notice has one (`AVAudioSession.DidBecomeInactiveMessage`), but Apple does not say what it does with a notice that has no context, and `AudioSessionEventsTests` posts one. | Under *Planned moves* |
 | Key-value observation of `outputVolume` | `AudioSafetyMonitor` | Apple offers no other way to observe the system volume. | — |
 | `UIColor` and `UITraitCollection` | `PaletteTests` | Invariant 6 measures every pair under Increase Contrast too. SwiftUI's `colorSchemeContrast` "depends entirely on user settings, and you can't change it", so SwiftUI cannot resolve a colour for Increase Contrast. | SwiftUI can |
@@ -6130,8 +6131,8 @@ For a person, that is an app that does not open when they need to speak.
 So:
 
 - **The list is read away from the main thread** and handed back on it
-  (`SystemVoiceCatalog`, through a `@concurrent` function), and nothing
-  waits for it: Home draws at once.
+  (`SystemVoiceCatalog`, on a queue of its own since 2026-12-20, below),
+  and nothing waits for it: Home draws at once.
 - **While the list is being read, a phrase goes to the synthesizer at
   once, in the system's default voice:** before the first list arrives,
   and while a later read is out (after the app comes back to the front,
@@ -6177,6 +6178,46 @@ measured (docs/HANDOFF.md, *Checks that need a real device*).
 Not chosen: keeping the read where it was and making CI wait longer for
 the voice service before the first test. That would hide the wait from
 the tests and leave it in front of people.
+
+**Outside Swift concurrency's threads (2026-12-20; the project's
+choice, reversible if the owner objects).** From 2026-11-01 the read
+ran in a `@concurrent` function, on the pool of threads Swift
+concurrency runs every task on, about one per core. Inside
+`AVSpeechSynthesisVoice.speechVoices()`, iOS's speech framework fetches
+the list on an executor of its own and blocks the thread that asked on
+a semaphore until it answers, so the read held one of those threads,
+and the framework logged "Potential Structural Swift Concurrency Issue:
+unsafeForcedSync called from Swift Concurrent context" on every launch
+in CI's app logs. Apple's Developer Technical Support says the message
+"is not just noise": it warns that Swift's thread pool may run out, and
+so deadlock. What to do about it, the same answer says, is "one of
+those classic engineering trade-offs": leave it for Apple to resolve,
+or take "heroic measures" to move the work out of the Swift async
+function, and its author's "inclination is to just leave it to Apple".
+A later answer in the thread says it is worth worrying about when the
+backtrace leads to the app's own code, and noise when it shows only
+system code
+([Apple Developer Forums, thread 802423](https://developer.apple.com/forums/thread/802423)).
+Brickson's backtrace leads to its own read, and moving the read here
+takes one queue and a continuation, not heroic measures. Apple's
+guidance for a blocking call is to run it on a Dispatch queue and bridge
+it to the task with a continuation (WWDC22, "Visualize and optimize
+Swift concurrency"). The list has no asynchronous API. So the
+read runs on a serial Dispatch queue of the catalog's own, at
+user-initiated priority, and resumes the waiting task through
+`withCheckedContinuation` (*Apple's current frameworks first*). The
+rest of this entry is unchanged: nothing waits for the list, one read
+at a time, and the system voice while it is read.
+
+Not chosen: a task executor of the app's own, which would still run the
+read inside a task, the condition the framework's check reports, and
+needs a thread of its own beneath it anyway; a `Thread` for each read,
+which Apple's guidance does not name. This move is not shown to prevent
+the four crashes at launch inside Apple's accessibility code that
+docs/log/2026-12-20-idle-reset-and-launch-crashes.md describes: it ends
+the app's own blocking call on Swift's threads, which the framework
+warns about whether or not that call shares in the crashes
+(docs/log/2026-12-20-voice-read-outside-swift-concurrency.md).
 
 ## Voice Settings keeps its places while it is open
 
