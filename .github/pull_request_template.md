@@ -17,6 +17,7 @@ if nothing ran outside GitHub CI. -->
 
 - [ ] GitHub CI is green (unit and UI tests)
 - [ ] Ran on a Mac or device (say which), or: not run outside CI
+- [ ] Copilot's review asked for with `python3 scripts/request-copilot-review.py <number>` right after opening (it asks nothing on a documents-only pull request)
 
 ## Checklist (AGENTS.md invariants)
 

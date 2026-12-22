@@ -8702,8 +8702,82 @@ review setup does not quietly break them.
     (*`main` ruleset* below), so each new reviewer is more to answer;
     the owner chose the coverage. Record:
     [`log/2026-11-07-reviewer-roster.md`](log/2026-11-07-reviewer-roster.md).
+- **2026-12-19, owner: every agent asks for Copilot's review the same
+  way, with one script.** The rule below stands: one Copilot review on
+  each pull request that changes code, asked for right after it opens,
+  none on a pull request that changes only documents. But the only
+  allowed way to ask was the GitHub tool `request_copilot_review`, which
+  cloud threads and Codex do not have, so pull requests #139, #143,
+  #144, #145 and #147 were never asked for, while #137, #140, #142, #146
+  and #148, opened where the tool was, were (#144's was made by hand on
+  2026-12-19). The owner's direction that day: "there's no reason not to
+  ask, even if i did cancel, the worst possible thing would be it saying
+  it has no credits... but not requesting it all, actually has negative
+  consequnces with no positive upside." So:
+  - Every agent asks with `python3 scripts/request-copilot-review.py
+    <number>`, which needs only a signed-in `gh`: a cloud thread, the
+    owner's Mac, Codex and Antigravity all have one. It asks through
+    GitHub's endpoint for Copilot code review
+    (`POST /repos/{owner}/{repo}/pulls/{number}/copilot-code-review`,
+    [GitHub's documentation](https://docs.github.com/en/rest/pulls/copilot-code-review)),
+    chosen over adding Copilot as a reviewer (what the tool does) because
+    it answers at once with GitHub's reason when it will not start a
+    review, and with 409 when one is already pending.
+  - The script decides "changes code" from the pull request's files, so
+    no agent judges it differently: when every changed file, and every
+    renamed file's old name, is a `.md` file or sits under `docs/`, it
+    asks nothing; anything else is code, and so is a file list GitHub
+    cuts short. That matches every documents-only pull request before it
+    (#127, #141, #150, #151).
+  - "Once" is held by GitHub's own record, which every session on every
+    machine reads alike: a Copilot review request or a Copilot review in
+    the pull request's timeline means none is owed, and a timeline or
+    comment list too long to read whole asks nothing, since it cannot
+    show that none was made. The guard's record
+    in one clone's Git folder knew only that clone's requests, so it and
+    its hook after the tool are gone; a
+    `.git/brickson-copilot-reviews.json` left in a clone is no longer
+    read and can be deleted. Two runs at the same moment are not locked
+    against each other, a review finding declined on purpose: only the
+    session that opens a pull request asks, GitHub answers 409 while a
+    request is pending, and a lock every machine shares would need a
+    server.
+  - When GitHub declines (a 422 with its reason, such as no credits left,
+    or a 403 `ACTOR_FLAGGED`), the script leaves one comment on the pull
+    request saying so, and the agent says so in its thread: never asked
+    again on that pull request. Anyone can comment on a public pull
+    request, so only that comment word for word, left by the owner or
+    someone the repository lets write, counts. If it cannot be left,
+    running the script again asks once more, which a decline makes free,
+    and records the answer.
+    Anything else (409 pending, 429, a token without the right)
+    spends nothing and records nothing, so it can be run again. An
+    answer that never came back, or GitHub's own failure (5xx), may hide
+    a request or record GitHub took: the script says it is not known,
+    and running it again reads the history first. The
+    2026-11-26 rule that none is asked for until the next month after a
+    decline ends: by the owner's direction every code pull request is
+    asked, and a decline costs nothing.
+  - A missed request is caught: `--check <number>` asks nothing and exits
+    1 while a request is owed (4 when GitHub cannot be read, which is
+    not a miss); the verifier (`.claude/agents/verifier.md`)
+    runs it before any pull request is called ready, and the pull
+    request template asks about it. `scripts/test-copilot-review.py`
+    runs in CI's "Script checks".
+  - The guard keeps the one door: it refuses `request_copilot_review`
+    (which skips the script's checks), `gh` or `curl` sent straight to
+    the endpoint, and, as before, Copilot as a reviewer or assignee and
+    every Copilot task. `.claude/settings.json` denies the tool too.
+  - The ruleset's automatic Copilot review stays off, on purpose: the
+    owner turned it off so the reviews are staggered and an agent asks
+    at the right moment (*`main` ruleset* below).
+
+  Record:
+  [`log/2026-12-19-copilot-request-script.md`](log/2026-12-19-copilot-request-script.md).
 - **2026-11-08, owner: Copilot reviews again, once per code pull
-  request; AI Scan is off.** The owner keeps the Copilot Pro plan, so
+  request; AI Scan is off.** *How an agent asks, how "once" is held and
+  what follows a decline changed on 2026-12-19 (the bullet above); the
+  rest stands.* The owner keeps the Copilot Pro plan, so
   the 2026-11-04 bullet below no longer holds. The owner's figures, from
   GitHub's AI usage page: AI Scan for pull requests used 1,044 of the
   plan's 1,500 monthly AI credits in October and 1,288 in the first
@@ -8923,7 +8997,9 @@ review setup does not quietly break them.
     request that fails that way is said in the pull request and the
     thread and never retried, and none is asked for until the 1st of the
     next month: GitHub's Copilot billing documentation says the
-    allowance resets on the 1st of each month at 00:00 UTC.
+    allowance resets on the 1st of each month at 00:00 UTC. *This held
+    until 2026-12-19; since then every code pull request is asked, as a
+    decline costs nothing (the 2026-12-19 bullet above).*
   - **Gitar** still comments as pushes arrive, but its trial ends about
     2026-11-29 (its footer on #135, 2026-11-25: "Your trial ends in 4
     days"); after that it gives summaries only. Auto-apply stays off.
@@ -9319,7 +9395,7 @@ through its API on 2026-10-15:
 | Require branches to be up to date | Off | Each update reruns the Mac tests; `main` is tested again after every merge anyway. |
 | Require conversation resolution | On | Every reviewer's comment (Codex, CodeRabbit, Greptile, cubic, Copilot, Gitar), and every CodeQL alert posted on the pull request, gets an answer before a merge. Graphify's comments and SonarQube Cloud's alerts were answered too until 2026-12-08 (*SonarQube Cloud and Graphify removed*, above). AI Scan findings were answered too, by practice, while it was on (until 2026-11-08, *Code scanning* above). |
 | Require code scanning results | CodeQL: errors, high or higher | A workflow change that CodeQL flags as an error, or as a high or critical security problem, cannot merge. It did not cover Dependabot's first pull request, which got no CodeQL analysis before merging (*Code scanning* above). |
-| Automatically request Copilot code review | Off since 2026-11-03 (on before, with new pushes and drafts off) | The agent asks for Copilot's review once per code pull request, after Codex's review is answered (since 2026-11-08, *Code review* above). |
+| Automatically request Copilot code review | Off since 2026-11-03 (on before, with new pushes and drafts off) | The agent asks for Copilot's review once per code pull request, right after opening it (since 2026-11-08, *Code review* above), with `scripts/request-copilot-review.py` (since 2026-12-19). Off on purpose: the owner turned it off so the reviews are staggered and an agent asks at the right moment (the owner, 2026-12-19). |
 | Block force pushes, restrict deletions | On | History on `main` never changes. |
 | Bypass | Repository admin, for pull requests only | The owner can still merge in an emergency, such as GitHub's Mac machines being down, but never push straight to `main`. |
 

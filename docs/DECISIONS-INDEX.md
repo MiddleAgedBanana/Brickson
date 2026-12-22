@@ -131,7 +131,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Avery's decision of 2026-11-08": Avery's name, their brother's first name, Avery's emails and session links may be public; other family and private details stay out.
 
 ## Reviews and GitHub
-- "Code review": Several reviewers, each set in its file; Greptile on open; cubic on open and each push; CodeRabbit on request, once an hour; Copilot once per code pull request, none for the rest of a month its credits ran out.
+- "Code review": Several reviewers, each set in its file; Greptile on open; cubic on open and each push; CodeRabbit on request, once an hour; Copilot once per code pull request, asked by `scripts/request-copilot-review.py`.
 - "Dependencies": No packages; actions pinned by commit in a lockfile; grouped monthly Dependabot after a 7-day wait.
 - "Code scanning": Chose CodeQL default setup for actions and Python over a Swift scan, which needs a Mac runner.
 - "SonarQube Cloud's alerts": Its alerts' verdicts and how a script hands a value to another program; answering them ended on 2026-12-08.
