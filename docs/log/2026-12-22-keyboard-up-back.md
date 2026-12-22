@@ -82,7 +82,11 @@ kept from 2026-12-08 to 12-22 shows it, and not in the Library.
 - `3f76958`: closing the app after a Back with the keyboard up.
 - `9d0b4f0`: the same after Save on New Category; undone by `889687d`
   once it was measured.
-- The commits after them: the records.
+- `2cc1025`: the records.
+- `21b8eda`: each edit looked for on Home before the app closes, and the
+  closing also when a check fails, both from a review before the pull
+  request opened.
+- The commit after it: these results.
 
 ## Verified
 
@@ -96,12 +100,25 @@ software keyboard:
   the iPhone, all with the check's own message. The third fails only when
   the suggestion bar shows no words the first time, as it did on that
   iPhone and not on that iPad.
-- **Then green.** At `9d0b4f0`, all 15 `LibraryTests` passed on each,
-  with no 60-second wait. (A last run, with `889687d`, is under way.)
+- **Then green.** At `21b8eda`, all 15 `LibraryTests` passed on each,
+  with no 60-second wait, as they had at `9d0b4f0`. The phrase test took
+  32 seconds on the iPad and 30 on the iPhone.
 - **The rare path.** On a new iPad and a new iPhone simulator the bar was
   empty for 15 seconds the first time and showed three words the second,
   with nothing forced; the test passed on both, in 42 and 41 seconds.
-- **The animation itself.** In the green runs' logs every question XCTest
+- **The check on Home.** With Home drawing its phrases the way it did
+  before 2026-11-05 (no query of phrases, and the grid reading
+  `category.phrasesInOrder`), put back for one run on each and then
+  undone, the phrase test failed on both: "Home does not show the changed
+  words". Home still said "Please open the door." while the Library said
+  "Please close the door." Taking away only the query of phrases, with
+  Home still turning them into plain values, did not bring the fault back
+  with this Xcode, so how the grid reads them matters too. Home's code
+  needs no change for that.
+- **The closing after a failed check.** With a failure forced on the
+  iPhone, then undone, the app was closed as the teardown began, a second
+  before the device was turned back, and nothing waited for the app.
+- **The animation itself.** In the logs at `9d0b4f0` every question XCTest
   asked about animations had its answer (717 on the iPad, 1,407 on the
   iPhone). It was waiting for one three times on each, each time after a
   Back with the keyboard up, for 0.37 to 0.41 seconds.
@@ -110,11 +127,14 @@ software keyboard:
   none after that Save, one after every Back with the keyboard up. The
   taps left up to 0.7 seconds unasked on the iPad, a time two other runs
   covered and found nothing in.
-- **The unit tests** on the iPad: 1,286 ran, 1,272 passed, none failed,
-  one skipped (issue #19) and 13 expected failures.
-
-What makes each change fail: a plain `back` with a keyboard up fails at
-once, as the red run shows.
+- **The unit tests** on the iPad, at `9d0b4f0` (what came after changes
+  UI tests, comments and documents only): 1,286 ran, 1,272 passed, none
+  failed, one skipped (issue #19) and 13 expected failures.
+- **The Python checks** pass, except that in the cloud
+  `test_a_codex_job_runs_a_clean_copy_of_the_guard` fails, there only
+  because that machine runs as root, who can write to a read-only file.
+  It passes there as an ordinary user.
+- **GitHub CI:** on the pull request.
 
 ## Not verified
 
