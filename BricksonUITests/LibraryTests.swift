@@ -40,7 +40,7 @@ final class LibraryTests: XCTestCase {
     /// place once it has deleted, if the deleted phrase is still on Home,
     /// or if the phrase added, or its change, is lost when the app closes.
     /// It opens the app again after each Back with the keyboard up
-    /// (`goBackWithTheKeyboardUp`).
+    /// (`leaveWithTheKeyboardUp`).
     @MainActor
     func testAPhraseIsAddedChangedMovedAndDeleted() throws {
         // The long idle limits: typing and saving take longer than the
@@ -55,7 +55,7 @@ final class LibraryTests: XCTestCase {
         app.typeText("Please open the door.")
         app.buttons["librarySave"].tap()
         waitForLine("libraryEditorResult", saying: "Added “Please open the door.” to Basics.", in: app)
-        goBackWithTheKeyboardUp(to: "Basics", in: app) {
+        leaveWithTheKeyboardUp(by: "BackButton", to: "Basics", in: app) {
             waitToAppear(phraseRow("Please open the door.", in: app), "the added phrase has no row in Basics")
         }
 
@@ -69,7 +69,7 @@ final class LibraryTests: XCTestCase {
         replaceWords(in: field("libraryPhraseField", in: app), with: "Please close the door.", deleting: 21, in: app)
         app.buttons["librarySave"].tap()
         waitForLine("libraryEditorResult", saying: "Saved.", in: app)
-        goBackWithTheKeyboardUp(to: "Basics", in: app) {
+        leaveWithTheKeyboardUp(by: "BackButton", to: "Basics", in: app) {
             waitToAppear(phraseRow("Please close the door.", in: app), "Basics does not show the changed words")
         }
 
@@ -256,7 +256,7 @@ final class LibraryTests: XCTestCase {
     /// every category").
     @MainActor
     func testCategoriesStayBetweenThreeAndFour() throws {
-        let app = launchedApp(idleLimits: .long)
+        var app = launchedApp(idleLimits: .long)
         openLibrary(in: app)
         XCTAssertFalse(app.buttons["libraryAddCategory"].isEnabled, "Add a Category is on with four categories")
 
@@ -292,13 +292,21 @@ final class LibraryTests: XCTestCase {
         waitForLine("libraryEditorResult", saying: "“Entertainment” is too wide for Home's category buttons.", in: app)
         waitUntil(app.keyboards.firstMatch, "exists == false", "the keyboard stayed up with the reason on New Category")
         replaceWords(in: field("libraryNameField", in: app), with: "Outings", deleting: 13, in: app)
-        app.buttons["librarySave"].tap()
-        waitToAppear(app.navigationBars["Outings"], "a saved category did not open its screen")
-        waitForLine("libraryResult", saying: "Added “Outings”.", in: app)
-        waitForLine("libraryShortNote", saying: "Home shows “Outings” once it has four phrases.", in: app)
-        waitForLine("libraryShortNote", saying: "Add 4 more.", in: app)
+        leaveWithTheKeyboardUp(by: "librarySave", to: "Outings", in: app) {
+            waitForLine("libraryResult", saying: "Added “Outings”.", in: app)
+            waitForLine("libraryShortNote", saying: "Home shows “Outings” once it has four phrases.", in: app)
+            waitForLine("libraryShortNote", saying: "Add 4 more.", in: app)
+            closeSettings(in: app)
+            waitToAppear(app.buttons["Outings"], "Home has no button for the new category")
+            XCTAssertFalse(app.buttons["Outings"].isEnabled, "Home offers a category with no phrases")
+            XCTAssertFalse(app.buttons["Feelings"].exists, "Home still has the deleted category")
+        }
 
         // A picture.
+        app = launchedApp(storage: .kept, idleLimits: .long)
+        openLibrary(in: app)
+        open("libraryCategory3", leaving: "libraryAddCategory", in: app)
+        waitToAppear(app.navigationBars["Outings"], "the new category was lost when the app closed")
         app.buttons["libraryChangePicture"].tap()
         let heart = app.buttons["libraryPicture-heart.fill"]
         waitToAppear(heart, "Change Picture did not ask")
@@ -313,9 +321,9 @@ final class LibraryTests: XCTestCase {
         replaceWords(in: field("libraryNameField", in: app), with: "Trips", deleting: 7, in: app)
         app.buttons["librarySave"].tap()
         waitForLine("libraryEditorResult", saying: "Saved.", in: app)
-        goBackWithTheKeyboardUp(to: "Trips", in: app) {
+        leaveWithTheKeyboardUp(by: "BackButton", to: "Trips", in: app) {
             closeSettings(in: app)
-            waitToAppear(app.buttons["Trips"], "Home has no button for the new category")
+            waitToAppear(app.buttons["Trips"], "Home does not show the category's new name")
             XCTAssertFalse(app.buttons["Trips"].isEnabled, "Home offers a category with no phrases")
             XCTAssertFalse(app.buttons["Feelings"].exists, "Home still has the deleted category")
         }
@@ -2082,35 +2090,37 @@ final class LibraryTests: XCTestCase {
 
     /// Goes back with the standard Back button to the screen titled `title`,
     /// from a screen with no keyboard up. Fails if one is: that is
-    /// `goBackWithTheKeyboardUp`'s to do.
+    /// `leaveWithTheKeyboardUp`'s to do.
     @MainActor
     private func back(to title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(
             app.keyboards.firstMatch.exists,
             "the keyboard is up, so going back to \(title) could stall every later step of this launch: "
-                + "use goBackWithTheKeyboardUp",
+                + "use leaveWithTheKeyboardUp",
             file: file, line: line
         )
         app.buttons["BackButton"].tap()
         waitToAppear(app.navigationBars[title], "Back did not return to \(title)", file: file, line: line)
     }
 
-    /// Goes back to the screen titled `title` with the keyboard still up,
-    /// as a person does after Save, runs `check` there, and closes the app.
-    /// UIKit animates a keyboard that leaves with its screen even with
-    /// animations off, and XCTest's count of running animations can then
-    /// stay above zero for the rest of the launch, so that it waits a
-    /// minute before and after every later tap (docs/DECISIONS.md, "Tests",
-    /// 2026-12-22). The count goes with the app. Keep `check` to a tap or
-    /// two; looking at what is on screen waits for nothing. A test that
-    /// goes on launches again with `storage: .kept`.
+    /// Taps `button`, which leaves a screen whose keyboard is still up for
+    /// the one titled `title`, as Back does after a person saves, runs
+    /// `check` there, and closes the app. UIKit animates a keyboard that
+    /// leaves with its screen even with animations off, and XCTest's count
+    /// of running animations can then stay above zero for the rest of the
+    /// launch, so that it waits a minute before and after every later tap
+    /// (docs/DECISIONS.md, "Tests", 2026-12-22). The count goes with the
+    /// app. Keep `check` to a tap or two; looking at what is on screen
+    /// waits for nothing. A test that goes on launches again with
+    /// `storage: .kept`.
     @MainActor
-    private func goBackWithTheKeyboardUp(
-        to title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line, check: () -> Void
+    private func leaveWithTheKeyboardUp(
+        by button: String, to title: String, in app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line, check: () -> Void
     ) {
-        XCTAssertTrue(app.keyboards.firstMatch.exists, "no keyboard is up as it goes back to \(title)", file: file, line: line)
-        app.buttons["BackButton"].tap()
-        waitToAppear(app.navigationBars[title], "Back did not return to \(title)", file: file, line: line)
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "no keyboard is up as \(button) leaves for \(title)", file: file, line: line)
+        app.buttons[button].tap()
+        waitToAppear(app.navigationBars[title], "\(button) did not lead to \(title)", file: file, line: line)
         check()
         // Here, not in the next launch: `launchedApp` turns the device
         // first, and that waits for an app still open.
