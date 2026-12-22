@@ -35,10 +35,11 @@ What a person now sees:
   message's title style (28 points). The headline is the largest of
   Apple's styles that holds both sentences in every message frame
   measured (below); the wording is unchanged. One style in every
-  window, so the words grow with the person's text size: the message's
-  style where it fits would make the hint smaller as the text size goes
-  up on the commonest phones (docs/DECISIONS.md, "Home's own words in
-  the message area").
+  window, so the words grow with the person's text size in all but two
+  of the cases measured (below): the message's style where it fits
+  would make the hint smaller as the text size goes up on the
+  commonest phones (docs/DECISIONS.md, "Home's own words in the message
+  area").
 
 Follows docs/DECISIONS.md, "Home's own words in the message area" (new)
 and the updated *Messages shrink only for their widest word* in "Home
@@ -56,12 +57,16 @@ version 0 is a stand-in". The work file is
 - `47c6a1d` Test a spoken message's lines and fit Home's own words on
   more windows (after the report-only check before opening, the
   verifier, found both gaps).
-- The commit that adds this line: the owner's Mac check of `47c6a1d`
-  and CI's results for it; why one style, not the message's where it
-  fits; the first review round (a check that the hint starts at the
-  message area's top leading corner, the status-line gap marked as a
-  prediction in the decision, this list's hash); and the comments that
-  said where the message's style fails.
+- `6db23ae` Check where Home's own words start and record the Mac
+  check: the owner's Mac check of `47c6a1d` and CI's results for it;
+  why one style, not the message's where it fits; the first review
+  round (a check that the hint starts at the message area's top leading
+  corner, the status-line gap marked as a prediction in the decision,
+  this list's hash); and the comments that said where the message's
+  style fails.
+- The commit that adds this line: the second review round (the two
+  cases where the headline steps down as the text size rises, named;
+  what this session did not build or run, said exactly).
 
 ## Verified
 
@@ -89,8 +94,12 @@ version 0 is a stand-in". The work file is
   tightest leave 3 points (three lines in 73). The message's style where
   it fits and the headline elsewhere, measured on the same 4,788 cases,
   never fails but makes the hint smaller as the text size goes up in 101
-  of them (28 points to 19 on iPhone 17 one size up), the headline alone
-  in 2. These are measurements outside Xcode; the owner's Mac matched
+  of them (28 points to 19 on iPhone 17 one size up). The headline alone
+  does so in 2: on the largest iPhone, in one late-stage request, the
+  hint without Bold Text and the placeholder with it are drawn at 33
+  points at AX3 and step down to 28 at AX4, where the frame is
+  shorter; never below the default size. These are measurements outside
+  Xcode; the owner's Mac matched
   them wherever both measured the same frame (iPhone 17: 110 and 101
   points at xLarge and AX1; the small phone: 73 at the default size).
 - The unit test's new code compiled and ran with Swift 6.4.2 on Linux
@@ -129,6 +138,8 @@ version 0 is a stand-in". The work file is
   expected failures). `homesOwnWordsFitTheMessageWhole` took about 12
   seconds for each Bold Text setting there; the longest unit tests take
   30 to 75.
+- **CI on `6db23ae`:** every job passed, the placement check included
+  (`HomeSizesTests` in UI part 1 on the iPhone and the iPad).
 
 New tests, and what would make each fail:
 
@@ -156,14 +167,16 @@ New tests, and what would make each fail:
   the hint's line starts at the message area's top leading corner,
   within 2 points: centred, it would start about 35 points lower on
   CI's iPhone and 70 on its iPad at the default size, and 11 and 8 at
-  AX5 (from CI's frames for `47c6a1d`; this check itself first runs on
-  CI).
+  AX5 (from CI's frames for `47c6a1d`; the check passed on CI for
+  `6db23ae`).
 
 ## Not verified
 
-- Nothing was built or run in this cloud session: CI on the pull request
-  and the owner's Mac (above) are the builds. The Mac ran `47c6a1d`; the
-  placement check and the comments added after it run on CI only.
+- The app was not built, and none of its tests ran, in this cloud
+  session: only the unit test's new code, with stand-ins, on Linux
+  (above). CI on the pull request and the owner's Mac (above) are the
+  builds. The Mac ran `47c6a1d`; the placement check and the comments
+  added after it ran on CI only.
 - How the hint looks in the headline style is the owner's to judge, from
   the screenshots: smaller than a spoken message everywhere, and on a
   13-inch iPad at the default size smaller than before, where the

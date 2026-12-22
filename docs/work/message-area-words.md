@@ -192,6 +192,14 @@ until CI's tests and a Mac run show them.
   on CI's two simulators. cubic found the fourth commit listed without
   its hash and the status-line gap stated as proven in the decision:
   both fixed. CodeRabbit and Codex found nothing.
+- **The second review round.** cubic found that "the words grow with
+  the person's text size" did not say the headline alone steps down in
+  2 measured cases (the largest iPhone, one late-stage request, 33
+  points at AX3 to 28 at AX4), and that the log's *Not verified* said
+  nothing ran here although the unit test's new code ran on Linux.
+  Both fixed in the words: the claim now says "in all but two of the
+  cases measured" and names them, and *Not verified* says what did
+  run.
 
 - **The proof that the UI test fails on the old code comes from the
   owner's Mac.** Chose a report-only run of the new test against `main`
