@@ -27,8 +27,8 @@ struct LaunchArgumentsTests {
     }
 
     // Dropping or misspelling an option `launchedApp` gives every UI test,
-    // the UIKit animations one above all (docs/DECISIONS.md, "Tests"),
-    // fails this.
+    // the UIKit animations and text-size ones above all
+    // (docs/DECISIONS.md, "Tests"), fails this.
     @Test func everyUITestLaunchIsUnderstoodAsAsked() {
         let options = LaunchOptions.parse(Self.arguments())
         #expect(options.unrecognized.isEmpty)
@@ -37,6 +37,7 @@ struct LaunchArgumentsTests {
         #expect(options.appearance == .light)
         #expect(options.activeHomeProfile == .touch)
         #expect(options.activeUIKitAnimations == .off)
+        #expect(options.activeTextSizeRedraw == .first)
     }
 
     // A test that keeps UIKit's animations, keeps storage or asks for other
@@ -51,6 +52,7 @@ struct LaunchArgumentsTests {
         #expect(kept.appearance == .dark)
         #expect(kept.activeHomeProfile == .eyeTracking)
         #expect(kept.uikitAnimations == nil)
+        #expect(kept.activeTextSizeRedraw == .first)
 
         let fromTheAnswer = LaunchOptions.parse(Self.arguments(sizes: .fromTheAnswer))
         #expect(fromTheAnswer.unrecognized.isEmpty)

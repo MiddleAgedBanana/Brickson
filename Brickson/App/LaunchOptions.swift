@@ -73,6 +73,13 @@ import SwiftData
 ///   action until each UIKit animation it saw start has finished, and on
 ///   an iPad its count can lose one as the keyboard goes; every later wait
 ///   in that launch then runs a full minute (docs/DECISIONS.md, "Tests").
+/// - `--text-size-redraw=first`: with test storage only, the app draws
+///   each change of text size first thing when the run loop next turns
+///   (`applyTextSizeRedraw(in:)`) instead of on the screen's next refresh.
+///   Apple's text-size checks set twelve sizes in a row, wait a fixed
+///   fifth of a second at each and then measure whatever is drawn; on a
+///   busy Mac the refresh can come later than that (docs/DECISIONS.md,
+///   "Tests").
 ///
 /// Text size still uses UIKit's `-UIPreferredContentSizeCategoryName`
 /// argument. Appearance needs an app-local option because command-line
@@ -127,6 +134,13 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
         case off
     }
 
+    /// A launch that draws each change of text size before anything else
+    /// the run loop has to do (`applyTextSizeRedraw(in:)`).
+    nonisolated enum TextSizeRedraw: String, Equatable, Sendable {
+        /// Drawn first, before the screen's next refresh: for UI tests.
+        case first
+    }
+
     nonisolated enum LayoutFixture: String, Equatable, Sendable {
         case topDivision = "top-division"
     }
@@ -164,6 +178,10 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     /// Nil is the app's own: UIKit animates as it always does. Never
     /// applied to ordinary storage or in a release build.
     var uikitAnimations: UIKitAnimations?
+    /// Nil is the app's own: a new text size is drawn on the screen's next
+    /// refresh, as in every app. Never applied to ordinary storage or in a
+    /// release build.
+    var textSizeRedraw: TextSizeRedraw?
     /// Arguments written like these options but not understood: a misspelt
     /// name, an unknown value. They are logged at launch, so a typo in a
     /// test shows up instead of quietly running with the defaults.
@@ -238,6 +256,8 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
                 options.checkInDue = true
             case ("uikit-animations", let value?) where UIKitAnimations(rawValue: value) != nil:
                 options.uikitAnimations = UIKitAnimations(rawValue: value)
+            case ("text-size-redraw", let value?) where TextSizeRedraw(rawValue: value) != nil:
+                options.textSizeRedraw = TextSizeRedraw(rawValue: value)
             default:
                 options.unrecognized.append(argument)
             }
@@ -283,6 +303,13 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
     var activeUIKitAnimations: UIKitAnimations? {
         guard Self.readsLaunchArguments, storage != .standard else { return nil }
         return uikitAnimations
+    }
+
+    /// When a test asked for a new text size to be drawn, only with test
+    /// storage in a debug build: never for a person's launch.
+    var activeTextSizeRedraw: TextSizeRedraw? {
+        guard Self.readsLaunchArguments, storage != .standard else { return nil }
+        return textSizeRedraw
     }
 
     nonisolated enum RestoreFixture: String, CaseIterable, Sendable {

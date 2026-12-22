@@ -283,6 +283,29 @@ struct LaunchOptionsTests {
         #expect(options.unrecognized == typos)
     }
 
+    // A new text size is drawn first only for a UI test: reaching a
+    // person's launch, or one without test storage, fails this, and so does
+    // a misspelt or other value being taken for it (docs/DECISIONS.md,
+    // "Tests").
+    @Test func aTextSizeIsDrawnFirstOnlyWithDebugAndTestStorage() {
+        #expect(LaunchOptions.standard.textSizeRedraw == nil)
+        #expect(LaunchOptions.standard.activeTextSizeRedraw == nil)
+        let ordinary = LaunchOptions.parse(["--text-size-redraw=first"])
+        #expect(ordinary.textSizeRedraw == .first)
+        #expect(ordinary.activeTextSizeRedraw == nil)
+        #expect(ordinary.unrecognized.isEmpty)
+        for storage in ["--test-storage", "--fresh-test-storage"] {
+            let options = LaunchOptions.parse([storage, "--text-size-redraw=first"])
+            #expect(options.activeTextSizeRedraw == (LaunchOptions.readsLaunchArguments ? LaunchOptions.TextSizeRedraw.first : nil))
+            #expect(options.unrecognized.isEmpty)
+        }
+        let typos = ["--text-size-redraw", "--text-size-redraw=", "--text-size-redraw=last", "--text-size-redraw=First", "--text-size=first"]
+        let options = LaunchOptions.parse(["--test-storage"] + typos)
+        #expect(options.textSizeRedraw == nil)
+        #expect(options.activeTextSizeRedraw == nil)
+        #expect(options.unrecognized == typos)
+    }
+
     // The UI tests restore it to see one phrase arrive and nothing go. Fails
     // if it changes anything but adding that phrase, or if Add would bring
     // more than it or Replace would remove the person's words on a fresh

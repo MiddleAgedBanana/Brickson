@@ -86,6 +86,12 @@ nonisolated enum UITestLaunch {
     /// finish, and on GitHub's iPad simulators that wait stopped being
     /// answered as the keyboard went, after which every wait in the launch
     /// ran for a full minute (docs/DECISIONS.md, "Tests").
+    ///
+    /// Every launch draws a new text size first thing
+    /// (`--text-size-redraw=first`): Apple's text-size checks wait a fixed
+    /// time at each size and then measure what is drawn, and on a busy Mac
+    /// the app was sometimes still waiting for its turn, so a size was
+    /// skipped and every text reported (docs/DECISIONS.md, "Tests").
     static func arguments(
         textSize: UITestTextSize,
         appearance: UITestAppearance,
@@ -107,6 +113,7 @@ nonisolated enum UITestLaunch {
         if !keepsUIKitAnimations {
             arguments.append("--uikit-animations=off")
         }
+        arguments.append("--text-size-redraw=first")
         arguments.append("--appearance=\(appearance.rawValue)")
         arguments += ["-UIPreferredContentSizeCategoryName", textSize.rawValue]
         // Tests find controls by their English labels.

@@ -34,6 +34,9 @@ struct BricksonApp: App {
     /// What a UI test asked for at launch; always `.standard` in a release
     /// build (`LaunchOptions`).
     private let launch: LaunchOptions
+    /// Keeps a UI test's launch drawing each new text size first; nil in a
+    /// person's launch (`LaunchOptions.applyTextSizeRedraw(in:)`).
+    private let textSizeRedraw: NotificationCenter.ObservationToken?
 
     init() {
         // First, before anything reads a setting or opens the library.
@@ -42,6 +45,7 @@ struct BricksonApp: App {
         // Before any view, for a UI test that asked: a person's launch
         // always animates (`LaunchOptions.applyUIKitAnimations()`).
         launch.applyUIKitAnimations()
+        textSizeRedraw = launch.applyTextSizeRedraw()
         self.launch = launch
 
         let audio = AppAudio.makeForApp(
