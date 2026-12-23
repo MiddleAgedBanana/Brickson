@@ -537,8 +537,8 @@ people Brickson serves.
   for dimmed controls.
 - **How.**
   1. iPad, mounted. Settings > Accessibility > Eye Tracking: on,
-     calibrate, Snap to Item on, Dwell Control on. In AssistiveTouch >
-     Dwell Control, set Fallback Action to Tap. Close Settings.
+     calibrate, Snap to Item on, Dwell Control on. In AssistiveTouch,
+     under Dwell Control, set Fallback Action to Tap. Close Settings.
   2. Probe > Snap. Rest your look on **Dimmed** for five seconds. Note
      what the pointer outlines and whether the log at the top shows an
      activation. Do the same for every other element in the grid, then
