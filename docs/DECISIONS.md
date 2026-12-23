@@ -770,7 +770,7 @@ one replaces with no loss.
 |---|---|---|---|
 | XCTest and XCUIAutomation | UI tests | Until Xcode 27.3, Swift Testing could not launch or drive an app. Apple: "UI automation and performance testing APIs are only available in XCTest" (WWDC26, "Migrate to Swift Testing"), and the XCTest page says to "continue to use XCTest for user interface tests" (still so on 2026-12-18). Xcode 27.3's release notes say Xcode "now supports writing UI tests with Swift Testing and `XCUIAutomation`"; whether Brickson's UI tests can move to it with no loss is not checked yet. | Swift Testing can drive an app. *Met by Xcode 27.3 on 2026-12-18, so the revisit is due:* a pull request of its own checks whether Swift Testing does the UI tests' job with no loss (docs/log/2026-12-18-xcode-27-3.md, *Follow-ups*). |
 | UIKit types in UI tests: `UIDevice` (its idiom and system version), `UIDeviceOrientation`, a screenshot's `UIImage`; in the opt-in slide probe, `UIAccessibility.isBoldTextEnabled` and `UILargeContentViewerInteraction.isEnabled` | `GetAttentionOnHomeTests`, `HeldSlideProbeTests`, `HomeAccessibilityOrderTests`, `HomeLayoutTests`, `HomeReachabilityTests`, `HomeSizesTests`, `KeyboardProbeTests`, `LaunchHelpers`, `LaunchTests`, `LibraryTests`, `SettingsOnHomeTests` | XCUIAutomation's own API uses these types (`XCUIDevice.orientation`, `XCUIScreenshot.image`) and reports no device idiom. Nor does it report whether Bold Text or the large content viewer is on, which the probe records beside each result. | With the row above |
-| `UIView.setAnimationsEnabled(_:)`, and `UIView.areAnimationsEnabled` in its tests | `LaunchAnimations`, `LaunchAnimationsTests` | Only for a UI test's launch (*Tests*, 2026-11-13): XCTest waits for UIKit's animations, the keyboard's and presentations' among them, and on iPad that wait stopped being answered. SwiftUI's `Transaction.disablesAnimations` would have to wrap every change the app makes, and does not reach the keyboard's animation. Apple documents this method for turning UIKit's animations off (not deprecated, read 2026-11-13). | XCTest's wait is fixed, or XCTest gains a switch of its own |
+| `UIView.setAnimationsEnabled(_:)`, and `UIView.areAnimationsEnabled` in its tests | `LaunchAnimations`, `LaunchAnimationsTests` | Only for a UI test's launch (*Tests*, 2026-11-13): XCTest waits for UIKit's animations, the keyboard's and presentations' among them, and on iPad that wait stopped being answered. It does not stop every one: a keyboard leaving with its screen still animates (*Tests*, 2026-12-22). SwiftUI's `Transaction.disablesAnimations` would have to wrap every change the app makes, and does not reach the keyboard's animation. Apple documents this method for turning UIKit's animations off (not deprecated, read 2026-11-13). | XCTest's wait is fixed, or XCTest gains a switch of its own |
 | `UIApplication.isIdleTimerDisabled` | `BricksonApp` | Invariant 12. SwiftUI has no way to keep the screen awake; Apple documents this property for it. | SwiftUI gains one |
 | A `UIApplicationDelegate` answering `application(_:shouldAllowExtensionPointIdentifier:)`, given to SwiftUI with `UIApplicationDelegateAdaptor`; `UIApplication` in its tests | `BricksonAppDelegate`, `BricksonApp`, `BricksonAppDelegateTests` | Refusing other apps' keyboards (*Third-party keyboards refused in 1.0*). SwiftUI has no way to refuse an app extension; Apple documents this delegate method for it (not deprecated, iOS 8 and later, read 2026-10-23), and the adaptor as how a SwiftUI app handles app-delegate callbacks. | SwiftUI gains a way |
 | `UIFont` (text-style sizes, weights, line heights), `NSString.size(withAttributes:)`, `UIImage.SymbolConfiguration` | `LabelFont` | `WordFit` measures words before layout, as a plain tested type. SwiftUI measures text only inside a view hierarchy (`Text.Layout`; `ViewThatFits` failed Apple's accessibility audit). iOS 26's `Font.resolve(in:)` gives a point size and a Core Text font, but measuring a word still needs UIKit or Core Text, and resolving a font outside a view is undocumented. | Under *Planned moves* |
@@ -7352,8 +7352,11 @@ request merges only when they pass.
   13 minutes each and twice stopping the job at its limit; in none of
   68 on the iPhone. Other projects that met the same message stopped it
   the same way (FRUS-Explorer on iOS 27, plusplus). With animations off,
-  a change UIKit would animate happens at once, leaving nothing for
-  XCTest to wait for. The cost: UI tests no longer see UIKit's own
+  a change UIKit would animate happens at once. *Corrected 2026-12-22:*
+  this said that left nothing for XCTest to wait for. It ended the
+  stall on Home, but UIKit still runs some animations of its own, and
+  the stall came back at one of them in the Library (2026-12-22,
+  below). The cost: UI tests no longer see UIKit's own
   animations (the keyboard's, a cover's presentation), so a UIKit
   animation that never ends could no longer show up in them; every
   frame they compare is read at rest, and Brickson has no animations of
@@ -7731,6 +7734,62 @@ request merges only when they pass.
   about an idle timer is written that cannot use the short limits.
   Record:
   [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md).
+- **2026-12-22, default, reversible:** a UI test that goes Back with the
+  keyboard still up closes the app within a step or two, and goes on in
+  a new launch with the same storage. In `LibraryTests`,
+  `goBackWithTheKeyboardUp` taps Back, runs the checks given to it and
+  closes the app itself, also when a check fails, and `back(to:in:)`
+  fails when a keyboard is up, so no launch can go on past such a step
+  by mistake. Why: on 2026-12-22
+  `testAPhraseIsAddedChangedMovedAndDeleted` took 2,925 seconds on CI's
+  iPad, against 38 to 90 in the 86 passing runs kept from 2026-12-08 on.
+  From a tap on Back with the keyboard up, 48 of XCTest's waits for
+  UIKit's animations ran out at 60 seconds each, and the job stopped at
+  its limit, although animations were off (2026-11-13, above). XCTest
+  keeps one count of running animations inside the app while a test
+  drives it. The app was idle, answered every other question at once and
+  drew almost nothing for those 48 minutes, so what stuck was the count.
+  UIKit still runs an animation as Back takes a keyboard away with its
+  screen: in the bundles of 72 passing UI test jobs, 36 of which take
+  such a step, XCTest was waiting for one after 59 of 110 such Backs,
+  always done within about a second of the tap, and after none of 108
+  Backs from the same editors with the keyboard already away. Other
+  projects that attached a debugger found the count wrong at the
+  keyboard's own animation, with nothing left running
+  ([FRUS-Explorer](https://github.com/joshbotts/FRUS-Explorer/pull/1320),
+  [plusplus](https://github.com/plusplusinc/plusplus/pull/84),
+  [persona](https://github.com/nwverse/persona/issues/7623)); in
+  Brickson's build that part is inferred, not seen. A person cannot meet
+  the wait, since nothing counts outside a test. The count goes with the
+  app, so closing it limits a stall to about three minutes. It does not
+  prevent one: about 1 such Back in 500 stalled in the bundles kept from
+  2026-12-08 to 12-22. **What is checked:** what Back shows, and what
+  the edit did to Home, before the app closes, since a new launch reads
+  Home's phrases afresh and would hide an edit that never reached it;
+  the tests now also show that a phrase and its change survive the
+  closing. **What is given up:** no UI test goes on in the Library in
+  the same launch after such a Back; docs/DEVICE-CHECKS.md, B2, step 5,
+  does, on a device. **Where it does not apply:** Settings opened from
+  typing on Home (`TypingOnHomeTests`) takes the keyboard away without a
+  Back, and in 18 iPad bundles with that test XCTest never waited for an
+  animation, so it goes on in the same launch. The cost is two more
+  launches for each family, about 30 to 40 seconds on CI (87 to 96 on
+  the iPad and 81 to 85 on the iPhone in three runs, against medians of
+  54 and 53 in the 86 kept passing runs of each). Not chosen: closing
+  the app after Save on New Category too, which also changes screens
+  after typing (its field is turned off while the category saves, so the
+  keyboard goes first, and in six runs on the owner's Mac XCTest was
+  never waiting for an animation there); putting the keyboard away
+  before every Back, which people do not do, and the iPhone's keyboard
+  has no key for it; changing the app, which does nothing wrong and
+  keeps the keyboard up after Save on purpose, ready for the next
+  phrase; a longer job limit, which only buys more waiting; XCTest's
+  private switches. So an "App animations complete notification not
+  received" line right after such a step is this fault, cut short by the
+  closing; anywhere else it is new and needs a look. That is only how to
+  read a log: no check looks for the line yet, so none is told to ignore
+  one. Revisit with each new Xcode, as for 2026-11-13. Record:
+  [`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md).
 
 ## Guards for Apple's look
 
