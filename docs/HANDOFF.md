@@ -1301,11 +1301,6 @@ release in docs/ROADMAP.md when no thread has it yet.
   ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
   *CI on `07e401e`*), and the run after it audited that screen in the
   same order with no Dynamic Type finding either (*CI on `96ba297`*).
-  It came again on 2026-12-22 on Basics' phrase rows, with no frame at
-  the twelfth size (run 51140204469, on `702396c`, pull request #158,
-  whose change does not reach that check;
-  [`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md),
-  *CI on `702396c`*).
   If it comes back, count each sweep's frames in
   the recording first
   ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
@@ -2144,14 +2139,24 @@ settings, date) and summarise it here.
   The cause, found on 2026-11-13: in about one iPad run in six, after
   typing ended on Home, XCTest's wait for UIKit's animations stopped
   being answered, and every later wait in that launch ran out at 60
-  seconds. Since 2026-11-13 UI tests
-  launch with UIKit's animations off, which stopped the same message in
-  other projects (docs/DECISIONS.md, "Tests"). Count it fixed here only
-  once about 20 iPad runs show no "App animations complete notification
-  not received" line in their result bundles
-  ([`log/2026-11-13-ipad-ui-test-stall.md`](log/2026-11-13-ipad-ui-test-stall.md)
-  says how to read them). On 2026-11-12, iPad runs without it took 54
-  to 81 minutes, so the margin is still thinner than it was.
+  seconds. Since 2026-11-13 UI tests launch with UIKit's animations off
+  (docs/DECISIONS.md, "Tests"), and no bundle kept from 2026-12-08 to
+  12-22 shows it on Home. On 2026-12-22 it came back in the Library,
+  with animations off, and stopped the iPad's part 2 at its limit with
+  no test failed (pull request #156, `58a345c`, run 50952234808): after
+  a tap on Back with the keyboard up, each wait again ran out at 60
+  seconds, and `LibraryTests.testAPhraseIsAddedChangedMovedAndDeleted`
+  took 2,925 seconds against 38 to 66. The app was idle and working;
+  what sticks is XCTest's own count of running animations. Since pull
+  request #158 a test that goes Back with the keyboard up closes the app
+  right after, so a stall there costs about three minutes; it can still
+  happen, about once in 500 such Backs (docs/DECISIONS.md, "Tests",
+  2026-12-22;
+  [`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md)).
+  To look for it, search the test runner's output in the result bundle
+  for "App animations complete notification not received"; the job's log
+  on GitHub does not hold these lines. One right after such a Back is
+  this fault; anywhere else it is new.
   The stop on #103 was different: there XCTest's wait for the
   simulator's home screen ran out, from a turn back to portrait to the
   end of the job; nothing in the app can fix that, and the record gives the owner's options

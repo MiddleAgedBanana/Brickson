@@ -87,11 +87,17 @@ kept from 2026-12-08 to 12-22 shows it, and not in the Library.
   closing also when a check fails, both from a review before the pull
   request opened.
 - `702396c`: the last runs on the Mac, and the pull request opened.
-- The commit that adds this line: what the reviews of the opened pull
-  request asked for: the order of the steps in `AGENTS.md`, a different
-  phrase each time and a prompt Back in the device check, what a
-  60-second line means in docs/DECISIONS.md, and this record; and CI's
-  first run, with what the tests cost there.
+- `2f959b6`: what the reviews of the opened pull request asked for: the
+  order of the steps in `AGENTS.md`, a different phrase each time and a
+  prompt Back in the device check, what a 60-second line means in
+  docs/DECISIONS.md, and this record; and CI's first run, with what the
+  tests cost there.
+- The commit that adds this line, documents only: which tries count in
+  the device check, from the reviews of `2f959b6`; what
+  docs/HANDOFF.md, *Repository, CI and website*, says about the stall,
+  which stopped at November; CI's second run; and issue #149's new
+  sample taken out of docs/HANDOFF.md again, since pull request #159
+  rewrites that entry with it. It stays below.
 
 ## Verified
 
@@ -148,6 +154,15 @@ software keyboard:
   92 seconds on the iPad and 81 on the iPhone, against medians of 54 and
   47 in 18 earlier runs of each: the two more launches cost about 35
   seconds.
+- **GitHub CI** on `2f959b6`
+  ([run 51157682787](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51157682787)):
+  the unit tests and all six UI parts passed, and the test runner's
+  output in the six result bundles has no 60-second line (counted the
+  same way, the stalled run's has 49: 48 in the phrase test and one as
+  the next test began). The phrase test took 96 seconds on the iPad and
+  85 on the iPhone; part 2 took 57 and 71 of its 90 minutes, as in
+  earlier runs. "Script checks" failed, and with it the required "UI
+  tests" job (*CI on `2f959b6`*, below).
 
 ### CI on `702396c`
 
@@ -185,6 +200,19 @@ the next push is a new run of the same audit, whose passing would say
 nothing about the cause. The run's result bundle can be downloaded until
 2027-01-05.
 
+### CI on `2f959b6`
+
+In "Script checks" one of the guard's 228 tests failed,
+`test_a_long_word_or_many_folders_are_read_in_time` in
+`scripts/test-hooks.py`. That test gives the guard 4 seconds by the clock
+for each of its long commands; for one the guard answered, but after 5.1.
+This pull request changes neither the guard nor its tests, and the same
+job had passed in the 47 other finished runs since 2026-12-14. The whole
+suite took its usual time (402 seconds, against 293 to 532), so a short
+pause of GitHub's machine is the likely cause, not shown. The run was
+not started again. The check belongs with the scripts' other timing
+checks, in a pull request of its own (*Follow-ups*).
+
 ## Not verified
 
 - That the stall no longer costs a run its time limit. It came once in
@@ -206,3 +234,10 @@ nothing about the cause. The run's result bundle can be downloaded until
 - Look again with each new Xcode (docs/DECISIONS.md, "Tests",
   2026-11-13 and 2026-12-22). Apple's release notes for Xcode 27.2 and
   27.3 do not mention the fault.
+- The guard's timing check above, with the agent bridge's own: measure
+  what the guard does instead of the machine's clock, or allow for a
+  pause, without letting a slow guard pass. *(a thread; it changes
+  `scripts/test-hooks.py`)*
+- The two UI test files that still hold bare waits (docs/HANDOFF.md,
+  *Repository, CI and website*) stay as they are: this pull request keeps
+  to one fault. *(the next pull request on the UI tests' waits)*
