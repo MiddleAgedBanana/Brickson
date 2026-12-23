@@ -1,6 +1,6 @@
 # Why Apple's text-size check failed on CI's iPad, and the fix
 
-*2026-12-22. Pull request #@@PR@@ (`claude/project-thread-t94idz`). A Claude
+*2026-12-22. Pull request #159 (`claude/project-thread-t94idz`). A Claude
 project thread in the cloud, with its builds and runs on the owner's Mac.*
 
 ## What changed and why
@@ -11,10 +11,17 @@ they could have met a fault.
 For the people working on it: on CI's iPad, Apple's Dynamic Type audit
 sometimes reported every text on a screen at once as "partially
 unsupported" ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)):
-four runs from 2026-12-15 to 12-22, each with one of the twelve text
-sizes missing from the screen recording. The cause is now shown, and
-UI-test launches no longer leave room for it
+four runs from 2026-12-15 to 12-22, and in each failed sweep the screen
+recording misses one of the twelve text sizes. The cause is now shown,
+and UI-test launches no longer leave room for it
 (docs/DECISIONS.md, "Tests", 2026-12-22).
+
+| CI run (iPad, iOS 27.2) | Commit | Screen | Size missing |
+|---|---|---|---|
+| [49434991681](https://github.com/MiddleAgedBanana/Brickson/actions/runs/49434991681), attempt 1, 2026-12-15 | `194c430` | Set Up Step by Step, Step 4 | 12th, the largest |
+| [50513154410](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50513154410), 2026-12-19 | `072ec10` | the Move question of a full category | 11th |
+| [51081124714](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51081124714), 2026-12-22 | `c5ca030` | Basics' phrase rows; the Move question | 7th; 11th |
+| [51140204469](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51140204469), 2026-12-22 | `702396c` | Basics' phrase rows | 12th |
 
 - `--text-size-redraw=first`, a launch option read only in a debug build
   with test storage, as `--uikit-animations=off` is, has the app draw
@@ -136,6 +143,19 @@ light, the default text size):
   A pause just before the wait began did no harm (0 of 20 sweeps, option
   off). Undisturbed, one size took a median 253 ms with the option and
   256 without, so the check is no longer than it was.
+- **The other test that failed this way on CI,
+  `testTheStepByStepSetupPassesTheAccessibilityAudit`**, paused in the
+  same way: 2 of 2 runs failed with the option off (40 of 168 sizes
+  never drawn; text-size findings only) and 4 of 4 passed with it on (0
+  of 336).
+- **The iPhone** (iPhone 17 simulator, iOS 27.3), with the option on:
+  `testLongListsShowAPageAtATime` passed 2 of 2 runs undisturbed and 2
+  of 2 paused, with no size undrawn (0 of 240).
+
+Codex reviewed the branch before the pull request opened (high effort):
+no fault in the code and one finding, that the old *Known gaps* entry
+held facts worth keeping. It is now in
+[`archive/`](../archive/2026-12-22-before-text-size-check-cause/docs/HANDOFF.md).
 
 In the cloud: the Python checks (`test-docs`, `test-hooks`,
 `test-privacy`, `test-forbidden-code`, `test-runner`, `test-site`,
@@ -149,9 +169,7 @@ In the cloud: the Python checks (`test-docs`, `test-hooks`,
   from the app on CI was not seen directly: the pauses here stand in for
   it, and give the same signature.
 - **The other UI tests on the Mac.** Every UI test now launches with the
-  option; only this one was run there. CI runs them all.
-- **The iPhone.** The finding never showed on it, and the option was not
-  run on it on the Mac.
+  option; two were run there. CI runs them all.
 - **A real device**, at any text size.
 
 ## Follow-ups
