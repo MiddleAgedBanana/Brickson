@@ -386,7 +386,7 @@ python3 scripts/test-copilot-review.py
 scripts/test.sh  # generate the project, build, run the unit tests
 scripts/test.sh ui  # the UI tests on an iPad and an iPhone simulator
 scripts/test.sh device  # a build for a real device (needs DEVELOPMENT_TEAM)
-scripts/test.sh unit '-only-testing:BricksonTests/PaletteTests/theContrastFormulaMatchesWCAG()'  # one test
+scripts/test.sh unit '-only-testing:BricksonTests/PaletteTests/theContrastFormulaMatchesWCAG()'  # one test; keep the ()
 SIMULATOR_FAMILY=iphone scripts/test.sh ui  # one family
 DESTINATION='platform=iOS Simulator,id=<udid>' scripts/test.sh ui  # one simulator
 UI_TEST_PART=2 SIMULATOR_FAMILY=ipad scripts/test.sh ui  # one part, as CI runs it (scripts/ui-test-parts.py)

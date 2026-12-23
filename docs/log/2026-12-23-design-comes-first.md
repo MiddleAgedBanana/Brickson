@@ -20,7 +20,7 @@ not copy them".
   what work goes on meanwhile.
 - `AGENTS.md` says it in one short paragraph after what Brickson is, so
   every agent reads it early. The file was 56 bytes under its limit, so
-  words went from the introduction and three other lines. No rule went.
+  words went from the introduction and two other lines. No rule went.
   The link to OpenAI's page about the 32 KiB limit is still in
   docs/DECISIONS.md, "AGENTS.md puts first what Codex reads".
 - `docs/HANDOFF.md` says it where it describes today's app and where it
@@ -36,10 +36,32 @@ not copy them".
   decisions with the earliest date, 2026-10-10. The third, "Tests",
   stayed because pull requests #158 and #159 both edit its line.
 
+## What the reviews changed
+
+Codex, cubic and the project's own verifier read the first commit.
+
+- The decision let go of "Concentric corners" and an open-ended "and the
+  like". It now names the six decisions that stop at the new design, all
+  defaults about where today's controls sit or what they are drawn with,
+  and says every other one holds, with only today's corner size and
+  colours open. Merging accepts that list.
+- What carries over is now everything in `AGENTS.md`, where the first
+  version named only some of its sections.
+- Older instructions that still sent an agent to draw or build a screen
+  now say they are paused or history: `docs/HANDOFF.md`'s next steps,
+  `docs/ROADMAP.md`'s step zero, Wave 3, Q15 and Q18, `docs/SDLC.md`'s
+  design stage, `docs/DESIGN.md`, the plan in
+  `docs/work/design-screens.md`, and the purpose of the design review
+  sheet in `docs/DECISIONS.md`.
+- `AGENTS.md`'s example of running one test says "keep the ()" again: the
+  rule itself sits past the part Antigravity reads.
+
 ## Commits
 
-- The commit that adds this file. Later ones, if a review asks for a
-  change, are listed on the pull request.
+- `c3de6ba`: the decision, the notes in the documents above, and this
+  record.
+- The commit that adds this line: the reviews' findings (*What the
+  reviews changed*).
 
 ## Verified
 
@@ -57,7 +79,8 @@ not copy them".
 
 ## Not verified
 
-- No app code changed, so nothing was built or run.
+- No app code changed, so nothing was built or run. CI had not finished
+  on `c3de6ba` when this was written; the pull request shows its result.
 - Whether a reviewer or an agent that reads only the first part of
   `AGENTS.md` acts on the new paragraph.
 

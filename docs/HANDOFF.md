@@ -1816,10 +1816,12 @@ For agents: the design phase is the whole queue (owner, 2026-12-23;
 docs/DECISIONS.md, "Design comes first"). Until the owner has chosen the
 new design, finish the pull requests already open and fix what fails the
 people who use the app; start no new screen or feature, and change
-today's look for no other reason. What follows is the order as it stood
-before, and what is built from it.
+today's look for no other reason. The rest of this section is what is
+built and the order as it stood before. Where it names a next step that
+adds or changes a screen, that step is paused until then; the new design
+does not wait for its device checks or experiments.
 
-No build goes to App Review until every gate of
+This still holds: no build goes to App Review until every gate of
 docs/ROADMAP.md, *The quality bar*, has passed, the owner's answer last
 (owner, 2026-10-30), unless the owner decides that one urgent fix goes
 sooner (docs/DECISIONS.md, "Every release passes the quality bar"); a

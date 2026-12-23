@@ -147,18 +147,21 @@ final bundle identifier.
 
 The same sessions can run the hands-on experiments in
 [`docs/EXPERIMENTS.md`](EXPERIMENTS.md) (started 2026-11-14), which
-answer how Apple's accessibility features behave before the next design
-is drawn. Its simulator group needs no device and runs first, on the
-Mac; its device group starts with A-1, Snap to Item on a dimmed button,
-using the `BricksonProbe` test app, which never ships.
+answer how Apple's accessibility features behave. The new design does not
+wait for them; what they find corrects it. The run sheet's simulator
+group needs no device and runs first, on the Mac; its device group starts
+with A-1, Snap to Item on a dimmed button, using the `BricksonProbe` test
+app, which never ships.
 
 ## Wave 3: the next pull requests, in order
 
 *Planned 2026-10-23, as Wave 2 (Settings, Get Attention, Stop and Show
 Borders on Home; the website's accessibility page; the iPhone Duo plan)
 landed. Default: the owner left the order of work to the project, so it
-stands unless the owner objects. Since 2026-12-23 it waits for the new
-design (*Design comes first*, above). The record behind it, with the Apple
+stands unless the owner objects. **Paused since 2026-12-23** until the
+owner has chosen the new design (*Design comes first*, above): start no
+item from here, whatever "Start now", "comes first" or "alongside" says
+below. The record behind it, with the Apple
 pages each item rests on and what they say, is
 [`log/2026-10-23-wave-3-plan.md`](log/2026-10-23-wave-3-plan.md).*
 
@@ -1007,7 +1010,8 @@ what passes and who checks it:
 
 - **Q15. Drawn before it is built, and built as drawn.** Every screen
   and state the release ships has an accepted frame in the Figma file
-  (R0 item 9). A thread compares the running app's captures (iPhone and
+  (R0 item 9; since 2026-12-23 the new design's own file, never the
+  earlier one). A thread compares the running app's captures (iPhone and
   iPad, default and largest text, light and dark) with the frames, and
   each difference is fixed or the frame is changed with its reason.
   *Checks:* a thread; the owner accepts the frames. *Today:* drawn from
@@ -1092,7 +1096,8 @@ what passes and who checks it:
   known issues (docs/HANDOFF.md, *Known gaps*).
 - **Q18. Nothing tuned by eye.** Every size, gap, corner radius, colour
   and font in view code comes from the layout engine, `Palette` or the
-  tokens in docs/DESIGN.md; a thread lists every other number or colour
+  tokens in docs/DESIGN.md (once it is rewritten for the new design); a
+  thread lists every other number or colour
   written into a view, and each moves to a token or keeps a comment
   saying why. *Checks:* a thread. *Today:* not audited.
 - **Q19. Every word chosen.** Every string in the String Catalog read on

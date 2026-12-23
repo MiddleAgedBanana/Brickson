@@ -74,18 +74,27 @@ is and what's at stake*).
   design is built, and every picture of them;
   [docs/DESIGN.md](DESIGN.md), [work/design-screens.md](work/design-screens.md)
   and the Figma file they link; and today's choices of what each screen
-  holds, where it sits, and its colours, corners and text styles. The
-  decisions here that record those choices ("Home's slot plan", "Solid
-  fills on Home, system glass elsewhere", "Concentric corners" and the
-  like) say why today's app is as it is. They bind a fix to today's app
-  until the new design replaces it, and never the new design.
-- **What carries over.** AGENTS.md's numbered invariants, its rules for
-  dwell, switch and pointer input, the target floors ("Sizes that follow
-  how the screen is reached"), the measured contrast minimums, the words
-  of the starter library, the owner's decisions about what the app does,
-  the privacy policy, and every measurement and lesson. Where the new
-  design would need one of these to change, the owner decides that as
-  its own question, before any code.
+  holds, where it sits, and its colours, corners and text styles.
+- **Which decisions here stop at the new design.** Six, and no others:
+  "Home's slot plan", "Home's stand-in layout", "Settings on Home", "Get
+  Attention and Stop on Home", "Typing on Home" and "Solid fills on Home,
+  system glass elsewhere". Each is the project's own default, and says
+  where today's controls sit or what they are drawn with. They bind a fix
+  to today's app until the new design replaces it. The safety rules
+  inside them are AGENTS.md's, and carry over. Every other entry binds
+  the new design. In two of them only today's values are open, never the
+  rule: the 12-point corner in "Concentric corners", and the present
+  colours in "Colour tokens in four appearances". If the new design needs
+  anything else here to change, the owner sees which entry beside the
+  design, before any code.
+- **What carries over.** Everything in AGENTS.md: the numbered
+  invariants, and its rules for layout, for Apple's frameworks and look,
+  and for dwell, switch and pointer input. So do the target floors
+  ("Sizes that follow how the screen is reached"), the measured contrast
+  minimums, the words of the starter library, the owner's decisions about
+  what the app does, the privacy policy, and every measurement and
+  lesson. Where the new design would need one of these to change, the
+  owner decides that as its own question, before any code.
 - **Where it is designed.** In a workspace of its own on the owner's Mac,
   outside this repository, with a brief that states what the app must do
   and nothing about how it looks today, so whoever designs never sees the
@@ -8689,6 +8698,11 @@ station answers.
 *2026-11-19. Default, under the owner's standing word of 2026-11-15 that
 objective engineering is the threads' to decide; reversible. Nothing a
 person sees changed: the sheet is in debug builds only.*
+
+*2026-12-23: the purpose below is superseded.* The new design starts from
+the ground up ("Design comes first"), so nobody judges it from this
+sheet, and whoever draws it is not shown the sheet. It stays for checking
+a fix to today's blocks.
 
 The app's new design will be judged from a picture of every visual
 building block on `main`, drawn by the app itself in each appearance the

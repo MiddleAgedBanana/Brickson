@@ -152,6 +152,10 @@ frames, a passed design gate for unfinished flows, or device evidence.
 
 ## Plan
 
+*Retired 2026-12-23: the new design replaces this plan ("Design comes
+first"), so no later screen is drawn or built from it. What the proof must
+show, in its last paragraph, still holds for a fix to today's screens.*
+
 This PR is documentation only. DESIGN.md records the reference;
 DECISIONS.md records only its solid-fill choice while preserving landed
 choices; ROADMAP.md reports partial status; HANDOFF.md points here;
