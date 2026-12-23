@@ -1,5 +1,8 @@
 # Screen design reference
 
+**The old look, not the target: do not extend it, do not copy it**
+(docs/DECISIONS.md, "Design comes first").
+
 *Roadmap: R0 item 9. Owner: the design work, with the Home, typing,
 Settings and Library implementation work. Status: spec; drawings need
 corrections and the affected flows are not yet ready for implementation.*
@@ -148,6 +151,10 @@ frames, a passed design gate for unfinished flows, or device evidence.
    device table. Release chores own the app icon.
 
 ## Plan
+
+*Retired 2026-12-23: the new design replaces this plan ("Design comes
+first"), so no later screen is drawn or built from it. What the proof must
+show, in its last paragraph, still holds for a fix to today's screens.*
 
 This PR is documentation only. DESIGN.md records the reference;
 DECISIONS.md records only its solid-fill choice while preserving landed

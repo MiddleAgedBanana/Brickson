@@ -1,5 +1,14 @@
 # Design: tokens, type, slots and screens
 
+**This is the old look, not the target: do not extend it, do not copy
+it** (owner, 2026-12-23; docs/DECISIONS.md, "Design comes first"). A new
+design is being drawn from the ground up in a workspace and a Figma file
+of its own, and it takes nothing from the drawings below or the Figma
+file they link. This page stays as the record of today's screens, for a
+fix to them: where a section below names a drawing to use, a screen still
+to draw or a next step, that is history, not work to pick up. Its
+measurements still hold for the colours and sizes they name.
+
 The design reference for Brickson's screens. It records the measured
 colour pairs, the Dynamic Type ladder the layout follows, the slot plan
 every screen keeps, and where the drawings live. Code that sizes or colours
@@ -9,7 +18,7 @@ this file in the same pull request.
 
 Everything here is drawn and computed, not run on a device. The numbers
 come from one layout source shared by the Figma file and the Claude
-Design prototype, so the two agree with each other. They are a design to
+Design prototype, so the two agree with each other. They were a design to
 build toward, not a measurement: the app's layout engine computes the real
 frames from the space available, and its tests pin them (AGENTS.md,
 invariant 11).

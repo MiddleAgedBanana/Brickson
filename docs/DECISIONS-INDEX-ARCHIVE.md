@@ -28,5 +28,9 @@ Lines moved out of docs/DECISIONS-INDEX.md to keep it short enough to read befor
 ## The library and backups
 - "Starter phrases": 34 neutral, practical phrases in five categories; if seeding fails, Home speaks them from memory.
 
+## Settings and setup
+- "Personal Voice permission is asked at launch, for now": Asked at launch; asking after an explanation waits for onboarding.
+
 ## Reviews and GitHub
+- "Dependencies": No packages; actions pinned by commit in a lockfile; grouped monthly Dependabot after a 7-day wait.
 - "Reviews, updates and GitHub settings": The settings live on GitHub; this records what they are meant to be.

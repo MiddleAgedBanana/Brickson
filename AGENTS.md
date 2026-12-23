@@ -1,17 +1,16 @@
 # Brickson — Agent Briefing
 
 The rules for every coding agent working here. Codex and Antigravity read
-this file directly; Claude Code reads it through `CLAUDE.md` (which holds
-only `@AGENTS.md`). Put agent instructions here, never in an
-agent-specific file. Keep it short: Codex reads only the first 32 KiB
-([`project_doc_max_bytes`](https://developers.openai.com/codex/agent-configuration/agents-md))
-and Antigravity the first 24,000 bytes, so the rules that protect people
-come first, and `scripts/test-docs.py` fails if the file grows past
-32 KiB. If your copy of this file ends before *Gotchas*, read the rest
-from the repository (`cat AGENTS.md`) before changing anything. Why each
-rule exists is in docs/DECISIONS.md and docs/LESSONS.md; current state is
+this file directly, Claude Code through `CLAUDE.md` (which holds only
+`@AGENTS.md`). Put agent instructions here, never in an agent-specific
+file. Keep it short: Codex reads only the first 32 KiB
+(`project_doc_max_bytes`) and Antigravity the first 24,000 bytes, so the
+rules that protect people come first, and `scripts/test-docs.py` fails
+past 32 KiB. If your copy of this file ends before *Gotchas*, read the
+rest from the repository (`cat AGENTS.md`) before changing anything. The
+reasons are in docs/DECISIONS.md and docs/LESSONS.md, the current state
 in docs/HANDOFF.md. Before deciding anything, read the groups of
-`docs/DECISIONS-INDEX.md` (one line per decision) your work touches.
+`docs/DECISIONS-INDEX.md` your work touches.
 
 ## What this is and what's at stake
 
@@ -31,7 +30,11 @@ relearn it.** Sizes, spacing and dwell protection change from touch to
 switches to eyes; where each control sits never does. Build the boring,
 reliable way (proven APIs, plain testable types), but judge every feature
 by one question: does it make communication faster, clearer or more
-reliable on the input method the person actually uses?
+reliable on the input method the person uses?
+
+**Today's screens are the old look, not the target: fix what fails people,
+but never extend or copy them.** A new design comes first (owner;
+docs/DECISIONS.md, "Design comes first").
 
 ## Non-negotiable invariants
 
@@ -154,7 +157,7 @@ its Effective date and the in-app copy in the same pull request.
   automation only.
 - Look Apple APIs up, never recall them: Context7, the Xcode MCP's
   `DocumentationSearch`, or developer.apple.com with `.md` appended to the
-  page's path (the HTML page is an empty shell). Say when you could not.
+  page's path (the HTML is empty). Say when you could not.
 - **Look like Apple made it.** The app adds no glass or material of its
   own and has no `PrimitiveButtonStyle`, toggle, system alert, context
   menu, swipe action, repeating button, Light weight, fixed text size or
