@@ -10,7 +10,7 @@
     "%@ can speak in a voice that sounds like you, made with Apple's Personal Voice. iOS asks once whether %@ may use it; choose Allow." : {
 
     },
-    "%@ may use a Personal Voice, but none is on this device. One is made in the Settings app by reading phrases aloud:" : {
+    "%@ may use a Personal Voice, but none is on this device. One is made in the Settings app by reading phrases aloud, once the iPhone or iPad has a passcode:" : {
 
     },
     "%@ may use your Personal Voice. It is listed below; Automatic chooses it." : {
@@ -136,6 +136,9 @@
     "Added. New categories: %lld. New phrases: %lld. Nothing was removed or moved." : {
 
     },
+    "After the first time, Guided Access starts in %@ right away, with the settings used last time. To change them, triple-click and enter the passcode as if to end it, but choose Session Settings, then Done, then Resume." : {
+
+    },
     "After “%@”" : {
 
     },
@@ -257,6 +260,9 @@
     "Checking the backup…" : {
 
     },
+    "Choose Set Up Voice Control, where the screen offers it, follow the steps it shows, and wait for the download to finish. Otherwise, turn on Voice Control." : {
+
+    },
     "Choose a phrase to speak it." : {
       "comment" : "Shown where the spoken message appears, before anything has been spoken."
     },
@@ -311,7 +317,7 @@
     "Couldn't save, so nothing was changed. Try again." : {
 
     },
-    "Create an Assistive Access passcode." : {
+    "Create an Assistive Access passcode. When the setup offers a recovery Apple Account, choose it and enter an Apple Account the family already has. Without one, a forgotten passcode means resetting the iPhone or iPad." : {
 
     },
     "Cup and Saucer" : {
@@ -344,13 +350,13 @@
     "Done" : {
 
     },
-    "Double-tap the screen with three fingers to zoom in or out, and drag with three fingers to move around." : {
+    "Double-tap the screen with three fingers to zoom in or out." : {
 
     },
     "During Guided Access, a triple-click reaches them only if Accessibility Shortcut is turned on in Settings > Accessibility > Guided Access. Assistive Access has its own Accessibility Shortcut setting, in Settings > Accessibility > Assistive Access." : {
 
     },
-    "During Guided Access, emergency calls and Crash Detection are not available. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device." : {
+    "During Guided Access, emergency calls and Crash Detection are not available. To make an emergency call, end the session first. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device." : {
 
     },
     "Dwell Control, on the same screen, chooses a button by looking at it for a moment." : {
@@ -422,7 +428,7 @@
     "First Aid Kit" : {
 
     },
-    "First, open Settings > Accessibility > Accessibility Shortcut and make sure Touch Accommodations is selected, so a triple-click can turn it off again if touches stop working as expected." : {
+    "First, open Settings > Accessibility > Accessibility Shortcut, and select Touch Accommodations if it is listed there." : {
 
     },
     "Follow the dot with the eyes to calibrate. This happens each time Eye Tracking is turned on." : {
@@ -536,22 +542,25 @@
     "How is the screen reached?" : {
 
     },
-    "How long a dwell takes is set in Settings > Accessibility > Touch > AssistiveTouch > Dwell Control." : {
+    "How long a dwell takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control." : {
 
     },
-    "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch > Dwell Control." : {
+    "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control." : {
 
     },
     "If a triple-click is too fast, a slower click speed is set in Settings > Accessibility > Side Button (Top Button or Home Button on some models)." : {
 
     },
-    "If a triple-click is used to turn features such as Switch Control on or off, turn on Accessibility Shortcut on the same screen, so it still works during Guided Access." : {
+    "If a triple-click is used to turn features such as Switch Control on or off, turn on Accessibility Shortcut in Settings > Accessibility > Guided Access, so it still works during Guided Access." : {
 
     },
     "If three-finger gestures are hard, add Zoom to the Accessibility Shortcut, and turn on Zoom Controller in Zoom's settings." : {
 
     },
     "In Passcode Settings, set a passcode." : {
+
+    },
+    "In Session Settings, make sure Touch, Software Keyboards and Volume Buttons are on, so %@ can be used, typed in and turned up. Choose Done, then Start." : {
 
     },
     "In Use" : {
@@ -573,6 +582,9 @@
 
     },
     "Keeps the iPhone or iPad in one app until a passcode is entered." : {
+
+    },
+    "Know how to turn it off before turning it on: if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it." : {
 
     },
     "Leaf" : {
@@ -605,7 +617,7 @@
     "Magnifies the screen." : {
 
     },
-    "Making a Personal Voice means reading phrases aloud, so it is easiest while speaking is comfortable. Apple keeps it encrypted on this device, and in iCloud only if Share Across Devices is on. %@ never receives the voice or its recordings." : {
+    "Making a Personal Voice means reading phrases aloud, so it is easiest while speaking is comfortable. Apple keeps it encrypted on this device. If Share Across Devices is on, Apple also keeps an end-to-end encrypted copy in iCloud. %@ never receives the voice or its recordings." : {
 
     },
     "Message" : {
@@ -707,13 +719,22 @@
     "On iPad, an eye-tracking device made for iPad can move the pointer instead of the camera. Apple describes this for iPad, not iPhone." : {
 
     },
+    "On iPhone Duo, Eye Tracking works only while the iPhone is closed or fully open, not partially folded. Opening, closing or rotating it asks for calibration again." : {
+
+    },
+    "On iPhone Duo, Head Tracking works only while the iPhone is closed or fully open, not partially folded." : {
+
+    },
     "On the Apple Watch, open Settings > Accessibility > Live Speech and turn it on." : {
 
     },
     "On the same screen, save phrases used often under Phrases." : {
 
     },
-    "Open %@, then triple-click the side or top button (the Home button, on a model that has one) and choose Start." : {
+    "Open %@, then triple-click the side or top button (the Home button, on a model that has one). If a list appears, choose Guided Access." : {
+
+    },
+    "Open Accessibility Shortcut again and make sure Touch Accommodations is selected there, so that a triple-click turns it off." : {
 
     },
     "Open Dwell Control Settings" : {
@@ -743,7 +764,7 @@
     "Open Settings > Accessibility > Live Speech and turn it on." : {
 
     },
-    "Open Settings > Accessibility > Share Accessibility Settings, then choose Continue." : {
+    "Open Settings > Accessibility > Share Accessibility Settings. Choose Share Accessibility Settings again on that screen, then Continue." : {
 
     },
     "Open Settings > Accessibility > Siri." : {
@@ -941,9 +962,6 @@
     "Settings > Accessibility > Personal Voice" : {
 
     },
-    "Settings > Accessibility > Personal Voice > Allow Apps to Request to Use" : {
-
-    },
     "Settings could not be opened. Follow the steps above in the Settings app." : {
 
     },
@@ -1028,7 +1046,7 @@
     "Sun" : {
 
     },
-    "Swipe to Accessibility and choose a feature, or to Shortcut and choose a shortcut. Without a choice, the button does nothing." : {
+    "Swipe to Accessibility or Shortcut, choose the button below it, and pick a feature or a shortcut. Without a choice, the Action button does nothing." : {
 
     },
     "Switch Control" : {
@@ -1068,6 +1086,9 @@
 
     },
     "The file couldn't be opened. Nothing was changed." : {
+
+    },
+    "The first time, connect the iPhone or iPad to Wi-Fi: iOS downloads a file once. After that, Voice Control needs no internet connection." : {
 
     },
     "The full phrase is spoken when this is chosen." : {
@@ -1172,19 +1193,31 @@
     "Time for a check-in" : {
 
     },
-    "To end it, triple-click again, enter the passcode and choose End." : {
+    "To add a recovery Apple Account later, open Settings > Accessibility > Assistive Access > Passcode Settings and choose Change Assistive Access Passcode. The screen offers it after the new passcode." : {
 
     },
-    "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode." : {
+    "To end it, triple-click again and enter the passcode. If a list appears, choose Guided Access. Then choose End." : {
 
     },
-    "To let %@ speak in your Personal Voice, turn %@ on in this list:" : {
+    "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode. On iPhone, the triple-click also gives a way to make an emergency call, without the passcode." : {
+
+    },
+    "To let %@ speak in your Personal Voice, turn on Allow Apps to Request to Use, and %@ if it is listed, here:" : {
+
+    },
+    "To move around, drag with three fingers. With Window Zoom, which magnifies only part of the screen, drag the handle at the bottom of the lens instead." : {
+
+    },
+    "To speak a saved phrase, open Live Speech the same way and choose Phrases, or Keyboard where the top of its window shows that. Then choose a category and the phrase." : {
 
     },
     "To speak, triple-click the Digital Crown, choose Live Speech if a list appears, then type or choose a phrase and choose Send." : {
 
     },
-    "To speak, triple-click the side or top button (the Home button, on a model that has one), choose Live Speech if a list appears, then type the words and choose the button that speaks them." : {
+    "To speak, triple-click the side or top button (the Home button, on a model that has one), choose Live Speech if a list appears, then type the words and choose Speak." : {
+
+    },
+    "To start it, choose Start Using Assistive Access at the end of the setup or, later, Start Assistive Access in Settings > Accessibility > Assistive Access. Each asks for the passcode." : {
 
     },
     "Touch" : {
@@ -1200,12 +1233,6 @@
 
     },
     "Turn on Switch Control last, in Settings > Accessibility > Switch Control." : {
-
-    },
-    "Turn on Touch Accommodations, or choose Set Up Touch Accommodations where the screen offers it, and choose the settings that help." : {
-
-    },
-    "Turn on Voice Control." : {
 
     },
     "Turn on what is used" : {
@@ -1278,6 +1305,12 @@
 
     },
     "When asked for apps, add %@." : {
+
+    },
+    "Where it does not, choose the settings that help first, and turn on Touch Accommodations last." : {
+
+    },
+    "Where the screen offers Set Up Touch Accommodations, choose it, follow the steps it shows, and turn on what helps. Settings, on the same screen, changes each one later." : {
 
     },
     "Which phrases does Home show?" : {

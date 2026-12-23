@@ -3,9 +3,10 @@ import SwiftUI
 
 // Passive guides for the family. Steps name Apple's own menus, checked
 // against Apple's iPhone, iPad and Apple Watch User Guides for iOS 26 and
-// iOS 27 on 2026-10-23 (docs/log/2026-10-23-apples-doors-in-family-setup.md);
-// re-check them against the current pages when iOS changes (docs/DECISIONS.md,
-// "Setup answers are kept as offered, never as completed").
+// iOS 27 and Apple's support articles on 2026-12-22, when iOS 27.3.1 was the
+// newest (docs/log/2026-12-22-settings-paths-recheck.md); re-check them
+// against the current pages when iOS changes (docs/DECISIONS.md, "Setup
+// answers are kept as offered, never as completed").
 
 /// How each of Apple's input methods is turned on.
 struct ReachingTheScreenView: View {
@@ -84,16 +85,20 @@ struct ReachingTheScreenContent: View {
             SettingsHeading("Touch")
             SettingsParagraph("Nothing to turn on. If tapping is hard, Touch Accommodations can help: Hold Duration ignores touches shorter than a set time, Ignore Repeat treats several quick touches as one, and Tap Assistance uses the first or last place touched.")
             SettingsSteps(steps: [
-                "First, open Settings > Accessibility > Accessibility Shortcut and make sure Touch Accommodations is selected, so a triple-click can turn it off again if touches stop working as expected.",
+                "First, open Settings > Accessibility > Accessibility Shortcut, and select Touch Accommodations if it is listed there.",
+                "Know how to turn it off before turning it on: if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it.",
                 "Open Settings > Accessibility > Touch > Touch Accommodations.",
-                "Turn on Touch Accommodations, or choose Set Up Touch Accommodations where the screen offers it, and choose the settings that help.",
+                "Where the screen offers Set Up Touch Accommodations, choose it, follow the steps it shows, and turn on what helps. Settings, on the same screen, changes each one later.",
+                "Where it does not, choose the settings that help first, and turn on Touch Accommodations last.",
+                "Open Accessibility Shortcut again and make sure Touch Accommodations is selected there, so that a triple-click turns it off.",
             ])
             SettingsParagraph("With it on, quick taps and swipes can seem to do nothing. AssistiveTouch, in Settings > Accessibility > Touch > AssistiveTouch, puts a menu on the screen for gestures that are hard to make.")
         case .voiceControl:
             SettingsHeading("Voice Control")
             SettingsSteps(steps: [
+                "The first time, connect the iPhone or iPad to Wi-Fi: iOS downloads a file once. After that, Voice Control needs no internet connection.",
                 "Open Settings > Accessibility > Voice Control.",
-                "Turn on Voice Control.",
+                "Choose Set Up Voice Control, where the screen offers it, follow the steps it shows, and wait for the download to finish. Otherwise, turn on Voice Control.",
                 "Say the name of a button to choose it, such as “Tap Yes”.",
             ])
         case .switchControl:
@@ -119,8 +124,9 @@ struct ReachingTheScreenContent: View {
                 "Open Settings > Accessibility > Eye Tracking and turn it on.",
                 "Follow the dot with the eyes to calibrate. This happens each time Eye Tracking is turned on.",
                 "Dwell Control, on the same screen, chooses a button by looking at it for a moment.",
-                "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch > Dwell Control.",
+                "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control.",
             ])
+            SettingsParagraph("On iPhone Duo, Eye Tracking works only while the iPhone is closed or fully open, not partially folded. Opening, closing or rotating it asks for calibration again.")
             OpenAccessibilitySettingsButton(title: "Open Dwell Control Settings", feature: .dwellControl)
             SettingsHeading("Eye trackers for iPad")
             SettingsParagraph("On iPad, an eye-tracking device made for iPad can move the pointer instead of the camera. Apple describes this for iPad, not iPhone.")
@@ -135,8 +141,9 @@ struct ReachingTheScreenContent: View {
             SettingsSteps(steps: [
                 "Open Settings > Accessibility > Head Tracking and turn it on.",
                 "Move the pointer by moving the head; choose with a facial expression or Dwell Control.",
-                "How long a dwell takes is set in Settings > Accessibility > Touch > AssistiveTouch > Dwell Control.",
+                "How long a dwell takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control.",
             ])
+            SettingsParagraph("On iPhone Duo, Head Tracking works only while the iPhone is closed or fully open, not partially folded.")
             OpenAccessibilitySettingsButton(title: "Open Dwell Control Settings", feature: .dwellControl)
         case .someoneElse:
             SettingsHeading("Someone else helps")
@@ -221,21 +228,25 @@ struct KeepOpenContent: View {
         SettingsSteps(steps: [
             "Open Settings > Accessibility > Guided Access and turn it on.",
             "In Passcode Settings, set a passcode.",
-            "If a triple-click is used to turn features such as Switch Control on or off, turn on Accessibility Shortcut on the same screen, so it still works during Guided Access.",
-            "Open \(AppName.display), then triple-click the side or top button (the Home button, on a model that has one) and choose Start.",
-            "To end it, triple-click again, enter the passcode and choose End.",
+            "If a triple-click is used to turn features such as Switch Control on or off, turn on Accessibility Shortcut in Settings > Accessibility > Guided Access, so it still works during Guided Access.",
+            "Open \(AppName.display), then triple-click the side or top button (the Home button, on a model that has one). If a list appears, choose Guided Access.",
+            "In Session Settings, make sure Touch, Software Keyboards and Volume Buttons are on, so \(AppName.display) can be used, typed in and turned up. Choose Done, then Start.",
+            "To end it, triple-click again and enter the passcode. If a list appears, choose Guided Access. Then choose End.",
         ])
-        SettingsParagraph("During Guided Access, emergency calls and Crash Detection are not available. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device.")
+        SettingsParagraph("After the first time, Guided Access starts in \(AppName.display) right away, with the settings used last time. To change them, triple-click and enter the passcode as if to end it, but choose Session Settings, then Done, then Resume.")
+        SettingsParagraph("During Guided Access, emergency calls and Crash Detection are not available. To make an emergency call, end the session first. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device.")
 
         SettingsHeading("Assistive Access")
         SettingsParagraph("A simpler iPhone or iPad with only the apps chosen for it. Inside it, \(AppName.display) fills the screen above the Back button.")
         SettingsSteps(steps: [
             "Open Settings > Accessibility > Assistive Access and choose Set Up Assistive Access.",
             "When asked for apps, add \(AppName.display).",
-            "Create an Assistive Access passcode.",
-            "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode.",
+            "Create an Assistive Access passcode. When the setup offers a recovery Apple Account, choose it and enter an Apple Account the family already has. Without one, a forgotten passcode means resetting the iPhone or iPad.",
+            "To start it, choose Start Using Assistive Access at the end of the setup or, later, Start Assistive Access in Settings > Accessibility > Assistive Access. Each asks for the passcode.",
+            "To leave it, triple-click the side or top button (the Home button, on a model that has one), choose Exit Assistive Access and enter the passcode. On iPhone, the triple-click also gives a way to make an emergency call, without the passcode.",
         ])
         SettingsParagraph("Most settings, these guides' steps included, are changed only after leaving Assistive Access.")
+        SettingsParagraph("To add a recovery Apple Account later, open Settings > Accessibility > Assistive Access > Passcode Settings and choose Change Assistive Access Passcode. The screen offers it after the new passcode.")
 
         SettingsHeading("Screen lock")
         SettingsParagraph("Auto-Lock, in Settings > Display & Brightness > Auto-Lock, sets when the screen locks in other apps. While Low Power Mode is on, Auto-Lock is 30 seconds.")

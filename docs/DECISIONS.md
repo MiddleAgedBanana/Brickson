@@ -49,6 +49,71 @@ explicitly chose the all-rights-reserved notice, rather than granting a
 general reuse license. Record:
 [`log/2026-10-27-all-rights-reserved.md`](log/2026-10-27-all-rights-reserved.md).
 
+## Design comes first
+
+*Owner, 2026-12-23. What counts as the old look, what carries over and
+what work goes on meanwhile are the project's reading of that decision,
+reversible if the owner objects
+([`log/2026-12-23-design-comes-first.md`](log/2026-12-23-design-comes-first.md)).*
+
+**Decision.** The design phase is the whole queue. Brickson gets a new
+design, drawn from the ground up with everything the project has learned
+except its earlier designs. Today's screens are **the old look, not the
+target: do not extend them, do not copy them**. Once the owner has chosen
+the new design, the app's code changes to match it. The website gets its
+own fresh design after the app's.
+
+**Why.** The owner finds today's screens too busy with buttons and their
+default text too small on iPad, and work kept polishing them. An app for
+someone who cannot speak can also be good to look at. This is also the
+cheapest time to change: Brickson has not been released, so nobody has to
+learn it twice, which is what fixed places protect (AGENTS.md, *What this
+is and what's at stake*).
+
+- **What the old look is.** The app's screens on `main` until the new
+  design is built, and every picture of them;
+  [docs/DESIGN.md](DESIGN.md), [work/design-screens.md](work/design-screens.md)
+  and the Figma file they link; and today's choices of what each screen
+  holds, where it sits, and its colours, corners and text styles.
+- **Which decisions here stop at the new design.** Six, and no others:
+  "Home's slot plan", "Home's stand-in layout", "Settings on Home", "Get
+  Attention and Stop on Home", "Typing on Home" and "Solid fills on Home,
+  system glass elsewhere". Each is the project's own default, and says
+  where today's controls sit or what they are drawn with. They bind a fix
+  to today's app until the new design replaces it. The safety rules
+  inside them are AGENTS.md's, and carry over. Every other entry binds
+  the new design. In two of them only today's values are open, never the
+  rule: the 12-point corner in "Concentric corners", and the present
+  colours in "Colour tokens in four appearances". If the new design needs
+  anything else here to change, the owner sees which entry beside the
+  design, before any code.
+- **What carries over.** Everything in AGENTS.md: the numbered
+  invariants, and its rules for layout, for Apple's frameworks and look,
+  and for dwell, switch and pointer input. So do the target floors
+  ("Sizes that follow how the screen is reached"), the measured contrast
+  minimums, the words of the starter library, the owner's decisions about
+  what the app does, the privacy policy, and every measurement and
+  lesson. Where the new design would need one of these to change, the
+  owner decides that as its own question, before any code.
+- **Where it is designed.** In a workspace of its own on the owner's Mac,
+  outside this repository, with a brief that states what the app must do
+  and nothing about how it looks today, so whoever designs never sees the
+  old look. An agent asked to design in this repository points there and
+  stops: this file, the handoff and the code describe the old screens.
+  The chosen design is built here, as ordinary pull requests.
+- **What goes on meanwhile.** Finishing pull requests already open,
+  routine updates (a new Xcode, Dependabot), and fixing what fails the
+  people who use the app: speech or an alarm that does not sound, words
+  lost, a crash, a control nobody can reach, a failing check. A fix makes
+  the smallest change that works and adds no screen, control or style.
+- **What waits.** New features and screens, and changes to today's look
+  for its own sake. The new design itself waits for nothing here: not for
+  a device check, an experiment or a fix. What those find later corrects
+  it.
+
+**Before:** docs/ROADMAP.md's Wave 3 and R0 set the order, and
+docs/DESIGN.md's drawings were a design to build toward.
+
 ## Decided by default on 2026-10-21
 
 *Default, adopted 2026-10-21: the owner left these choices to the
@@ -770,7 +835,7 @@ one replaces with no loss.
 |---|---|---|---|
 | XCTest and XCUIAutomation | UI tests | Until Xcode 27.3, Swift Testing could not launch or drive an app. Apple: "UI automation and performance testing APIs are only available in XCTest" (WWDC26, "Migrate to Swift Testing"), and the XCTest page says to "continue to use XCTest for user interface tests" (still so on 2026-12-18). Xcode 27.3's release notes say Xcode "now supports writing UI tests with Swift Testing and `XCUIAutomation`"; whether Brickson's UI tests can move to it with no loss is not checked yet. | Swift Testing can drive an app. *Met by Xcode 27.3 on 2026-12-18, so the revisit is due:* a pull request of its own checks whether Swift Testing does the UI tests' job with no loss (docs/log/2026-12-18-xcode-27-3.md, *Follow-ups*). |
 | UIKit types in UI tests: `UIDevice` (its idiom and system version), `UIDeviceOrientation`, a screenshot's `UIImage`; in the opt-in slide probe, `UIAccessibility.isBoldTextEnabled` and `UILargeContentViewerInteraction.isEnabled` | `GetAttentionOnHomeTests`, `HeldSlideProbeTests`, `HomeAccessibilityOrderTests`, `HomeLayoutTests`, `HomeReachabilityTests`, `HomeSizesTests`, `KeyboardProbeTests`, `LaunchHelpers`, `LaunchTests`, `LibraryTests`, `SettingsOnHomeTests` | XCUIAutomation's own API uses these types (`XCUIDevice.orientation`, `XCUIScreenshot.image`) and reports no device idiom. Nor does it report whether Bold Text or the large content viewer is on, which the probe records beside each result. | With the row above |
-| `UIView.setAnimationsEnabled(_:)`, and `UIView.areAnimationsEnabled` in its tests | `LaunchAnimations`, `LaunchAnimationsTests` | Only for a UI test's launch (*Tests*, 2026-11-13): XCTest waits for UIKit's animations, the keyboard's and presentations' among them, and on iPad that wait stopped being answered. SwiftUI's `Transaction.disablesAnimations` would have to wrap every change the app makes, and does not reach the keyboard's animation. Apple documents this method for turning UIKit's animations off (not deprecated, read 2026-11-13). | XCTest's wait is fixed, or XCTest gains a switch of its own |
+| `UIView.setAnimationsEnabled(_:)`, and `UIView.areAnimationsEnabled` in its tests | `LaunchAnimations`, `LaunchAnimationsTests` | Only for a UI test's launch (*Tests*, 2026-11-13): XCTest waits for UIKit's animations, the keyboard's and presentations' among them, and on iPad that wait stopped being answered. It does not stop every one: a keyboard leaving with its screen still animates (*Tests*, 2026-12-22). SwiftUI's `Transaction.disablesAnimations` would have to wrap every change the app makes, and does not reach the keyboard's animation. Apple documents this method for turning UIKit's animations off (not deprecated, read 2026-11-13). | XCTest's wait is fixed, or XCTest gains a switch of its own |
 | `UIContentSizeCategory.DidChangeMessage`, `UIApplication.connectedScenes`, `UIWindowScene.windows` and `UIView.layoutIfNeeded()`; in its tests, a `UIHostingController` in a `UIWindow` and the notice posted by name | `LaunchTextSizeRedraw`, `LaunchTextSizeRedrawTests` | Only for a UI test's launch (*Tests*, 2026-12-22): it draws a new text size as the fixed wait of Apple's text-size checks begins, ahead of the screen's refresh. SwiftUI has no way to ask for a redraw at once. The notice is heard through its current, typed message. The test posts it by name with the screen and the new size, because that is how Apple's check was seen to post it. | Apple's check waits until the size is drawn |
 | `UIApplication.isIdleTimerDisabled` | `BricksonApp` | Invariant 12. SwiftUI has no way to keep the screen awake; Apple documents this property for it. | SwiftUI gains one |
 | A `UIApplicationDelegate` answering `application(_:shouldAllowExtensionPointIdentifier:)`, given to SwiftUI with `UIApplicationDelegateAdaptor`; `UIApplication` in its tests | `BricksonAppDelegate`, `BricksonApp`, `BricksonAppDelegateTests` | Refusing other apps' keyboards (*Third-party keyboards refused in 1.0*). SwiftUI has no way to refuse an app extension; Apple documents this delegate method for it (not deprecated, iOS 8 and later, read 2026-10-23), and the adaptor as how a SwiftUI app handles app-delegate callbacks. | SwiftUI gains a way |
@@ -5435,8 +5500,11 @@ navigates, and Back undoes it. Guides
 name Apple's own menus, checked against Apple's support pages on
 2026-10-21, and again, with the guides Wave 3 item 1 added, against
 Apple's iPhone, iPad and Apple Watch User Guides for iOS 26 and iOS 27
-on 2026-10-23. Guided Access's guide says that emergency calls and Crash
-Detection do not work during a session.
+on 2026-10-23, and all of them again, with Apple's support articles, on
+2026-12-22, when iOS 27.3.1 was the newest
+([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md)).
+They are checked again when iOS changes. Guided Access's guide says that
+emergency calls and Crash Detection do not work during a session.
 
 *2026-10-23. Default, adopted 2026-10-23: the owner left these choices
 to the project. Reversible if the owner objects.* Where the guides to
@@ -5454,6 +5522,79 @@ Settings). A guide that applies to one kind of device says so in words
 never by checking the device (AGENTS.md, *Layout on every device and
 window*). Steps give no count or timing Apple's pages do not give, and
 where iOS 26 and iOS 27 name a step differently, the words fit both.
+
+*2026-12-22. Default, adopted 2026-12-22 by the thread that re-checked
+the guides: reversible if the owner objects.* A guide also names a step
+Apple describes when a family that skipped it could be stuck, or could
+leave the person unable to reach the app or be heard:
+
+- **Touch Accommodations** opens with the way to turn it off, since with
+  it on ordinary touches can seem to do nothing: select it in
+  Accessibility Shortcut if it is listed there, know the triple-click,
+  choose its settings before turning it on, as Apple recommends, and look
+  in Accessibility Shortcut again at the end. *Before (2026-10-23):*
+  select it there first, and nothing at the end. Apple's article 102222
+  (April 2026, before iOS 27) says turning it on adds it there, and no
+  Apple page says whether the list offers it sooner, so the guide works
+  either way. Device check G1 settles it. On iOS and iPadOS 27,
+  Set Up Touch Accommodations comes first, and Settings, on the same
+  screen, changes its choices later; the guide gives both ways. It says
+  to hold a touch longer if a quick tap does nothing, since the list a
+  triple-click shows can ignore quick taps too.
+- **Eye Tracking and Head Tracking** say that on iPhone Duo they work only
+  while it is closed or fully open: a phone left partially folded takes
+  away the one way in a person may have. Apple's Switch Control page says
+  only fully open, of Switch Control's own Head Tracking and Eye Tracking;
+  the guide does not go into those modes. Device check W3 looks at both.
+- **The Action button** needs the button below Accessibility or Shortcut
+  chosen, or, Apple says, it does nothing.
+- **Voice Control** starts with Wi-Fi and Set Up Voice Control, because
+  iOS downloads a file the first time, and waits for it, since Voice
+  Control is not on until then. *Before:* "Turn on Voice Control", which
+  is not what the screen offers first.
+- **Guided Access** names the list a triple-click can show, says that a
+  session starts at once after the first time, and says to end the
+  session to make an emergency call. It asks for Touch, Software
+  Keyboards and Volume Buttons to be on in Session Settings: with the
+  first two off the app cannot be used by touch or typed in, and with
+  the third off its sound cannot be turned up from the buttons. It also
+  says how to reach Session Settings once a session starts at once, and
+  gives Accessibility Shortcut's own path. *Before:* "triple-click … and
+  choose Start", and "on the same screen", which read in order was
+  Passcode Settings.
+- **Personal Voice, turned off for Brickson.** The card names the switch
+  Apple's guides name, Allow Apps to Request to Use, on Personal Voice's
+  own page, and Brickson "if it is listed", because no Apple page says
+  whether a list of apps is there. *Before:* "turn Brickson on in this
+  list", under a page named after the switch. Device check P2 settles it.
+- **No Personal Voice yet.** The card says that the iPhone or iPad needs
+  a passcode first, because Apple shows Create a Personal Voice only once
+  one is set, and a voice can be made only while the person can still
+  read aloud.
+- **Assistive Access**'s guide asks for the recovery Apple Account its
+  set-up offers: without one, Apple says, a forgotten passcode means
+  resetting the device. It says to use an Apple Account the family
+  already has, since Apple's set-up page says "create" where its passcode
+  page asks for an existing account's sign-in, and where to add one
+  later. It says how to start Assistive Access, and start it again, and,
+  for iPhone only, as Apple does, that the triple-click that leaves it is
+  also the way to an emergency call without the passcode.
+- **Zoom**'s guide gives the way to move a Window Zoom lens, which three
+  fingers do not move, and **Share Accessibility Settings**' guide says
+  that its name is chosen a second time on its own screen.
+- **Live Speech**'s guide names the Speak button, the same word on
+  iOS 26 and iOS 27, and says how to speak a phrase it had the family
+  save.
+
+Voice Settings no longer says that a Personal Voice is in iCloud "only
+if" Share Across Devices is on. Apple says that sharing keeps a copy
+there, not that nothing else does, so the card says what Apple says, as
+the privacy policy already did.
+
+The privacy policy's steps for taking Brickson out of iCloud Backup are
+Apple's whole steps now, and say what they leave alone: Apple deletes the
+Brickson data already in that backup, not the backup files the family
+exported.
 
 ## Sizes that follow how the screen is reached
 
@@ -7277,8 +7418,11 @@ request merges only when they pass.
   13 minutes each and twice stopping the job at its limit; in none of
   68 on the iPhone. Other projects that met the same message stopped it
   the same way (FRUS-Explorer on iOS 27, plusplus). With animations off,
-  a change UIKit would animate happens at once, leaving nothing for
-  XCTest to wait for. The cost: UI tests no longer see UIKit's own
+  a change UIKit would animate happens at once. *Corrected 2026-12-22:*
+  this said that left nothing for XCTest to wait for. It ended the
+  stall on Home, but UIKit still runs some animations of its own, and
+  the stall came back at one of them in the Library (2026-12-22,
+  below). The cost: UI tests no longer see UIKit's own
   animations (the keyboard's, a cover's presentation), so a UIKit
   animation that never ends could no longer show up in them; every
   frame they compare is read at rest, and Brickson has no animations of
@@ -7656,6 +7800,62 @@ request merges only when they pass.
   about an idle timer is written that cannot use the short limits.
   Record:
   [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md).
+- **2026-12-22, default, reversible:** a UI test that goes Back with the
+  keyboard still up closes the app within a step or two, and goes on in
+  a new launch with the same storage. In `LibraryTests`,
+  `goBackWithTheKeyboardUp` taps Back, runs the checks given to it and
+  closes the app itself, also when a check fails, and `back(to:in:)`
+  fails when a keyboard is up, so no launch can go on past such a step
+  by mistake. Why: on 2026-12-22
+  `testAPhraseIsAddedChangedMovedAndDeleted` took 2,925 seconds on CI's
+  iPad, against 38 to 90 in the 86 passing runs kept from 2026-12-08 on.
+  From a tap on Back with the keyboard up, 48 of XCTest's waits for
+  UIKit's animations ran out at 60 seconds each, and the job stopped at
+  its limit, although animations were off (2026-11-13, above). XCTest
+  keeps one count of running animations inside the app while a test
+  drives it. The app was idle, answered every other question at once and
+  drew almost nothing for those 48 minutes, so what stuck was the count.
+  UIKit still runs an animation as Back takes a keyboard away with its
+  screen: in the bundles of 72 passing UI test jobs, 36 of which take
+  such a step, XCTest was waiting for one after 59 of 110 such Backs,
+  always done within about a second of the tap, and after none of 108
+  Backs from the same editors with the keyboard already away. Other
+  projects that attached a debugger found the count wrong at the
+  keyboard's own animation, with nothing left running
+  ([FRUS-Explorer](https://github.com/joshbotts/FRUS-Explorer/pull/1320),
+  [plusplus](https://github.com/plusplusinc/plusplus/pull/84),
+  [persona](https://github.com/nwverse/persona/issues/7623)); in
+  Brickson's build that part is inferred, not seen. A person cannot meet
+  the wait, since nothing counts outside a test. The count goes with the
+  app, so closing it limits a stall to about three minutes. It does not
+  prevent one: about 1 such Back in 500 stalled in the bundles kept from
+  2026-12-08 to 12-22. **What is checked:** what Back shows, and what
+  the edit did to Home, before the app closes, since a new launch reads
+  Home's phrases afresh and would hide an edit that never reached it;
+  the tests now also show that a phrase and its change survive the
+  closing. **What is given up:** no UI test goes on in the Library in
+  the same launch after such a Back; docs/DEVICE-CHECKS.md, B2, step 5,
+  does, on a device. **Where it does not apply:** Settings opened from
+  typing on Home (`TypingOnHomeTests`) takes the keyboard away without a
+  Back, and in 18 iPad bundles with that test XCTest never waited for an
+  animation, so it goes on in the same launch. The cost is two more
+  launches for each family, about 30 to 40 seconds on CI (87 to 96 on
+  the iPad and 81 to 85 on the iPhone in three runs, against medians of
+  54 and 53 in the 86 kept passing runs of each). Not chosen: closing
+  the app after Save on New Category too, which also changes screens
+  after typing (its field is turned off while the category saves, so the
+  keyboard goes first, and in six runs on the owner's Mac XCTest was
+  never waiting for an animation there); putting the keyboard away
+  before every Back, which people do not do, and the iPhone's keyboard
+  has no key for it; changing the app, which does nothing wrong and
+  keeps the keyboard up after Save on purpose, ready for the next
+  phrase; a longer job limit, which only buys more waiting; XCTest's
+  private switches. So an "App animations complete notification not
+  received" line right after such a step is this fault, cut short by the
+  closing; anywhere else it is new and needs a look. That is only how to
+  read a log: no check looks for the line yet, so none is told to ignore
+  one. Revisit with each new Xcode, as for 2026-11-13. Record:
+  [`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md).
 - **2026-12-22, default, reversible:** UI tests launch the app so that
   it draws a new text size as soon as its run loop next turns, ahead of
   the screen's refresh. `launchedApp` passes `--text-size-redraw=first`;
@@ -7669,9 +7869,9 @@ request merges only when they pass.
   next refresh, on the owner's Mac about 4 thousandths of a second into
   that wait. When the app gets no processor time until the wait is over,
   that size is never drawn, the check measures the size before it, and
-  it reports every text on the screen as "partially unsupported".
-  Pausing the app there gives exactly what four CI iPad runs showed from
-  2026-12-15 to 12-22
+  it can report almost every text on the screen at once as "partially
+  unsupported". Pausing the app there gives what four CI iPad runs showed
+  from 2026-12-15 to 12-22
   ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)):
   every sweep that failed was short of one size, on screens whose text
   grows at every size. A block queued from the change runs in the first
@@ -8603,6 +8803,13 @@ station answers.
 *2026-11-19. Default, under the owner's standing word of 2026-11-15 that
 objective engineering is the threads' to decide; reversible. Nothing a
 person sees changed: the sheet is in debug builds only.*
+
+*2026-12-23: its purpose has changed.* The new design starts from the
+ground up ("Design comes first"): nobody judges it from this sheet, and
+whoever draws it is not shown the sheet. So what this entry says about
+judging the new design, picking its colours or running the script when
+the design changes is history. The sheet and its script stay as described
+below, for checking a fix to today's blocks.
 
 The app's new design will be judged from a picture of every visual
 building block on `main`, drawn by the app itself in each appearance the

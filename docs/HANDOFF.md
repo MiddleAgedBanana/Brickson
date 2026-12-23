@@ -6,7 +6,21 @@ edits this page in place and writes its record in [`docs/log/`](log/README.md);
 nothing is appended here. Plan: [`docs/ROADMAP.md`](ROADMAP.md). How the
 project runs: [`docs/SDLC.md`](SDLC.md).
 
-**State as of 2026-12-22: `main` is at `5db62bd`, pull request #153,
+**The design phase comes first: until the owner has chosen the new
+design, no new screen or feature starts** (docs/DECISIONS.md, "Design
+comes first"; *Next steps, in order*).
+
+**State as of 2026-12-23: `main` is at `21b61ce`, pull request #160,
+which puts the design phase first and marks today's screens as the old
+look
+([`log/2026-12-23-design-comes-first.md`](log/2026-12-23-design-comes-first.md)),
+merged 2026-12-23, after #158 (`bc8c3db`), which stops a UI test from
+waiting minutes after Back with the keyboard up
+([`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md)),
+and #157 (`8e22fbc`), which names every step Apple describes in the
+setup guides
+([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md)),
+both merged the same day, and #153 (`5db62bd`),
 one script with which every agent asks for Copilot's review
 ([`log/2026-12-19-copilot-request-script.md`](log/2026-12-19-copilot-request-script.md)),
 merged 2026-12-22, after #155 (`be362c5`), which reads the voice list
@@ -59,17 +73,20 @@ ask each reviewer,
 [`log/2026-11-26-reviewer-rules.md`](log/2026-11-26-reviewer-rules.md))
 merged between 2026-11-23 and 2026-11-28, after #109 (the agent
 bridge), #122 to #124 and #127 to #131 from 2026-11-20. Open pull
-requests: #137, which marks the word being spoken in Home's message;
+requests: #137, which marks the word being spoken in Home's message, and
 #147, from Codex (a cleanup of speech and layout code, source checks
-and reviewer settings); #156, which shows Home's own words whole in the
-message area; #157, which names every step Apple describes in the setup
-guides; and #158, which stops a UI test from waiting minutes after Back
-with the keyboard up.
+and reviewer settings). #156, which showed Home's own words whole in the
+message area, was closed on 2026-12-23 without merging.
 #143's pre-push hook keeps Python's isolated mode and #145's second
 argument, the push address.
 Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
+
+**These screens are the old look, not the target: do not extend them, do
+not copy them.** A new design, drawn from the ground up, comes first
+(owner, 2026-12-23; docs/DECISIONS.md, "Design comes first"). This
+section says what today's code does until that design replaces it.
 
 What it is written to do (*Verification* says how much has been seen). A
 Home with the message and, beside it, Phrases above Type; a safety row
@@ -161,7 +178,10 @@ Brickson open (Guided Access, Assistive Access, screen lock), calls,
 Siri and shortcuts (Live Speech, also on Apple Watch, Vocal Shortcuts,
 Listen for Atypical Speech, the Action button), and the Accessibility
 Shortcut, Zoom and Share Accessibility Settings, each checked against
-Apple's user guides on 2026-10-23. Brickson asks for full screen in
+Apple's user guides for iOS 26 and iOS 27 (27.3.1 the newest) on
+2026-12-22; check them again when iOS changes
+([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md)).
+Brickson asks for full screen in
 Assistive Access, and inside it the guides give written Settings paths
 instead of links (docs/DECISIONS.md, "Accessibility API coverage").
 Until Family Setup has been opened once, Home's message area says where
@@ -1134,17 +1154,19 @@ release in docs/ROADMAP.md when no thread has it yet.
   iOS 26 with this Xcode. It stays disabled and the rule stands, because
   Brickson also runs on iOS 26. The result is on issue #19. *(nothing
   left for the probe)*
-- On the owner's Mac, on the iPhone simulator, the app sometimes reports
+- On the owner's Mac, on the iPhone simulator, the app sometimes reported
   no idle for over a minute after Save on New Category, so
-  `LibraryTests.testCategoriesStayBetweenThreeAndFour` runs past
-  Settings' 90-second reset and fails. Run five times each on 2026-11-06,
+  `LibraryTests.testCategoriesStayBetweenThreeAndFour` ran past
+  Settings' 90-second reset and failed. Run five times each on 2026-11-06,
   unchanged `main` and PR #82's branch both failed once and ran slow
-  once; it has not failed on CI. Cause unknown
+  once; it has not failed on CI
   ([`log/2026-11-05-phrases-named-like-controls.md`](log/2026-11-05-phrases-named-like-controls.md)).
-  It may be the fault UI tests are meant to avoid by launching with
-  UIKit's animations off, as the keyboard goes there too
-  (docs/DECISIONS.md, "Tests", 2026-11-13); not checked.
-  *(a Mac thread)*
+  Probably the fault that turning UIKit's animations off in UI tests
+  ended a week later (docs/DECISIONS.md, "Tests", 2026-11-13): on
+  2026-12-22 six runs on that Mac passed with XCTest waiting for no
+  animation after that Save
+  ([`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md)).
+  *(nothing left to do unless it comes back)*
 - GitHub's `xcode-27` machines do not all run one image while a new one
   rolls out, so one run's jobs can differ and a re-run can land on
   another image. On 2026-11-06, PR #82's jobs ran on image 20261104.0337,
@@ -1279,16 +1301,21 @@ release in docs/ROADMAP.md when no thread has it yet.
   Cause unknown; on #127 a second try did not clear it. *(the next
   thread on corners or CI)*
 - Apple's audit reported "Dynamic Type font sizes are partially
-  unsupported" on every text of a screen at once in four CI iPad runs
-  from 2026-12-15 to 12-22, on three screens
+  unsupported" on almost every text of a screen at once in four CI iPad
+  runs from 2026-12-15 to 12-22, on three screens
   ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)).
   The cause is shown: Apple's check gives each of its twelve text sizes
   about a fifth of a second and measures whatever is drawn. An app that
-  gets no processor time in it, as on a busy CI machine, never draws
-  that size, and pausing the app there gives the same finding. No fault
-  a person could meet was found: the app draws a new size within a few
-  hundredths of a second, and its text grows at every size (no device
-  measured). UI-test launches now draw a new size first in that wait
+  gets no processor time in it never draws that size, and pausing the
+  app there gives the same finding. What held the app up on CI was not
+  seen directly: neither the machine's load nor Brickson's own processor
+  time sets the third run's failed sweeps apart from the ones that passed
+  beside them
+  ([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md),
+  *The Dynamic Type finding on CI, a third time*). No fault a person could
+  meet was found: the app draws a new size within a few hundredths of a
+  second, and its text grows at every size (no device measured). UI-test
+  launches now draw a new size first in that wait
   (docs/DECISIONS.md, "Tests", 2026-12-22;
   [`log/2026-12-22-text-size-check-race.md`](log/2026-12-22-text-size-check-race.md)).
   On the owner's Mac, with the app paused in every wait, the test that
@@ -1297,14 +1324,15 @@ release in docs/ROADMAP.md when no thread has it yet.
   [`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md),
   *If it happens again*, and count that sweep's sizes in the recording
   first. A finding on one text, or a text that does not grow there,
-  points to a real fault: fix it test first. Every text at once with a
-  size missing fits this cause again, once that list's other steps back
-  it up. Every text at once with all twelve sizes there does not fit it,
-  and needs a cause of its own. Still open: the longest text-size
-  sweeps, on a full category's screen and its Move question, take 7 to
-  13 seconds on CI, and Apple's check gives up at about 15, so a slower
-  machine could one day run out of time there. *(the owner closes the
-  issue; the next thread on CI for the time limit)*
+  points to a real fault: fix it test first. Almost every text at once
+  with a size missing fits this cause again, once that list's other steps
+  back it up. Almost every text at once with all twelve sizes there does
+  not fit it, and needs a cause of its own. Still open: the longest
+  text-size sweeps, on a full category's screen and its Move question,
+  take 7 to 13 seconds on CI, up to about a second a size, and Apple's
+  check gives up at about 15, so a slower machine could one day run out
+  of time there. *(the owner closes the issue; the next thread on CI for
+  the time limit)*
 - Brickson crashed 5.5 to 8.1 seconds after launch in four CI UI tests
   in 12 days, on different tests and branches (2026-12-08, 2026-12-10
   and twice on 2026-12-20, one of them `main`'s run of `5ec638d`), each
@@ -1790,7 +1818,16 @@ docs/ROADMAP.md, *The quality bar*, Q24):
      (Settings → Organization → Data & Privacy → "Help us improve
      Greptile").
 
-For agents: no build goes to App Review until every gate of
+For agents: the design phase is the whole queue (owner, 2026-12-23;
+docs/DECISIONS.md, "Design comes first"). Until the owner has chosen the
+new design, finish the pull requests already open and fix what fails the
+people who use the app; start no new screen or feature, and change
+today's look for no other reason. The rest of this section is what is
+built and the order as it stood before. Where it names a next step that
+adds or changes a screen, that step is paused until then; the new design
+does not wait for its device checks or experiments.
+
+This still holds: no build goes to App Review until every gate of
 docs/ROADMAP.md, *The quality bar*, has passed, the owner's answer last
 (owner, 2026-10-30), unless the owner decides that one urgent fix goes
 sooner (docs/DECISIONS.md, "Every release passes the quality bar"); a
@@ -2033,7 +2070,7 @@ settings, date) and summarise it here.
 | D5: with two Personal Voices, the order the system lists them in, and whether each keeps its identifier across a relaunch, a restore and Share Across Devices | "Automatic keeps the person's Personal Voice" |
 | Personal Voice appears and is chosen once permission is given, and keeps speaking after the screen locks | Voice choice and when to ask |
 | Opening Settings by a stray dwell, and leaving it by Back to Talking, lands on nothing that speaks or alarms (`SettingsOnHomeTests` scores it on the simulator's frames); Voice Settings opened by a stray dwell, from Family Setup scrolled or not, lands on Back to Family Setup and changes nothing; a look held on Next or Done through Set Up Step by Step's later steps, where three hazards are open (docs/DECISIONS.md, "The later setup steps, reached with a held look"; docs/DEVICE-CHECKS.md, F4, step 4); the idle reset under real dwell. Physical iPad and iPhone checks remain unverified; use the [2026-10-26 mounted-device procedure](log/2026-10-26-settings-simulator-checks.md#environment-and-settings-for-the-physical-run), including the phone at AX5. | Settings' safety bar and root (docs/DECISIONS.md, "Settings is a cover with a fixed safety bar") |
-| Each Family Setup guide's steps match the device, on iOS 26 and iOS 27, iPhone, iPad and (Live Speech) Apple Watch, and Brickson works inside Guided Access and Assistive Access | Family Setup's guides ([`log/2026-10-23-apples-doors-in-family-setup.md`](log/2026-10-23-apples-doors-in-family-setup.md)) |
+| Each Family Setup guide's steps match the device, on iOS 26 and iOS 27, iPhone, iPad and (Live Speech) Apple Watch, and Brickson works inside Guided Access and Assistive Access | Family Setup's guides ([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md)) |
 | Open Personal Voice Settings and Open Dwell Control Settings open the right page | `AccessibilitySettings.openSettings(for:)` |
 | Each input method reaches every control: touch, Voice Control, Switch Control, Full Keyboard Access, AssistiveTouch Dwell, head tracking, Eye Tracking | That standard buttons are the whole integration (invariant 1) |
 | A Switch Control double activation does not make a phrase stutter | Repeat absorption (invariant 10) |
@@ -2061,7 +2098,7 @@ settings, date) and summarise it here.
 | A volume change made while Brickson was in the background shows when it returns | The volume warning (code audit L2) |
 | Buttons under Increase Contrast and Reduce Transparency, measured on the rendered pixels | Contrast of system components (invariant 6) |
 | The screen never dims or locks during a long session | `ScreenWakePolicy` (invariant 12) |
-| On a folding iPhone, open, partially folded and closed, and in Stage Manager, Slide Over and iPhone Mirroring windows: nothing safety-critical is hidden or split, nothing a person uses sits in the fold, Dwell keeps working as the phone folds and unfolds, Eye Tracking and Head Tracking (which Apple says work only fully open) come back when it opens fully with nothing moved, and whether the inner camera's reserved region covers the area that goes dark while either is on (the iPhone Duo simulator shows the layout first: R0 item 13; Wave 3 item 6) | Layouts from the space available; docs/DECISIONS.md, "iPhone Duo" |
+| On a folding iPhone, open, partially folded and closed, and in Stage Manager, Slide Over and iPhone Mirroring windows: nothing safety-critical is hidden or split, nothing a person uses sits in the fold, Dwell keeps working as the phone folds and unfolds, Eye Tracking and Head Tracking (whose pages from Apple say they work only closed or fully open) work while it is closed and come back when it is closed or fully open again with nothing moved, and whether the inner camera's reserved region covers the area that goes dark while either is on (the iPhone Duo simulator shows the layout first: R0 item 13; Wave 3 item 6) | Layouts from the space available; docs/DECISIONS.md, "iPhone Duo" |
 | On an iPad with Brickson in a window you can resize (Stage Manager), with Eye Tracking and with AssistiveTouch Dwell, each with Snap to Item on: drag the window's edge across the width where Home switches between three and five columns, and record where the pointer is during and after the resize, whether it stays put or follows the gaze, and what it would activate when it comes to rest | Whether the chain engine needs a surface for iPad windows that change, and which pointer it scores (*Known gaps*; docs/ROADMAP.md, *The quality bar*, Q10) |
 | Eye Tracking and Dwell on an external display | Whether gaze profiles hold off the built-in screen |
 | Switch Control with Auto Scanning, Group Items on and off, and Auto Tap: the scan steps to Emergency, Yes and No from every Home state, and whether Home's regions become scan groups | Scan order and grouping (docs/ACCESSIBILITY.md, section 1) |
@@ -2079,7 +2116,7 @@ settings, date) and summarise it here.
 | Two hours each on the mounted iPad with Eye Tracking and Dwell with Snap to Item, Head Tracking with Dwell, Switch Control's auto scanning and its Gliding Cursor (point scanning), and half an hour each on the iPhone with Switch Control and Eye Tracking, following Q11's script: every activation not meant and where the pointer rested before it, activations per common task, recalibrations and rests | Q11, and invariant 10 over hours rather than one activation |
 | Export a Backup to Files, iCloud Drive, AirDrop and Mail, and restore it on the other device from iCloud Drive and the Files app; a `.json` file that is not a backup is refused; the share sheet left open past Settings' idle time changes nothing | The Library's backups (docs/DECISIONS.md, "Exporting and restoring a backup") |
 | With a phrase saved as "Again", or a restored "Help", "Yes" or category named "Yes": what Voice Control does on "Tap Again", "Tap Help" and "Tap Yes", with Flexible Item Names off and on, on "Tap Help" and "Tap Yes" while typing, that with only "Help me." and "Yes, please." showing each takes one command, and that "Tap Get Attention" still sounds the alarm at once | docs/DECISIONS.md, "Phrases named like Home's controls" |
-| Editing phrases and categories with Voice Control (pictures by name), Switch Control, Full Keyboard Access and Dwell with Snap to Item; a look held on Delete for Good, and resting under the lowest asking rows; and a look resting on a category dimmed on Home for having fewer than four phrases | The Library's question screens; docs/DECISIONS.md, "Four phrases in every category" |
+| Editing phrases and categories with Voice Control (pictures by name), Switch Control, Full Keyboard Access and Dwell with Snap to Item; a look held on Delete for Good, and resting under the lowest asking rows; a look resting on a category dimmed on Home for having fewer than four phrases; and Back from New Phrase with the keyboard still up, then the next control at once | The Library's question screens; docs/DECISIONS.md, "Four phrases in every category" and "Tests" (2026-12-22) |
 | Crossing a list of more than 64 rows (with the largest backup added: Home's phrases, then a category's screen and the Move question, page by page) with Full Keyboard Access, VoiceOver and Switch Control, one item at a time, Home from the first tile through the 100th, then to the last and back, and each page turn heard; with Voice Control's numbers and Dwell with Snap to Item; and a place on the second page and the last place chosen. Passes before any build goes to TestFlight | Whether Home's long grid stays lazy, and whether a page turn needs words of its own (docs/DECISIONS.md, "Large libraries stay responsive" and "Long lists show a page at a time") |
 
 ## Repository, CI and website
@@ -2135,14 +2172,26 @@ settings, date) and summarise it here.
   The cause, found on 2026-11-13: in about one iPad run in six, after
   typing ended on Home, XCTest's wait for UIKit's animations stopped
   being answered, and every later wait in that launch ran out at 60
-  seconds. Since 2026-11-13 UI tests
-  launch with UIKit's animations off, which stopped the same message in
-  other projects (docs/DECISIONS.md, "Tests"). Count it fixed here only
-  once about 20 iPad runs show no "App animations complete notification
-  not received" line in their result bundles
-  ([`log/2026-11-13-ipad-ui-test-stall.md`](log/2026-11-13-ipad-ui-test-stall.md)
-  says how to read them). On 2026-11-12, iPad runs without it took 54
-  to 81 minutes, so the margin is still thinner than it was.
+  seconds. Since 2026-11-13 UI tests launch with UIKit's animations off
+  (docs/DECISIONS.md, "Tests"), and no bundle kept from 2026-12-08 to
+  12-22 shows it on Home. On 2026-12-22 it came back in the Library,
+  with animations off, and stopped the iPad's part 2 at its limit with
+  no test failed (pull request #156, `58a345c`, run 50952234808): after
+  a tap on Back with the keyboard up, each wait again ran out at 60
+  seconds, and `LibraryTests.testAPhraseIsAddedChangedMovedAndDeleted`
+  took 2,925 seconds against 38 to 90. The app was idle and working;
+  what sticks is XCTest's own count of running animations. Since pull
+  request #158 a test that goes Back with the keyboard up closes the app
+  right after, so a stall there costs about three minutes; it can still
+  happen, about once in 500 such Backs (docs/DECISIONS.md, "Tests",
+  2026-12-22;
+  [`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md)).
+  To look for it, search the test runner's output in the result bundle
+  for "App animations complete notification not received"; the job's log
+  on GitHub does not hold these lines. One right after such a Back is
+  this fault; anywhere else it is new. Part 2 is the longest of the
+  three: since 2026-12-14 its passing jobs took up to 59 minutes on the
+  iPad and 79 on the iPhone, of the 90 allowed.
   The stop on #103 was different: there XCTest's wait for the
   simulator's home screen ran out, from a turn back to portrait to the
   end of the job; nothing in the app can fix that, and the record gives the owner's options
@@ -2281,7 +2330,7 @@ settings, date) and summarise it here.
   *Code review*).
 - The [website](https://middleagedbanana.github.io/Brickson/), its
   [privacy policy](https://middleagedbanana.github.io/Brickson/privacy/)
-  (Effective October 24, 2026, since typing came to Home; the page since PR #40) and its
+  (Effective December 22, 2026, when the steps to leave iCloud Backup were completed; the page since PR #40) and its
   [accessibility page](https://middleagedbanana.github.io/Brickson/accessibility/)
   (since PR #40; the App Store's Accessibility URL, updated 2026-10-27 for
   current Home, Settings and simulator checks, with Largest Text layout fixes

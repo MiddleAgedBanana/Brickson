@@ -9,7 +9,7 @@ For a person using Brickson, nothing changes, and nothing found says
 they could have met a fault.
 
 For the people working on it: on CI's iPad, Apple's Dynamic Type audit
-sometimes reported every text on a screen at once as "partially
+sometimes reported almost every text on a screen at once as "partially
 unsupported" ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)):
 four runs from 2026-12-15 to 12-22, and in each failed sweep the screen
 recording misses one of the twelve text sizes. The cause is now shown,
@@ -22,6 +22,12 @@ and UI-test launches no longer leave room for it
 | [50513154410](https://github.com/MiddleAgedBanana/Brickson/actions/runs/50513154410), 2026-12-19 | `072ec10` | the Move question of a full category | 11th |
 | [51081124714](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51081124714), 2026-12-22 | `c5ca030` | Basics' phrase rows; the Move question | 7th; 11th |
 | [51140204469](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51140204469), 2026-12-22 | `702396c` | Basics' phrase rows | 12th |
+
+The last two are read step by step in
+[`2026-12-22-settings-paths-recheck.md`](2026-12-22-settings-paths-recheck.md),
+*The Dynamic Type finding on CI, a third time*, and
+[`2026-12-22-keyboard-up-back.md`](2026-12-22-keyboard-up-back.md), *CI on
+`702396c`*. Both were written before the cause was shown.
 
 - `--text-size-redraw=first`, a launch option read only in a debug build
   with test storage, as `--uikit-animations=off` is, has the app draw
@@ -49,9 +55,9 @@ goes on. It does not ask whether the app has drawn.
 
 **What goes wrong.** When the app gets no turn until the wait is over,
 that size is never drawn, the check measures the size before it, and
-every text on the screen is reported. That is what CI showed: one size
-missing, every text at once, and the app's own "does not support these
-font sizes" lines on that sweep alone.
+almost every text on the screen can be reported. That is what CI showed:
+one size missing, almost every text at once, and the app's own "does
+not support these font sizes" lines on that sweep alone.
 
 | Disturbance, no fix | Sweeps finished | Sweeps with findings beyond the fixed text | Sizes never drawn |
 |---|---|---|---|
@@ -110,8 +116,14 @@ notification API is needed.
 - `1f6adbe` Keep the old record of the text-size finding, and add the
   last runs: the archived *Known gaps* entry, and the setup test's and
   the iPhone's runs here.
-- The commit that adds this line: the reviewers' wording points on the
-  first push, and CI's result on it.
+- `986d704` Say what the run loop does not promise, and record CI's first
+  run: the reviewers' wording points on the first push.
+- The merge that adds this line: `main` at `21b61ce` (pull requests #157,
+  #158 and #160). The entries of #158 and this change stand side by side
+  in docs/DECISIONS.md. The *Known gaps* entry #157 had brought up to
+  date is the one now in the archive. No code of this change differs. It
+  also takes in the last wording points on this record, and CI's second
+  run.
 
 ## Verified
 
@@ -164,8 +176,12 @@ showed:
   never drawn; text-size findings only) and 4 of 4 passed with it on (0
   of 336).
 - **The iPhone** (iPhone 17 simulator, iOS 27.3), with the option on:
-  `testLongListsShowAPageAtATime` passed 2 of 2 runs undisturbed and 2
-  of 2 paused, with no size undrawn (0 of 240).
+  `testLongListsShowAPageAtATime` passed 2 of 2 runs undisturbed (0 of
+  120 sizes undrawn) and 2 of 2 paused (0 of 120).
+
+With the option on, then, the paused runs drew all of 1,656 sizes: 720
+and 336 in the iPad's two tests, 480 in the audit alone and 120 on the
+iPhone.
 
 Codex reviewed the branch before the pull request opened (high effort):
 no fault in the code and one finding, that the old *Known gaps* entry
@@ -179,9 +195,16 @@ the unit tests and all six UI parts, each launching with the option. On
 the iPad, `testLongListsShowAPageAtATime` passed at a median load of 79
 on the machine's 3 processors, and its five big sweeps took 8.5 to 11.2
 seconds, inside the earlier range. Against six earlier runs from
-2026-12-21 to 12-22, the tests that audit took a median 1.08 times their
-usual time on the iPad and 1.02 on the iPhone, the others 0.97 and 1.08,
-so nothing says the option makes the tests longer.
+2026-12-21 to 12-22 (50861068443, 50940070379, 50952234808, 51111995154,
+51140204469 and 51157682787), the tests that audit took a median 1.08
+times their usual time on the iPad and 1.02 on the iPhone, the others
+0.97 and 1.08, so nothing says the option makes the tests longer.
+
+**CI on `986d704`**
+([run 51228287527](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51228287527)):
+every job passed on its first attempt again.
+`testLongListsShowAPageAtATime` took 566 seconds on the iPad and 783 on
+the iPhone.
 
 In the cloud: the Python checks (`test-docs`, `test-hooks`,
 `test-privacy`, `test-forbidden-code`, `test-runner`, `test-site`,
@@ -190,12 +213,13 @@ In the cloud: the Python checks (`test-docs`, `test-hooks`,
 ## Not verified
 
 - **That the finding is gone from CI's own machine.** It came in 3 of 32
-  finished iPad runs of that part from 2026-12-19 to 12-22, so one green
-  run there proves little; the proof is the paused runs above. What took
-  the processor from the app on CI was not seen directly: the pauses here
-  stand in for it, and give the same signature.
+  finished iPad runs of that part from 2026-12-19 to 12-22, so two green
+  runs there prove little; the proof is the paused runs above. What held
+  the app up on CI was not seen directly: the pauses here stand in for
+  it, and give the same signature.
 - **The other UI tests on the Mac.** Every UI test now launches with the
-  option; two were run there. CI ran them all.
+  option; two were run there. CI ran them all, but for the few it always
+  skips (3 on the iPad, 7 on the iPhone).
 - **A real device**, at any text size.
 
 ## Follow-ups

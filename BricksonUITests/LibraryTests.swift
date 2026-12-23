@@ -34,42 +34,61 @@ final class LibraryTests: XCTestCase {
     // MARK: Phrases
 
     /// Fails if a phrase added in the Library is not saved with its words,
-    /// if a change or a move does not reach Home, if Keep Phrase does not
-    /// take Delete Phrase's place, if Delete for Good, Edit Phrase's last
-    /// row's question, is not above it, if Delete for Good does not dim in
-    /// place once it has deleted, or if the deleted phrase is still on Home.
+    /// if the phrase, its change or its move does not reach Home while the
+    /// app stays open, if Keep Phrase does not take Delete Phrase's place,
+    /// if Delete for Good, Edit Phrase's last row's question, is not above
+    /// it, if Delete for Good does not dim in place once it has deleted, if
+    /// the deleted phrase is still on Home, or if the phrase added, or its
+    /// change, is lost when the app closes. It opens the app again after
+    /// each Back with the keyboard up (`goBackWithTheKeyboardUp`), so each
+    /// edit is looked for on Home before that: a new launch reads Home's
+    /// phrases afresh, and would hide an edit that never reached it.
     @MainActor
     func testAPhraseIsAddedChangedMovedAndDeleted() throws {
         // The long idle limits: typing and saving take longer than the
         // 3-second test limit, and a reset part way would lose the screen.
-        let app = launchedApp(idleLimits: .long)
-        openLibrary(in: app)
-        open("libraryCategory0", leaving: "libraryAddCategory", in: app)
-        waitToAppear(app.navigationBars["Basics"], "Basics did not open")
+        var app = launchedApp(idleLimits: .long)
+        openBasics(in: app)
 
-        // Add.
+        // Add. Save leaves the keyboard up, ready for the next phrase, and
+        // a person goes back with it up.
         open("libraryAddPhrase", leaving: "libraryAddPhrase", in: app)
         waitToAppear(app.keyboards.firstMatch, "New Phrase did not open the keyboard")
         app.typeText("Please open the door.")
         app.buttons["librarySave"].tap()
         waitForLine("libraryEditorResult", saying: "Added “Please open the door.” to Basics.", in: app)
-        back(to: "Basics", in: app)
+        goBackWithTheKeyboardUp(to: "Basics", in: app) {
+            waitToAppear(phraseRow("Please open the door.", in: app), "the added phrase has no row in Basics")
+            closeSettings(in: app)
+            waitToAppear(homeTile("Please open the door.", in: app), "Home does not show the added phrase")
+        }
 
         // Change.
+        app = launchedApp(storage: .kept, idleLimits: .long)
+        openBasics(in: app)
         let added = phraseRow("Please open the door.", in: app)
-        waitToAppear(added, "the added phrase has no row in Basics")
+        waitToAppear(added, "the added phrase was lost when the app closed")
         added.tap()
         waitToAppear(app.navigationBars["Edit Phrase"], "the phrase's row did not open its editor")
         replaceWords(in: field("libraryPhraseField", in: app), with: "Please close the door.", deleting: 21, in: app)
         app.buttons["librarySave"].tap()
         waitForLine("libraryEditorResult", saying: "Saved.", in: app)
+        goBackWithTheKeyboardUp(to: "Basics", in: app) {
+            waitToAppear(phraseRow("Please close the door.", in: app), "Basics does not show the changed words")
+            closeSettings(in: app)
+            waitToAppear(homeTile("Please close the door.", in: app), "Home does not show the changed words")
+            XCTAssertFalse(homeTile("Please open the door.", in: app).exists, "Home still has the words before the change")
+        }
 
         // Move it first, from its editor opened again. With the keyboard up
         // after Save, Move Phrase lay under the keyboard on CI's phone, and
         // XCUITest scrolled it into view as it tapped, so its frame read
         // before the tap was not where it was chosen (2026-11-05).
-        back(to: "Basics", in: app)
-        phraseRow("Please close the door.", in: app).tap()
+        app = launchedApp(storage: .kept, idleLimits: .long)
+        openBasics(in: app)
+        let changed = phraseRow("Please close the door.", in: app)
+        waitToAppear(changed, "the changed words were lost when the app closed")
+        changed.tap()
         waitToAppear(app.navigationBars["Edit Phrase"], "the changed phrase's row did not open its editor")
         let moveRow = app.buttons["libraryMovePhrase"]
         waitToAppear(moveRow, "Move Phrase does not show as Edit Phrase opens")
@@ -108,8 +127,7 @@ final class LibraryTests: XCTestCase {
         // Home shows the change, first.
         closeSettings(in: app)
         app.buttons["Basics"].tap()
-        let tile = app.buttons.matching(NSPredicate(format: "label == %@", "Please close the door.")).firstMatch
-        waitToAppear(tile, "Home does not show the changed phrase")
+        waitToAppear(homeTile("Please close the door.", in: app), "Home does not show the changed phrase")
         XCTAssertEqual(firstTile(in: app), "Please close the door.", "the moved phrase is not Home's first in Basics")
 
         // Delete for Good.
@@ -133,10 +151,7 @@ final class LibraryTests: XCTestCase {
         closeSettings(in: app)
         app.buttons["Basics"].tap()
         waitToAppear(app.buttons["Yes"], "Home did not come back")
-        XCTAssertFalse(
-            app.buttons.matching(NSPredicate(format: "label == %@", "Please close the door.")).firstMatch.exists,
-            "Home still shows the deleted phrase"
-        )
+        XCTAssertFalse(homeTile("Please close the door.", in: app).exists, "Home still shows the deleted phrase")
     }
 
     /// Fails if a phrase with the name of a control one activation away is
@@ -168,7 +183,12 @@ final class LibraryTests: XCTestCase {
         // The audit below meets Apple's suggestion bar with its words: on a
         // simulator whose keyboard has never shown, the bar can stay empty
         // for the whole first showing, and only showing it again fills it.
+        // A name that is refused puts the keyboard away before Back.
         waitForKeyboardSuggestions(in: app, context: "New Phrase") {
+            app.typeText("Help")
+            app.buttons["librarySave"].tap()
+            waitForLine("libraryEditorResult", saying: "already answers to this", in: app)
+            waitUntil(app.keyboards.firstMatch, "exists == false", "the keyboard stayed up with the reason on New Phrase")
             back(to: "Basics", in: app)
             open("libraryAddPhrase", leaving: "libraryAddPhrase", in: app)
             waitToAppear(app.keyboards.firstMatch, "New Phrase did not open the keyboard again")
@@ -296,12 +316,12 @@ final class LibraryTests: XCTestCase {
         replaceWords(in: field("libraryNameField", in: app), with: "Trips", deleting: 7, in: app)
         app.buttons["librarySave"].tap()
         waitForLine("libraryEditorResult", saying: "Saved.", in: app)
-        back(to: "Trips", in: app)
-
-        closeSettings(in: app)
-        waitToAppear(app.buttons["Trips"], "Home has no button for the new category")
-        XCTAssertFalse(app.buttons["Trips"].isEnabled, "Home offers a category with no phrases")
-        XCTAssertFalse(app.buttons["Feelings"].exists, "Home still has the deleted category")
+        goBackWithTheKeyboardUp(to: "Trips", in: app) {
+            closeSettings(in: app)
+            waitToAppear(app.buttons["Trips"], "Home has no button for the new category")
+            XCTAssertFalse(app.buttons["Trips"].isEnabled, "Home offers a category with no phrases")
+            XCTAssertFalse(app.buttons["Feelings"].exists, "Home still has the deleted category")
+        }
     }
 
     // MARK: Restore
@@ -1345,6 +1365,14 @@ final class LibraryTests: XCTestCase {
         )
     }
 
+    /// Opens Basics in the Library, from Home.
+    @MainActor
+    private func openBasics(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        openLibrary(in: app, file: file, line: line)
+        open("libraryCategory0", leaving: "libraryAddCategory", in: app, file: file, line: line)
+        waitToAppear(app.navigationBars["Basics"], "Basics did not open", file: file, line: line)
+    }
+
     /// Adds the backup the app was launched to restore, from the Library,
     /// and comes back to it: the largest a family can restore in one step
     /// (`--restore-largest-backup`) or one category a row past a page
@@ -2055,11 +2083,49 @@ final class LibraryTests: XCTestCase {
         waitToDisappear(app.buttons[leaving], "\(name) did not open its screen", file: file, line: line)
     }
 
-    /// Goes back with the standard Back button to the screen titled `title`.
+    /// Goes back with the standard Back button to the screen titled `title`,
+    /// from a screen with no keyboard up. Fails if one is: that is
+    /// `goBackWithTheKeyboardUp`'s to do.
     @MainActor
     private func back(to title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(
+            app.keyboards.firstMatch.exists,
+            "the keyboard is up, so going back to \(title) could stall every later step of this launch: "
+                + "use goBackWithTheKeyboardUp",
+            file: file, line: line
+        )
         app.buttons["BackButton"].tap()
         waitToAppear(app.navigationBars[title], "Back did not return to \(title)", file: file, line: line)
+    }
+
+    /// Goes back to the screen titled `title` with the keyboard still up,
+    /// as a person does after Save, runs `check` there, and closes the app.
+    /// UIKit animates a keyboard that leaves with its screen even with
+    /// animations off, and XCTest's count of running animations can then
+    /// stay above zero for the rest of the launch, so that it waits a
+    /// minute before and after every later tap (docs/DECISIONS.md, "Tests",
+    /// 2026-12-22). The count goes with the app. Keep `check` to one tap;
+    /// looking at what is on screen waits for nothing. A test that goes on
+    /// launches again with `storage: .kept`, so `check` holds whatever must
+    /// be seen before the app reads its storage again.
+    @MainActor
+    private func goBackWithTheKeyboardUp(
+        to title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line, check: () -> Void
+    ) {
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "no keyboard is up as it goes back to \(title)", file: file, line: line)
+        // A failure below ends the test before the last line. This runs
+        // then, ahead of `launchedApp`'s own, which turns the device back.
+        addTeardownBlock {
+            await MainActor.run {
+                XCUIApplication().terminate()
+            }
+        }
+        app.buttons["BackButton"].tap()
+        waitToAppear(app.navigationBars[title], "Back did not return to \(title)", file: file, line: line)
+        check()
+        // Here, not in the next launch: `launchedApp` turns the device
+        // first, and that waits for an app still open.
+        app.terminate()
     }
 
     @MainActor
@@ -2074,6 +2140,13 @@ final class LibraryTests: XCTestCase {
     @MainActor
     private func phraseRow(_ words: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", LibraryChains.phraseRowPrefix, words)).firstMatch
+    }
+
+    /// Home's tile for a phrase, by its words. Only with Settings closed:
+    /// the Library's row can have the same words.
+    @MainActor
+    private func homeTile(_ words: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", words)).firstMatch
     }
 
     @MainActor

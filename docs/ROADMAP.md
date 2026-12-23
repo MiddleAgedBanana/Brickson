@@ -110,6 +110,17 @@ it:
 Each quote is from the framework's page on developer.apple.com, read on
 2026-10-23.
 
+## Design comes first
+
+*Owner, 2026-12-23.* The design phase is the whole queue: a new design,
+drawn from the ground up, comes before anything else on this page.
+Today's screens are the old look, not the target. Until the owner has
+chosen the new design, only open pull requests, routine updates and fixes
+for what fails the people who use the app go on; then the code changes to
+match it, and the releases below are planned again around it. The new design does not
+wait for the device checks or the experiments below; what they find later
+corrects it (docs/DECISIONS.md, "Design comes first").
+
 ## How the order was chosen
 
 - **In the order a person meets the disease.** People usually start on
@@ -136,17 +147,21 @@ final bundle identifier.
 
 The same sessions can run the hands-on experiments in
 [`docs/EXPERIMENTS.md`](EXPERIMENTS.md) (started 2026-11-14), which
-answer how Apple's accessibility features behave before the next design
-is drawn. Its simulator group needs no device and runs first, on the
-Mac; its device group starts with A-1, Snap to Item on a dimmed button,
-using the `BricksonProbe` test app, which never ships.
+answer how Apple's accessibility features behave. The new design does not
+wait for them; what they find corrects it. The run sheet's simulator
+group needs no device and runs first, on the Mac; its device group starts
+with A-1, Snap to Item on a dimmed button, using the `BricksonProbe` test
+app, which never ships.
 
 ## Wave 3: the next pull requests, in order
 
 *Planned 2026-10-23, as Wave 2 (Settings, Get Attention, Stop and Show
 Borders on Home; the website's accessibility page; the iPhone Duo plan)
 landed. Default: the owner left the order of work to the project, so it
-stands unless the owner objects. The record behind it, with the Apple
+stands unless the owner objects. **Paused since 2026-12-23** until the
+owner has chosen the new design (*Design comes first*, above): start no
+item from here, whatever "Start now", "comes first" or "alongside" says
+below. The record behind it, with the Apple
 pages each item rests on and what they say, is
 [`log/2026-10-23-wave-3-plan.md`](log/2026-10-23-wave-3-plan.md).*
 
@@ -449,12 +464,12 @@ The owner's two fold choices (docs/DECISIONS.md, "iPhone Duo"): Home's
 controls kept off the fold, and an even number of columns on a display
 that folds, behind `#available(iOS 27.1, *)`. Apple's Eye Tracking and
 Head Tracking guides add one thing to check: on iPhone Duo each works
-only fully open, and while either is on, the inner display is dark where
-its camera sits. The simulator can show at most where the inner camera's
-region lies, inactive included (`.includeInactive`); Apple says you can
-leave room for an inactive region so a layout does not jump when the
-camera starts; whether that region covers the dark area is checked on a
-real iPhone Duo. How Home keeps clear of it is this item's to settle,
+only closed or fully open, and while either is on, the inner display is
+dark where its camera sits. The simulator can show at most where the
+inner camera's region lies, inactive included (`.includeInactive`); Apple
+says you can leave room for an inactive region so a layout does not jump
+when the camera starts; whether that region covers the dark area is
+checked on a real iPhone Duo. How Home keeps clear of it is this item's to settle,
 with nothing moving when Eye Tracking or Head Tracking starts
 (invariant 8).
 *Rows:* section 10's `ReservedRegion`. *Needs:* the owner's Mac, using
@@ -634,11 +649,15 @@ larger iPhone: good for people who still use touch or a switch, and for
 caregivers, while the iPad (or a dedicated eye-gaze device) stays the
 main device once a person needs their eyes. Open, its screen is about a
 third of a 13-inch iPad's; Apple says Eye Tracking and Head Tracking work
-on it only fully open, not in the poses where it stands by itself;
-Apple's user guides document external eye trackers for iPad only; and
-no mount maker offers a holder for it open yet. No AAC study, clinician
-or vendor has said anything about folding phones. Sources and reasoning:
-[`recon/2026-10-23/folding-phones-for-aac.md`](recon/2026-10-23/folding-phones-for-aac.md).
+on it only closed or fully open, not in the poses where it stands by
+itself; Apple's user guides document external eye trackers for iPad only;
+and no mount maker offers a holder for it open yet. No AAC study,
+clinician or vendor has said anything about folding phones. Sources and
+reasoning:
+[`recon/2026-10-23/folding-phones-for-aac.md`](recon/2026-10-23/folding-phones-for-aac.md),
+written when Apple's pages still said "only when the device is fully
+open"; the change is in
+[the 2026-12-22 record](log/2026-12-22-settings-paths-recheck.md).
 Low priority; it changes nothing in R0 item 13.
 
 ## The quality bar
@@ -991,7 +1010,8 @@ what passes and who checks it:
 
 - **Q15. Drawn before it is built, and built as drawn.** Every screen
   and state the release ships has an accepted frame in the Figma file
-  (R0 item 9). A thread compares the running app's captures (iPhone and
+  (R0 item 9; since 2026-12-23 the new design's own file, never the
+  earlier one). A thread compares the running app's captures (iPhone and
   iPad, default and largest text, light and dark) with the frames, and
   each difference is fixed or the frame is changed with its reason.
   *Checks:* a thread; the owner accepts the frames. *Today:* drawn from
@@ -1076,7 +1096,8 @@ what passes and who checks it:
   known issues (docs/HANDOFF.md, *Known gaps*).
 - **Q18. Nothing tuned by eye.** Every size, gap, corner radius, colour
   and font in view code comes from the layout engine, `Palette` or the
-  tokens in docs/DESIGN.md; a thread lists every other number or colour
+  tokens in docs/DESIGN.md (once it is rewritten for the new design); a
+  thread lists every other number or colour
   written into a view, and each moves to a token or keeps a comment
   saying why. *Checks:* a thread. *Today:* not audited.
 - **Q19. Every word chosen.** Every string in the String Catalog read on
@@ -1276,7 +1297,7 @@ default; docs/DECISIONS.md, "Every release passes the quality bar").
 | 6 | Editing and backup | One validated edit applied in one explicit save, a failure test for every save, an emergency category that cannot be deleted, fixed identities for starter phrases, a versioned backup file | Library editing and backup format, then Library follow-ups | The core (editing rules and one-save writer, failure tests, the undeletable emergency category, fixed starter identities, backup format version 1) landed with PR #14 (2026-10-23); the launch repair that gives a damaged library's Emergency its starter phrases back, and a new identity where an earlier category shares its own, is built (2026-10-23, [`log/2026-10-23-emergency-repair.md`](log/2026-10-23-emergency-repair.md)); the Library in Settings, with every edit, export and restore, landed on 2026-11-05 ([`log/2026-11-05-library-screen.md`](log/2026-11-05-library-screen.md)), the four-phrase floor the same day ([`log/2026-11-05-four-phrases.md`](log/2026-11-05-four-phrases.md)), and the note on a phrase named like a Home control too ([`log/2026-11-05-phrases-named-like-controls.md`](log/2026-11-05-phrases-named-like-controls.md)), with the names of the four controls one activation away refused on 2026-11-06 ([`log/2026-11-06-refuse-the-five-names.md`](log/2026-11-06-refuse-the-five-names.md)), and an edit that would take a damaged library farther outside its bounds refused on 2026-11-12 ([`log/2026-11-12-no-farther-out.md`](log/2026-11-12-no-farther-out.md)), as is a backup that would bring a deleted rest board back short ([`log/2026-11-12-rest-board-comes-back-full.md`](log/2026-11-12-rest-board-comes-back-full.md)); the rollback probe ran on 2026-11-05 and passed on the current Xcode's iOS, with the rule kept for iOS 26; a store saved by every schema version is opened by every unit run since 2026-11-12 ([`log/2026-11-12-stores-from-every-version.md`](log/2026-11-12-stores-from-every-version.md)); safety copies remain, a pull request of their own |
 | 7 | Settings and first run | Settings root (a large Back, a start-only Get Attention, Family setup), the voice picker and Personal Voice guidance, the in-app Privacy row, family setup including Guided Access and Assistive Access advice | Settings and first run | Built 2026-10-21 ([`log/2026-10-21-settings-and-first-run.md`](log/2026-10-21-settings-and-first-run.md)), from the first-run design and [`onboarding-and-settings.md`](recon/2026-10-15/directions/onboarding-and-settings.md); its choices are recorded in DECISIONS.md as decided defaults. Home's Settings button is built (2026-10-23, [`log/2026-10-23-settings-on-home.md`](log/2026-10-23-settings-on-home.md)). Get Attention in Settings: scored 2026-10-24 and not added, because its place would sound the alarm unasked; the owner decides (DECISIONS.md, "Get Attention in Settings' bar: the owner decides"); the fix for a held look saving a setup answer is built and held until Back to Talking is over harmless controls; Wave 3 item 5 placed it on 2026-10-24, and the link's guide still closes Settings over Get Attention, so it stays held (DECISIONS.md, "Typing on Home"); built on 2026-10-30 with the guide as a cover and the answers placed (DECISIONS.md, "The first step's own rows"). Asking for Personal Voice from Settings is built (2026-10-22, [`log/2026-10-22-voice-screen.md`](log/2026-10-22-voice-screen.md)) and switches on after device check D1. Full screen in Assistive Access and the guides to Apple's features are built (2026-10-23, Wave 3 item 1, [`log/2026-10-23-apples-doors-in-family-setup.md`](log/2026-10-23-apples-doors-in-family-setup.md)); Read & Speak's note and Switch Control's keyboard options are left |
 | 8 | Being heard on calls | Speech added to phone and FaceTime calls through Apple's "Add Audio in Calls" path, if a device check passes | None, on purpose | Held until the owner has a device build (see below) |
-| 9 | Screens designed in Figma | Home, typing, alarm, Settings, voice and library screens from Apple's iOS 27 UI kit, positions shown not to move, measured colour tokens | Figma and Claude Design screens | Reference drawings and [specification](work/design-screens.md) recorded; corrections and open placement questions remain ([record](log/2026-10-22-design-reconciliation.md)); item 3's landed slot decisions bind. The typing screens, Settings over Home and R1's fewer-tiles pages drawn from the layout engine's frames on 2026-10-24 ([work/typing-on-home.md](work/typing-on-home.md), *Screens*) |
+| 9 | Screens designed in Figma | Home, typing, alarm, Settings, voice and library screens from Apple's iOS 27 UI kit, positions shown not to move, measured colour tokens | Figma and Claude Design screens | *2026-12-23:* these drawings are the old look, and a new design replaces them (*Design comes first*, above). Before: reference drawings and [specification](work/design-screens.md) recorded; corrections and open placement questions remain ([record](log/2026-10-22-design-reconciliation.md)); item 3's landed slot decisions bind. The typing screens, Settings over Home and R1's fewer-tiles pages drawn from the layout engine's frames on 2026-10-24 ([work/typing-on-home.md](work/typing-on-home.md), *Screens*) |
 | 10 | App Store readiness | Apple's current requirements, store text with no price words, accessibility and privacy labels, screenshots, review notes, the privacy policy's unbuilt sections built or deleted | App Store readiness and ASO | In progress (`docs/APP-STORE.md`, `docs/ASO.md`). The website's accessibility page, and the policy without the sections R0 does not ship, landed on 2026-10-23 ([`log/2026-10-23-accessibility-page-and-privacy-trim.md`](log/2026-10-23-accessibility-page-and-privacy-trim.md)); the policy's R0 sentences are marked true or deleted at release |
 | 11 | Release chores | The brand icon installed, a license decision, the App Store Connect record (after the name is confirmed), TestFlight to the owner and a small group that includes a person living with ALS and a speech-language pathologist | Owner, with items 9 and 10 | Code licensing decided: all rights reserved, with the notice in `LICENSE.md` (2026-10-27). Other release chores await the remaining owner decisions. |
 | 12 | Plan and maintain | This roadmap, the decisions list, the handoff, the way of working ([`docs/SDLC.md`](SDLC.md)) | Roadmap, decisions and repo review | Landed with PR #15; each pull request keeps its own rows current |
