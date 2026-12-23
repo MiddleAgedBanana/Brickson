@@ -24,6 +24,10 @@ extension XCTestCase {
     /// animation: a test that goes Back with the keyboard up closes the
     /// app soon after, as `LibraryTests` does.
     ///
+    /// A new text size is drawn first thing, because Apple's text-size
+    /// checks measure each size after a fixed wait, drawn or not
+    /// (`LaunchOptions.applyTextSizeRedraw(in:)`).
+    ///
     /// Orientation is simulator-wide and is restored to portrait. Appearance
     /// is a debug launch preference because XCUIDevice.appearance can report
     /// success without changing the app in command-line simulator runs.
