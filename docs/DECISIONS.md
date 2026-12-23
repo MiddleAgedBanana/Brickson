@@ -49,6 +49,62 @@ explicitly chose the all-rights-reserved notice, rather than granting a
 general reuse license. Record:
 [`log/2026-10-27-all-rights-reserved.md`](log/2026-10-27-all-rights-reserved.md).
 
+## Design comes first
+
+*Owner, 2026-12-23. What counts as the old look, what carries over and
+what work goes on meanwhile are the project's reading of that decision,
+reversible if the owner objects
+([`log/2026-12-23-design-comes-first.md`](log/2026-12-23-design-comes-first.md)).*
+
+**Decision.** The design phase is the whole queue. Brickson gets a new
+design, drawn from the ground up with everything the project has learned
+except its earlier designs. Today's screens are **the old look, not the
+target: do not extend them, do not copy them**. Once the owner has chosen
+the new design, the app's code changes to match it. The website gets its
+own fresh design after the app's.
+
+**Why.** The owner finds today's screens too busy with buttons and their
+default text too small on iPad, and work kept polishing them. An app for
+someone who cannot speak can also be good to look at. This is also the
+cheapest time to change: Brickson has not been released, so nobody has to
+learn it twice, which is what fixed places protect (AGENTS.md, *What this
+is and what's at stake*).
+
+- **What the old look is.** The app's screens on `main` until the new
+  design is built, and every picture of them;
+  [docs/DESIGN.md](DESIGN.md), [work/design-screens.md](work/design-screens.md)
+  and the Figma file they link; and today's choices of what each screen
+  holds, where it sits, and its colours, corners and text styles. The
+  decisions here that record those choices ("Home's slot plan", "Solid
+  fills on Home, system glass elsewhere", "Concentric corners" and the
+  like) say why today's app is as it is. They bind a fix to today's app
+  until the new design replaces it, and never the new design.
+- **What carries over.** AGENTS.md's numbered invariants, its rules for
+  dwell, switch and pointer input, the target floors ("Sizes that follow
+  how the screen is reached"), the measured contrast minimums, the words
+  of the starter library, the owner's decisions about what the app does,
+  the privacy policy, and every measurement and lesson. Where the new
+  design would need one of these to change, the owner decides that as
+  its own question, before any code.
+- **Where it is designed.** In a workspace of its own on the owner's Mac,
+  outside this repository, with a brief that states what the app must do
+  and nothing about how it looks today, so whoever designs never sees the
+  old look. An agent asked to design in this repository points there and
+  stops: this file, the handoff and the code describe the old screens.
+  The chosen design is built here, as ordinary pull requests.
+- **What goes on meanwhile.** Finishing pull requests already open,
+  routine updates (a new Xcode, Dependabot), and fixing what fails the
+  people who use the app: speech or an alarm that does not sound, words
+  lost, a crash, a control nobody can reach, a failing check. A fix makes
+  the smallest change that works and adds no screen, control or style.
+- **What waits.** New features and screens, and changes to today's look
+  for its own sake. The new design itself waits for nothing here: not for
+  a device check, an experiment or a fix. What those find later corrects
+  it.
+
+**Before:** docs/ROADMAP.md's Wave 3 and R0 set the order, and
+docs/DESIGN.md's drawings were a design to build toward.
+
 ## Decided by default on 2026-10-21
 
 *Default, adopted 2026-10-21: the owner left these choices to the

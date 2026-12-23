@@ -1,5 +1,8 @@
 # Screen design reference
 
+**The old look, not the target: do not extend it, do not copy it**
+(docs/DECISIONS.md, "Design comes first").
+
 *Roadmap: R0 item 9. Owner: the design work, with the Home, typing,
 Settings and Library implementation work. Status: spec; drawings need
 corrections and the affected flows are not yet ready for implementation.*

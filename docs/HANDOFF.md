@@ -63,6 +63,11 @@ Device checks wait for the Team ID (*Next steps, in order*, step 4).
 
 ## What the app does today
 
+**These screens are the old look, not the target: do not extend them, do
+not copy them.** A new design, drawn from the ground up, comes first
+(owner, 2026-12-23; docs/DECISIONS.md, "Design comes first"). This
+section says what today's code does until that design replaces it.
+
 What it is written to do (*Verification* says how much has been seen). A
 Home with the message and, beside it, Phrases above Type; a safety row
 in one row on regular widths (Emergency, Yes, No, Again and Get
@@ -1807,7 +1812,14 @@ docs/ROADMAP.md, *The quality bar*, Q24):
      (Settings → Organization → Data & Privacy → "Help us improve
      Greptile").
 
-For agents: no build goes to App Review until every gate of
+For agents: the design phase is the whole queue (owner, 2026-12-23;
+docs/DECISIONS.md, "Design comes first"). Until the owner has chosen the
+new design, finish the pull requests already open and fix what fails the
+people who use the app; start no new screen or feature, and change
+today's look for no other reason. What follows is the order as it stood
+before, and what is built from it.
+
+No build goes to App Review until every gate of
 docs/ROADMAP.md, *The quality bar*, has passed, the owner's answer last
 (owner, 2026-10-30), unless the owner decides that one urgent fix goes
 sooner (docs/DECISIONS.md, "Every release passes the quality bar"); a

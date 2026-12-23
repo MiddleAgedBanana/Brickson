@@ -4,6 +4,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 
 ## Owner and identity
 - "Waiting on the owner": Only the owner settles name, bundle id, price, pronunciation and EU trader status.
+- "Design comes first": Owner's call. Today's screens and drawings are the old look, never extended or copied; the new design keeps the invariants, floors and measurements.
 - "Brickson's code is all rights reserved": Chose all rights reserved over an open-source licence, so the owner controls reuse.
 - "Decided by default on 2026-10-21": Choices the owner left to the project, each reversible and recorded with its reason.
 - "Brand name and founder story": Chose the name Brickson and a short founder note over a longer backstory.
@@ -79,7 +80,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 
 ## Settings and setup
 - "Get Attention in Settings' bar: the owner decides": Owner's call, open. The place stays empty; scoring showed it would sound unasked.
-- "Personal Voice permission is asked at launch, for now": Asked at launch; asking after an explanation waits for onboarding.
 - "First launch opens Home; setup lives in Settings": Straight onto Home, never a setup gate; one passive line points family to Settings.
 - "Settings is a cover with a fixed safety bar": A full-screen cover under one fixed bar; the root holds one row that only navigates.
 - "Settings' first row, placed from Home's frames": So a held look from Home meets a row that only navigates.
@@ -132,7 +132,6 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 
 ## Reviews and GitHub
 - "Code review": Several reviewers, each set in its file; Greptile on open; cubic on open and each push; CodeRabbit on request, once an hour; Copilot once per code pull request, asked by `scripts/request-copilot-review.py`.
-- "Dependencies": No packages; actions pinned by commit in a lockfile; grouped monthly Dependabot after a 7-day wait.
 - "Code scanning": Chose CodeQL default setup for actions and Python over a Swift scan, which needs a Mac runner.
 - "SonarQube Cloud's alerts": Its alerts' verdicts and how a script hands a value to another program; answering them ended on 2026-12-08.
 - "SonarQube Cloud and Graphify removed": Owner's call: both removed, unused; CodeQL, the compiler's strict checks, the tests and the other reviewers cover the ground.
