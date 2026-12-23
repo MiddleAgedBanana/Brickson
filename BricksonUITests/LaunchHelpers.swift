@@ -21,8 +21,8 @@ extension XCTestCase {
     /// GitHub's iPad simulators that wait stopped being answered as the
     /// keyboard went; every later wait in that launch then ran for a full
     /// minute (docs/DECISIONS.md, "Tests"). That does not stop every
-    /// animation: a test that leaves a screen with its keyboard up closes
-    /// the app soon after, as `LibraryTests` does.
+    /// animation: a test that goes Back with the keyboard up closes the
+    /// app soon after, as `LibraryTests` does.
     ///
     /// Orientation is simulator-wide and is restored to portrait. Appearance
     /// is a debug launch preference because XCUIDevice.appearance can report

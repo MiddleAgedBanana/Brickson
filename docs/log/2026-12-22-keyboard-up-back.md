@@ -1,4 +1,4 @@
-# UI tests close the app after leaving a screen with its keyboard up
+# UI tests close the app after going Back with the keyboard up
 
 *2026-12-22. Pull request #158 (`claude/project-thread-k24e9c`). A
 Claude project thread in the cloud, which cannot build Swift, with a
@@ -25,9 +25,11 @@ launch, with nothing moving. Each wait then lasts its full 60 seconds.
 - the app answered XCTest's other question, whether its main thread was
   idle, at once every time, and reading the screen took 0.03 to 0.07
   seconds;
-- in 475 readings of the Mac's load during the stall, Brickson was among
-  the busiest programs in 54 and the program that draws the simulator's
-  screen in 22, never above 5%, so nothing was being animated;
+- in 475 readings of the Mac's load during the stall, the program that
+  draws the simulator's screen was among the busiest in 22, never above
+  5%, so nothing was being animated. Brickson was among them in 54, and
+  above 5% in 14 (37% at most), each within 6 seconds of a wait's end,
+  as the test took its next step;
 - typing, saving, moving and deleting all worked, and the test passed;
 - closing the app, as the next test started, took 0.06 seconds and
   ended it.
@@ -38,17 +40,22 @@ three public reports with a debugger attached (linked in
 docs/DECISIONS.md); it has not been seen in Brickson's own build.
 
 **Where it can happen.** On Back with the keyboard up, after Save in New
-Phrase, Edit Phrase and Rename Category. In 72 passing runs' bundles
-(2026-12-19 to 12-22) XCTest was waiting for an animation after 59 of
-110 such Backs, always done within about a second of the tap, and after
-none of 108 Backs from the same editors with the keyboard already away.
+Phrase, Edit Phrase and Rename Category. In the bundles of 72 passing UI
+test jobs (2026-12-19 to 12-22), 36 of which take such a step, XCTest
+was waiting for an animation after 59 of 110 such Backs, always done
+within about a second of the tap, and after none of 108 Backs from the
+same editors with the keyboard already away.
 
 **Where it does not.** Save on New Category also changes screens after
 typing, so `9d0b4f0` closed the app there too. Measured on the Mac, that
 was not needed, and `889687d` takes it back: the field is turned off
 while the category saves, so the keyboard goes before the new category's
 screen opens, and in six runs XCTest was never waiting for an animation
-there. That also makes it likely that the long waits seen after that
+there. Settings opened from typing on Home
+(`TypingOnHomeTests.testEmergencyPhrasesAndSettingsLeaveTypingAndKeepTheMessage`)
+takes the keyboard away without a Back: in 18 iPad bundles with that
+test XCTest never waited for an animation, so it stays as it is. The
+first also makes it likely that the long waits seen after that
 Save on 2026-11-06 (docs/HANDOFF.md, *Known gaps*) were November's fault,
 from before UI tests turned UIKit's animations off.
 
@@ -56,7 +63,9 @@ from before UI tests turned UIKit's animations off.
 
 - `goBackWithTheKeyboardUp` taps Back, runs the checks it is given, and
   closes the app, also when a check fails. The test goes on in a new
-  launch that keeps the storage.
+  launch that keeps the storage. So no UI test goes on in the Library in
+  the same launch after such a Back any more; docs/DEVICE-CHECKS.md, B2,
+  step 5, does, on a device.
 - Each edit is looked for on Home before the app closes. A new launch
   reads Home's phrases afresh, so it would hide an edit that never
   reached Home, as on 2026-11-05
@@ -92,12 +101,19 @@ kept from 2026-12-08 to 12-22 shows it, and not in the Library.
   prompt Back in the device check, what a 60-second line means in
   docs/DECISIONS.md, and this record; and CI's first run, with what the
   tests cost there.
-- The commit that adds this line, documents only: which tries count in
-  the device check, from the reviews of `2f959b6`; what
-  docs/HANDOFF.md, *Repository, CI and website*, says about the stall,
-  which stopped at November; CI's second run; and issue #149's new
-  sample taken out of docs/HANDOFF.md again, since pull request #159
-  rewrites that entry with it. It stays below.
+- `471be4a`, documents only: which tries count in the device check, from
+  the reviews of `2f959b6`; what docs/HANDOFF.md, *Repository, CI and
+  website*, says about the stall, which stopped at November; CI's second
+  run; and issue #149's new sample taken out of docs/HANDOFF.md again,
+  since pull request #159 rewrites that entry with it. It stays below.
+- `main` at `8e22fbc` (pull request #157), merged in.
+- The commit that adds this line, documents and one comment: what the
+  last check of the whole change found in the records. The rule said "a
+  screen left with its keyboard up", wider than what the tests do and
+  than what was measured; it now says Back. Some numbers came from a
+  small sample or were said too broadly: the phrase test's earlier times
+  and what the change costs, the load during the stall, and part 2's
+  time. "Nothing is checked less" is replaced by what is given up.
 
 ## Verified
 
@@ -152,17 +168,23 @@ software keyboard:
   and so the required "UI tests" job. The three tests this changes
   passed on both, with no 60-second wait in part 2. The phrase test took
   92 seconds on the iPad and 81 on the iPhone, against medians of 54 and
-  47 in 18 earlier runs of each: the two more launches cost about 35
-  seconds.
+  53 in the 86 passing runs of each kept from 2026-12-08 on: with the two
+  later runs, the two more launches cost about 30 to 40 seconds.
 - **GitHub CI** on `2f959b6`
   ([run 51157682787](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51157682787)):
   the unit tests and all six UI parts passed, and the test runner's
   output in the six result bundles has no 60-second line (counted the
   same way, the stalled run's has 49: 48 in the phrase test and one as
   the next test began). The phrase test took 96 seconds on the iPad and
-  85 on the iPhone; part 2 took 57 and 71 of its 90 minutes, as in
-  earlier runs. "Script checks" failed, and with it the required "UI
-  tests" job (*CI on `2f959b6`*, below).
+  85 on the iPhone; part 2 took 57 and 71 of its 90 minutes, on the iPad
+  one of the longest since 2026-12-14 (23 to 59). "Script checks"
+  failed, and with it the required "UI tests" job (*CI on `2f959b6`*,
+  below).
+- **GitHub CI** on `471be4a`
+  ([run 51284710932](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51284710932)):
+  every job passed, with no 60-second line in the six bundles. The
+  phrase test took 87 seconds on the iPad and 83 on the iPhone, and part
+  2 took 48 and 79 minutes.
 
 ### CI on `702396c`
 

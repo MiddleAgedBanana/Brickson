@@ -2161,7 +2161,7 @@ settings, date) and summarise it here.
   no test failed (pull request #156, `58a345c`, run 50952234808): after
   a tap on Back with the keyboard up, each wait again ran out at 60
   seconds, and `LibraryTests.testAPhraseIsAddedChangedMovedAndDeleted`
-  took 2,925 seconds against 38 to 66. The app was idle and working;
+  took 2,925 seconds against 38 to 90. The app was idle and working;
   what sticks is XCTest's own count of running animations. Since pull
   request #158 a test that goes Back with the keyboard up closes the app
   right after, so a stall there costs about three minutes; it can still
@@ -2171,7 +2171,9 @@ settings, date) and summarise it here.
   To look for it, search the test runner's output in the result bundle
   for "App animations complete notification not received"; the job's log
   on GitHub does not hold these lines. One right after such a Back is
-  this fault; anywhere else it is new.
+  this fault; anywhere else it is new. Part 2 is the longest of the
+  three: since 2026-12-14 its passing jobs took up to 59 minutes on the
+  iPad and 79 on the iPhone, of the 90 allowed.
   The stop on #103 was different: there XCTest's wait for the
   simulator's home screen ran out, from a turn back to portrait to the
   end of the job; nothing in the app can fix that, and the record gives the owner's options
