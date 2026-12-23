@@ -106,9 +106,11 @@ design rules for dwell, switch and pointer input, and its privacy policy.
 - the concerns it raises, each resolved or listed as a proposed decision.
 
 **First, the new design** (owner, 2026-12-23; docs/DECISIONS.md, "Design
-comes first"): until the owner has chosen it, no work here draws or adds
-a screen. After that, "the Figma file" below is the new design's own, and
-`docs/DESIGN.md` is rewritten for it; both describe the old look today.
+comes first"). Until the owner has chosen it, "the Figma file" below and
+`docs/DESIGN.md` describe the old look, and no work here designs a new
+screen. A fix that decision allows still draws what it changes on today's
+screens, as the gate below asks. Once the owner has chosen, "the Figma
+file" is the new design's own, and `docs/DESIGN.md` is rewritten for it.
 
 **Screens** are drawn in the project's Figma file from Apple's iOS and
 iPadOS 27 UI kit, so they use the system's own components, with every

@@ -8699,10 +8699,12 @@ station answers.
 objective engineering is the threads' to decide; reversible. Nothing a
 person sees changed: the sheet is in debug builds only.*
 
-*2026-12-23: the purpose below is superseded.* The new design starts from
-the ground up ("Design comes first"), so nobody judges it from this
-sheet, and whoever draws it is not shown the sheet. It stays for checking
-a fix to today's blocks.
+*2026-12-23: its purpose has changed.* The new design starts from the
+ground up ("Design comes first"): nobody judges it from this sheet, and
+whoever draws it is not shown the sheet. So what this entry says about
+judging the new design, picking its colours or running the script when
+the design changes is history. The sheet and its script stay as described
+below, for checking a fix to today's blocks.
 
 The app's new design will be judged from a picture of every visual
 building block on `main`, drawn by the app itself in each appearance the

@@ -4,7 +4,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 
 ## Owner and identity
 - "Waiting on the owner": Only the owner settles name, bundle id, price, pronunciation and EU trader status.
-- "Design comes first": Owner's call. Today's screens and drawings are the old look, never extended or copied; the new design keeps the invariants, floors and measurements.
+- "Design comes first": Owner's call. Today's screens and drawings are the old look, never extended or copied; the new design keeps the invariants and every decision but the six it names.
 - "Brickson's code is all rights reserved": Chose all rights reserved over an open-source licence, so the owner controls reuse.
 - "Decided by default on 2026-10-21": Choices the owner left to the project, each reversible and recorded with its reason.
 - "Brand name and founder story": Chose the name Brickson and a short founder note over a longer backstory.
@@ -124,7 +124,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Tests": Swift Testing for unit tests, XCTest only for UI tests; launchedApp stops animations; Python checks get their own job; slow UI tests get idle limits of a day.
 - "A check for code the app must never contain": Chose a script for rules a script can decide over reviewers remembering them.
 - "A probe app for the experiments, kept out of Brickson": Chose a separate BricksonProbe target on public API that CI builds.
-- "A design review sheet in debug builds": A debug-only sheet rendering the real Palette, so the owner picks colours from real renders.
+- "A design review sheet in debug builds": A debug-only sheet rendering the real Palette, for checking a fix to today's blocks.
 
 ## Privacy and personal details
 - "Personal details stay out of the repository": Chose a local check against an owner-kept list over an outside service; it never prints the words.
