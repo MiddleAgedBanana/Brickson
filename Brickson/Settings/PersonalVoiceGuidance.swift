@@ -24,7 +24,7 @@ nonisolated struct PersonalVoiceGuidance: Equatable, Sendable {
         case askPermission
         /// Open Settings > Accessibility > Personal Voice > Allow Apps to
         /// Request to Use, the only Personal Voice page iOS opens directly
-        /// (`AccessibilitySettings.Feature`, checked 2026-10-21).
+        /// (`AccessibilitySettings.Feature`, checked 2026-12-22).
         case openPersonalVoiceSettings
     }
 
@@ -38,7 +38,6 @@ nonisolated struct PersonalVoiceGuidance: Equatable, Sendable {
     let suggestsMakingOne: Bool
 
     static let personalVoicePath = String(localized: "Settings > Accessibility > Personal Voice")
-    static let allowAppsPath = String(localized: "Settings > Accessibility > Personal Voice > Allow Apps to Request to Use")
 
     /// - Parameters:
     ///   - canAsk: Brickson can ask from this screen (otherwise it asks by
@@ -80,8 +79,8 @@ nonisolated struct PersonalVoiceGuidance: Equatable, Sendable {
         case .denied:
             return PersonalVoiceGuidance(
                 title: String(localized: "Personal Voice is turned off for \(AppName.display)"),
-                message: String(localized: "To let \(AppName.display) speak in your Personal Voice, turn \(AppName.display) on in this list:"),
-                settingsPath: allowAppsPath,
+                message: String(localized: "To let \(AppName.display) speak in your Personal Voice, turn on Allow Apps to Request to Use, and \(AppName.display) if it is listed, here:"),
+                settingsPath: personalVoicePath,
                 action: canOpenSettings && !askedOnThisVisit ? .openPersonalVoiceSettings : nil,
                 suggestsMakingOne: false
             )
@@ -96,7 +95,7 @@ nonisolated struct PersonalVoiceGuidance: Equatable, Sendable {
         case .authorized:
             return PersonalVoiceGuidance(
                 title: String(localized: "No Personal Voice yet"),
-                message: String(localized: "\(AppName.display) may use a Personal Voice, but none is on this device. One is made in the Settings app by reading phrases aloud:"),
+                message: String(localized: "\(AppName.display) may use a Personal Voice, but none is on this device. One is made in the Settings app by reading phrases aloud, once the iPhone or iPad has a passcode:"),
                 settingsPath: personalVoicePath,
                 // iOS can open only the permission page, which is not where
                 // a voice is made, so the written path is the way there.

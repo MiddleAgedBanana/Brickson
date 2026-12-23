@@ -153,7 +153,10 @@ Brickson open (Guided Access, Assistive Access, screen lock), calls,
 Siri and shortcuts (Live Speech, also on Apple Watch, Vocal Shortcuts,
 Listen for Atypical Speech, the Action button), and the Accessibility
 Shortcut, Zoom and Share Accessibility Settings, each checked against
-Apple's user guides on 2026-10-23. Brickson asks for full screen in
+Apple's user guides for iOS 26 and iOS 27 (27.3.1 the newest) on
+2026-12-22; check them again when iOS changes
+([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md)).
+Brickson asks for full screen in
 Assistive Access, and inside it the guides give written Settings paths
 instead of links (docs/DECISIONS.md, "Accessibility API coverage").
 Until Family Setup has been opened once, Home's message area says where
@@ -1277,23 +1280,33 @@ release in docs/ROADMAP.md when no thread has it yet.
   CI's iPad once, on 2026-12-15 (run 49434991681, attempt 1, on
   `194c430`, iOS 27.2;
   [issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)),
-  and once more on 2026-12-19, on all eight places showing in the Move
+  once more on 2026-12-19, on all eight places showing in the Move
   question of a full category (run 50513154410, on `072ec10`, pull
-  request #144). Step 4's commit passed on a second try, and Step 4 in
-  `main`'s app passed 20 checks on the owner's Mac (iOS 27.3), 9 of them
+  request #144), and a third time on 2026-12-22, on the Library's rows of
+  phrases and on that question's places in one test (run 51081124714, on
+  `c5ca030`, pull request #157, which touches neither screen;
+  [`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md),
+  *The Dynamic Type finding on CI, a third time*). Step 4's commit
+  passed on a second try, and Step 4 in `main`'s app passed 20 checks on the owner's Mac (iOS 27.3), 9 of them
   through a temporary test, idle and under load like CI's. Shown: in the
   failing test's recording, Step 4's text-size sweep has no frame at the
   largest of its twelve sizes, while every other sweep there, and six
   recorded under load on the Mac, have all twelve; the Move question's
-  has none at the eleventh, and the app logged its font-size lines only
-  as that sweep ended
+  has none at the eleventh, both times, and the Library's rows none at
+  the seventh, and the app logged its font-size lines only as each of
+  those sweeps ended
   ([`log/2026-12-09-backup-resource-budget.md`](log/2026-12-09-backup-resource-budget.md),
   *One text size missing on CI's iPad*). The most likely reading, not
   seen directly: the check raced the app's redraw on the fully busy CI
   machine, so at that one size every text looked unchanged. What made
-  the redraw late is not known; a burst of lock-screen wallpaper
-  extensions during the sweep is a lead from both samples. Nothing found
-  says a person using large text is affected (no device measured).
+  the redraw late is not known. A burst of lock-screen wallpaper
+  extensions is neither needed for it nor enough: one came during three
+  of the four failed sweeps and none during the fourth, and one came
+  during a sweep that passed. Nor do the machine's load and Brickson's
+  own processor time set the third run's failed sweeps apart from the
+  ones that passed beside them.
+  Nothing found says a person using large text is affected (no device
+  measured).
   Nothing changed to answer it, and the finding is never re-run away.
   CI's next run passed that test, but the same pull request had
   changed the order of the audit's kinds, Dynamic Type's sixth where it
@@ -1304,10 +1317,12 @@ release in docs/ROADMAP.md when no thread has it yet.
   If it comes back, count each sweep's frames in
   the recording first
   ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md)).
-  Keeping wallpaper extensions from starting during UI tests would
-  remove the lead's condition, untried; it changes
-  `scripts/simulator-load.py`, as #147 does. *(issue #149 was closed on
-  2026-12-19 and reopened on 2026-12-20 with the second sample on it;
+  Keeping wallpaper extensions from starting during UI tests is untried
+  and would not end it alone; it changes
+  `scripts/simulator-load.py`, as #147 does. The next things to find:
+  what Apple's check waits for between two sizes, and why each size takes
+  the Library's long lists about a second there. *(issue #149 was closed
+  on 2026-12-19 and reopened on 2026-12-20 with the second sample on it;
   the next thread on CI, after #147, for the follow-up)*
 - Brickson crashed 5.5 to 8.1 seconds after launch in four CI UI tests
   in 12 days, on different tests and branches (2026-12-08, 2026-12-10
@@ -2037,7 +2052,7 @@ settings, date) and summarise it here.
 | D5: with two Personal Voices, the order the system lists them in, and whether each keeps its identifier across a relaunch, a restore and Share Across Devices | "Automatic keeps the person's Personal Voice" |
 | Personal Voice appears and is chosen once permission is given, and keeps speaking after the screen locks | Voice choice and when to ask |
 | Opening Settings by a stray dwell, and leaving it by Back to Talking, lands on nothing that speaks or alarms (`SettingsOnHomeTests` scores it on the simulator's frames); Voice Settings opened by a stray dwell, from Family Setup scrolled or not, lands on Back to Family Setup and changes nothing; a look held on Next or Done through Set Up Step by Step's later steps, where three hazards are open (docs/DECISIONS.md, "The later setup steps, reached with a held look"; docs/DEVICE-CHECKS.md, F4, step 4); the idle reset under real dwell. Physical iPad and iPhone checks remain unverified; use the [2026-10-26 mounted-device procedure](log/2026-10-26-settings-simulator-checks.md#environment-and-settings-for-the-physical-run), including the phone at AX5. | Settings' safety bar and root (docs/DECISIONS.md, "Settings is a cover with a fixed safety bar") |
-| Each Family Setup guide's steps match the device, on iOS 26 and iOS 27, iPhone, iPad and (Live Speech) Apple Watch, and Brickson works inside Guided Access and Assistive Access | Family Setup's guides ([`log/2026-10-23-apples-doors-in-family-setup.md`](log/2026-10-23-apples-doors-in-family-setup.md)) |
+| Each Family Setup guide's steps match the device, on iOS 26 and iOS 27, iPhone, iPad and (Live Speech) Apple Watch, and Brickson works inside Guided Access and Assistive Access | Family Setup's guides ([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md)) |
 | Open Personal Voice Settings and Open Dwell Control Settings open the right page | `AccessibilitySettings.openSettings(for:)` |
 | Each input method reaches every control: touch, Voice Control, Switch Control, Full Keyboard Access, AssistiveTouch Dwell, head tracking, Eye Tracking | That standard buttons are the whole integration (invariant 1) |
 | A Switch Control double activation does not make a phrase stutter | Repeat absorption (invariant 10) |
@@ -2065,7 +2080,7 @@ settings, date) and summarise it here.
 | A volume change made while Brickson was in the background shows when it returns | The volume warning (code audit L2) |
 | Buttons under Increase Contrast and Reduce Transparency, measured on the rendered pixels | Contrast of system components (invariant 6) |
 | The screen never dims or locks during a long session | `ScreenWakePolicy` (invariant 12) |
-| On a folding iPhone, open, partially folded and closed, and in Stage Manager, Slide Over and iPhone Mirroring windows: nothing safety-critical is hidden or split, nothing a person uses sits in the fold, Dwell keeps working as the phone folds and unfolds, Eye Tracking and Head Tracking (which Apple says work only fully open) come back when it opens fully with nothing moved, and whether the inner camera's reserved region covers the area that goes dark while either is on (the iPhone Duo simulator shows the layout first: R0 item 13; Wave 3 item 6) | Layouts from the space available; docs/DECISIONS.md, "iPhone Duo" |
+| On a folding iPhone, open, partially folded and closed, and in Stage Manager, Slide Over and iPhone Mirroring windows: nothing safety-critical is hidden or split, nothing a person uses sits in the fold, Dwell keeps working as the phone folds and unfolds, Eye Tracking and Head Tracking (whose pages from Apple say they work only closed or fully open) work while it is closed and come back when it is closed or fully open again with nothing moved, and whether the inner camera's reserved region covers the area that goes dark while either is on (the iPhone Duo simulator shows the layout first: R0 item 13; Wave 3 item 6) | Layouts from the space available; docs/DECISIONS.md, "iPhone Duo" |
 | On an iPad with Brickson in a window you can resize (Stage Manager), with Eye Tracking and with AssistiveTouch Dwell, each with Snap to Item on: drag the window's edge across the width where Home switches between three and five columns, and record where the pointer is during and after the resize, whether it stays put or follows the gaze, and what it would activate when it comes to rest | Whether the chain engine needs a surface for iPad windows that change, and which pointer it scores (*Known gaps*; docs/ROADMAP.md, *The quality bar*, Q10) |
 | Eye Tracking and Dwell on an external display | Whether gaze profiles hold off the built-in screen |
 | Switch Control with Auto Scanning, Group Items on and off, and Auto Tap: the scan steps to Emergency, Yes and No from every Home state, and whether Home's regions become scan groups | Scan order and grouping (docs/ACCESSIBILITY.md, section 1) |
@@ -2295,7 +2310,7 @@ settings, date) and summarise it here.
   *Code review*).
 - The [website](https://middleagedbanana.github.io/Brickson/), its
   [privacy policy](https://middleagedbanana.github.io/Brickson/privacy/)
-  (Effective October 24, 2026, since typing came to Home; the page since PR #40) and its
+  (Effective December 22, 2026, when the steps to leave iCloud Backup were completed; the page since PR #40) and its
   [accessibility page](https://middleagedbanana.github.io/Brickson/accessibility/)
   (since PR #40; the App Store's Accessibility URL, updated 2026-10-27 for
   current Home, Settings and simulator checks, with Largest Text layout fixes

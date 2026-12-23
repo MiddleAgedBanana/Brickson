@@ -433,16 +433,44 @@ final class SettingsTests: XCTestCase {
 
     /// Every guide in Family Setup, and About, passes the audit. Two titles
     /// carry the app's name, which is not final, so each guide is known by
-    /// words of its own instead of its title.
+    /// words of its own instead of its title. `steps` are words of steps a
+    /// family cannot do without, read on the same visit; fails if a guide
+    /// drops one.
     @MainActor
     func testFamilySetupGuidesPassTheAccessibilityAudit() throws {
         continueAfterFailure = true
-        let guides: [(row: String, name: String, words: String)] = [
-            ("reachingTheScreen", "Reaching the Screen", "needs no setup of its own"),
-            ("keepOpen", "Keep Open", "Guided Access and turn it on"),
-            ("callsSiriAndShortcuts", "Calls, Siri and Shortcuts", "Live Speech"),
-            ("moreAccessibility", "More Accessibility Settings", "Accessibility Shortcut"),
-            ("about", "About", "Version"),
+        let guides: [(row: String, name: String, words: String, steps: [String])] = [
+            (
+                "reachingTheScreen", "Reaching the Screen", "needs no setup of its own",
+                [
+                    "select Touch Accommodations if it is listed there", "Know how to turn it off before turning it on",
+                    "hold the finger there a little longer", "so that a triple-click turns it off",
+                    "turn on Touch Accommodations last", "wait for the download to finish",
+                    "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control",
+                    "Eye Tracking works only while the iPhone is closed or fully open",
+                    "How long a dwell takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control",
+                    "Head Tracking works only while the iPhone is closed or fully open",
+                ]
+            ),
+            (
+                "keepOpen", "Keep Open", "Guided Access and turn it on",
+                [
+                    "Accessibility Shortcut in Settings > Accessibility > Guided Access",
+                    "model that has one). If a list appears, choose Guided Access", "Choose Done, then Start",
+                    "If a list appears, choose Guided Access. Then choose End", "choose Session Settings, then Done, then Resume",
+                    "end the session first", "enter an Apple Account the family already has", "Start Using Assistive Access",
+                    "a way to make an emergency call, without the passcode",
+                ]
+            ),
+            (
+                "callsSiriAndShortcuts", "Calls, Siri and Shortcuts", "Live Speech",
+                ["then type the words and choose Speak", "To speak a saved phrase", "choose the button below it"]
+            ),
+            (
+                "moreAccessibility", "More Accessibility Settings", "Accessibility Shortcut",
+                ["drag the handle at the bottom of the lens", "Choose Share Accessibility Settings again"]
+            ),
+            ("about", "About", "Version", []),
         ]
         let app = openSettings()
         open("familySetup", in: app, waitingFor: "Family Setup")
@@ -457,6 +485,15 @@ final class SettingsTests: XCTestCase {
                 words,
                 "\(guide.name) did not open, or no longer says \"\(guide.words)\""
             )
+            for step in guide.steps {
+                XCTAssertTrue(
+                    app.descendants(matching: .any)
+                        .matching(NSPredicate(format: "label CONTAINS %@", step))
+                        .firstMatch
+                        .exists,
+                    "\(guide.name) no longer says \"\(step)\""
+                )
+            }
             attachCapture(app, name: guide.name)
             try assertPassesAccessibilityAudit(app, context: "\(guide.name), light")
 

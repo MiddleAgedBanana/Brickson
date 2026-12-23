@@ -42,4 +42,4 @@ sale, written in a cloud session for the Wave 3 plan
 
 | File | What it is |
 |---|---|
-| [`2026-10-23/folding-phones-for-aac.md`](2026-10-23/folding-phones-for-aac.md) | How well a folding phone suits an AAC app across the disease, from Apple's pages and AAC practice, with what is not known |
+| [`2026-10-23/folding-phones-for-aac.md`](2026-10-23/folding-phones-for-aac.md) | How well a folding phone suits an AAC app across the disease, from Apple's pages and AAC practice, with what is not known. Written when Apple's Eye Tracking and Head Tracking pages said each works on iPhone Duo "only when the device is fully open"; by 2026-12-22 both said "closed or fully open" ([record](../log/2026-12-22-settings-paths-recheck.md)), so read its reason 1 and *Gaps* with that |

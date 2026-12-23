@@ -16,9 +16,9 @@ struct SettingsAppLinkTests {
     }
 
     /// Voice Settings' Personal Voice card, turned off for Brickson inside
-    /// Assistive Access: the written path to Allow Apps to Request to Use
-    /// stays, and no button offers to open it. Fails if the guidance drops
-    /// the path along with the button.
+    /// Assistive Access: the written path to Personal Voice's settings
+    /// stays, and no button offers to open them. Fails if the guidance
+    /// drops the path along with the button.
     @Test func personalVoiceKeepsItsWrittenPathInsideAssistiveAccess() {
         let guidance = PersonalVoiceGuidance.make(
             access: .denied,
@@ -28,6 +28,6 @@ struct SettingsAppLinkTests {
         )
 
         #expect(guidance.action == nil)
-        #expect(guidance.settingsPath == PersonalVoiceGuidance.allowAppsPath)
+        #expect(guidance.settingsPath == PersonalVoiceGuidance.personalVoicePath)
     }
 }

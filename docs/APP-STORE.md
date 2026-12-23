@@ -168,13 +168,13 @@ say so in What's New when it happens.
 | Speech and Personal Voice | Yes | — |
 | How you control the app ("If you use Apple's accessibility features, such as Eye Tracking, Switch Control or Voice Control, iOS runs them") | True: on 2026-10-23 "Brickson works with" these features became this sentence, which claims nothing nobody has checked on a device; the website's accessibility page says what is checked. The data half is true: Brickson has no input code of its own, so it never receives what those features use | — (2026-10-24: typing shipped, and the section gained a paragraph on typed and dictated words) |
 | Backups you export | Yes, from 2026-11-05: Export a Backup makes one unencrypted JSON file of the categories and phrases, which goes only where the family sends it through the share sheet (Files, iCloud Drive, AirDrop, Mail or another app); no copy stays in Brickson (docs/DECISIONS.md, "Exporting and restoring a backup"). AirDrop and Mail are device checks | — |
-| Your device's own backups (iCloud Backup) | Yes | — |
+| Your device's own backups (iCloud Backup) | Yes; the steps to take Brickson out were completed on 2026-12-22 from Apple's support article 108922 | — |
 | If you turn on recorded phrases | **Deleted** 2026-10-23: not built, not in R0. Its words are in docs/log/2026-10-23-accessibility-page-and-privacy-trim.md | The pull request that ships recorded phrases adds a section back (AGENTS.md, *The privacy policy is a promise*) |
 | If you turn on caregiver alerts | **Deleted** 2026-10-23: not built; needs network code, which invariant 9 forbids until the owner decides. The summary's "features you choose to use" and the Emergencies paragraph's caregiver sentence went with it | As above, only after the owner's decision |
 | If you use Siri and Shortcuts | **Deleted** 2026-10-23: not built, not in R0 (R2) | As above |
 | Emergencies: "They never call emergency services or send anyone a message" | Yes: Brickson has no network, messaging or notification code (invariant 9) | — |
 | Get Attention | Yes, from 2026-10-23: on Home with Stop (PR #38; docs/DECISIONS.md, "Get Attention and Stop on Home") | — |
-| Effective date | October 24, 2026 | Move it with every wording change |
+| Effective date | December 22, 2026 | Move it with every wording change |
 
 ## 4. Accessibility Nutrition Labels
 
