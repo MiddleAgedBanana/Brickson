@@ -16,10 +16,12 @@ extension LaunchOptions {
     /// sometimes got no processor time until the wait was over, so the
     /// check measured the size before it, reported every text on the screen
     /// and moved on (docs/DECISIONS.md, "Tests"). A block queued here runs
-    /// before anything else in that wait, so the size is drawn however late
-    /// the wait starts, and drawing stays inside the wait instead of
-    /// lengthening the check. Only what already needs drawing is drawn:
-    /// text that does not grow is still reported.
+    /// in that wait's first turn of the run loop, ahead of input and the
+    /// screen's refresh, with only blocks queued earlier before it. So a
+    /// late start does not lose the size, and drawing stays inside the wait
+    /// instead of lengthening the check. Apple's documentation does not
+    /// promise that order: it was measured. Only what already needs drawing
+    /// is drawn: text that does not grow is still reported.
     @MainActor
     func applyTextSizeRedraw(in center: NotificationCenter = .default) -> NotificationCenter.ObservationToken? {
         guard activeTextSizeRedraw == .first else { return nil }

@@ -3,8 +3,8 @@ import Testing
 import UIKit
 @testable import Brickson
 
-/// UI-test launches draw a new text size before anything else the run loop
-/// has to do (`--text-size-redraw=first`), because Apple's text-size checks
+/// UI-test launches draw a new text size as the run loop next turns
+/// (`--text-size-redraw=first`), because Apple's text-size checks
 /// give each size a fixed time and measured the size before it when the
 /// app got no turn in time (docs/DECISIONS.md, "Tests"). A person's launch
 /// draws it on the screen's next refresh.

@@ -134,8 +134,8 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
         case off
     }
 
-    /// A launch that draws each change of text size before anything else
-    /// the run loop has to do (`applyTextSizeRedraw(in:)`).
+    /// A launch that draws each change of text size as the run loop next
+    /// turns (`applyTextSizeRedraw(in:)`).
     nonisolated enum TextSizeRedraw: String, Equatable, Sendable {
         /// Drawn first, before the screen's next refresh: for UI tests.
         case first

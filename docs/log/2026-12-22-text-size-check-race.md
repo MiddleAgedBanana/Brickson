@@ -74,13 +74,17 @@ measured on a device.
 
 ## Why the fix is this one
 
-- **A block queued on the run loop from the text-size notice** runs
-  before anything else in the check's wait, so the size is drawn however
-  late the wait gets its turn, and the drawing stays inside the wait.
+- **A block queued on the run loop from the text-size notice** runs in
+  the first turn of the check's wait, ahead of input and the screen's
+  refresh, with only blocks queued earlier before it. So a late turn
+  does not lose the size, and the drawing stays inside the wait. Apple's
+  documentation does not promise that order. Its published run loop
+  source has it, and with the app paused at the start of every wait none
+  of 1,656 sizes went undrawn (*Verified*).
 - **Drawing inside the notice itself** was tried first and also ended the
   failure (0 of 20 sweeps, against 8 of 10), but it adds each redraw to
   the check's wait: one size took a median 338 ms where it took 254. On
-  CI the longest sweeps already take 6.7 to 13.2 seconds (the four big
+  CI the longest sweeps already take 6.7 to 13.2 seconds (the five big
   sweeps of `testLongListsShowAPageAtATime` in nine iPad runs from
   2026-12-20 to 12-22), and Apple's check gives up at about 15.
 - **Trying the audit again or excusing the finding** would hide a text
@@ -97,17 +101,28 @@ notification API is needed.
 
 ## Commits
 
-See the pull request's commit list.
+- `6c4641a` Draw each new text size first in UI tests: the launch
+  option, its use in `launchedApp`, its tests, and the row in
+  docs/DECISIONS.md, "Apple's current frameworks first".
+- `50b2e4d` Record why the text-size check failed and what fixes it: this
+  record, docs/DECISIONS.md, "Tests", its index line, and
+  docs/HANDOFF.md (the state, the open pull requests, *Known gaps*).
+- `1f6adbe` Keep the old record of the text-size finding, and add the
+  last runs: the archived *Known gaps* entry, and the setup test's and
+  the iPhone's runs here.
+- The commit that adds this line: the reviewers' wording points on the
+  first push, and CI's result on it.
 
 ## Verified
 
 On the owner's Mac (macOS 27.3.1), Xcode 27.3 (27C47), iPad Pro 13-inch
 (M5) simulator with iOS 27.3, as `launchedApp` starts it (portrait,
-light, the default text size):
+light, the default text size). Neither UI test types, so no keyboard
+showed:
 
 - **The whole unit suite** on `6c4641a`: 1,289 tests ran, 1,275 passed,
-  none failed, 1 was skipped and 13 failed as their known issues
-  expect, with no warning.
+  1 was skipped and 13 were expected failures (`withKnownIssue`). None
+  failed unexpectedly, and there was no warning.
 - **The new tests catch a broken fix.** Leaving out the layout, queuing a
   task instead of a run loop block, and never observing each failed
   `aUITestLaunchDrawsANewTextSizeFirst()`, and nothing else in its suite.
@@ -157,19 +172,30 @@ no fault in the code and one finding, that the old *Known gaps* entry
 held facts worth keeping. It is now in
 [`archive/`](../archive/2026-12-22-before-text-size-check-cause/docs/HANDOFF.md).
 
+**CI on `1f6adbe`**
+([run 51210408645](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51210408645),
+Xcode 27.3, iOS 27.2 simulators): every job passed on its first attempt,
+the unit tests and all six UI parts, each launching with the option. On
+the iPad, `testLongListsShowAPageAtATime` passed at a median load of 79
+on the machine's 3 processors, and its five big sweeps took 8.5 to 11.2
+seconds, inside the earlier range. Against six earlier runs from
+2026-12-21 to 12-22, the tests that audit took a median 1.08 times their
+usual time on the iPad and 1.02 on the iPhone, the others 0.97 and 1.08,
+so nothing says the option makes the tests longer.
+
 In the cloud: the Python checks (`test-docs`, `test-hooks`,
 `test-privacy`, `test-forbidden-code`, `test-runner`, `test-site`,
 `test-select-xcode`, `test-copilot-review`).
 
 ## Not verified
 
-- **CI's own machine.** The finding came in 3 of 32 finished iPad runs of
-  that part from 2026-12-19 to 12-22, so a few green runs there prove
-  little; the proof is the paused runs above. What took the processor
-  from the app on CI was not seen directly: the pauses here stand in for
-  it, and give the same signature.
+- **That the finding is gone from CI's own machine.** It came in 3 of 32
+  finished iPad runs of that part from 2026-12-19 to 12-22, so one green
+  run there proves little; the proof is the paused runs above. What took
+  the processor from the app on CI was not seen directly: the pauses here
+  stand in for it, and give the same signature.
 - **The other UI tests on the Mac.** Every UI test now launches with the
-  option; two were run there. CI runs them all.
+  option; two were run there. CI ran them all.
 - **A real device**, at any text size.
 
 ## Follow-ups

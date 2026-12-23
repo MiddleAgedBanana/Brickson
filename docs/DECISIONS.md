@@ -771,7 +771,7 @@ one replaces with no loss.
 | XCTest and XCUIAutomation | UI tests | Until Xcode 27.3, Swift Testing could not launch or drive an app. Apple: "UI automation and performance testing APIs are only available in XCTest" (WWDC26, "Migrate to Swift Testing"), and the XCTest page says to "continue to use XCTest for user interface tests" (still so on 2026-12-18). Xcode 27.3's release notes say Xcode "now supports writing UI tests with Swift Testing and `XCUIAutomation`"; whether Brickson's UI tests can move to it with no loss is not checked yet. | Swift Testing can drive an app. *Met by Xcode 27.3 on 2026-12-18, so the revisit is due:* a pull request of its own checks whether Swift Testing does the UI tests' job with no loss (docs/log/2026-12-18-xcode-27-3.md, *Follow-ups*). |
 | UIKit types in UI tests: `UIDevice` (its idiom and system version), `UIDeviceOrientation`, a screenshot's `UIImage`; in the opt-in slide probe, `UIAccessibility.isBoldTextEnabled` and `UILargeContentViewerInteraction.isEnabled` | `GetAttentionOnHomeTests`, `HeldSlideProbeTests`, `HomeAccessibilityOrderTests`, `HomeLayoutTests`, `HomeReachabilityTests`, `HomeSizesTests`, `KeyboardProbeTests`, `LaunchHelpers`, `LaunchTests`, `LibraryTests`, `SettingsOnHomeTests` | XCUIAutomation's own API uses these types (`XCUIDevice.orientation`, `XCUIScreenshot.image`) and reports no device idiom. Nor does it report whether Bold Text or the large content viewer is on, which the probe records beside each result. | With the row above |
 | `UIView.setAnimationsEnabled(_:)`, and `UIView.areAnimationsEnabled` in its tests | `LaunchAnimations`, `LaunchAnimationsTests` | Only for a UI test's launch (*Tests*, 2026-11-13): XCTest waits for UIKit's animations, the keyboard's and presentations' among them, and on iPad that wait stopped being answered. SwiftUI's `Transaction.disablesAnimations` would have to wrap every change the app makes, and does not reach the keyboard's animation. Apple documents this method for turning UIKit's animations off (not deprecated, read 2026-11-13). | XCTest's wait is fixed, or XCTest gains a switch of its own |
-| `UIContentSizeCategory.DidChangeMessage`, `UIApplication.connectedScenes`, `UIWindowScene.windows` and `UIView.layoutIfNeeded()`; in its tests, a `UIHostingController` in a `UIWindow` and the notice posted by name | `LaunchTextSizeRedraw`, `LaunchTextSizeRedrawTests` | Only for a UI test's launch (*Tests*, 2026-12-22): it draws a new text size before anything else in the fixed wait of Apple's text-size checks. SwiftUI has no way to ask for a redraw at once. The notice is heard through its current, typed message. The test posts it by name with the screen and the new size, because that is how Apple's check was seen to post it. | Apple's check waits until the size is drawn |
+| `UIContentSizeCategory.DidChangeMessage`, `UIApplication.connectedScenes`, `UIWindowScene.windows` and `UIView.layoutIfNeeded()`; in its tests, a `UIHostingController` in a `UIWindow` and the notice posted by name | `LaunchTextSizeRedraw`, `LaunchTextSizeRedrawTests` | Only for a UI test's launch (*Tests*, 2026-12-22): it draws a new text size as the fixed wait of Apple's text-size checks begins, ahead of the screen's refresh. SwiftUI has no way to ask for a redraw at once. The notice is heard through its current, typed message. The test posts it by name with the screen and the new size, because that is how Apple's check was seen to post it. | Apple's check waits until the size is drawn |
 | `UIApplication.isIdleTimerDisabled` | `BricksonApp` | Invariant 12. SwiftUI has no way to keep the screen awake; Apple documents this property for it. | SwiftUI gains one |
 | A `UIApplicationDelegate` answering `application(_:shouldAllowExtensionPointIdentifier:)`, given to SwiftUI with `UIApplicationDelegateAdaptor`; `UIApplication` in its tests | `BricksonAppDelegate`, `BricksonApp`, `BricksonAppDelegateTests` | Refusing other apps' keyboards (*Third-party keyboards refused in 1.0*). SwiftUI has no way to refuse an app extension; Apple documents this delegate method for it (not deprecated, iOS 8 and later, read 2026-10-23), and the adaptor as how a SwiftUI app handles app-delegate callbacks. | SwiftUI gains a way |
 | `UIFont` (text-style sizes, weights, line heights), `NSString.size(withAttributes:)`, `UIImage.SymbolConfiguration` | `LabelFont` | `WordFit` measures words before layout, as a plain tested type. SwiftUI measures text only inside a view hierarchy (`Text.Layout`; `ViewThatFits` failed Apple's accessibility audit). iOS 26's `Font.resolve(in:)` gives a point size and a Core Text font, but measuring a word still needs UIKit or Core Text, and resolving a font outside a view is undocumented. | Under *Planned moves* |
@@ -7657,25 +7657,28 @@ request merges only when they pass.
   Record:
   [`log/2026-12-20-idle-reset-and-launch-crashes.md`](log/2026-12-20-idle-reset-and-launch-crashes.md).
 - **2026-12-22, default, reversible:** UI tests launch the app so that
-  it draws a new text size before anything else its run loop has to do.
-  `launchedApp` passes `--text-size-redraw=first`; the app reads it only
-  in a debug build with test storage, and then, each time the text size
-  changes, queues a run loop block that lays out its windows
-  (`LaunchOptions.applyTextSizeRedraw(in:)`). Why: Apple's two text-size
-  checks (Dynamic Type and clipped text) run inside the app. For each of
-  twelve sizes they set the size, turn the run loop for about a fifth of
-  a second and measure whatever is drawn, without asking whether the app
-  has drawn yet. The app draws on the screen's next refresh, on the
-  owner's Mac about 4 thousandths of a second into that wait. When the
-  app gets no processor time until the wait is over, that size is never
-  drawn, the check measures the size before it, and it reports every
-  text on the screen as "partially unsupported". Pausing the app there
-  gives exactly what four CI iPad runs showed from 2026-12-15 to 12-22
+  it draws a new text size as soon as its run loop next turns, ahead of
+  the screen's refresh. `launchedApp` passes `--text-size-redraw=first`;
+  the app reads it only in a debug build with test storage, and then,
+  each time the text size changes, queues a run loop block that lays out
+  its windows (`LaunchOptions.applyTextSizeRedraw(in:)`). Why: Apple's
+  two text-size checks (Dynamic Type and clipped text) run inside the
+  app. For each of twelve sizes they set the size, turn the run loop for
+  about a fifth of a second and measure whatever is drawn, without
+  asking whether the app has drawn yet. The app draws on the screen's
+  next refresh, on the owner's Mac about 4 thousandths of a second into
+  that wait. When the app gets no processor time until the wait is over,
+  that size is never drawn, the check measures the size before it, and
+  it reports every text on the screen as "partially unsupported".
+  Pausing the app there gives exactly what four CI iPad runs showed from
+  2026-12-15 to 12-22
   ([issue #149](https://github.com/MiddleAgedBanana/Brickson/issues/149)):
   every sweep that failed was short of one size, on screens whose text
-  grows at every size. A block queued from the change runs
-  first in the check's own wait, so the size is drawn however late that
-  wait gets its turn. **Nothing is excused:** no finding is retried,
+  grows at every size. A block queued from the change runs in the first
+  turn of the check's own wait, ahead of that refresh, so a late turn no
+  longer loses the size. Apple's documentation does not promise that
+  order; with the app paused at the start of every wait, none of 1,656
+  sizes went undrawn. **Nothing is excused:** no finding is retried,
   skipped or loosened, the check still measures what Brickson draws, and
   a text that does not grow was still reported in every measured sweep,
   with the option and without it. It also closes a hole: a size that is

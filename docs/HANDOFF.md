@@ -1293,15 +1293,18 @@ release in docs/ROADMAP.md when no thread has it yet.
   [`log/2026-12-22-text-size-check-race.md`](log/2026-12-22-text-size-check-race.md)).
   On the owner's Mac, with the app paused in every wait, the test that
   failed on CI failed 6 of 6 runs without this and passed 12 of 12 with
-  it; what CI does with it shows only over time. If it comes back, count
-  that sweep's sizes in the recording first
-  ([`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md),
-  *If it happens again*): twelve sizes and a finding is a real text that
-  does not grow. Still open: the longest text-size sweeps, on a full
-  category's screen and its Move question, take 7 to 13 seconds on CI,
-  and Apple's check gives up at about 15, so a slower machine could one
-  day run out of time there. *(the owner closes the issue; the next
-  thread on CI for the time limit)*
+  it; what CI does with it shows only over time. If it comes back, follow
+  [`log/2026-12-19-step-4-dynamic-type-audit.md`](log/2026-12-19-step-4-dynamic-type-audit.md),
+  *If it happens again*, and count that sweep's sizes in the recording
+  first. A finding on one text, or a text that does not grow there,
+  points to a real fault: fix it test first. Every text at once with a
+  size missing fits this cause again, once that list's other steps back
+  it up. Every text at once with all twelve sizes there does not fit it,
+  and needs a cause of its own. Still open: the longest text-size
+  sweeps, on a full category's screen and its Move question, take 7 to
+  13 seconds on CI, and Apple's check gives up at about 15, so a slower
+  machine could one day run out of time there. *(the owner closes the
+  issue; the next thread on CI for the time limit)*
 - Brickson crashed 5.5 to 8.1 seconds after launch in four CI UI tests
   in 12 days, on different tests and branches (2026-12-08, 2026-12-10
   and twice on 2026-12-20, one of them `main`'s run of `5ec638d`), each
