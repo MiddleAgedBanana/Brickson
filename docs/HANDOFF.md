@@ -2200,8 +2200,9 @@ settings, date) and summarise it here.
   three: from 2026-12-20 the iPhone's took 65 to 84 minutes on `main`, of
   the 90 allowed, until its slowest scrolling was cut and two classes
   moved to the other parts on 2026-12-24. In
-  the one run measured since, on a slow machine, it took 55, and no other
-  part more than 45 ([`log/2026-12-24-ci-headroom.md`](log/2026-12-24-ci-headroom.md)).
+  the two runs measured since it took 55 and 47, and the next longest,
+  the iPad's part 2, 45 and 49
+  ([`log/2026-12-24-ci-headroom.md`](log/2026-12-24-ci-headroom.md)).
   The stop on #103 was different: there XCTest's wait for the
   simulator's home screen ran out, from a turn back to portrait to the
   end of the job; nothing in the app can fix that, and the record gives the owner's options

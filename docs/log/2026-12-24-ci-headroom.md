@@ -81,31 +81,40 @@ Minutes of tests by class over the same runs, lowest to highest:
 
 ## Measured after
 
-One run of the whole change
-([run 51662226551](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51662226551),
-`e5aba43`, which also held the one-run timing below). Every UI test
-passed on both families.
+Two runs of the whole change. Every UI test passed on both families in
+both.
+
+- **Run 1:** [51662226551](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51662226551),
+  `e5aba43`, which also held the one-run timing below.
+- **Run 2:** [51673780817](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51673780817),
+  `b657862`, this pull request's own.
 
 | | iPad 1 / 2 / 3 | iPhone 1 / 2 / 3 |
 |---|---|---|
-| Job, minutes of 90 | 42.4 / 45.3 / 37.0 | 32.5 / **55.4** / 32.9 |
-| Tests alone, minutes | 25.7 / 31.2 / 21.1 | 20.4 / 40.1 / 18.3 |
+| Job, minutes of 90, run 1 | 42.4 / 45.3 / 37.0 | 32.5 / **55.4** / 32.9 |
+| Job, minutes of 90, run 2 | 35.6 / 49.0 / 35.5 | 40.5 / **46.7** / 28.2 |
+| Tests alone, minutes, run 1 | 25.7 / 31.2 / 21.1 | 20.4 / 40.1 / 18.3 |
+| Tests alone, minutes, run 2 | 21.1 / 33.9 / 19.0 | 25.7 / 34.9 / 15.7 |
 
-| The iPhone's part 2 | `main`, last six runs | `21b61ce`, the 84-minute one | This run |
-|---|---|---|---|
-| All its tests, minutes | 52.2 to 67.7 | 67.7 | 40.1 |
-| `testRestoreChoicesSayWhatCameOfThemAtTheLargestTextInDark`, seconds | 609 to 1,038 | 1,038 | 311 |
-| `testRecoveryAtTheLargestTextInDark`, seconds | 637 to 824 | 824 | 285 |
-| `testLongListsShowAPageAtATime`, not changed, seconds | 647 to 765 | 763 | 757 |
-| `testTheLargestBackupLeavesHomeResponsive`, not changed, seconds | 136 to 153 | 153 | 160 |
-| `testATurnToAOneRowPageMovesNothing`, not changed, seconds | 56 to 61 | 61 | 76 |
+| The iPhone's part 2 | `main`, last six runs | `21b61ce`, the 84-minute one | Run 1 | Run 2 |
+|---|---|---|---|---|
+| All its tests, minutes | 52.2 to 67.7 | 67.7 | 40.1 | 34.9 |
+| `testRestoreChoicesSayWhatCameOfThemAtTheLargestTextInDark`, seconds | 609 to 1,038 | 1,038 | 311 | 293 |
+| `testRecoveryAtTheLargestTextInDark`, seconds | 637 to 824 | 824 | 285 | 279 |
+| `testLongListsShowAPageAtATime`, not changed, seconds | 647 to 765 | 763 | 757 | 627 |
+| `testTheLargestBackupLeavesHomeResponsive`, not changed, seconds | 136 to 153 | 153 | 160 | 135 |
+| `testATurnToAOneRowPageMovesNothing`, not changed, seconds | 56 to 61 | 61 | 76 | 69 |
 
-The tests this change leaves alone took as long as in the 84-minute run,
-or longer, so this was a slow machine, and 55 minutes is nearer a bad
-day than a normal one. The five ways back took 7 or 8 swipes each
-(`QUESTION-END` in the test runner's output); held drags in the two
-tests went from 265 (`40be37a`) to 70. No job is within a quarter of its
-limit now.
+In run 1 the tests this change leaves alone took as long as in the
+84-minute run, or longer, so that was a slow machine, and 55 minutes is
+nearer a bad day than a normal one. In both runs the five ways back
+took 7 or 8 swipes each (`QUESTION-END` in the test runner's output),
+and held drags in the two tests went from 265 (`40be37a`) to 70. No job
+is within a quarter of its limit now.
+
+The iPad's part 2 gained little beyond the two classes moved out of it:
+the same two tests took only 96 and 156 seconds there on `40be37a`. It
+took 39 to 56 minutes on `main` since #144.
 
 ## The text-size checks' own limit
 
@@ -113,10 +122,11 @@ Each of Apple's two text-size checks goes through twelve sizes and gives
 up at about 15 seconds. The longest check of each iPad run of `main`
 took 11.9, 9.8, 10.9, 12.3 and 12.7 seconds from `0cf04d1` to `40be37a`,
 and 7.7 to 10.2 on the iPhone, from the start and the answer of each
-check in the test runner's log. In the run above the iPad's took **14.18
-seconds**, the longest yet, and the iPhone's 9.25.
+check in the test runner's log. In run 1 above the iPad's took **14.18
+seconds**, the longest yet, and the iPhone's 9.25; in run 2, 13.36 and
+7.69.
 
-What takes the time was unknown, so for that one run the app also timed
+What takes the time was unknown, so for run 1 alone the app also timed
 its own drawing of each new size (`e5aba43`, taken out again before this
 pull request opened). It is mostly the app:
 
@@ -143,8 +153,8 @@ size would each check less.
 
 ## Verified
 
-- CI, run 51662226551 above: all six UI test jobs and Script checks
-  passed on `e5aba43`. The test code is the same here.
+- CI, runs 1 and 2 above: every job passed, the unit tests and Script
+  checks too. The test code is the same in both, and here.
 - In the cloud: every `scripts/test-*.py` passed but
   `test-agent-bridge.py`, where three cases of
   `test_a_codex_job_runs_a_clean_copy_of_the_guard` fail because the
@@ -155,7 +165,7 @@ size would each check less.
 ## Not verified
 
 - Not run on a Mac or a device: nothing here was built outside CI.
-- How long part 2 takes over many runs: one run shows the saving, not
+- How long part 2 takes over many runs: two runs show the saving, not
   the range.
 - The privacy check ran without the private list
   (`--outgoing --no-list`).
@@ -165,8 +175,11 @@ size would each check less.
 - **The text-size checks' limit** (docs/HANDOFF.md, *Known gaps*): lay
   out the Move question's and a full category's rows in less time, on a
   Mac, measured first. It would also shorten
-  `testLongListsShowAPageAtATime`, now part 2's longest test, at 757
-  seconds on the iPhone and 516 on the iPad.
-- If part 2 still passes 45 minutes on a normal day after that, split
-  `LibraryTests` in two classes, the long lists in one of their own, and
-  run that one in another part.
+  `testLongListsShowAPageAtATime`, now part 2's longest test, at 627
+  and 757 seconds on the iPhone and 516 and 528 on the iPad. *(a thread
+  on the Mac, once the new design shows whether these screens stay)*
+- Part 2 is still at about the 45 minutes where docs/DECISIONS.md,
+  "Tests", 2026-11-16, asks for another look, with 34 or more to spare.
+  The next step is to split `LibraryTests` in two classes, the long
+  lists in one of their own, and run that one in another part. *(the
+  next thread on CI)*
