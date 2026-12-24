@@ -698,11 +698,12 @@ release in docs/ROADMAP.md when no thread has it yet.
   where Emergency is above the well; on compact widths, while typing,
   Again's slot shows Speak, which says the typed message
   (docs/DECISIONS.md, "Typing on Home"). *(owner if it stays)*
-- An alarm warning nobody acts on ("Alert stopped", "Alert failed") keeps
-  Home's status line until Get Attention sounds again, so a later cut-off
-  phrase, low volume or failed session shows second; VoiceOver still
-  hears each (docs/DECISIONS.md, "Get Attention and Stop on Home").
-  *(the next audio thread)*
+- An alarm warning nobody acts on ("Alert stopped", "Alert failed") gives
+  Home's status line to a newer sound problem once the person speaks
+  (2026-12-24; docs/DECISIONS.md, "Get Attention and Stop on Home"), but
+  not to a message problem: "Message not saved", "Message not restored"
+  or "Message full" waits until Get Attention sounds again. VoiceOver
+  still hears each. *(the next typing thread)*
 - The rendered-label UI test reads only the quick controls back from
   screenshots, not the categories, whose words now keep 6pt from their
   sides like Emergency's, out of the selection ring's reach

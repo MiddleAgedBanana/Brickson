@@ -127,6 +127,38 @@ nonisolated enum AudioAnnouncementUrgency: Equatable {
     case urgent
 }
 
+/// What has happened around the last Get Attention, which decides whether
+/// its warning still leads the status line. The warning lasts until Get
+/// Attention plays again, which can be hours, so without this it would hide
+/// every later sound problem (docs/DECISIONS.md, "Get Attention and Stop on
+/// Home", *A newer sound problem takes the line*).
+nonisolated struct SinceGetAttention: Equatable, Sendable {
+    /// Whether speech (a phrase, Again or a voice sample) was asked for
+    /// after the alarm last failed or stopped by itself.
+    private(set) var speechWasTried = false
+    /// Whether the volume became very low after Get Attention was last
+    /// chosen. Counted from the choice, not from the alarm's problem: the
+    /// lost headphones that stop an alarm can be what lowers the volume.
+    private(set) var volumeFell = false
+
+    mutating func recordAttempt(by holder: AudioSessionHolder) {
+        switch holder {
+        case .speech: speechWasTried = true
+        case .attentionAlert: volumeFell = false
+        }
+    }
+
+    mutating func recordAlarmProblem() {
+        speechWasTried = false
+    }
+
+    mutating func recordVolume(from old: Float, to new: Float) {
+        if old >= AudioSafetyPolicy.lowVolumeThreshold, new < AudioSafetyPolicy.lowVolumeThreshold {
+            volumeFell = true
+        }
+    }
+}
+
 nonisolated struct AudioSafetyPolicy {
     static let lowVolumeThreshold: Float = 0.2
 
@@ -135,40 +167,76 @@ nonisolated struct AudioSafetyPolicy {
     let speechRecoveryAction: SpeechRecoveryAction
     let audioSessionHealthy: Bool
     let outputVolume: Float
+    let sinceGetAttention: SinceGetAttention
 
     init(
         attentionState: AttentionAlertState,
         speechInterruptionState: SpeechInterruptionState = .idle,
         speechRecoveryAction: SpeechRecoveryAction = .repeatLast,
         audioSessionHealthy: Bool,
-        outputVolume: Float
+        outputVolume: Float,
+        sinceGetAttention: SinceGetAttention = SinceGetAttention()
     ) {
         self.attentionState = attentionState
         self.speechInterruptionState = speechInterruptionState
         self.speechRecoveryAction = speechRecoveryAction
         self.audioSessionHealthy = audioSessionHealthy
         self.outputVolume = outputVolume
+        self.sinceGetAttention = sinceGetAttention
     }
 
+    /// The policy as things stand now, the one way every screen makes it, so
+    /// Home and Settings cannot come to show different problems.
+    @MainActor
+    init(
+        attention: AttentionAlertPlayer,
+        speech: SpeechService,
+        audioSafety: AudioSafetyMonitor,
+        recovery: SpeechRecoveryAction
+    ) {
+        self.init(
+            attentionState: attention.state,
+            speechInterruptionState: speech.speechInterruptionState,
+            speechRecoveryAction: recovery,
+            audioSessionHealthy: audioSafety.audioSessionHealthy,
+            outputVolume: audioSafety.outputVolume,
+            sinceGetAttention: audioSafety.sinceGetAttention
+        )
+    }
+
+    /// The one problem the status line shows. An alarm that failed or
+    /// stopped leads, because someone's call for help is not sounding. Once
+    /// the person speaks again, a problem with that newer speech takes the
+    /// line, and the alarm's warning is back when nothing newer is wrong.
     var issue: HomeAudioIssue? {
-        // A failed explicit Get Attention attempt needs immediate feedback,
-        // even when an ambient volume/session warning was already present.
-        if let attentionIssue = Self.attentionIssue(attentionState, recoveryAction: speechRecoveryAction) {
-            return attentionIssue
+        guard let attentionIssue = Self.attentionIssue(attentionState, recoveryAction: speechRecoveryAction) else {
+            return speechIssue ?? ambientIssue
         }
+        return newerIssue ?? attentionIssue
+    }
 
-        if speechInterruptionState == .stoppedUnexpectedly {
-            switch speechRecoveryAction {
-            case .repeatLast:
-                return .speechStopped
-            case .showPhrasesThenRepeat:
-                return .typedSpeechStopped
-            case .dismissThenRepeat:
-                return .modalSpeechStopped
-            }
-        }
-
+    /// A problem with speech asked for since the alarm failed or stopped.
+    /// Very low volume counts only if it is newer than the last Get
+    /// Attention: for someone whose volume is always low, such as with an
+    /// outside speaker, it is no news and must not hide the alarm's warning.
+    private var newerIssue: HomeAudioIssue? {
+        guard sinceGetAttention.speechWasTried else { return nil }
+        if let speechIssue { return speechIssue }
+        if ambientIssue == .lowOutputVolume, !sinceGetAttention.volumeFell { return nil }
         return ambientIssue
+    }
+
+    /// The phrase an interruption cut off, naming the way to repeat it.
+    private var speechIssue: HomeAudioIssue? {
+        guard speechInterruptionState == .stoppedUnexpectedly else { return nil }
+        switch speechRecoveryAction {
+        case .repeatLast:
+            return .speechStopped
+        case .showPhrasesThenRepeat:
+            return .typedSpeechStopped
+        case .dismissThenRepeat:
+            return .modalSpeechStopped
+        }
     }
 
     /// The problem with the audio itself, whatever the alarm and speech are

@@ -20,7 +20,15 @@ import os
 @MainActor
 @Observable
 final class AttentionAlertPlayer {
-    private(set) var status = AttentionAlertStatus()
+    private(set) var status = AttentionAlertStatus() {
+        didSet {
+            // Watched here, so no way of failing or stopping can forget it,
+            // and an interruption while already stopped reports nothing.
+            if status.failureSequence != oldValue.failureSequence {
+                audioSession.recordAlarmProblem()
+            }
+        }
+    }
 
     var state: AttentionAlertState { status.state }
     var failureSequence: Int { status.failureSequence }
