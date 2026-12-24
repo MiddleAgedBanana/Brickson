@@ -10,17 +10,19 @@ project runs: [`docs/SDLC.md`](SDLC.md).
 design, no new screen or feature starts** (docs/DECISIONS.md, "Design
 comes first"; *Next steps, in order*).
 
-**State as of 2026-12-23: `main` is at `21b61ce`, pull request #160,
-which puts the design phase first and marks today's screens as the old
-look
+**State as of 2026-12-24: `main` is at `40be37a`, pull request #159,
+which has the UI tests' app draw a new text size at once
+([`log/2026-12-22-text-size-check-race.md`](log/2026-12-22-text-size-check-race.md)),
+merged 2026-12-23, after #160 (`21b61ce`), which puts the design phase
+first and marks today's screens as the old look
 ([`log/2026-12-23-design-comes-first.md`](log/2026-12-23-design-comes-first.md)),
-merged 2026-12-23, after #158 (`bc8c3db`), which stops a UI test from
+#158 (`bc8c3db`), which stops a UI test from
 waiting minutes after Back with the keyboard up
 ([`log/2026-12-22-keyboard-up-back.md`](log/2026-12-22-keyboard-up-back.md)),
 and #157 (`8e22fbc`), which names every step Apple describes in the
 setup guides
 ([`log/2026-12-22-settings-paths-recheck.md`](log/2026-12-22-settings-paths-recheck.md)),
-both merged the same day, and #153 (`5db62bd`),
+all merged the same day, and #153 (`5db62bd`),
 one script with which every agent asks for Copilot's review
 ([`log/2026-12-19-copilot-request-script.md`](log/2026-12-19-copilot-request-script.md)),
 merged 2026-12-22, after #155 (`be362c5`), which reads the voice list
@@ -1327,12 +1329,17 @@ release in docs/ROADMAP.md when no thread has it yet.
   points to a real fault: fix it test first. Almost every text at once
   with a size missing fits this cause again, once that list's other steps
   back it up. Almost every text at once with all twelve sizes there does
-  not fit it, and needs a cause of its own. Still open: the longest
-  text-size sweeps, on a full category's screen and its Move question,
-  take 7 to 13 seconds on CI, up to about a second a size, and Apple's
-  check gives up at about 15, so a slower machine could one day run out
-  of time there. *(the owner closes the issue; the next thread on CI for
-  the time limit)*
+  not fit it, and needs a cause of its own. The issue was closed on
+  2026-12-24. Still open: the longest text-size checks, on a full
+  category's Move question, took 13 to 14.2 seconds on CI's iPad that
+  day, and Apple's check gives up at about 15, so a slower machine could
+  run out of time there and fail the test with nothing wrong on the
+  screen. About three quarters of it is Brickson laying out the page's 64
+  rows again, 0.5 to 1.1 seconds a size on CI, so the fix is rows that
+  cost less, never a retry or a shorter check
+  ([`log/2026-12-24-ci-headroom.md`](log/2026-12-24-ci-headroom.md),
+  *The text-size checks' own limit*). *(a thread on the Mac, which can
+  measure the rows)*
 - Brickson crashed 5.5 to 8.1 seconds after launch in four CI UI tests
   in 12 days, on different tests and branches (2026-12-08, 2026-12-10
   and twice on 2026-12-20, one of them `main`'s run of `5ec638d`), each
@@ -2190,8 +2197,11 @@ settings, date) and summarise it here.
   for "App animations complete notification not received"; the job's log
   on GitHub does not hold these lines. One right after such a Back is
   this fault; anywhere else it is new. Part 2 is the longest of the
-  three: since 2026-12-14 its passing jobs took up to 59 minutes on the
-  iPad and 79 on the iPhone, of the 90 allowed.
+  three: from 2026-12-20 the iPhone's took 65 to 84 minutes on `main`, of
+  the 90 allowed, until its slowest scrolling was cut and two classes
+  moved to the other parts on 2026-12-24. In
+  the one run measured since, on a slow machine, it took 55, and no other
+  part more than 45 ([`log/2026-12-24-ci-headroom.md`](log/2026-12-24-ci-headroom.md)).
   The stop on #103 was different: there XCTest's wait for the
   simulator's home screen ran out, from a turn back to portrait to the
   end of the job; nothing in the app can fix that, and the record gives the owner's options

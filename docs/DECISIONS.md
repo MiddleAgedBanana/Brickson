@@ -7901,6 +7901,29 @@ request merges only when they pass.
   at about 15. Revisit when Apple's check waits until a size is drawn,
   or if a sweep misses a size again. Record:
   [`log/2026-12-22-text-size-check-race.md`](log/2026-12-22-text-size-check-race.md).
+- **2026-12-24, default, reversible:** `LibraryTests` goes back to a
+  restore question's end by fast swipes, and only when another check
+  still needs it there; held drags stay for the crossings that prove
+  something. Why: from 2026-12-20 the iPhone's part 2 took 65 to 84 of
+  its 90 minutes. At the largest text a question is 5,200 to 5,900
+  points long, and each of Apple's two text-size checks leaves it near
+  its top; the way back was 21 to 24 held drags, about 95 seconds, ten
+  times over in five audited questions. **What is still checked:** every
+  kind of the audit starts with the last choice whole in view
+  (`showWhole`), and the Restore question twice and the recovery
+  question once are still crossed whole by held drags, which show that
+  a question moves only with the finger. **What is given up:** the
+  held-drag crossings that happened only as a way back. By the same
+  change `HomeRestBoardTests` run in part 1 and `HomeReachabilityTests`
+  in part 3, so part 2 holds `LibraryTests` and the class it must run
+  after. In the one run measured, on a machine as slow as the 84-minute
+  run's, the iPhone's part 2 took 55 minutes, and no other UI test job
+  more than 45. Not chosen: a longer job limit, which only hides the
+  slowness; a fourth part, more Mac time for a problem one class makes;
+  fewer kinds of audit or text sizes, which would check less. Revisit when a part's job takes more than about 45 minutes on a
+  normal day, as in the 2026-11-16 entry: the next step is
+  `LibraryTests` split in two classes. Record:
+  [`log/2026-12-24-ci-headroom.md`](log/2026-12-24-ci-headroom.md).
 
 ## Guards for Apple's look
 
