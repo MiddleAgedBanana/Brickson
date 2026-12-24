@@ -136,26 +136,23 @@ nonisolated struct SinceGetAttention: Equatable, Sendable {
     /// Whether speech (a phrase, Again or a voice sample) was asked for
     /// after the alarm last failed or stopped by itself.
     private(set) var speechWasTried = false
-    /// Whether the volume became very low after Get Attention was last
-    /// chosen. Counted from the choice, not from the alarm's problem: the
-    /// lost headphones that stop an alarm can be what lowers the volume.
-    private(set) var volumeFell = false
+    /// Whether the volume was already very low when Get Attention last
+    /// started, or tried to. For someone who always keeps it low, such as
+    /// with a loud outside speaker, a low volume is then no news, however
+    /// often that speaker drops out and comes back.
+    private(set) var volumeWasAlreadyLow = false
 
-    mutating func recordAttempt(by holder: AudioSessionHolder) {
+    /// `volumeIsLow` is the volume read with the session active, so one
+    /// that iOS had not reported before counts as already low.
+    mutating func recordAttempt(by holder: AudioSessionHolder, volumeIsLow: Bool) {
         switch holder {
         case .speech: speechWasTried = true
-        case .attentionAlert: volumeFell = false
+        case .attentionAlert: volumeWasAlreadyLow = volumeIsLow
         }
     }
 
     mutating func recordAlarmProblem() {
         speechWasTried = false
-    }
-
-    mutating func recordVolume(from old: Float, to new: Float) {
-        if old >= AudioSafetyPolicy.lowVolumeThreshold, new < AudioSafetyPolicy.lowVolumeThreshold {
-            volumeFell = true
-        }
     }
 }
 
@@ -216,13 +213,14 @@ nonisolated struct AudioSafetyPolicy {
     }
 
     /// A problem with speech asked for since the alarm failed or stopped.
-    /// Very low volume counts only if it is newer than the last Get
-    /// Attention: for someone whose volume is always low, such as with an
-    /// outside speaker, it is no news and must not hide the alarm's warning.
+    /// Very low volume counts only if it was not already low when Get
+    /// Attention started: for someone whose volume is always low, such as
+    /// with an outside speaker, it is no news and must not hide the alarm's
+    /// warning.
     private var newerIssue: HomeAudioIssue? {
         guard sinceGetAttention.speechWasTried else { return nil }
         if let speechIssue { return speechIssue }
-        if ambientIssue == .lowOutputVolume, !sinceGetAttention.volumeFell { return nil }
+        if ambientIssue == .lowOutputVolume, sinceGetAttention.volumeWasAlreadyLow { return nil }
         return ambientIssue
     }
 

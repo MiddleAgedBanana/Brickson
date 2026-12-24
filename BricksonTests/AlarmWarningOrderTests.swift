@@ -11,12 +11,12 @@ import Testing
 struct AlarmWarningOrderTests {
     /// How an alarm comes to show its warning.
     enum AlarmProblem: CaseIterable {
-        case failedToStart, stoppedByItself
+        case failedToStart, stoppedByACall, stoppedByAnError, wentQuiet
 
         var warning: HomeAudioIssue {
             switch self {
             case .failedToStart: .attentionAlertFailed
-            case .stoppedByItself: .attentionAlertStopped
+            case .stoppedByACall, .stoppedByAnError, .wentQuiet: .attentionAlertStopped
             }
         }
 
@@ -27,9 +27,16 @@ struct AlarmWarningOrderTests {
             case .failedToStart:
                 harness.tones.queue = [nil]
                 harness.attention.start()
-            case .stoppedByItself:
+            case .stoppedByACall:
                 harness.attention.start()
                 harness.notifications.interruptionBegan()
+            case .stoppedByAnError:
+                harness.attention.start()
+                harness.tones.latest?.send(.unexpectedFinish)
+            case .wentQuiet:
+                harness.attention.start()
+                harness.tones.latest?.goQuietWithoutReporting()
+                harness.attention.checkHealth()
             }
         }
     }
@@ -70,20 +77,21 @@ struct AlarmWarningOrderTests {
         #expect(harness.issue == .attentionAlertStopped)
     }
 
-    /// The alarm that fails again after the person has spoken is the newest
-    /// problem again. Fails if what was newer than the last failure is still
-    /// counted against this one.
-    @Test func aNewAlarmProblemLeadsAgain() {
+    /// The alarm that goes wrong again after the person has spoken is the
+    /// newest problem again, whichever way it goes wrong. Fails if what was
+    /// newer than the last failure is still counted against this one, or if
+    /// one way of stopping is not noticed.
+    @Test(arguments: AlarmProblem.allCases)
+    func aNewAlarmProblemLeadsAgain(problem: AlarmProblem) {
         let harness = AudioHarness()
-        AlarmProblem.stoppedByItself.happen(to: harness)
+        AlarmProblem.stoppedByACall.happen(to: harness)
         harness.audioSession.refusesActivation = true
         harness.speech.speak("Please come here.")
         #expect(harness.issue == .audioSessionUnavailable)
 
-        harness.tones.queue = [nil]
-        harness.attention.start()
+        problem.happen(to: harness)
 
-        #expect(harness.issue == .attentionAlertFailed)
+        #expect(harness.issue == problem.warning)
     }
 
     // MARK: A newer problem takes the line
@@ -144,6 +152,46 @@ struct AlarmWarningOrderTests {
         #expect(harness.issue == problem.warning)
     }
 
+    /// A voice sample in Settings that cannot reach the speaker counts as a
+    /// phrase does: the line at the foot of Settings says so. Fails if only
+    /// phrases and Again count as speaking.
+    @Test func aLaterVoiceSampleThatCannotPlayTakesTheLine() {
+        let harness = AudioHarness()
+        AlarmProblem.stoppedByACall.happen(to: harness)
+        #expect(harness.issue(recovery: .dismissThenRepeat) == .modalAttentionAlertSilent)
+
+        harness.audioSession.refusesActivation = true
+        harness.speech.preview(from: .previewVoice)
+
+        #expect(harness.issue(recovery: .dismissThenRepeat) == .audioSessionUnavailable)
+    }
+
+    /// Several newer problems at once show in the order used without an
+    /// alarm, each once the one before is over: the phrase cut off, the
+    /// session that cannot start, the low volume, and then the alarm. Fails
+    /// if any two of them change places.
+    @Test func severalNewerProblemsKeepTheirOrder() {
+        let volume = TestVolume(0.6)
+        let harness = AudioHarness(readOutputVolume: { volume.value })
+        AlarmProblem.stoppedByACall.happen(to: harness)
+        harness.speech.speak("Please come here.")
+        volume.value = 0.1
+        harness.notifications.mediaServicesReset()
+        #expect(harness.issue == .speechStopped)
+
+        harness.audioSession.refusesActivation = true
+        harness.speech.repeatLast()
+        #expect(harness.issue == .audioSessionUnavailable)
+
+        harness.audioSession.refusesActivation = false
+        harness.speech.speak("Water, please.")
+        #expect(harness.issue == .lowOutputVolume)
+
+        volume.value = 0.6
+        harness.safety.refreshOutputVolume()
+        #expect(harness.issue == .attentionAlertStopped)
+    }
+
     // MARK: Low volume
 
     /// Someone turns the volume down after the alarm stopped. The alarm's
@@ -154,7 +202,7 @@ struct AlarmWarningOrderTests {
     @Test func volumeThatFellAfterTheAlarmTakesTheLineOnceThePersonSpeaks() {
         let volume = TestVolume(0.6)
         let harness = AudioHarness(readOutputVolume: { volume.value })
-        AlarmProblem.stoppedByItself.happen(to: harness)
+        AlarmProblem.stoppedByACall.happen(to: harness)
 
         volume.value = 0.1
         harness.safety.refreshOutputVolume()
@@ -185,12 +233,69 @@ struct AlarmWarningOrderTests {
         #expect(harness.issue == .lowOutputVolume)
     }
 
+    /// The loud outside speaker of someone who keeps the volume low drops
+    /// out, which stops the alarm, and comes back. Each output has a volume
+    /// of its own, so the reading goes up and down again though nobody
+    /// turned anything down. Fails if any fall since Get Attention counts.
+    @Test func anOutsideSpeakerThatComesBackNeverHidesTheAlarmsWarning() {
+        let volume = TestVolume(0.1)
+        let harness = AudioHarness(readOutputVolume: { volume.value })
+        harness.attention.start()
+
+        volume.value = 0.6
+        harness.notifications.routeChanged(.oldDeviceUnavailable)
+        volume.value = 0.1
+        harness.notifications.routeChanged(.newDeviceAvailable)
+        harness.speech.speak("Please come here.")
+
+        #expect(harness.issue == .attentionAlertStopped)
+    }
+
+    /// Once the volume was low when Get Attention started; this time it was
+    /// not, so its fall is news again. Fails if a low volume, once seen,
+    /// is remembered past the next Get Attention.
+    @Test func everyGetAttentionLooksAtTheVolumeAfresh() {
+        let volume = TestVolume(0.1)
+        let harness = AudioHarness(readOutputVolume: { volume.value })
+        AlarmProblem.stoppedByACall.happen(to: harness)
+        volume.value = 0.6
+        AlarmProblem.stoppedByACall.happen(to: harness)
+
+        volume.value = 0.1
+        harness.speech.speak("Please come here.")
+
+        #expect(harness.issue == .lowOutputVolume)
+    }
+
+    /// The volume is turned down before Get Attention is chosen, and taking
+    /// the audio session is what brings it to light: iOS's report is still
+    /// on its way, or the true volume can be read only once the session is
+    /// active. Either way the fall is no newer than the call for help. Fails
+    /// if the volume found while taking the session counts as a new fall.
+    @Test(arguments: AlarmProblem.allCases, [false, true])
+    func aFallFoundWhileStartingTheAlarmIsNotNewer(problem: AlarmProblem, onlyOnceActive: Bool) {
+        let volume = TestVolume(0.6)
+        let harness = AudioHarness(readOutputVolume: { volume.value })
+
+        if onlyOnceActive {
+            harness.audioSession.onActivate = { volume.value = 0.1 }
+        } else {
+            volume.value = 0.1
+        }
+        problem.happen(to: harness)
+        #expect(harness.issue == problem.warning)
+        harness.speech.speak("Please come here.")
+
+        #expect(harness.issue == problem.warning)
+    }
+
     /// Someone whose volume is always low, such as one who speaks through a
     /// loud outside speaker, already saw "Volume low" before the alarm. It
     /// must never hide that their call for help stopped, whether it was low
     /// when Brickson opened or turned down later. Fails if any low volume
-    /// takes the line once the person speaks, or a fall before Get Attention
-    /// still counts after it.
+    /// takes the line once the person speaks, if a fall before Get Attention
+    /// still counts after it, or if their low volume hides a phrase cut off
+    /// or "Audio failed" too.
     @Test(arguments: [Float(0.1), 0.6])
     func volumeThatWasAlreadyLowNeverHidesTheAlarmsWarning(volumeAtLaunch: Float) {
         let volume = TestVolume(volumeAtLaunch)
@@ -198,7 +303,7 @@ struct AlarmWarningOrderTests {
         volume.value = 0.1
         harness.safety.refreshOutputVolume()
         #expect(harness.issue == .lowOutputVolume)
-        AlarmProblem.stoppedByItself.happen(to: harness)
+        AlarmProblem.stoppedByACall.happen(to: harness)
 
         harness.speech.speak("Please come here.")
         #expect(harness.issue == .attentionAlertStopped)
@@ -207,6 +312,14 @@ struct AlarmWarningOrderTests {
         volume.value = 0.05
         harness.safety.refreshOutputVolume()
         #expect(harness.issue == .attentionAlertStopped)
+
+        // A phrase cut off, or one that cannot play at all, is news to them
+        // as to anyone.
+        harness.notifications.interruptionBegan()
+        #expect(harness.issue == .speechStopped)
+        harness.audioSession.refusesActivation = true
+        harness.speech.repeatLast()
+        #expect(harness.issue == .audioSessionUnavailable)
     }
 }
 

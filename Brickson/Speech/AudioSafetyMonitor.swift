@@ -73,14 +73,16 @@ final class AudioSafetyMonitor {
     }
 
     func refreshOutputVolume() {
-        let volume = readOutputVolume()
-        sinceGetAttention.recordVolume(from: outputVolume, to: volume)
-        outputVolume = volume
+        outputVolume = readOutputVolume()
     }
 
-    /// Speech or Get Attention is about to take the audio session.
+    /// Speech or Get Attention has just asked for the audio session, and the
+    /// volume has been read since (`AudioSessionCoordinator.acquire(for:)`).
     func recordAttempt(by holder: AudioSessionHolder) {
-        sinceGetAttention.recordAttempt(by: holder)
+        sinceGetAttention.recordAttempt(
+            by: holder,
+            volumeIsLow: outputVolume < AudioSafetyPolicy.lowVolumeThreshold
+        )
     }
 
     /// The alarm failed to start, or stopped by itself.

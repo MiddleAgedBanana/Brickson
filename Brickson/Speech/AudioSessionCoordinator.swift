@@ -138,12 +138,13 @@ final class AudioSessionCoordinator {
     /// failed" on Home.
     @discardableResult
     func acquire(for holder: AudioSessionHolder) -> AudioSessionActivation {
-        // First, so a fall in volume that activating notices is newer.
-        audioSafety.recordAttempt(by: holder)
         updateHolders { $0.insert(holder) }
         let activation = activate()
         lastActivation = activation
         audioSafety.recordAudioSessionActivation(succeeded: activation != .failed)
+        // Last, once the volume has been read with the session active: a low
+        // volume found now was there before the alarm, not after it.
+        audioSafety.recordAttempt(by: holder)
         return activation
     }
 

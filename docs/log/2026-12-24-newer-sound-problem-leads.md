@@ -27,7 +27,8 @@ In the code:
 
 - `SinceGetAttention` (`AudioSafetyPolicy.swift`) is a plain value with
   two facts: whether speech was asked for since the alarm last went
-  wrong, and whether the volume fell since Get Attention was last chosen.
+  wrong, and whether the volume was already very low when Get Attention
+  last started.
 - `AudioSafetyMonitor` keeps it. The session's owner tells it who is about
   to use the sound, and the alarm's one status tells it of each failure,
   so no way of failing can forget to.
@@ -39,32 +40,60 @@ In the code:
 - `d1d9320` Let a newer sound problem lead an old alarm warning: the
   rule, its tests, docs/DECISIONS.md, docs/HANDOFF.md (*Known gaps*), the
   work file and the website's accessibility page.
-- The commit that adds this record.
+- `ed1acf6` This record.
+- The commit that answers the first round of reviews (*What the reviews
+  found*).
+
+## What the reviews found
+
+Reviewed before this pull request was called ready: by Codex on GitHub
+and on the owner's Mac, by Greptile and cubic, and by four separate
+readings of the change, each checked by a second reader told to refute
+it. Two more readings checked the answers to them. Real, and changed here:
+
+- **An outside speaker that drops out and comes back read as a fall in
+  volume,** so "Volume low" hid "Alert stopped" from the very person the
+  volume rule protects. The first version noticed falls; this one compares
+  with the volume when Get Attention started. The same change settles a
+  fall iOS had not reported yet when Get Attention was chosen (Codex on
+  the Mac), which used to count as newer than the alarm.
+- **Two sentences were untrue.** The website and docs/HANDOFF.md said a
+  message problem shows once Get Attention sounds again. "Sounding" takes
+  the line until Stop.
+- **One case had dropped out of the known limits:** a phrase already being
+  spoken when the alarm goes wrong, cut off later. It is recorded again,
+  with why it is accepted (docs/DECISIONS.md).
+- **Tests that were missing:** the order of several newer problems, a
+  voice sample counting as speaking, and an alarm that stops because of a
+  player error or without a word.
+- The "Audio safety" row of docs/ACCESSIBILITY.md (Greptile).
 
 ## Verified
 
 In the cloud, with Swift 6.4.2 on Linux, the project's language settings
 and small stand-ins for Apple's audio types:
 
-- **The new tests failed first.** Against the old rule, 6 of the 9 tests
-  in `AlarmWarningOrderTests` failed. The other three hold what must stay
-  true: speaking never clears the alarm's warning, one call that stops
-  both names the alarm, and a volume that was already low never hides it.
-- **170 tests passed with the change:** the new suite and the speech,
-  alarm, session, monitor and policy suites, without the few that need
-  the app's own launch code or sound file.
-- **Eleven deliberate mistakes were each caught** by at least one test:
-  speech always first, the alarm always first, any low volume counting,
-  low volume never counting, a new alarm problem not noticed, the fall
-  forgotten when the alarm stops, a fall before Get Attention still
-  counting, speech not noticed, every low reading taken for a fall, any
-  interruption taken for a new alarm problem, and only a fresh hold on the
-  session noticed.
+- **The new tests failed first.** Against the old rule, 6 of the first 9
+  tests in `AlarmWarningOrderTests` failed. The other three hold what must
+  stay true: speaking never clears the alarm's warning, one call that
+  stops both names the alarm, and a volume that was already low never
+  hides it. The two tests for what the reviews found about volume failed
+  against the first version.
+- **175 tests passed with the change:** the new suite (14 tests) and the
+  speech, alarm, session, monitor and policy suites, without the few that
+  need the app's own launch code or sound file.
+- **Nineteen deliberate mistakes were each caught** by at least one test,
+  among them speech always first, the alarm always first, any low volume
+  counting, low volume never counting, two newer problems changing places,
+  each way an alarm can go wrong not noticed, speech or a voice sample not
+  noticed, the volume read too early, and a low volume remembered past the
+  next Get Attention.
 
 These Python checks passed too: `test-docs`, `test-privacy`,
-`test-forbidden-code`, `test-runner`, `test-site`, `test-select-xcode`
-and `test-copilot-review`. `test-hooks` and `test-agent-bridge`, which
-cover the agents' tools and nothing this change touches, are left to CI.
+`test-forbidden-code`, `test-runner`, `test-site`, `test-select-xcode`,
+`test-copilot-review` and `test-hooks`. In `test-agent-bridge` one test
+of 297 fails here, on `main` too: it checks that a file is read-only, and
+this cloud machine runs as root, which can write to any file. CI decides.
 
 ## Not verified
 

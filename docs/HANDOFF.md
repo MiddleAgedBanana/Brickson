@@ -701,9 +701,11 @@ release in docs/ROADMAP.md when no thread has it yet.
 - An alarm warning nobody acts on ("Alert stopped", "Alert failed") gives
   Home's status line to a newer sound problem once the person speaks
   (2026-12-24; docs/DECISIONS.md, "Get Attention and Stop on Home"), but
-  not to a message problem: "Message not saved", "Message not restored"
-  or "Message full" waits until Get Attention sounds again. VoiceOver
-  still hears each. *(the next typing thread)*
+  not to a message problem: "Message not saved", "Message not restored",
+  "Message full" or "Character not added" waits until Get Attention has
+  sounded again and been stopped. *(the next typing thread)* Nor to the
+  cut-off of a phrase that was already being spoken when the alarm went
+  wrong, which is accepted there. VoiceOver still hears each.
 - The rendered-label UI test reads only the quick controls back from
   screenshots, not the categories, whose words now keep 6pt from their
   sides like Emergency's, out of the selection ring's reach
