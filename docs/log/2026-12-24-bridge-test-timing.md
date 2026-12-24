@@ -34,7 +34,9 @@ asked for.
 
 ## Commits
 
-One, on top of `40be37a`.
+- `142bac8` Expect only main's guard copy to run in the bridge's guard
+  test: the test's last check, and this record.
+- The commit that fills in this list (cubic's review).
 
 ## Verified
 
