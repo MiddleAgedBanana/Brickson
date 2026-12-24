@@ -821,6 +821,16 @@ final class LibraryTests: XCTestCase {
         expectRestoreChoice(addPart, reads: "Part Not Added", enabled: false, "after its part was refused", in: app)
         expectKept("Refusing a part moved a control")
         try auditTheQuestion(app, "recovery, its last part refused", showing: next, keeping: controls)
+        // The audit leaves the question near its top at the largest text on
+        // the iPhone. Down all of it once with held drags, so that every
+        // control is seen to move only with the finger the whole way.
+        let names = Set(controls.map(\.identifier))
+        try showWhole(
+            next, in: app.scrollViews.containing(.button, identifier: LibraryChains.wayBack).firstMatch, app: app,
+            "down the whole recovery question"
+        ) {
+            try screenControls(in: app).filter { names.contains($0.name) }
+        }
         // Paging away shows the other part's own state, with no reason,
         // and paging back the refused part's again, with its reason, each
         // in the same frames.
@@ -1033,11 +1043,11 @@ final class LibraryTests: XCTestCase {
     /// (docs/log/2026-12-09-backup-resource-budget.md, *The audit's own
     /// moves*). Every kind fails if any of `controls` moved or went while
     /// it ran, except those two, which run last (`auditKinds`): their
-    /// moves are printed (`AUDIT-MOVED`), and held drags bring the end
-    /// back before the next kind and once more after the last, so the
-    /// test goes on from the question's end. Each kind runs even after
-    /// another fails, so one run reports them all; every finding stays a
-    /// failure.
+    /// moves are printed (`AUDIT-MOVED`), and before the next kind the test
+    /// swipes back to the end (`swipeToTheEnd`). After the last kind the
+    /// question stays where the audit left it, so a test may not count on
+    /// where it rests. Each kind runs even after another fails, so one run
+    /// reports them all; every finding stays a failure.
     @MainActor
     private func auditTheQuestion(
         _ app: XCUIApplication, _ context: String, showing last: XCUIElement, keeping controls: [XCUIElement],
@@ -1051,8 +1061,13 @@ final class LibraryTests: XCTestCase {
         func read() throws -> [ScreenControl] {
             try screenControls(in: app).filter { names.contains($0.name) }
         }
+        var moved = false
         for (index, kind) in Self.auditKinds.enumerated() {
             let kindContext = "\(context), audit kind \(kind.rawValue)"
+            if moved {
+                swipeToTheEnd(of: question, until: last, "before \(kindContext)", file: file, line: line)
+                moved = false
+            }
             try showWhole(last, in: question, app: app, "before \(kindContext)", file: file, line: line, reading: read)
             if index == 0 {
                 attachCapture(app, name: "library-\(context)".replacingOccurrences(of: ", ", with: "-"))
@@ -1075,6 +1090,7 @@ final class LibraryTests: XCTestCase {
                 }
                 if Self.kindsThatChangeTheTextSize.contains(kind) {
                     if abs(now.frame.minY - control.frame.minY) > 1 {
+                        moved = true
                         print("AUDIT-MOVED \(control.name) from \(control.frame) to \(now.frame) (\(kindContext))")
                     }
                 } else {
@@ -1085,7 +1101,37 @@ final class LibraryTests: XCTestCase {
                 }
             }
         }
-        try showWhole(last, in: question, app: app, "after \(context)'s audit", file: file, line: line, reading: read)
+    }
+
+    /// Swipes `question` up until `last`, its last choice, rests a gutter
+    /// above its foot, as it does at the question's end. Only a way back
+    /// after the audit moved the question: that a question moves only with
+    /// the finger is checked by held drags, which cross each one whole at
+    /// the largest text (`expectDrawnWhole`, `checkRecovery`). A held drag
+    /// moves the list 249 points on CI's iPhone there, so each way back
+    /// took 21 to 24 of them, over a minute and a half
+    /// (docs/log/2026-12-24-ci-headroom.md). Does nothing where `last`
+    /// already shows above the foot.
+    @MainActor
+    private func swipeToTheEnd(
+        of question: XCUIElement, until last: XCUIElement, _ context: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let foot = question.frame.maxY - Self.gutter
+        var swipes = 0
+        while last.frame.maxY > foot + 0.5 {
+            guard swipes < Self.mostSwipesAcrossAPage else {
+                XCTFail("\(swipes) swipes did not bring \(last.identifier) to the question's end: at \(last.frame), the foot at \(foot) (\(context))", file: file, line: line)
+                return
+            }
+            question.swipeUp(velocity: Self.crossingSwipe)
+            swipes += 1
+        }
+        guard swipes > 0 else { return }
+        waitUntil("the question did not come to rest at its end: \(last.identifier) at \(last.frame), the foot at \(foot) (\(context))", file: file, line: line) {
+            abs(last.frame.maxY - foot) <= 0.5
+        }
+        print("QUESTION-END \(context): \(swipes) swipes")
     }
 
     /// The Move question's places that show whole between the navigation
@@ -1464,8 +1510,9 @@ final class LibraryTests: XCTestCase {
         }
         let inset = (bottom - top) * Self.heldDragInset
         let y = distance > 0 ? bottom - inset : top + inset
+        let frame = list.frame
         let start = list.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: list.frame.width / 2, dy: y - list.frame.minY)
+            CGVector(dx: frame.width / 2, dy: y - frame.minY)
         )
         let before = try read()
         start.press(
@@ -1829,12 +1876,12 @@ final class LibraryTests: XCTestCase {
     }
 
     /// The most swipes a crossing of one page, or a way back to a screen's
-    /// top, takes before it fails. A full category's 500 rows took 87 fast
-    /// swipes each way on CI's iPhone when they were one list
-    /// (docs/log/2026-12-09-backup-resource-budget.md), so a page of 64
-    /// should take about 11; the limit only ends a list that never gets
-    /// there, and the log says how many each crossing took
-    /// (`CATEGORY-CROSSING`).
+    /// top or a question's end, takes before it fails. A full category's
+    /// 500 rows took 87 fast swipes each way on CI's iPhone when they were
+    /// one list (docs/log/2026-12-09-backup-resource-budget.md), so a page
+    /// of 64 should take about 11; the limit only ends a list that never
+    /// gets there, and the log says how many each crossing took
+    /// (`CATEGORY-CROSSING`, `QUESTION-END`).
     private static let mostSwipesAcrossAPage = 30
 
     /// How fast a crossing swipes: XCUITest's fast swipe, the speed CI
@@ -2494,10 +2541,12 @@ final class LibraryTests: XCTestCase {
         _ control: XCUIElement, in scroll: XCUIElement, app: XCUIApplication, _ context: String,
         file: StaticString = #filePath, line: UInt = #line, reading read: () throws -> [ScreenControl]
     ) throws {
+        // Read once: only what is inside `scroll` moves, and each frame
+        // read from XCTest is a look at the app, a second or more on a busy
+        // machine.
         let top = app.navigationBars.firstMatch.frame.maxY + Self.gutter
-        var bottom = scroll.frame.maxY - Self.gutter
+        let bottom = scroll.frame.maxY - Self.gutter
         for _ in 0..<40 {
-            bottom = scroll.frame.maxY - Self.gutter
             let frame = control.frame
             if frame.minY >= top - 0.5 && frame.maxY <= bottom + 0.5 { return }
             // Positive while the control lies below the middle: the
