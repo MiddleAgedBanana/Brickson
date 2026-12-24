@@ -26,8 +26,13 @@ extension LaunchOptions {
     func applyTextSizeRedraw(in center: NotificationCenter = .default) -> NotificationCenter.ObservationToken? {
         guard activeTextSizeRedraw == .first else { return nil }
         return center.addObserver(of: nil, for: UIContentSizeCategory.DidChangeMessage.self) { _ in
+            let asked = ContinuousClock.now
             RunLoop.main.perform(inModes: [.common]) {
                 MainActor.assumeIsolated {
+                    let began = ContinuousClock.now
+                    defer {
+                        NSLog("%@", "TEXT-SIZE-REDRAW waited \(began - asked), took \(ContinuousClock.now - began)")
+                    }
                     for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
                         for window in scene.windows {
                             window.layoutIfNeeded()
