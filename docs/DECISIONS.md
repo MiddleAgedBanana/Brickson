@@ -7901,6 +7901,23 @@ request merges only when they pass.
   at about 15. Revisit when Apple's check waits until a size is drawn,
   or if a sweep misses a size again. Record:
   [`log/2026-12-22-text-size-check-race.md`](log/2026-12-22-text-size-check-race.md).
+- **2026-12-25, default, reversible:** the test that the command guard
+  answers its longest commands in time (`assertInTime` in
+  `scripts/test-hooks.py`) gives it 4 seconds of processor time, its own
+  and its git's, and the hook's own 10 seconds by the clock, and an
+  answer past either is measured again, the best of three counting. Why:
+  4 seconds by the clock also counted the time the guard stood still
+  while GitHub's machine did something else, and that turned "Script
+  checks", and the required "UI tests" with it, red on two pull requests
+  that touched neither the guard nor its tests (2026-12-22 and 12-25,
+  5.1 and 5.6 seconds). A slow guard is slow every time, so it still
+  fails. **What is given up:** a guard that waits, rather than works,
+  for 4 to 10 seconds passes now; it is still in time for the real
+  hook. Not chosen: a longer limit by the clock alone, which would let a
+  guard grow twice as slow unseen; processor time alone, which would miss
+  a guard that waits past the hook's 10 seconds. Revisit if the check
+  fails again for a guard that did not change. Record:
+  [`log/2026-12-25-guard-timing-check.md`](log/2026-12-25-guard-timing-check.md).
 
 ## Guards for Apple's look
 

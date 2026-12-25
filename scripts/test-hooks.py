@@ -1850,36 +1850,43 @@ class PrivacyGuardTests(unittest.TestCase):
     def assertAllowed(self, command):
         self.assertIsNone(self.output(command), command)
 
-    def assertInTime(self, decide, limit=4):
-        """The guard, run once by decide, must answer in under limit
-        seconds of work. Work is processor time, its own and its git's, so
-        a machine busy with other programs adds nothing. A virtual machine,
-        as GitHub's are, can count a pause of the computer under it as
-        work, so an answer past the limit is measured again and the
-        quickest of three counts: a slow guard is slow every time."""
-        measured = []
+    def assertInTime(self, decide, work=4, clock=10):
+        """The guard, run once by decide, must answer in under work seconds
+        of processor time, its own and its git's, and under clock seconds
+        by the clock, when Claude Code stops it (.claude/settings.json).
+        The first is the close limit: a busy machine stretches the clock
+        and not the work. A virtual machine, as GitHub's are, can count a
+        pause of the computer under it as work, so an answer past a limit
+        is measured again and the best of three counts: a slow guard is
+        slow every time."""
+        tries = []
         for _ in range(3):
-            work, clock = finished_programs_work(), time.monotonic()
+            worked, began = finished_programs_work(), time.monotonic()
             decide()
-            work, clock = finished_programs_work() - work, time.monotonic() - clock
-            if work < limit:
+            worked, took = finished_programs_work() - worked, time.monotonic() - began
+            if worked < work and took < clock:
                 return
-            measured.append(f'{work:.1f} s of work in {clock:.1f} s')
-        self.fail(f'past {limit} s each time: ' + ', '.join(measured))
+            tries.append(f'{worked:.1f} s of work in {took:.1f} s')
+        self.fail(f'past {work} s of work or {clock} s by the clock each time: '
+                  + ', '.join(tries))
 
-    def test_the_time_check_reads_the_work_and_not_the_clock(self):
-        def works(seconds, waits=0):
+    def test_the_time_check_catches_a_slow_guard_and_not_a_busy_machine(self):
+        def program(works=0, waits=0):
             code = (f'import time; time.sleep({waits})\n'
-                    f'while time.process_time() < {seconds}: pass')
+                    f'while time.process_time() < {works}: pass')
             subprocess.run([sys.executable, '-c', code], check=True)
-        # Reading the clock again fails here.
-        self.assertInTime(lambda: works(0, waits=1.5), limit=1)
-        # Reading this program's own work, or none, fails here.
-        with self.assertRaisesRegex(AssertionError, 'past 1 s each time'):
-            self.assertInTime(lambda: works(1.2), limit=1)
-        # Letting one slow answer decide fails here.
-        answers = [1.2, 0]
-        self.assertInTime(lambda: works(answers.pop(0)), limit=1)
+        # A wait is not work: reading the clock alone fails here.
+        self.assertInTime(lambda: program(waits=1.5), work=1)
+        # Work is seen: reading this program's own work, or none, fails here.
+        with self.assertRaisesRegex(AssertionError, 'past 0.1 s of work'):
+            self.assertInTime(lambda: program(works=0.3), work=0.1)
+        # A wait past the hook's own limit is seen: dropping the clock
+        # fails here.
+        with self.assertRaisesRegex(AssertionError, 'or 0.1 s by the clock'):
+            self.assertInTime(lambda: program(waits=0.3), clock=0.1)
+        # One slow answer does not decide: measuring once fails here.
+        slow_once = [1.2, 0, 0]
+        self.assertInTime(lambda: program(works=slow_once.pop(0)), work=1)
 
     def tool(self, name, arguments):
         return decision(name, arguments, self.repo, self.env)
