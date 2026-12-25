@@ -64,12 +64,19 @@ one.
 
 ## Commits
 
-- The commit that adds this file: all of it.
+- c9ddcbf: the two new device checks and the steps corrected beside them,
+  their rows in docs/HANDOFF.md, the wording corrections and this record.
+- The commit that adds this line: what CodeRabbit and cubic found. S2's
+  second step now says how a phrase cut off while typing comes back, and
+  *Verified* says where its checks ran.
 
 ## Verified
 
-- `scripts/test-docs.py` (every cited title and link) and the privacy
-  check on the commit, which had no private list here.
+- In a cloud session on Linux, which cannot build the app:
+  `python3 scripts/test-docs.py` (84 tests, every cited title and link)
+  passed, and `python3 scripts/privacy-check.py --outgoing --no-list`
+  found nothing. There was no private list there, so the words only that
+  list holds were not checked.
 - A second reader tried to refute the change and found what the first
   draft got wrong: with Hold Duration on, a quick tap at the end would
   have failed an app that works; and a phrase cut off while typing shows

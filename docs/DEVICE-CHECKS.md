@@ -679,11 +679,13 @@ person's words.
    on an iPhone, or when an iPad is muted), and (c) let a Clock timer
    set a minute earlier go off. Then
    do the same while Get Attention sounds.
-2. *Passes* when each stops the sound, Home shows "Stopped — Again"
-   (a phrase; "Stopped: Phrases" while typing, where Again is not on the
-   screen) or "Alert stopped" (Get Attention), Again or Get Attention
-   brings it back, and **nothing restarts by itself** when the call,
-   Siri or the alarm ends.
+2. *Passes* when each stops the sound, **nothing restarts by itself**
+   when the call, Siri or the alarm ends, and Home says how to bring it
+   back:
+   - a phrase: "Stopped — Again", and Again repeats it;
+   - a phrase spoken while typing: "Stopped: Phrases", and Phrases, then
+     Again, repeats it (Again is not on the typing screen);
+   - Get Attention: "Alert stopped", and Get Attention starts it again.
 3. On iOS 26 and on iOS 27. With only one at hand, the record names
    it, the other is UNVERIFIED and the row stays open. The record also
    says whether Silent mode (on an iPad, mute) was on and how Siri was
