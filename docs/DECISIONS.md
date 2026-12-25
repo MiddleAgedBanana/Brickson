@@ -4130,17 +4130,19 @@ ROADMAP R0 item 4 ([`work/get-attention-on-home.md`](work/get-attention-on-home.
     reported an earlier fall until then. Two costs: a volume that was
     low, was turned up and is low again waits behind the alarm's warning.
     And if Get Attention was last chosen while that outside speaker was
-    away, the speaker's low volume is new when it comes back, and leads
-    after each phrase until the volume is raised or Get Attention is
-    chosen again. The volume alone cannot tell that from a real fall.
+    away, the speaker's low volume is new when it comes back: from the
+    next phrase on it leads the alarm's warning without a break, until
+    the volume is raised or Get Attention is chosen again. The volume
+    alone cannot tell that from a real fall.
   - Why not speech first always: one call would then hide that the alarm
     stopped. Why no way to set the warning aside: invariant 4 allows no
     dismiss control. Why no time limit: a warning that goes while the
     alarm is still silent would be untrue.
   - `SinceGetAttention` holds what happened, `AudioSafetyMonitor` keeps
     it, and one initialiser of `AudioSafetyPolicy` reads it for Home and
-    Settings alike (`AlarmWarningOrderTests`). VoiceOver is told of each
-    problem as it happens, as before, whatever the line shows.
+    Settings alike (`AlarmWarningOrderTests`); a new screen that shows
+    the line has to use it too. VoiceOver is told of each problem as it
+    happens, as before, whatever the line shows.
   - **Still open, for the owner:** a phrase already being spoken when the
     alarm goes wrong, cut off by a later event before it ends. As before
     this change, the alarm's warning keeps the line, so a person who does
