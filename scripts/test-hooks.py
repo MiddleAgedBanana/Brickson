@@ -96,13 +96,6 @@ def guard_output(tool_name, tool_input, cwd, env=None):
     return json.loads(result.stdout)['hookSpecificOutput']
 
 
-def finished_programs_work():
-    """The processor time, in seconds, of every program this one started
-    and waited for, with the programs those waited for."""
-    times = os.times()
-    return times.children_user + times.children_system
-
-
 def decision(tool_name, tool_input, cwd, env=None):
     output = guard_output(tool_name, tool_input, cwd, env)
     return output and output['permissionDecision']
@@ -1850,43 +1843,36 @@ class PrivacyGuardTests(unittest.TestCase):
     def assertAllowed(self, command):
         self.assertIsNone(self.output(command), command)
 
-    def assertInTime(self, decide, work=4, clock=10):
-        """The guard, run once by decide, must answer in under work seconds
-        of processor time, its own and its git's, and under clock seconds
-        by the clock, when Claude Code stops it (.claude/settings.json).
-        The first is the close limit: a busy machine stretches the clock
-        and not the work. A virtual machine, as GitHub's are, can count a
-        pause of the computer under it as work, so an answer past a limit
-        is measured again and the best of three counts: a slow guard is
-        slow every time."""
-        tries = []
-        for _ in range(3):
-            worked, began = finished_programs_work(), time.monotonic()
+    def assertInTime(self, decide, limit=4, stop=10):
+        """The guard, run once by decide, must answer in under limit seconds,
+        well before Claude Code stops it (.claude/settings.json). An answer
+        past stop, that moment, fails at once. One between the two is
+        measured again, up to three times: GitHub's machine has slow
+        moments, and a slow guard is slow every time."""
+        times = []
+        while len(times) < 3 and max(times, default=0) < stop:
+            start = time.monotonic()
             decide()
-            worked, took = finished_programs_work() - worked, time.monotonic() - began
-            if worked < work and took < clock:
+            times.append(time.monotonic() - start)
+            if times[-1] < limit:
                 return
-            tries.append(f'{worked:.1f} s of work in {took:.1f} s')
-        self.fail(f'past {work} s of work or {clock} s by the clock each time: '
-                  + ', '.join(tries))
+        self.fail(f'past {limit} seconds: ' + ', '.join(f'{took:.1f}' for took in times))
 
-    def test_the_time_check_catches_a_slow_guard_and_not_a_busy_machine(self):
-        def program(works=0, waits=0):
-            code = (f'import time; time.sleep({waits})\n'
-                    f'while time.process_time() < {works}: pass')
-            subprocess.run([sys.executable, '-c', code], check=True)
-        # A wait is not work: reading the clock alone fails here.
-        self.assertInTime(lambda: program(waits=1.5), work=1)
-        # Work is seen: reading this program's own work, or none, fails here.
-        with self.assertRaisesRegex(AssertionError, 'past 0.1 s of work'):
-            self.assertInTime(lambda: program(works=0.3), work=0.1)
-        # A wait past the hook's own limit is seen: dropping the clock
-        # fails here.
-        with self.assertRaisesRegex(AssertionError, 'or 0.1 s by the clock'):
-            self.assertInTime(lambda: program(waits=0.3), clock=0.1)
-        # One slow answer does not decide: measuring once fails here.
-        slow_once = [1.2, 0, 0]
-        self.assertInTime(lambda: program(works=slow_once.pop(0)), work=1)
+    def test_the_time_check_catches_a_slow_guard_and_not_a_slow_moment(self):
+        def check(*answers):
+            """assertInTime, by a clock on which the answers take this long."""
+            clock = [reading for answer in answers for reading in (0, answer)]
+            with patch.object(time, 'monotonic', side_effect=clock):
+                self.assertInTime(lambda: None)
+        check(3.9)
+        # Letting one or two slow answers decide fails here.
+        check(5.1, 4.6, 1.3)
+        # A longer limit, or a fourth try, fails here.
+        with self.assertRaisesRegex(AssertionError, 'seconds: 4.1, 4.1, 4.1$'):
+            check(4.1, 4.1, 4.1)
+        # Another try for an answer Claude Code would have stopped fails here.
+        with self.assertRaisesRegex(AssertionError, 'seconds: 10.0$'):
+            check(10, 1.3)
 
     def tool(self, name, arguments):
         return decision(name, arguments, self.repo, self.env)

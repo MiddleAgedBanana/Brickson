@@ -7903,23 +7903,23 @@ request merges only when they pass.
   [`log/2026-12-22-text-size-check-race.md`](log/2026-12-22-text-size-check-race.md).
 - **2026-12-25, default, reversible:** the test that the command guard
   answers its longest commands in time (`assertInTime` in
-  `scripts/test-hooks.py`) gives it 4 seconds of processor time, its own
-  and its git's, and the hook's own 10 seconds by the clock, and an
-  answer past either is measured again, the best of three counting. Why:
-  4 seconds by the clock also counted the time the guard stood still
-  while GitHub's machine did something else, and that turned "Script
-  checks", and the required "UI tests" with it, red on two pull requests
-  that touched neither the guard nor its tests (2026-12-22 and 12-25,
-  5.1 and 5.6 seconds). The guard writes nothing down between two
-  answers, so a slow one is slow every time and still fails. **What is
-  given up, for the owner to accept with the pull request:** a guard
-  that waits, rather than works, for 4 to 10 seconds passes; it would
-  still be in time for the real hook, with less to spare. Not chosen: a
-  longer limit by the clock alone, which would let a guard grow twice as
-  slow unseen; processor time alone, which would miss a guard that waits
-  past the hook's 10 seconds; failing at the first answer past those 10
-  seconds, which a single pause of the machine can cause. Revisit if the
-  check fails again for a guard that did not change. Record:
+  `scripts/test-hooks.py`) keeps its limit of 4 seconds by the clock,
+  and measures an answer past it again, up to three times: it fails when
+  all three are past it, and at once at 10 seconds, when Claude Code
+  stops the guard. Why: one slow moment of GitHub's machine turned
+  "Script checks", and the required "UI tests" with it, red on three
+  pull requests that touched neither the guard nor its tests (#158, #161
+  and #162: 5.1, 5.6 and 4.6 seconds), in runs that took an ordinary time
+  as a whole. The guard writes nothing down between two answers, so a
+  slow one is slow every time and still fails. **What is given up, for
+  the owner to accept with the pull request:** a guard that takes 4 to
+  10 seconds only now and then can pass. Not chosen: the guard's
+  processor time in place of the clock (this pull request's first
+  version), which let a guard that waits 4 to 10 seconds every time pass
+  and helped little, since on the cloud machine where it was measured a
+  slow moment counted as work too; a longer limit, which would let a
+  guard grow slower unseen. Revisit if the check fails again for a guard
+  that did not change. Record:
   [`log/2026-12-25-guard-timing-check.md`](log/2026-12-25-guard-timing-check.md).
 
 ## Guards for Apple's look

@@ -1,4 +1,4 @@
-# A busy machine no longer fails the guard's timing check
+# One slow moment of GitHub's machine no longer fails the guard's timing check
 
 *2026-12-25. Pull request #164 (`claude/guard-timing-check`). A Claude
 project thread in the cloud.*
@@ -12,46 +12,58 @@ and refuses the harmful ones.
 For the people working on it: the "Script checks" job could turn any
 pull request red although nothing was wrong with it. "UI tests", which
 `main` requires, reads that job's result and failed with it. It happened
-twice, both times on the same command:
+three times, each time on the same command:
 
-| CI run | Pull request | The guard's answer came after |
-|---|---|---|
-| [51157682787](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51157682787), 2026-12-22 | #158 | 5.1 seconds |
-| [51684365723](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51684365723), 2026-12-25 | #161 | 5.6 seconds |
+| CI run | Pull request | The guard's answer took | All of `scripts/test-hooks.py` took |
+|---|---|---|---|
+| [51157682787](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51157682787), 2026-12-22 | #158 | 5.1 seconds | 402 seconds |
+| [51684365723](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51684365723), 2026-12-25 | #161 | 5.6 seconds | 450 seconds |
+| [51700636789](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51700636789), 2026-12-25 | #162 | 4.6 seconds | 408 seconds |
 
 **The cause.** Claude Code stops the guard after 10 seconds, so
-`scripts/test-hooks.py` gave it 4 for each of its longest commands. It
-read those 4 seconds from the clock, which also counts the time the
-guard stands still while the machine does something else. The command
-both runs failed on is the most work of them all (a word of 60,000
-letters after eleven pairs of braces), so it is the first to pass 4
-seconds on a slow moment.
+`scripts/test-hooks.py` gives it 4 for each of its longest commands, and
+one answer past 4 seconds decided. The command all three failed on is the
+most work of them all (a word of 60,000 letters after eleven pairs of
+braces), so it is the first to pass 4 seconds on a slow moment. It was a
+moment and not a slow machine: the runs took an ordinary time as a whole
+(the 33 finished runs with the same 228 tests took 323 to 509 seconds,
+half of them under 418).
 
-**The fix** (docs/DECISIONS.md, "Tests", 2026-12-25):
-
-- The 4 seconds are now processor time: how long the guard, and the git
-  it starts, really worked.
-- The clock still counts, against the 10 seconds the guard really has.
-- An answer past either limit is measured again, and the best of three
-  counts. A virtual machine, as GitHub's are, can count a pause of the
-  computer under it as work, and a slow guard is slow all three times.
-
-The commands, and what the guard must answer to each, are the same.
+**The fix** (docs/DECISIONS.md, "Tests", 2026-12-25): an answer past the
+limit is measured again, up to three times, and the test fails when all
+three are past it. The limit is still 4 seconds by the clock. An answer
+that takes the hook's whole 10 seconds, when Claude Code would have
+stopped the guard, still fails at once. The commands, and what the guard
+must answer to each, are the same.
 
 **What it no longer catches, for the owner to accept with the pull
-request:** a guard that spends 4 to 10 seconds waiting, not working. It
-would still answer in time, with less to spare. The guard waits for git,
-gh and the disk only, but one of the timed commands makes it ask git 60
-times.
+request:** a guard that takes 4 to 10 seconds only now and then. Claude
+Code would have waited for each of those answers. The guard writes
+nothing down between two answers, so no way is known for its own code to
+be slow once and quick the next time.
+
+## The first version, and why it changed
+
+The first version (`358bb63` to `3a8abb8`) read the guard's processor
+time, how long it really worked, and kept only the hook's own 10 seconds
+by the clock. Codex, CodeRabbit and Greptile each pointed out that a
+guard which waits 4 to 10 seconds, and does not work, then passes, where
+before it failed. Codex also asked that no answer past the hook's 10
+seconds gets a second try.
+
+All of it was right, and the loss bought little. 109 answers in a row to
+the longest command, on the cloud machine with Python 3.9, took 2.0 to
+3.5 seconds, usually about 2.4. Processor time and the clock agreed on
+every one to within 0.04 seconds, the slow ones too: this virtual machine
+counts its slow moments as work. The slowest answer stood alone, between
+2.7 and 2.3 seconds. So it is the second try that helps, and the clock
+can stay.
 
 ## Commits
 
-- `358bb63` Time the guard by its work and not by the clock: the first
-  version, processor time and the best of three.
-- `0ef0ff6` Hold the guard to the hook's own 10 seconds by the clock as
-  well: also a sterner test of the check itself, the decision and this
-  record.
-- The commit that adds this line: what Codex's review changed.
+- `358bb63`, `0ef0ff6`, `3a8abb8`: the first version, this record and the
+  decision.
+- The commit that adds this line: the version above.
 
 ## Verified
 
@@ -62,53 +74,34 @@ is and with a mistake put in it on purpose:
 | | `main`'s tests | this pull request's |
 |---|---|---|
 | Nothing in the way | pass | pass |
-| 12 other programs busy | fail: 6.4 seconds | pass |
-| Each guard stopped for 5 seconds halfway | fail: 5.6, 6.1 and 6.7 seconds | pass |
-| **Slow guard:** no limit on the text braces make (`BRACE_TEXT`) | fail | fail: 8.5 to 9.3 seconds of work on one command, over 30 on another |
+| One guard of every two stopped for 5 seconds halfway | fail | pass |
+| **Slow guard:** no limit on the text braces make (`BRACE_TEXT`) | fail | fail |
 | **Slow guard:** 5 seconds of extra work in every answer | fail | fail |
-| **Waiting guard:** 12 seconds asleep in every answer | fail | fail |
-| **Waiting guard:** 5 seconds asleep in every answer | fail | pass (see above) |
-| 24 other programs busy | fail: 4.2, 6.9 and 11.8 seconds | fail |
+| **Waiting guard:** 5 seconds asleep in every answer | fail | fail |
+| 12 other programs busy the whole time | fail | fail: 5.8, 6.4 and 6.3 seconds |
 
-The last row is right to fail: the longest command then took 11 to 12
-seconds by the clock three times running, and the real guard would have
-been stopped.
+The last row is the price of keeping the clock: a machine that is slow
+the whole time still fails the test. GitHub's job runs its checks one
+after another, so no other check competes with this one.
 
-The longest command is 1.5 to 2.1 seconds of work here on Python 3.13
-and mostly 2.0 to 2.4 on Python 3.9, which GitHub's Mac uses. On 3.9,
-two runs of ten took 3.5 and 4.2 seconds of work with little else going
-on, so work alone can pass the limit on a slow moment too: that is what
-the best of three is for.
+`test_the_time_check_catches_a_slow_guard_and_not_a_slow_moment` is new
+and uses a made-up clock. Nine deliberate mistakes in the check (one, two
+or four tries, a limit or a stop a little higher or lower, no stop, never
+failing) were each caught. The whole of `scripts/test-hooks.py` passes,
+229 tests.
 
-`test_the_time_check_catches_a_slow_guard_and_not_a_busy_machine` is
-new. It fails when the check reads the clock alone, this program's own
-work or none, forgets the clock, or lets one slow answer decide; each
-was tried. The whole of `scripts/test-hooks.py` passes, 229 tests.
-
-On the owner's Mac, with its own Python 3.9.6, the three tests pass in
-11 seconds.
-
-Codex reviewed `0ef0ff6` there before the pull request opened, read-only,
-and had two findings:
-
-- One answer past 10 seconds should fail at once, since Claude Code asks
-  only once. Not done: the guard writes nothing down between two answers,
-  so when the next is quick the machine was slow, not the guard, and a
-  pause of the machine is what this change stops failing for.
-- The owner should approve what is given up. Right: this record, the
-  decision and the pull request now say it is the owner's to accept.
-
-Since 2026-12-14, "Script checks" finished 71 times on GitHub and failed
-4 times: these two, and the two the agent bridge's test caused (#163).
+Before the pull request opened, Codex reviewed the first version
+(`0ef0ff6`) on the owner's Mac, read-only, and its three timing tests
+passed there. This version is left to CI's Mac.
 
 ## Not verified
 
-- A cloud session is a Linux machine; CI runs these checks on a Mac.
-  What the longest command costs in processor time on GitHub's Mac is
-  not known. The guard does one thing at a time, so it is at most what
-  the clock showed: under 4 seconds in 69 of the 71 runs.
-- What slowed GitHub's machine in the two runs. The logs say how long
-  the guard took by the clock, and nothing about its work.
+- How long the longest command usually takes on GitHub's Mac: the logs
+  give a time only when the test fails.
+- What slowed GitHub's machine in the three runs, and that its slow
+  moments are as short as they look from the outside. Three slow answers
+  in a row would still fail the test, and their times would then be in
+  the log.
 
 ## Follow-ups
 
