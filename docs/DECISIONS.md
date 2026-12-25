@@ -4141,14 +4141,15 @@ ROADMAP R0 item 4 ([`work/get-attention-on-home.md`](work/get-attention-on-home.
     it, and one initialiser of `AudioSafetyPolicy` reads it for Home and
     Settings alike (`AlarmWarningOrderTests`). VoiceOver is told of each
     problem as it happens, as before, whatever the line shows.
-  - Not covered, accepted: a phrase already being spoken when the alarm
-    goes wrong, cut off by a later event before it ends. The alarm's
-    warning keeps the line, also when a held look or a tap chooses that
-    phrase again while it speaks, which starts nothing new. Counting it
-    would take the line from the call for help whenever one fault stops
-    both in two steps, as a media-services failure does: the alarm when
-    the services are lost, the phrase when they come back. VoiceOver
-    says both.
+  - **Still open, for the owner:** a phrase already being spoken when the
+    alarm goes wrong, cut off by a later event before it ends. As before
+    this change, the alarm's warning keeps the line, so a person who does
+    not use VoiceOver is not told to repeat the phrase; also when a held
+    look or a tap chooses that phrase again while it speaks, which starts
+    nothing new. VoiceOver says both. Left as it was because simply
+    counting it would take the line from the call for help whenever one
+    fault stops both in two steps, as a media-services failure does: the
+    alarm when the services are lost, the phrase when they come back.
   - Not covered: a message that cannot be saved ("Message not saved")
     still waits behind the alarm's warning, as behind every sound
     problem and "Sounding" (docs/HANDOFF.md, *Known gaps*).

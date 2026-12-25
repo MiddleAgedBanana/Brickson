@@ -41,32 +41,30 @@ In the code:
   rule, its tests, docs/DECISIONS.md, docs/HANDOFF.md (*Known gaps*), the
   work file and the website's accessibility page.
 - `ed1acf6` This record.
-- The commit that answers the first round of reviews (*What the reviews
-  found*).
-
-## What the reviews found
-
-Reviewed before this pull request was called ready: by Codex on GitHub
-and on the owner's Mac, by Greptile and cubic, and by four separate
-readings of the change, each checked by a second reader told to refute
-it. Two more readings checked the answers to them. Real, and changed here:
-
-- **An outside speaker that drops out and comes back read as a fall in
-  volume,** so "Volume low" hid "Alert stopped" from the very person the
-  volume rule protects. The first version noticed falls; this one compares
-  with the volume when Get Attention started. The same change settles a
-  fall iOS had not reported yet when Get Attention was chosen (Codex on
-  the Mac), which used to count as newer than the alarm.
-- **Two sentences were untrue.** The website and docs/HANDOFF.md said a
-  message problem shows once Get Attention sounds again. "Sounding" takes
-  the line until Stop.
-- **One case had dropped out of the known limits:** a phrase already being
-  spoken when the alarm goes wrong, cut off later. It is recorded again,
-  with why it is accepted (docs/DECISIONS.md).
-- **Tests that were missing:** the order of several newer problems, a
-  voice sample counting as speaking, and an alarm that stops because of a
-  player error or without a word.
-- The "Audio safety" row of docs/ACCESSIBILITY.md (Greptile).
+- `f212200` Compare low volume with the start of Get Attention, not with
+  any fall: what the reviews of the first version found. They were by
+  Codex on GitHub and on the owner's Mac, by Greptile and cubic, and by
+  four separate readings of the change, each checked by a second reader
+  told to refute it. Two more readings checked the answers.
+  - An outside speaker that drops out and comes back read as a fall in
+    volume, so "Volume low" hid "Alert stopped" from the very person the
+    volume rule protects. The first version noticed falls; this one
+    compares with the volume when Get Attention started. The same change
+    settles a fall iOS had not reported yet when Get Attention was chosen
+    (Codex on the Mac), which used to count as newer than the alarm.
+  - Two sentences were untrue. The website and docs/HANDOFF.md said a
+    message problem shows once Get Attention sounds again. "Sounding"
+    takes the line until Stop.
+  - One case had dropped out of the known limits: a phrase already being
+    spoken when the alarm goes wrong, cut off later.
+  - Tests that were missing: the order of several newer problems, a voice
+    sample counting as speaking, and an alarm that stops because of a
+    player error or without a word.
+  - The "Audio safety" row of docs/ACCESSIBILITY.md (Greptile).
+- The commit that adds this line: that last known limit is still open for
+  the owner, with why it was left (docs/DECISIONS.md). `f212200` had
+  written it down as accepted, which only the owner can decide (Codex and
+  cubic on GitHub). The findings above moved under their commit (cubic).
 
 ## Verified
 
@@ -111,3 +109,6 @@ this cloud machine runs as root, which can write to any file. CI decides.
 - "Message not saved", "Message not restored" and "Message full" still
   wait behind an alarm's warning that nobody acts on (docs/HANDOFF.md,
   *Known gaps*). *(the next typing thread)*
+- A phrase already being spoken when the alarm goes wrong, and cut off
+  later, still shows only the alarm's warning (docs/DECISIONS.md, "Get
+  Attention and Stop on Home"). *(owner)*

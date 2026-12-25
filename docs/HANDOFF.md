@@ -705,7 +705,7 @@ release in docs/ROADMAP.md when no thread has it yet.
   "Message full" or "Character not added" waits until Get Attention has
   sounded again and been stopped. *(the next typing thread)* Nor to the
   cut-off of a phrase that was already being spoken when the alarm went
-  wrong, which is accepted there. VoiceOver still hears each.
+  wrong, which is open there. *(owner)* VoiceOver still hears each.
 - The rendered-label UI test reads only the quick controls back from
   screenshots, not the categories, whose words now keep 6pt from their
   sides like Emergency's, out of the selection ring's reach
