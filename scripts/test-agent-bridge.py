@@ -3405,9 +3405,11 @@ class BridgeTests(BridgeFixture):
                     self.worktree, 'show', f'{commit}:.claude/hooks/guard.py').decode())
                 self.assertFalse(os.access(copy, os.W_OK))
                 self.assertFalse(os.access(copy.parent, os.W_OK))
+        # Only main's, never the worktree's: the two commits differ in id
+        # whenever they were made in different seconds.
         ran = set(self.guard_ran.read_text().splitlines())
-        self.assertEqual(ran, {str((self.guard_store() / 'copies' / commit / '.claude' / 'hooks' /
-                                    'guard.py').resolve()) for commit in set(commits.values())})
+        self.assertEqual(ran, {str((self.guard_store() / 'copies' / commits[self.owner] /
+                                    '.claude' / 'hooks' / 'guard.py').resolve())})
 
     def test_a_read_job_runs_mains_guard_whatever_its_branch_holds(self):
         # A read job or a review runs in a thread's worktree, whose branch
