@@ -19,9 +19,9 @@ here must be a UI test class (a misspelled one would otherwise run in no
 part), and named in one part only.
 
 The parts are balanced by how long each class took on GitHub's machines
-(docs/log/2026-11-16-ui-test-parts.md has the table): about a third of
-the suite's time each. When a class grows a lot, move classes between
-parts, or into the last, to keep them even.
+(docs/log/2026-12-24-ci-headroom.md has the latest table). When a class
+grows a lot, move classes between parts, or into the last, to keep them
+even.
 """
 import re
 import sys
@@ -31,15 +31,14 @@ TARGET = "BricksonUITests"
 FOLDER = Path(__file__).resolve().parent.parent / TARGET
 
 PARTS = (
-    # About 14 minutes of Settings and 3 of Home's sizes and order in the
-    # full run of 2026-11-15; 26 to 28 minutes of tests in a part on CI.
+    # On CI in December 2026: 10 to 15 minutes of Settings, 4 to 6 of
+    # Home's rest board and 3 to 5 of Home's sizes, order and slow presses.
     ("SettingsTests", "HomeSizesTests", "HomeAccessibilityOrderTests",
-     "SlowPressTests"),
-    # About 10 minutes of the Library, 8 of Home's board and reach and 1
-    # to 2 of the keyboard probe.
-    ("LibraryTests", "HomeRestBoardTests", "HomeReachabilityTests",
-     "KeyboardProbeTests"),
-    # The last part runs every class not named above.
+     "HomeRestBoardTests", "SlowPressTests"),
+    # The Library, the longest class by far, with only the class it must
+    # run after (RUNS_AFTER), 1 to 3 minutes.
+    ("LibraryTests", "KeyboardProbeTests"),
+    # The last part runs every class not named above: 17 to 27 minutes.
 )
 
 # Classes that must run after another class in the same part, as they do
