@@ -1,4 +1,4 @@
-# The last two UI test files wait through the shared helpers
+# Two UI tests that a busy machine made fail
 
 *2026-12-25. Pull request #165 (`claude/order-test-waits`). A Claude
 project thread in the cloud, which cannot build Swift or run a UI test:
@@ -7,7 +7,11 @@ GitHub's CI is this change's first real build and run.*
 ## What changed and why
 
 Nothing a person using Brickson sees or hears. Only tests and one script
-change; no app file does.
+change; no app file does. Both tests failed on the same run of #164, a
+pull request that changes no app or UI test code, and in both the app was
+right and GitHub's Mac was slow. So one pull request carries both fixes.
+
+### 1. The order test's waits
 
 `HomeAccessibilityOrderTests` checks that Yes, No, Emergency and Get
 Attention are the first controls VoiceOver and Switch Control reach on
@@ -77,9 +81,33 @@ The limits that prove a safety control answers at once are untouched and
 do not stretch: a phrase on the first tap, Emergency (`LaunchTests`) and
 Get Attention (`GetAttentionOnHomeTests`).
 
+### 2. The Library test's drags
+
+`LibraryTests.testNoHeldLookChangesTheLibraryAtTheLargestText` drags a
+category's screen down until its three rows that ask a question can be
+chosen where they show. Each drag is held still at its end so that the
+screen cannot coast. On
+[#164's iPhone part 2](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51754162798/job/159993761810)
+it failed with "libraryDeleteCategory cannot be chosen where it shows".
+
+The recording, measured frame by frame, shows why: the first three drags
+moved the screen 30 points each. During the fourth the picture stood
+still for 80 milliseconds, and after it the screen coasted 130 points
+more in 1.6 seconds, as after a flick. Change Picture came to rest at
+347.3 points, not 277.3 as in the six newest green iPhone runs, which
+took six drags each, and Delete Category's middle lay past the foot of
+the screen. The test only ever dragged one way, so it could not come
+back. The logs of 420 failed jobs since 2026-10-23 (one could not be
+read) hold no other case.
+
+**The fix.** When the last row lies too far down, the next drag goes the
+other way. There are 16 drags at most, where there were 8, so a screen
+that cannot show the rows still fails, on the same checks as before.
+Where no drag coasts, the drags and the resting place are the same.
+
 ## Commits
 
-The one commit on `claude/order-test-waits`.
+The commits on `claude/order-test-waits`, one for each test.
 
 ## Verified
 
@@ -99,6 +127,12 @@ On Linux, no simulator:
   shown again; a bar with no words ever fails; and with a first look of
   4 seconds before the bar appears, the old code said there were no
   buttons and the new code finds the words.
+- The Library test's own scrolling function, taken from the file as it is,
+  ran on a pretend screen with the real one's sizes. A fourth drag that
+  coasts 130 points fails the old function with CI's message and passes
+  the new one, in 6 drags; one that coasts 300 points, and one whose way
+  back coasts too, also pass. Rows too tall to show together, and a
+  screen that coasts 200 points on every drag, still fail.
 - The repository's Python checks, but for one bridge test that fails here
   on `main` too, because this machine runs as root
   (`test_a_codex_job_runs_a_clean_copy_of_the_guard`); CI runs it.
@@ -109,6 +143,8 @@ On Linux, no simulator:
   run them.
 - That every slow look would have found the control chosen: shown for
   12-18 and 12-25 only.
+- Why iOS took the held drag for a flick. The 80 milliseconds without a
+  new picture point at the busy machine; no log says so.
 - XCTest's own time limit for one query of the app is not ours to
   lengthen: a look it gives up on still fails the test.
 
