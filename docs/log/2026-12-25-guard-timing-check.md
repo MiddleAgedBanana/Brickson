@@ -37,10 +37,14 @@ stopped the guard, still fails at once. The commands, and what the guard
 must answer to each, are the same.
 
 **What it no longer catches, for the owner to accept with the pull
-request:** a guard that takes 4 to 10 seconds only now and then. Claude
-Code would have waited for each of those answers. The guard writes
-nothing down between two answers, so no way is known for its own code to
-be slow once and quick the next time.
+request:** the test passes as soon as one of three answers takes under 4
+seconds. So a guard that takes 4 to 10 seconds in only some answers, even
+two of every three, can pass, and so can one that has grown to about 4
+seconds. Claude Code would have waited for each of those answers. The
+guard writes nothing down between two answers, so no way is known for its
+own code to be slow once and quick the next time: over all 22 timed
+commands, each answered five times, the number of function calls it made
+for one command never differed by more than 10, of up to 5.5 million.
 
 ## The first version, and why it changed
 
@@ -66,9 +70,12 @@ can stay.
   and the decision.
 - `3a8abb8`: what that version gave up, named for the owner.
 - `f7bbd84`: the version above.
-- The merge commit that adds this line: `main` with #161 and #163. The
-  decision index's line for "Tests" is shorter, to stay inside the
-  index's limit with both changes in it.
+- `3b11d2a`: `main` with #161 and #163. The decision index's line for
+  "Tests" is shorter, to stay inside the index's limit with both changes
+  in it.
+- The commit that adds this line: what is given up, said in full, and one
+  more case in the check's own test, after an independent check of
+  `3b11d2a` found the first wording too mild and the case missing.
 
 ## Verified
 
@@ -90,18 +97,20 @@ the whole time still fails the test. GitHub's job runs its checks one
 after another, so no other check competes with this one.
 
 `test_the_time_check_catches_a_slow_guard_and_not_a_slow_moment` is new
-and uses a made-up clock. Nine deliberate mistakes in the check (one, two
-or four tries, a limit or a stop a little higher or lower, no stop, never
-failing) were each caught. The whole of `scripts/test-hooks.py` passes,
-229 tests.
+and uses a made-up clock. Twelve deliberate mistakes in the check were each
+caught: one, two or four tries; a limit of 3.5, 4.2 or 5 seconds; a stop
+at 4, 5 or 11 seconds, none, or one that looks only at the first answer;
+and never failing. A smaller change, such as a limit of 4.05 or a stop at
+9 seconds, is not. The whole of `scripts/test-hooks.py` passes, 229
+tests.
 
 Before the pull request opened, Codex reviewed the first version
 (`0ef0ff6`) on the owner's Mac, read-only, and its three timing tests
 passed there.
 
-GitHub's CI on this version (`f7bbd84`) passed: the unit tests, all six
+GitHub's CI passed on `f7bbd84` and on `3b11d2a`: the unit tests, all six
 parts of the UI tests, and "Script checks", where the 229 tests took 392
-seconds on GitHub's Mac.
+and 506 seconds on GitHub's Mac.
 
 ## Not verified
 
@@ -114,6 +123,10 @@ seconds on GitHub's Mac.
 
 ## Follow-ups
 
+- One loop of `test_a_long_word_or_many_folders_are_read_in_time` checks
+  that the guard answers in time and does not crash, not what it answers
+  (CodeRabbit, on this pull request; older than it). docs/HANDOFF.md,
+  *Known gaps*, has it.
 - The agent bridge's tests (`scripts/test-agent-bridge.py`) have clock
   checks of their own, named in `docs/log/2026-12-22-keyboard-up-back.md`,
   *Follow-ups*. None has failed on GitHub since 2026-12-14. An agent,

@@ -1697,6 +1697,11 @@ release in docs/ROADMAP.md when no thread has it yet.
   no job can write it (docs/AGENT-BRIDGE.md, "agy write jobs are
   paused"). An agy session started by hand in agy's folder can write its
   hook folder too. *(the agent bridge's next pull request)*
+- Six of the guard's timed commands (braces and long words, the middle
+  loop of `test_a_long_word_or_many_folders_are_read_in_time` in
+  `scripts/test-hooks.py`) are checked for a quick answer and no crash,
+  not for which answer. What the guard should say to each has to be
+  settled first. *(the next pull request that changes the guard)*
 
 ## Next steps, in order
 

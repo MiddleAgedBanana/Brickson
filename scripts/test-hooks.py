@@ -1870,9 +1870,12 @@ class PrivacyGuardTests(unittest.TestCase):
         # A longer limit, or a fourth try, fails here.
         with self.assertRaisesRegex(AssertionError, 'seconds: 4.1, 4.1, 4.1$'):
             check(4.1, 4.1, 4.1)
-        # Another try for an answer Claude Code would have stopped fails here.
+        # Another try for an answer Claude Code would have stopped fails
+        # here, whichever try took that long.
         with self.assertRaisesRegex(AssertionError, 'seconds: 10.0$'):
             check(10, 1.3)
+        with self.assertRaisesRegex(AssertionError, 'seconds: 4.1, 10.0$'):
+            check(4.1, 10, 1.3)
 
     def tool(self, name, arguments):
         return decision(name, arguments, self.repo, self.env)
