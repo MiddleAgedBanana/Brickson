@@ -2160,15 +2160,10 @@ settings, date) and summarise it here.
   seconds prints a `UI-WAIT` line even when the wait ends well, so search
   a slow job's log for it (docs/DECISIONS.md, "Tests";
   [`log/2026-11-17-ui-test-waits.md`](log/2026-11-17-ui-test-waits.md)).
-  `scripts/ui-test-waits.py` refuses any other wait.
-  `HomeAccessibilityOrderTests.swift` still holds 9 bare waits: the 7 it
-  had before the helpers and the 2 that pull request #119's re-read
-  added (a five-second deadline and a quarter-second pause).
-  `KeyboardSuggestions.swift` holds 2 (the deadline and half-second
-  pause of pull request #125's look at the keyboard's suggestion bar).
-  The next pull request to touch the UI tests moves both files' waits
-  onto the helpers and takes them off the script's `NOT_YET_CONVERTED`
-  list. On 2026-11-12
+  `scripts/ui-test-waits.py` refuses any other wait, in every file since
+  2026-12-25
+  ([`log/2026-12-25-order-test-waits.md`](log/2026-12-25-order-test-waits.md)).
+  On 2026-11-12
   the iPad job took 87 of its 90 minutes (pull request #103: about five
   minutes of new check-in tests, and one Home typing test whose taps
   each waited 120 seconds for the app to go idle), and the same day it

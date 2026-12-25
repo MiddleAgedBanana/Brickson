@@ -32,16 +32,6 @@ FOLDER = Path(__file__).resolve().parent.parent / "BricksonUITests"
 # wait on XCTest directly or name a number of seconds.
 HELPERS = frozenset({"UIWait.swift", "Waiting.swift"})
 
-# Files whose bare waits are not converted yet, and how many they hold. A
-# file may hold fewer, never more. HomeAccessibilityOrderTests.swift holds
-# the 7 it had before the helpers and the 2 that pull request #119's
-# re-read added (a five-second deadline and a quarter-second pause); they
-# move onto the helpers in a later pull request (docs/HANDOFF.md).
-# KeyboardSuggestions.swift arrived from main with pull request #125's own
-# look at the suggestion bar (a deadline and a half-second pause), kept as
-# it merged until the same later pull request moves it onto the helpers.
-NOT_YET_CONVERTED = {"HomeAccessibilityOrderTests.swift": 9, "KeyboardSuggestions.swift": 2}
-
 # The words a report gives for each kind of bare wait.
 SECONDS = "a number of seconds as a timeout"
 ELEMENT_WAIT = "XCTest's own wait for an element"
@@ -181,25 +171,16 @@ def bare_waits(text):
     return found
 
 
-def problems(folder=FOLDER, not_yet_converted=None):
-    """One line for each bare wait outside the helpers, for each file not
-    yet converted that holds more bare waits than it did, and for each such
-    file that no longer exists."""
-    allowed = NOT_YET_CONVERTED if not_yet_converted is None else not_yet_converted
-    found = [f"{name}: listed as not yet converted, but there is no such file; "
-             "take it off the list" for name in sorted(allowed) if not (folder / name).is_file()]
+def problems(folder=FOLDER):
+    """One line for each bare wait outside the helpers. No other file is
+    let off."""
+    found = []
     for path in sorted(folder.rglob("*.swift")):
         if path.parent == folder and path.name in HELPERS:
             continue
-        waits = bare_waits(path.read_text(encoding="utf-8"))
         name = path.relative_to(folder).as_posix()
-        if name in allowed:
-            if len(waits) > allowed[name]:
-                found.append(f"{name}: {len(waits)} bare waits, more than the {allowed[name]} "
-                             "it held before the helpers; use Waiting.swift's waits")
-            continue
         found.extend(f"{name}:{line}: {what}; wait with Waiting.swift and a UIWait limit"
-                     for line, what in waits)
+                     for line, what in bare_waits(path.read_text(encoding="utf-8")))
     return found
 
 

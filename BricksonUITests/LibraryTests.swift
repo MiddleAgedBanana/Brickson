@@ -1298,14 +1298,20 @@ final class LibraryTests: XCTestCase {
     }
 
     /// Scrolls a category to its foot, then back toward its top by held
-    /// drags that leave no momentum until Change Picture shows whole under
-    /// the navigation bar, so the rows that ask a question can be chosen
-    /// where they show: at the largest text on the phone, the foot left
-    /// Change Picture under the bar, where a tap met the bar and nothing
-    /// asked. There the screen shows about three of these rows at once
-    /// (2026-11-05: content from 241 to 705 points in an 874-point
-    /// window), so Rename can lie past the foot, and Delete Category
-    /// across it. Returns the bar's frame and the screen's foot.
+    /// drags until Change Picture shows whole under the navigation bar, so
+    /// the rows that ask a question can be chosen where they show: at the
+    /// largest text on the phone, the foot left Change Picture under the
+    /// bar, where a tap met the bar and nothing asked. There the screen
+    /// shows about three of these rows at once (2026-11-05: content from
+    /// 241 to 705 points in an 874-point window), so Rename can lie past
+    /// the foot, and Delete Category across it. A held drag leaves no
+    /// momentum on a machine that keeps up; on a busy one iOS can take its
+    /// end for a flick, and the screen then coasted 130 points past its
+    /// place and took Delete Category's middle past the foot
+    /// (docs/log/2026-12-25-order-test-waits.md). So a drag goes back the
+    /// other way when that happens and prints `ROWS-DRAGGED-BACK`,
+    /// `mostDragsToTheRows` drags in all; a row that still cannot be
+    /// chosen fails. Returns the bar's frame and the screen's foot.
     @MainActor
     private func showTheRowsThatAsk(in app: XCUIApplication, window: CGRect, context: String) -> (bar: CGRect, foot: CGFloat) {
         // An app-wide swipe can miss a narrow iPad window. Keep both
@@ -1318,11 +1324,21 @@ final class LibraryTests: XCTestCase {
         }
         let bar = app.navigationBars.firstMatch.frame
         let changePicture = app.buttons["libraryChangePicture"]
-        let middle = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        for _ in 0..<8 where changePicture.frame.minY < bar.maxY + Self.gutter {
-            middle.press(forDuration: 0.2, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 40)), withVelocity: .slow, thenHoldForDuration: 0.5)
-        }
+        let deleteCategory = app.buttons["libraryDeleteCategory"]
         let foot = screenFrame(holding: "libraryChangePicture", in: app).maxY
+        let middle = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<Self.mostDragsToTheRows {
+            let distance: CGFloat
+            if changePicture.frame.minY < bar.maxY + Self.gutter {
+                distance = 40
+            } else if deleteCategory.frame.midY >= foot {
+                distance = -40
+                print("ROWS-DRAGGED-BACK \(context): a drag took the screen too far, Delete Category at \(deleteCategory.frame), foot \(foot)")
+            } else {
+                break
+            }
+            middle.press(forDuration: 0.2, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .slow, thenHoldForDuration: 0.5)
+        }
         for row in ["libraryChangePicture", "libraryMoveCategory", "libraryDeleteCategory"] {
             let element = app.buttons[row]
             XCTAssertTrue(
@@ -2588,6 +2604,12 @@ final class LibraryTests: XCTestCase {
     /// Settings' gutter round each screen's content
     /// (`SettingsMetrics.gutter`, in the app).
     private static let gutter: CGFloat = 16
+
+    /// The most held drags `showTheRowsThatAsk` makes. Six bring the rows
+    /// into place at the largest text on the phone, and each moves the
+    /// screen 30 points there, so ten more bring back one that coasted up
+    /// to 300 points past its place.
+    private static let mostDragsToTheRows = 16
 
     /// Settings' gap between rows (`SettingsMetrics.rowSpacing`, in the
     /// app).
