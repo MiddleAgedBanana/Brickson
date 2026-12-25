@@ -38,17 +38,20 @@ seconds on a slow moment.
 
 The commands, and what the guard must answer to each, are the same.
 
-**What it no longer catches:** a guard that spends 4 to 10 seconds
-waiting, not working. That guard would still answer in time. The guard
-waits for git, gh and the disk only, but one of the timed commands makes
-it ask git 60 times.
+**What it no longer catches, for the owner to accept with the pull
+request:** a guard that spends 4 to 10 seconds waiting, not working. It
+would still answer in time, with less to spare. The guard waits for git,
+gh and the disk only, but one of the timed commands makes it ask git 60
+times.
 
 ## Commits
 
 - `358bb63` Time the guard by its work and not by the clock: the first
   version, processor time and the best of three.
-- The commit that adds this record: the 10 seconds by the clock, a
-  sterner test of the check itself, and the decision.
+- `0ef0ff6` Hold the guard to the hook's own 10 seconds by the clock as
+  well: also a sterner test of the check itself, the decision and this
+  record.
+- The commit that adds this line: what Codex's review changed.
 
 ## Verified
 
@@ -81,6 +84,19 @@ the best of three is for.
 new. It fails when the check reads the clock alone, this program's own
 work or none, forgets the clock, or lets one slow answer decide; each
 was tried. The whole of `scripts/test-hooks.py` passes, 229 tests.
+
+On the owner's Mac, with its own Python 3.9.6, the three tests pass in
+11 seconds.
+
+Codex reviewed `0ef0ff6` there before the pull request opened, read-only,
+and had two findings:
+
+- One answer past 10 seconds should fail at once, since Claude Code asks
+  only once. Not done: the guard writes nothing down between two answers,
+  so when the next is quick the machine was slow, not the guard, and a
+  pause of the machine is what this change stops failing for.
+- The owner should approve what is given up. Right: this record, the
+  decision and the pull request now say it is the owner's to accept.
 
 Since 2026-12-14, "Script checks" finished 71 times on GitHub and failed
 4 times: these two, and the two the agent bridge's test caused (#163).

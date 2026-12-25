@@ -7910,13 +7910,16 @@ request merges only when they pass.
   while GitHub's machine did something else, and that turned "Script
   checks", and the required "UI tests" with it, red on two pull requests
   that touched neither the guard nor its tests (2026-12-22 and 12-25,
-  5.1 and 5.6 seconds). A slow guard is slow every time, so it still
-  fails. **What is given up:** a guard that waits, rather than works,
-  for 4 to 10 seconds passes now; it is still in time for the real
-  hook. Not chosen: a longer limit by the clock alone, which would let a
-  guard grow twice as slow unseen; processor time alone, which would miss
-  a guard that waits past the hook's 10 seconds. Revisit if the check
-  fails again for a guard that did not change. Record:
+  5.1 and 5.6 seconds). The guard writes nothing down between two
+  answers, so a slow one is slow every time and still fails. **What is
+  given up, for the owner to accept with the pull request:** a guard
+  that waits, rather than works, for 4 to 10 seconds passes; it would
+  still be in time for the real hook, with less to spare. Not chosen: a
+  longer limit by the clock alone, which would let a guard grow twice as
+  slow unseen; processor time alone, which would miss a guard that waits
+  past the hook's 10 seconds; failing at the first answer past those 10
+  seconds, which a single pause of the machine can cause. Revisit if the
+  check fails again for a guard that did not change. Record:
   [`log/2026-12-25-guard-timing-check.md`](log/2026-12-25-guard-timing-check.md).
 
 ## Guards for Apple's look
