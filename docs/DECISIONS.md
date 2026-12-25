@@ -7967,6 +7967,28 @@ request merges only when they pass.
   another look. The next step is `LibraryTests` split in two classes,
   left for a change of its own. Record:
   [`log/2026-12-24-ci-headroom.md`](log/2026-12-24-ci-headroom.md).
+- **2026-12-25, default, reversible:** the test that the command guard
+  answers its longest commands in time (`assertInTime` in
+  `scripts/test-hooks.py`) keeps its limit of 4 seconds by the clock,
+  and measures an answer past it again, up to three times: it fails when
+  all three are past it, and at once at 10 seconds, when Claude Code
+  stops the guard. Why: one slow moment of GitHub's machine turned
+  "Script checks", and the required "UI tests" with it, red on three
+  pull requests that touched neither the guard nor its tests (#158, #161
+  and #162: 5.1, 5.6 and 4.6 seconds), in runs that took an ordinary time
+  as a whole. The guard writes nothing down between two answers, so a
+  slow one is slow every time and still fails. **What is given up, for
+  the owner to accept with the pull request:** the test passes as soon as
+  one of three answers takes under 4 seconds, so a guard that takes 4 to
+  10 seconds in only some answers, even two of every three, can pass, and
+  so can one that has grown to about 4 seconds. Not chosen: the guard's
+  processor time in place of the clock (this pull request's first
+  version), which let a guard that waits 4 to 10 seconds every time pass
+  and helped little, since on the cloud machine where it was measured a
+  slow moment counted as work too; a longer limit, which would let a
+  guard grow slower unseen. Revisit if the check fails again for a guard
+  that did not change. Record:
+  [`log/2026-12-25-guard-timing-check.md`](log/2026-12-25-guard-timing-check.md).
 
 ## Guards for Apple's look
 

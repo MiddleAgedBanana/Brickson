@@ -1843,6 +1843,40 @@ class PrivacyGuardTests(unittest.TestCase):
     def assertAllowed(self, command):
         self.assertIsNone(self.output(command), command)
 
+    def assertInTime(self, decide, limit=4, stop=10):
+        """The guard, run once by decide, must answer in under limit seconds,
+        well before Claude Code stops it (.claude/settings.json). An answer
+        past stop, that moment, fails at once. One between the two is
+        measured again, up to three times: GitHub's machine has slow
+        moments, and a slow guard is slow every time."""
+        times = []
+        while len(times) < 3 and max(times, default=0) < stop:
+            start = time.monotonic()
+            decide()
+            times.append(time.monotonic() - start)
+            if times[-1] < limit:
+                return
+        self.fail(f'past {limit} seconds: ' + ', '.join(f'{took:.1f}' for took in times))
+
+    def test_the_time_check_catches_a_slow_guard_and_not_a_slow_moment(self):
+        def check(*answers):
+            """assertInTime, by a clock on which the answers take this long."""
+            clock = [reading for answer in answers for reading in (0, answer)]
+            with patch.object(time, 'monotonic', side_effect=clock):
+                self.assertInTime(lambda: None)
+        check(3.9)
+        # Letting one or two slow answers decide fails here.
+        check(5.1, 4.6, 1.3)
+        # A longer limit, or a fourth try, fails here.
+        with self.assertRaisesRegex(AssertionError, 'seconds: 4.1, 4.1, 4.1$'):
+            check(4.1, 4.1, 4.1)
+        # Another try for an answer Claude Code would have stopped fails
+        # here, whichever try took that long.
+        with self.assertRaisesRegex(AssertionError, 'seconds: 10.0$'):
+            check(10, 1.3)
+        with self.assertRaisesRegex(AssertionError, 'seconds: 4.1, 10.0$'):
+            check(4.1, 10, 1.3)
+
     def tool(self, name, arguments):
         return decision(name, arguments, self.repo, self.env)
 
@@ -3278,9 +3312,7 @@ class PrivacyGuardTests(unittest.TestCase):
                         f"cat > build.jsonl <<'EOF'\n{lines}\nEOF",
                         '\n'.join(['cd sub', 'ls -la', 'cd ..', 'git status --short'] * 8)]:
             with self.subTest(command=command[:60]):
-                start = time.monotonic()
-                self.assertAllowed(command)
-                self.assertLess(time.monotonic() - start, 4)
+                self.assertInTime(lambda: self.assertAllowed(command))
         # Prose with braces and colons in a quote that opens inside a word
         # (body="..."), after cd lines; braces with no end; a long word of
         # many brace groups.
@@ -3293,9 +3325,8 @@ class PrivacyGuardTests(unittest.TestCase):
                         'echo ' + '{a,b}' * 11 + 'z' * 60000,
                         'git commit --allow-empty -m ' + '{a,b}' * 11 + 'z' * 20000]:
             with self.subTest(command=command[:60]):
-                start = time.monotonic()
-                self.output(command)  # guard_output fails if the guard crashes
-                self.assertLess(time.monotonic() - start, 4)
+                # guard_output fails if the guard crashes.
+                self.assertInTime(lambda: self.output(command))
         # Scripts that stop when a cd fails (|| exit, set -e), that go
         # back with popd, or that make each step a subshell stay in the
         # folders they name.
@@ -3306,15 +3337,11 @@ class PrivacyGuardTests(unittest.TestCase):
                                    for index in range(8)),
                         '\n'.join(f'(cd d{index} && make)' for index in range(30))]:
             with self.subTest(command=command[:60]):
-                start = time.monotonic()
-                self.assertAllowed(command)
-                self.assertLess(time.monotonic() - start, 4)
+                self.assertInTime(lambda: self.assertAllowed(command))
         # Folders a script may reach double at each cd that may fail; past
         # what the guard follows, it says how to make each step its own.
-        start = time.monotonic()
-        self.assertIn('(cd', self.assertDenied('\n'.join(f'cd d{index}; ls; cd ..'
-                                                         for index in range(30))))
-        self.assertLess(time.monotonic() - start, 4)
+        command = '\n'.join(f'cd d{index}; ls; cd ..' for index in range(30))
+        self.assertInTime(lambda: self.assertIn('(cd', self.assertDenied(command)))
         # An exit inside if, a function or a pipeline does not end the
         # script, so the folder before the cd is still read from.
         home = Path(os.environ['HOME'])
@@ -3349,10 +3376,8 @@ class PrivacyGuardTests(unittest.TestCase):
                         '\n'.join(f'cd d{index} && make && cd ..' for index in range(8)),
                         '\n'.join(f'(cd d{index} && make)' for index in range(30))]:
             with self.subTest(command=command[:60]):
-                start = time.monotonic()
-                self.assertIsNone(guard_output('Bash', {'command': command}, repo, self.env),
-                                  command)
-                self.assertLess(time.monotonic() - start, 4)
+                self.assertInTime(lambda: self.assertIsNone(
+                    guard_output('Bash', {'command': command}, repo, self.env), command))
         output = guard_output('Bash', {'command': '\n'.join(f'cd d{index}; ls; cd ..'
                                                             for index in range(30))},
                               repo, self.env)
