@@ -61,9 +61,14 @@ can stay.
 
 ## Commits
 
-- `358bb63`, `0ef0ff6`, `3a8abb8`: the first version, this record and the
-  decision.
-- The commit that adds this line: the version above.
+- `358bb63`: the first version, by the guard's processor time.
+- `0ef0ff6`: the hook's own 10 seconds by the clock beside it, this record
+  and the decision.
+- `3a8abb8`: what that version gave up, named for the owner.
+- `f7bbd84`: the version above.
+- The merge commit that adds this line: `main` with #161 and #163. The
+  decision index's line for "Tests" is shorter, to stay inside the
+  index's limit with both changes in it.
 
 ## Verified
 
@@ -92,7 +97,11 @@ failing) were each caught. The whole of `scripts/test-hooks.py` passes,
 
 Before the pull request opened, Codex reviewed the first version
 (`0ef0ff6`) on the owner's Mac, read-only, and its three timing tests
-passed there. This version is left to CI's Mac.
+passed there.
+
+GitHub's CI on this version (`f7bbd84`) passed: the unit tests, all six
+parts of the UI tests, and "Script checks", where the 229 tests took 392
+seconds on GitHub's Mac.
 
 ## Not verified
 
