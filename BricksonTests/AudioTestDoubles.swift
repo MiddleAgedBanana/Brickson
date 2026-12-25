@@ -377,20 +377,27 @@ struct AudioHarness {
     /// `personalVoiceStatus` is what the system reports before anything is
     /// asked; `askPolicy` is today's `.atLaunch` unless a test says
     /// otherwise; `holdsVoiceLists` keeps every read of the voice list
-    /// waiting, from the one at launch on, until the test answers it.
+    /// waiting, from the one at launch on, until the test answers it;
+    /// `readOutputVolume` is the device's volume, 0.6 unless a test moves
+    /// it.
     init(
         voices: [VoiceDescriptor] = [],
         settings: UserDefaults = freshDefaults(),
         policy: AudioSessionLeasePolicy = .keepActive,
         personalVoiceStatus: AVSpeechSynthesizer.PersonalVoiceAuthorizationStatus = .notDetermined,
         askPolicy: PersonalVoiceAskPolicy = .atLaunch,
-        holdsVoiceLists: Bool = false
+        holdsVoiceLists: Bool = false,
+        readOutputVolume: @escaping @MainActor () -> Float = { 0.6 }
     ) {
         let center = NotificationCenter()
         let sessionIdentity = NSObject()
         let audioSession = FakeAudioSession()
         let events = AudioSessionEvents(notificationCenter: center, object: sessionIdentity)
-        let safety = AudioSafetyMonitor(initialOutputVolume: 0.6, readOutputVolume: { 0.6 }, events: events)
+        let safety = AudioSafetyMonitor(
+            initialOutputVolume: readOutputVolume(),
+            readOutputVolume: readOutputVolume,
+            events: events
+        )
         let coordinator = AudioSessionCoordinator(
             session: audioSession,
             audioSafety: safety,
@@ -439,13 +446,12 @@ struct AudioHarness {
     }
 
     /// The policy Home would show now, with the alarm's real state.
-    var issue: HomeAudioIssue? {
-        AudioSafetyPolicy(
-            attentionState: attention.state,
-            speechInterruptionState: speech.speechInterruptionState,
-            audioSessionHealthy: safety.audioSessionHealthy,
-            outputVolume: safety.outputVolume
-        ).issue
+    var issue: HomeAudioIssue? { issue(recovery: .repeatLast) }
+
+    /// The policy a screen with this way to recover would show now, made as
+    /// the screens make it.
+    func issue(recovery: SpeechRecoveryAction) -> HomeAudioIssue? {
+        AudioSafetyPolicy(attention: attention, speech: speech, audioSafety: safety, recovery: recovery).issue
     }
 }
 

@@ -142,6 +142,9 @@ final class AudioSessionCoordinator {
         let activation = activate()
         lastActivation = activation
         audioSafety.recordAudioSessionActivation(succeeded: activation != .failed)
+        // Last, once the volume has been read with the session active: a low
+        // volume found now was there before the alarm, not after it.
+        audioSafety.recordAttempt(by: holder)
         return activation
     }
 
@@ -157,6 +160,12 @@ final class AudioSessionCoordinator {
             // nothing the person relies on is lost.
             logger.error("Could not release the audio session: \(error.localizedDescription)")
         }
+    }
+
+    /// The alarm failed to start, or stopped by itself: its warning leads
+    /// the status line until the person speaks again.
+    func recordAlarmProblem() {
+        audioSafety.recordAlarmProblem()
     }
 
     func isHeld(by holder: AudioSessionHolder) -> Bool {

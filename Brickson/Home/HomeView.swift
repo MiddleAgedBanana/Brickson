@@ -586,13 +586,7 @@ private struct StatusLines: View {
     }
 
     private var audioSafetyPolicy: AudioSafetyPolicy {
-        AudioSafetyPolicy(
-            attentionState: attention.state,
-            speechInterruptionState: speech.speechInterruptionState,
-            speechRecoveryAction: recovery,
-            audioSessionHealthy: audioSafety.audioSessionHealthy,
-            outputVolume: audioSafety.outputVolume
-        )
+        AudioSafetyPolicy(attention: attention, speech: speech, audioSafety: audioSafety, recovery: recovery)
     }
 
     private var audioIssue: HomeAudioIssue? { audioSafetyPolicy.issue }

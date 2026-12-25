@@ -4041,8 +4041,10 @@ ROADMAP R0 item 4 ([`work/get-attention-on-home.md`](work/get-attention-on-home.
   `PaletteTests`), so neither is taken for the other or for Emergency at
   a glance; the words and icons (a bell, a crossed-out bell) say what
   each does, so nothing depends on colour alone.
-- **The status line's order:** an audio problem, then "Sounding" while
-  the alarm sounds, then "Speaking" (`HomeStatusLine`). "Sounding" has a
+- **The status line's order:** an audio problem (which one, when there
+  are several: *A newer sound problem takes the line*, below), then
+  "Sounding" while the alarm sounds, then "Speaking"
+  (`HomeStatusLine`). "Sounding" has a
   reserved invisible copy like the others, so nothing moves, and
   VoiceOver reads it as "Get Attention is sounding." Every failed or
   cut-off alarm is announced, a retry that fails again included
@@ -4102,16 +4104,55 @@ ROADMAP R0 item 4 ([`work/get-attention-on-home.md`](work/get-attention-on-home.
   edge was nearest Yes by centre too, until the categories sat lower
   there (*Home on the engine*, *Yes stays off Stop's well*); the test now
   fails if Yes is nearest any point of the well.
-- **Open: an alarm warning nobody acts on keeps the line.** "Alert
-  stopped" or "Alert failed" leads Home's line until Get Attention
-  sounds again, the rule since the port
-  (`AudioSafetyPolicyTests.failedAlertOutranksUnavailableSession`), so a
-  later cut-off phrase, low volume or failed session shows second.
-  VoiceOver still hears each as it happens: since this review, low volume
-  and a failed session are announced from their own source
-  (`AudioSafetyPolicy.ambientIssue`), not from the line. Whether a newer
-  problem should take the line, or the person should be able to set the
-  warning aside, is for the next audio thread. Found in review of PR #38.
+- **A newer sound problem takes the line** (2026-12-24; open since the
+  review of PR #38). "Alert stopped" or "Alert failed" stays true until
+  Get Attention sounds again, which can be hours. It used to lead Home's
+  and Settings' line all that time, so a phrase cut off later, or one
+  that could not play at all, showed nothing to a person who can see but
+  does not use VoiceOver: they could believe they had been heard. Now:
+  - **The alarm's warning leads until the person speaks again** (a
+    phrase, Again or a voice sample). When a call stops the alarm and a
+    phrase together, the call for help comes first.
+  - **After that, a problem with sound takes the line,** in the order
+    used without an alarm: the phrase cut off, "Audio failed", "Volume
+    low". When nothing newer is wrong, the alarm's warning is back.
+    Speaking never clears it, and an alarm that fails or stops again
+    leads again.
+  - **"Volume low" takes it only if the volume was not already low when
+    Get Attention last started, or tried to.** Someone whose volume is
+    always low, such as with an outside speaker, must not lose the
+    alarm's warning at every phrase. Compared with the start, because the
+    lost headphones that stop an alarm can be what lowers the volume. Not
+    "has it fallen since": each output has its own volume, so an outside
+    speaker that drops out and comes back would read as a fall though
+    nobody turned anything down. The volume compared with is the one read
+    once Get Attention has the audio session, because iOS may not have
+    reported an earlier fall until then. Two costs: a volume that was
+    low, was turned up and is low again waits behind the alarm's warning.
+    And if Get Attention was last chosen while that outside speaker was
+    away, the speaker's low volume is new when it comes back, and leads
+    after each phrase until the volume is raised or Get Attention is
+    chosen again. The volume alone cannot tell that from a real fall.
+  - Why not speech first always: one call would then hide that the alarm
+    stopped. Why no way to set the warning aside: invariant 4 allows no
+    dismiss control. Why no time limit: a warning that goes while the
+    alarm is still silent would be untrue.
+  - `SinceGetAttention` holds what happened, `AudioSafetyMonitor` keeps
+    it, and one initialiser of `AudioSafetyPolicy` reads it for Home and
+    Settings alike (`AlarmWarningOrderTests`). VoiceOver is told of each
+    problem as it happens, as before, whatever the line shows.
+  - **Still open, for the owner:** a phrase already being spoken when the
+    alarm goes wrong, cut off by a later event before it ends. As before
+    this change, the alarm's warning keeps the line, so a person who does
+    not use VoiceOver is not told to repeat the phrase; also when a held
+    look or a tap chooses that phrase again while it speaks, which starts
+    nothing new. VoiceOver says both. Left as it was because simply
+    counting it would take the line from the call for help whenever one
+    fault stops both in two steps, as a media-services failure does: the
+    alarm when the services are lost, the phrase when they come back.
+  - Not covered: a message that cannot be saved ("Message not saved")
+    still waits behind the alarm's warning, as behind every sound
+    problem and "Sounding" (docs/HANDOFF.md, *Known gaps*).
 - **Open: typing needs C in one row.** *2026-10-24: built* (*Typing on
   Home*): C is one row on regular widths, and what still meets the
   keyboard's room is listed there. Only one row of 88pt controls fits

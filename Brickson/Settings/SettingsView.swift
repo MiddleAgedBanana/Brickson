@@ -274,13 +274,8 @@ struct SettingsAudioStatus: View {
     @Environment(AttentionAlertPlayer.self) private var attention
 
     private var issue: HomeAudioIssue? {
-        AudioSafetyPolicy(
-            attentionState: attention.state,
-            speechInterruptionState: speech.speechInterruptionState,
-            speechRecoveryAction: .dismissThenRepeat,
-            audioSessionHealthy: audioSafety.audioSessionHealthy,
-            outputVolume: audioSafety.outputVolume
-        ).issue
+        AudioSafetyPolicy(attention: attention, speech: speech, audioSafety: audioSafety, recovery: .dismissThenRepeat)
+            .issue
     }
 
     var body: some View {

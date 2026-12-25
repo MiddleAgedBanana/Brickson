@@ -121,6 +121,9 @@ widths (the window less Home's 16pt margins).
     gets a reserved invisible copy like the others, so nothing moves.
     Every new `failureSequence` is announced to VoiceOver, so a retry
     that fails again is heard again (`AudioAnnouncementPolicy`).
+    *2026-12-24:* once the person speaks, a newer sound problem leads
+    the alarm's warning (docs/DECISIONS.md, "Get Attention and Stop on
+    Home", *A newer sound problem takes the line*).
 - **Input methods:** both are standard `Button`s. Get Attention: label
   "Get Attention" with a decorative bell, Voice Control names "Get
   Attention" and "Help", identifier `getAttention`, fill `AttentionFill`.

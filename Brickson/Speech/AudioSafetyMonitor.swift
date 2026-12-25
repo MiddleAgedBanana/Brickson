@@ -11,6 +11,9 @@ import Observation
 final class AudioSafetyMonitor {
     private(set) var outputVolume: Float
     private(set) var audioSessionHealthy = true
+    /// What has happened around the last Get Attention, for the order of the
+    /// status line's warnings.
+    private(set) var sinceGetAttention = SinceGetAttention()
 
     @ObservationIgnored private let readOutputVolume: @MainActor () -> Float
     @ObservationIgnored private var outputVolumeObservation: NSKeyValueObservation?
@@ -71,6 +74,20 @@ final class AudioSafetyMonitor {
 
     func refreshOutputVolume() {
         outputVolume = readOutputVolume()
+    }
+
+    /// Speech or Get Attention has just asked for the audio session, and the
+    /// volume has been read since (`AudioSessionCoordinator.acquire(for:)`).
+    func recordAttempt(by holder: AudioSessionHolder) {
+        sinceGetAttention.recordAttempt(
+            by: holder,
+            volumeIsLow: outputVolume < AudioSafetyPolicy.lowVolumeThreshold
+        )
+    }
+
+    /// The alarm failed to start, or stopped by itself.
+    func recordAlarmProblem() {
+        sinceGetAttention.recordAlarmProblem()
     }
 
     func recordAudioSessionActivation(succeeded: Bool) {
