@@ -1,8 +1,8 @@
 # Two UI tests that a busy machine made fail
 
 *2026-12-25. Pull request #165 (`claude/order-test-waits`). A Claude
-project thread in the cloud, which cannot build Swift or run a UI test:
-GitHub's CI is this change's first real build and run.*
+project thread in the cloud, which cannot build Swift or run a UI test.
+The Library test also ran on the owner's Mac; GitHub's CI runs the rest.*
 
 ## What changed and why
 
@@ -14,8 +14,10 @@ right and GitHub's Mac was slow. So one pull request carries both fixes.
 ### 1. The order test's waits
 
 `HomeAccessibilityOrderTests` checks that Yes, No, Emergency and Get
-Attention are the first controls VoiceOver and Switch Control reach on
-Home. Its waits were older than the shared helpers of
+Attention come first in Home's accessibility tree, the list of controls
+the app hands to VoiceOver and Switch Control, as XCTest reads it.
+Whether each of them steps through Home in that order needs a device
+(docs/HANDOFF.md, *Checks that need a real device*). Its waits were older than the shared helpers of
 [2026-11-17](2026-11-17-ui-test-waits.md): each handed a fixed 10 or 15
 seconds to XCTest, on GitHub's busy Macs too. When XCTest was slow to
 read the screen, the time ran out before its first answer came, and the
@@ -97,19 +99,58 @@ more in 1.6 seconds, as after a flick. Change Picture came to rest at
 347.3 points, not 277.3 as in the six newest green iPhone runs, which
 took six drags each, and Delete Category's middle lay past the foot of
 the screen. The test only ever dragged one way, so it could not come
-back. The logs of 420 failed jobs since 2026-10-23 (one could not be
-read) hold no other case.
+back.
+
+**How often.** No other failed job since 2026-10-23 shows this test
+failing this way (420 jobs' logs were searched for its message; one more
+could not be read). But the same coasting had already failed another
+Library test: on 2026-12-13 a held drag of 29 points moved the Move
+question's places 124 points on a busy iPad simulator
+([job](https://github.com/MiddleAgedBanana/Brickson/actions/runs/49145970345/job/151181589903),
+[record](2026-12-09-backup-resource-budget.md), *CI on `275f067`*). There
+the recording showed the drag's touches arriving late and bunched
+together, which iOS took for a flick. The still picture here points the
+same way.
 
 **The fix.** When the last row lies too far down, the next drag goes the
 other way. There are 16 drags at most, where there were 8, so a screen
 that cannot show the rows still fails, on the same checks as before.
-Where no drag coasts, the drags and the resting place are the same.
+Where no drag coasts, the drags and the resting place are the same. A
+drag that goes back prints `ROWS-DRAGGED-BACK`, so a screen that jumps
+too far often shows in the job's log.
+
+**What it does not cure.** On 2026-12-13 the short drags before the one
+that coasted moved nothing at all, eleven times. These drags are 40
+points long, and longer ones would not do: the rows can be chosen only
+while the screen rests in a band about 54 points tall. Six drags of the
+16 are needed, so ten that move nothing are allowed and an eleventh fails
+the test.
 
 ## Commits
 
-The commits on `claude/order-test-waits`, one for each test.
+- `915e1cc`: Move the last UI test waits onto the shared helpers.
+- `38d1d64`: Bring the Library's screen back when a test's drag coasts.
+- The commit that adds this line: say when a drag goes back, and correct
+  this record after its reviews.
 
 ## Verified
+
+GitHub's CI on `38d1d64`
+([run](https://github.com/MiddleAgedBanana/Brickson/actions/runs/51778323548)):
+every job passed the first time, the order test and the Library test on
+the iPad Pro 13-inch (M5) and iPhone 17 simulators, iOS 27.2.
+
+On the owner's Mac (Xcode 27.3, iPhone 17 simulator, iOS 27.3), at
+`38d1d64` with the printed line added,
+`testNoHeldLookChangesTheLibraryAtTheLargestText` alone, three times:
+
+- **As it is:** passed in six drags, with no `ROWS-DRAGGED-BACK` line.
+- **Each drag down made 130 points long, not 40,** so that the second
+  goes too far: Delete Category's top came to rest at 658.7 with the
+  screen's foot at 705, one drag went back, and the test passed.
+- **The same with the way back taken out:** it stopped at the same place
+  and failed with CI's message, "libraryDeleteCategory cannot be chosen
+  where it shows". So the way back is what made the second run pass.
 
 On Linux, no simulator:
 
@@ -139,12 +180,17 @@ On Linux, no simulator:
 
 ## Not verified
 
-- The UI tests themselves on an iPad or iPhone simulator, until CI has
-  run them.
+- An empty first showing of the suggestion bar, and a keyboard with no
+  suggestion buttons, with the new limits on a simulator: stand-ins only.
+- A drag that really coasts: the Mac's was only a longer one. CI's next
+  one will print `ROWS-DRAGGED-BACK`.
 - That every slow look would have found the control chosen: shown for
   12-18 and 12-25 only.
-- Why iOS took the held drag for a flick. The 80 milliseconds without a
-  new picture point at the busy machine; no log says so.
+- That late touches made this drag coast: the 80 milliseconds without a
+  new picture fit what 2026-12-13's recording showed, but this run's
+  touches were not read.
+- Whether VoiceOver and Switch Control step through Home in the tree's
+  order: a real device only.
 - XCTest's own time limit for one query of the app is not ours to
   lengthen: a look it gives up on still fails the test.
 

@@ -1309,9 +1309,9 @@ final class LibraryTests: XCTestCase {
     /// end for a flick, and the screen then coasted 130 points past its
     /// place and took Delete Category's middle past the foot
     /// (docs/log/2026-12-25-order-test-waits.md). So a drag goes back the
-    /// other way when that happens, `mostDragsToTheRows` drags in all; a
-    /// row that still cannot be chosen fails. Returns the bar's frame and
-    /// the screen's foot.
+    /// other way when that happens and prints `ROWS-DRAGGED-BACK`,
+    /// `mostDragsToTheRows` drags in all; a row that still cannot be
+    /// chosen fails. Returns the bar's frame and the screen's foot.
     @MainActor
     private func showTheRowsThatAsk(in app: XCUIApplication, window: CGRect, context: String) -> (bar: CGRect, foot: CGFloat) {
         // An app-wide swipe can miss a narrow iPad window. Keep both
@@ -1333,6 +1333,7 @@ final class LibraryTests: XCTestCase {
                 distance = 40
             } else if deleteCategory.frame.midY >= foot {
                 distance = -40
+                print("ROWS-DRAGGED-BACK \(context): a drag took the screen too far, Delete Category at \(deleteCategory.frame), foot \(foot)")
             } else {
                 break
             }
