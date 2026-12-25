@@ -23,47 +23,44 @@ extension XCTestCase {
 
     /// Waits until the keyboard's suggestion bar shows a word on every
     /// button, so that an audit of the screen meets the bar as people see
-    /// it. If the bar has no words after `firstLook` seconds, calls
-    /// `showAgain`, which must put the keyboard away and bring it back on
-    /// the same screen, then waits up to `secondLook` seconds more. Fails,
-    /// keeping a capture of the screen, if the bar still has an empty
-    /// button: an audit then would report Apple's empty buttons, not
-    /// Brickson's screen. Returns the words it saw, or no words at once
-    /// when the keyboard shows no suggestion buttons for three seconds
-    /// (Predictive Text turned off, say), where an audit meets none.
-    /// `context` names the screen in the failure.
+    /// it. If the bar has no words within `UIWait.response`, calls `showAgain`,
+    /// which must put the keyboard away and bring it back on the same
+    /// screen, then waits as long again. Fails, keeping a capture of the
+    /// screen, if the bar still has no words: an audit then could report
+    /// Apple's empty buttons, not Brickson's screen. Returns the
+    /// words it saw, or no words when the keyboard shows no suggestion
+    /// buttons for `observation` (Predictive Text turned off, say), where
+    /// an audit meets none. `context` names the screen in the failure.
     @MainActor
     @discardableResult
     func waitForKeyboardSuggestions(
         in app: XCUIApplication,
         context: String,
-        firstLook: TimeInterval = 15,
-        secondLook: TimeInterval = 30,
         file: StaticString = #filePath,
         line: UInt = #line,
         showAgain: () -> Void
     ) -> [String] {
-        for (showing, limit) in [("first", firstLook), ("second", secondLook)] {
+        for showing in ["first", "second"] {
             if showing == "second" {
                 showAgain()
             }
-            switch lookForKeyboardSuggestions(in: app, for: limit) {
+            switch lookForKeyboardSuggestions(in: app) {
             case .words(let words):
                 noteKeyboardSuggestions("\(context): \(words) on the \(showing) showing")
                 return words
             case .noButtons(let seen):
                 noteKeyboardSuggestions("\(context): \(seen) on the \(showing) showing, so none for an audit to meet")
                 return []
-            case .empty(let seen):
+            case .empty(let seen, let report):
                 guard showing == "second" else {
-                    noteKeyboardSuggestions("\(context): \(seen) after \(Int(limit)) s; showing the keyboard again")
+                    noteKeyboardSuggestions("\(context): \(seen), so showing the keyboard again; \(report.description)")
                     continue
                 }
                 attachCapture(app, name: "Keyboard suggestions still empty, \(context)")
                 XCTFail(
-                    "The keyboard's suggestion bar on \(context) still had no words \(Int(limit)) s after the "
-                        + "keyboard was shown again (last seen: \(seen)), so an audit would report Apple's empty "
-                        + "suggestion buttons rather than this screen (docs/DECISIONS.md, \"Tests\", 2026-11-17)",
+                    "The keyboard's suggestion bar on \(context) still had no words after the keyboard was shown "
+                        + "again (last seen: \(seen)), so an audit could report Apple's empty suggestion buttons "
+                        + "rather than this screen (docs/DECISIONS.md, \"Tests\", 2026-11-17); \(report.description)",
                     file: file, line: line
                 )
             }
@@ -83,37 +80,37 @@ extension XCTestCase {
         add(attachment)
     }
 
-    /// Looks at the suggestion bar every half second for up to `seconds`:
-    /// `.words` once every button has a word; `.noButtons` when no
-    /// suggestion button has shown for the first three seconds; otherwise
-    /// `.empty` with what the last look found.
+    /// Looks at the suggestion bar for up to `response`: `.words` once every
+    /// button has a word; `.noButtons` when a look that starts `observation`
+    /// or more after the first still finds that none has shown, so one slow
+    /// look never decides it; otherwise `.empty` with what the last look
+    /// found.
     @MainActor
-    private func lookForKeyboardSuggestions(in app: XCUIApplication, for seconds: TimeInterval) -> SuggestionLook {
+    private func lookForKeyboardSuggestions(in app: XCUIApplication) -> SuggestionLook {
         let clock = ContinuousClock()
         let start = clock.now
-        let end = start + .milliseconds(Int(seconds * 1000))
+        let noneShown = Duration.seconds(UIWait.observation.limit(at: UIWait.scale))
         var buttonsShown = false
         var lastSeen = "nothing yet"
-        while true {
+        var found: SuggestionLook?
+        let report = look(.response) {
+            let asked = clock.now
             do {
                 let words = try keyboardSuggestions(in: app)
                 if let words, !words.isEmpty {
                     buttonsShown = true
-                    if words.allSatisfy({ !$0.isEmpty }) { return .words(words) }
                     lastSeen = "\(words)"
+                    if words.allSatisfy({ !$0.isEmpty }) { found = .words(words) }
                 } else {
                     lastSeen = words == nil ? "no suggestion bar" : "a suggestion bar with no buttons"
-                    if !buttonsShown, clock.now - start >= .seconds(3) { return .noButtons(lastSeen) }
+                    if !buttonsShown, asked - start >= noneShown { found = .noButtons(lastSeen) }
                 }
             } catch {
                 lastSeen = "a suggestion bar that could not be read (\(error.localizedDescription))"
             }
-            guard clock.now < end else { return .empty(lastSeen) }
-            _ = XCTWaiter.wait(
-                for: [XCTestExpectation(description: "the pause between two looks at the suggestion bar")],
-                timeout: 0.5
-            )
+            return found != nil
         }
+        return found ?? .empty(lastSeen, report)
     }
 
     /// The labels of every button in `snapshot`, in the tree's order.
@@ -129,6 +126,7 @@ private enum SuggestionLook {
     case words([String])
     /// No suggestion button showed: no bar, or a bar with no buttons.
     case noButtons(String)
-    /// A suggestion button still had no word when the time ran out.
-    case empty(String)
+    /// The time ran out before every button had a word, or before enough
+    /// looks to say that none shows; and what the wait saw.
+    case empty(String, UIWaitReport)
 }

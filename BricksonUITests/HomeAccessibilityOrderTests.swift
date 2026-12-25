@@ -74,29 +74,21 @@ final class HomeAccessibilityOrderTests: XCTestCase {
         for category in Self.everydayCategories + ["Emergency"] {
             let button = app.buttons[category]
             button.tap()
-            let selected = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: button)
-            XCTAssertEqual(
-                XCTWaiter.wait(for: [selected], timeout: 10), .completed,
-                "\(category) was not selected (\(configuration))"
-            )
+            waitUntil("\(category) was not selected (\(configuration))") { button.isSelected }
             check(app, state: "\(category) showing", configuration: configuration)
         }
 
         app.buttons.matching(identifier: "phraseTile").firstMatch.tap()
-        let againTurnsOn = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: app.buttons["Again"])
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [againTurnsOn], timeout: 15), .completed,
-            "Again was still off 15 s after a phrase was chosen (\(configuration))"
-        )
+        let again = app.buttons["Again"]
+        waitUntil("Again stayed off after a phrase was chosen (\(configuration))") { again.isEnabled }
         check(app, state: "a phrase just spoken", configuration: configuration)
 
         app.buttons["getAttention"].tap()
         let stop = app.buttons["stopAlert"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 10), "Stop did not appear after Get Attention (\(configuration))")
+        waitToAppear(stop, "Stop did not appear after Get Attention (\(configuration))")
         check(app, state: "the alarm sounding", configuration: configuration, alarmIsSounding: true)
         stop.tap()
-        let stopped = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: stop)
-        XCTAssertEqual(XCTWaiter.wait(for: [stopped], timeout: 10), .completed, "Stop is still showing after Stop (\(configuration))")
+        waitToDisappear(stop, "Stop is still showing after Stop (\(configuration))")
         check(app, state: "the alarm stopped", configuration: configuration)
     }
 
@@ -144,16 +136,16 @@ final class HomeAccessibilityOrderTests: XCTestCase {
         }
     }
 
-    /// After a read that found Home's order wrong, reads it again for five
-    /// seconds without touching anything, keeps each order it sees with
-    /// the time it first saw it in the results, and says whether the order
-    /// came right. The test still fails: this only tells a first read
-    /// taken before the order settled from an order that stays wrong until
-    /// something on Home changes, which a person scanning would meet. On
-    /// CI's iPhone the "just opened" read has now and then listed Home in
-    /// plain screen order (docs/HANDOFF.md, *Known gaps*). A read that
-    /// fails is kept with its error and counted, and if none succeeds the
-    /// answer is that nobody knows, never that the order stayed wrong.
+    /// After a read that found Home's order wrong, reads it again for up
+    /// to `quickResponse` without touching anything, keeps each order it
+    /// sees with the time it first saw it in the results, and says whether
+    /// the order came right. The test still fails: this only tells a first
+    /// read taken before the order settled from an order that stays wrong
+    /// until something on Home changes, which a person scanning would
+    /// meet. On CI's iPhone the "just opened" read has now and then listed
+    /// Home in plain screen order (docs/HANDOFF.md, *Known gaps*). A read
+    /// that fails is kept with its error and counted, and if none succeeds
+    /// the answer is that nobody knows, never that the order stayed wrong.
     @MainActor
     private func orderWithoutInput(in app: XCUIApplication, expected: [String], context: String) -> String {
         let clock = ContinuousClock()
@@ -162,13 +154,7 @@ final class HomeAccessibilityOrderTests: XCTestCase {
         var last: [String] = []
         var reads = 0
         var failedReads = 0
-        var rightAfter: Duration?
-        while rightAfter == nil, clock.now - start < .seconds(5) {
-            if reads + failedReads > 0 {
-                // A pause between reads, as KeyboardProbeTests does, so the
-                // reading itself does not keep the app busy.
-                _ = XCTWaiter.wait(for: [XCTestExpectation(description: "pause")], timeout: 0.25)
-            }
+        let report = look(.quickResponse) {
             let buttons: [OrderedButton]
             do {
                 buttons = try orderedButtons(in: app)
@@ -176,7 +162,7 @@ final class HomeAccessibilityOrderTests: XCTestCase {
                 failedReads += 1
                 seen.append("\(clock.now - start): could not read the tree: \(error)")
                 last = []
-                continue
+                return false
             }
             reads += 1
             let labels = Array(buttons.filter { $0.region != nil }.prefix(expected.count).map(\.label))
@@ -184,22 +170,21 @@ final class HomeAccessibilityOrderTests: XCTestCase {
                 seen.append("\(clock.now - start): \(labels.joined(separator: ", "))")
                 last = labels
             }
-            if labels == expected {
-                rightAfter = clock.now - start
-            }
+            return labels == expected
         }
         let attachment = XCTAttachment(string: seen.joined(separator: "\n"))
         attachment.name = "order-read-again-without-input-\(context)"
         attachment.lifetime = .keepAlways
         add(attachment)
         let failures = failedReads == 0 ? "" : " (\(failedReads) reads failed)"
-        if let rightAfter {
-            return "; read again with no input, it was right \(rightAfter) later\(failures)"
+        let seconds = UIWaitReport.seconds(report.elapsed)
+        if report.held {
+            return "; read again with no input, it was right \(seconds) s later\(failures)"
         }
         if reads == 0 {
-            return "; read again with no input for 5 s, the tree could not be read\(failures), so whether the order comes right is unknown"
+            return "; read again with no input for \(seconds) s, the tree could not be read\(failures), so whether the order comes right is unknown"
         }
-        return "; read again with no input for 5 s, it stayed wrong in \(reads) reads\(failures)"
+        return "; read again with no input for \(seconds) s, it stayed wrong in \(reads) reads\(failures)"
     }
 
     /// A button as the accessibility tree lists it, and the Home region

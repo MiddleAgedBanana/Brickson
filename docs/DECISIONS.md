@@ -7587,16 +7587,24 @@ request merges only when they pass.
   overloaded simulator is given before that failure grew. The owner
   sees it in the pull request and decides by merging it or not.
   `scripts/ui-test-waits.py` (run by `scripts/test-runner.py`) refuses a
-  bare wait anywhere in the UI tests but the two helper files and the one
-  file below, wherever its arguments break across lines: a number
+  bare wait anywhere in the UI tests but the two helper files, wherever
+  its arguments break across lines: a number
   of seconds handed to XCTest's waits, an XCTest waiter or predicate
   expectation, a sleep, a run loop held for a time or a deadline of the
-  test's own. `HomeAccessibilityOrderTests.swift` keeps its 9 bare waits
-  (7 from before the helpers, 2 that pull request #119's re-read added)
-  and `KeyboardSuggestions.swift` its 2 (pull request #125's own look at
-  the keyboard's suggestion bar, which came in from `main`) until a
-  later pull request moves them onto the helpers, and neither may gain
-  one.
+  test's own. *2026-12-25:* the last two files with waits of their own,
+  `HomeAccessibilityOrderTests.swift` (9) and `KeyboardSuggestions.swift`
+  (2), moved onto the helpers, and the script no longer lets any file
+  off. The order test's waits had failed 13 CI jobs since 2026-11-04,
+  every time while their only look at the app was still unanswered, a
+  look the helpers wait for. On a Mac two limits got shorter: that
+  test's wait for Again has 10 seconds, not 15, and each showing of the
+  suggestion bar 10, not 15 and 30, since an empty first showing never
+  fills and the next has its words at once (2026-11-16, above). On CI
+  both have 30, so an empty first showing costs 15 seconds more. The bar
+  counts as having no buttons only when a look that starts after the
+  3-second watch (9 on CI) still finds none, so one slow look never
+  decides that. Record:
+  [`log/2026-12-25-order-test-waits.md`](log/2026-12-25-order-test-waits.md).
   Revisit if a stretched limit runs out on CI with only quick looks: that
   is a stuck app, or a limit too short for that step. Record:
   [`log/2026-11-17-ui-test-waits.md`](log/2026-11-17-ui-test-waits.md).
