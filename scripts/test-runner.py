@@ -1080,15 +1080,14 @@ class UITestWaitTests(unittest.TestCase):
             sys.dont_write_bytecode = writes
         return module
 
-    def problems_in(self, files, not_yet_converted=None):
+    def problems_in(self, files):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             for name, text in files.items():
                 (folder / name).write_text(textwrap.dedent(text))
-            return self.waits_module().problems(folder, not_yet_converted or {})
+            return self.waits_module().problems(folder)
 
-    # A bare wait added anywhere in the UI tests, or a file not yet
-    # converted that gains one, fails this test.
+    # A bare wait added anywhere in the UI tests fails this test.
     def test_the_ui_tests_wait_only_through_the_helpers(self):
         self.assertEqual(self.waits_module().problems(), [])
 
@@ -1165,8 +1164,6 @@ class UITestWaitTests(unittest.TestCase):
                                       "Waiting.swift and a UIWait limit"])
         both = "XCTAssertTrue(a.waitForExistence(timeout: 1) && b.waitForExistence(timeout: 1))\n"
         self.assertEqual(len(self.problems_in({"SomeTests.swift": both})), 2)
-        grown = self.problems_in({"OldTests.swift": both}, {"OldTests.swift": 1})
-        self.assertIn("OldTests.swift: 2 bare waits, more than the 1", grown[0])
         raw = self.problems_in({"SomeTests.swift": """\
             func test() {
                 XCTFail(#"a \\" sleep(1) \\(sleep(1))"#)
@@ -1176,28 +1173,19 @@ class UITestWaitTests(unittest.TestCase):
         self.assertEqual(len(raw), 1, raw)
         self.assertTrue(raw[0].startswith("SomeTests.swift:3: "), raw)
 
-    # Checking the helpers themselves, or letting a file not yet converted
-    # gain a wait, fails here; it may lose them. Only the helpers at the
+    # Checking the helpers themselves fails here. Only the helpers at the
     # top of the folder are exempt, not another file with the same name.
-    def test_only_the_helpers_wait_directly_and_old_files_may_not_grow(self):
+    def test_only_the_helpers_wait_directly(self):
         two = "button.waitForExistence(timeout: 5)\nsleep(1)\n"
         self.assertEqual(self.problems_in({"Waiting.swift": two, "UIWait.swift": two}), [])
         with tempfile.TemporaryDirectory() as directory:
             nested = Path(directory) / "Probes"
             nested.mkdir()
             (nested / "Waiting.swift").write_text(two)
-            found = self.waits_module().problems(Path(directory), {})
+            found = self.waits_module().problems(Path(directory))
         self.assertEqual(found, ["Probes/Waiting.swift:1: XCTest's own wait for an element; wait with "
                                  "Waiting.swift and a UIWait limit",
                                  "Probes/Waiting.swift:2: a sleep; wait with Waiting.swift and a UIWait limit"])
-        self.assertEqual(self.problems_in({"OldTests.swift": two}, {"OldTests.swift": 2}), [])
-        self.assertEqual(self.problems_in({"OldTests.swift": two}, {"OldTests.swift": 3}), [])
-        grown = self.problems_in({"OldTests.swift": two}, {"OldTests.swift": 1})
-        self.assertEqual(len(grown), 1, grown)
-        self.assertIn("OldTests.swift: 2 bare waits, more than the 1", grown[0])
-        gone = self.problems_in({"NewTests.swift": "\n"}, {"OldTests.swift": 1})
-        self.assertEqual(len(gone), 1, gone)
-        self.assertIn("OldTests.swift: listed as not yet converted, but there is no such file", gone[0])
 
     def test_the_check_exits_with_a_failure_when_it_finds_one(self):
         result = subprocess.run([sys.executable, "-I", str(SCRIPT.with_name("ui-test-waits.py"))],
