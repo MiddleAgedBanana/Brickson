@@ -548,8 +548,7 @@ Three numbers the owner must see before any of it is built:
 - **The gaze floor.** The briefing's floors (110, 88 and 72pt at about 45
   cm) are about 2.7, 2.2 and 1.8 degrees on a 264-ppi iPad. Earlier text in
   this sweep, and the research report, equated 4 degrees with 110pt; that
-  arithmetic was wrong (*corrected 2026-12-28:* this blamed an iPad mini's
-  density, which gives about 202pt, not 110). With the
+  arithmetic assumed an iPad mini's density and was wrong. With the
   briefing's floors, the starter library fits without scrolling on every
   iPad except the mini in landscape. With 4 degrees as the floor (about
   163pt tiles), it fits only on 13-inch iPads in both orientations and on

@@ -1739,10 +1739,15 @@ docs/ROADMAP.md, *The quality bar*, Q24):
    moves when the window changes (R0 item 13; *Known gaps*). Also before
    then: whether Get Attention goes in
    Settings' bar (docs/DECISIONS.md, "Get Attention in Settings' bar:
-   the owner decides"); and, once a thread has measured them, Settings'
-   floors under a larger profile (Q3). (How long you use each TestFlight
-   build yourself is answered: two weeks before the pilot, seven days
-   on the build sent to App Review, your choice on 2026-11-01.)
+   the owner decides"); whether and when US age-check laws make Brickson
+   ask for an age range, probably with a lawyer's view
+   ([docs/APP-STORE.md](APP-STORE.md), section 6; a thread reads that
+   section's sources again before 1.0 is submitted, because the laws, the
+   court cases and Apple's page will have moved); and, once a thread has
+   measured them, Settings' floors under a larger profile (Q3). (How long
+   you use each TestFlight build yourself is answered: two weeks before the
+   pilot, seven days on the build sent to App Review, your choice on
+   2026-11-01.)
    Everything App Store Connect will ask, in order, is in
    [docs/APP-STORE.md](APP-STORE.md), section 1.
 2. Read docs/ROADMAP.md, *The quality bar*: the 29 gates every release

@@ -1444,7 +1444,10 @@ docs/DECISIONS.md.
 - **Q16** and **Q19:** the screen-by-screen guideline pass and the
   String Catalog, after a thread's pass; the starter phrases.
 - **Q20:** the icon's artwork.
-- **Q24:** the open owner questions the release touches.
+- **Q24:** the open owner questions the release touches, each named in
+  Q24. For US age-check laws the thread brings the questions under "What
+  settles it" in docs/APP-STORE.md, section 6, and what Apple's sandbox
+  showed on the screen.
 
 ### H6. Would I recommend this to someone? (Q29)
 

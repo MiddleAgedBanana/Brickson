@@ -54,11 +54,14 @@ said that 4 degrees at 45 cm is "119 pt at 163 ppi". The working:
 
 119 is what 96 points per inch would give. The two conclusions drawn from it,
 that 110 points is consistent with 4 degrees and that 88 points is about 3,
-were wrong too and are corrected with it. The same sweep's layout blueprint
+are wrong too. The same sweep's layout blueprint
 ([`layout-blueprint.md`](../recon/2026-10-15/layout-blueprint.md)) already had
 163. One clause of the sweep's [README](../recon/2026-10-15/README.md) blamed
-the old mistake on an iPad mini's density, which gives 202; that is corrected
-too. **No size in the app came from 119:** its floors and the reasons for them
+the old mistake on an iPad mini's density, which gives 202. Each sweep is
+"kept as it was written" ([`docs/recon/README.md`](../recon/README.md)), so
+both reports stay as they were and the corrections stand beside their names in
+that index, where the folding-phone note's correction of 2026-12-22 already is.
+**No size in the app came from 119:** its floors and the reasons for them
 are in docs/DECISIONS.md, "Sizes that follow how the screen is reached", and
 the rest board's 206 points is 4 degrees at 46 cm, worked out at 163 points
 per inch.
@@ -67,9 +70,16 @@ per inch.
 
 - 00ab02d: the corrections, the open question, its place in docs/ROADMAP.md
   and this record.
-- The commit after it: what the second reader found (Texas in court, Apple's
+- 058fdda: what the second reader found (Texas in court, Apple's
   own way to ask only where required, the laws that name a moment, and four
   slips in this record and the Illinois line).
+- The commit that adds this line: what Greptile, CodeRabbit and cubic found.
+  The question and the later re-reading of the sources are now in
+  docs/HANDOFF.md, *Next steps, in order*; Q24 points at every open part of
+  the question, and its step in docs/DEVICE-CHECKS.md names what a thread
+  brings the owner. The first commit had corrected the two research reports
+  themselves; they are back as they were written, with the corrections in the
+  research index.
 
 ## Verified
 

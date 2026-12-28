@@ -424,8 +424,10 @@ request made when the family opens Settings meet the words of the five laws
 that name a moment, or must it come at launch; is asking only where Apple's
 framework says so enough; and does a TestFlight build count? Until then
 nothing is built. It is one of the owner questions a release waits for
-(docs/ROADMAP.md, *The quality bar*, Q24), and the Settings and first run
-thread builds what is chosen.
+(docs/ROADMAP.md, *The quality bar*, Q24), which are answered before the
+external TestFlight pilot; whether a TestFlight build counts is best asked
+before the first one goes out. The Settings and first run thread builds what
+is chosen.
 
 ## 7. App Privacy (the privacy "nutrition label")
 
