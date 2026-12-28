@@ -328,28 +328,78 @@ Connect record exists before 2027-01-12, answer them there by that date.
 Re-answer whenever a starter phrase set, an in-app web view or caregiver
 alerts change what the app contains.
 
-**Age-assurance laws: needs a decision before 1.0 in the US.** Apple says
-developers "are responsible for their own age restrictions" and that, where
-the law requires it, "you must check the age of the people using your app"
-with the Declared Age Range API; App Review does not check this
+**Age-assurance (age-check) laws: open before 1.0 in the US.** *Checked on
+2026-12-28 against each law's own text and Apple's pages. This is a reading
+of them, not legal advice.* Apple says that "developers are responsible for
+their own age restrictions" and that, in the regions whose law requires it,
+"you must check the age of the people using your app", with its Declared Age
+Range API. It also says "there are no changes to the App Review process", so
+passing App Review is not a sign that a law is met
 ([Apple: age assurance](https://developer.apple.com/support/age-assurance/)).
-Apple announced on 2026-06-03 that Texas law SB 2420 now applies to new Texas
-Apple Accounts ([Apple news](https://developer.apple.com/news/?id=sg176nne)).
-Research found California's law starting on 2027-01-01 and Utah's and
-Louisiana's developer duties in 2027, and no exemption for apps without
-accounts or purchases; those dates came from state sources and were not
-checked twice. Two things follow:
 
-- **The owner may want a lawyer's view** on whether Brickson must use the
-  API, because Apple says compliance is the developer's own responsibility.
-- **Any age check must never get in the way of speaking.** Apple's system
-  sheet, or a parental-consent block for a "significant update", must never
-  cover Emergency, Yes, No or Get Attention, and must never stop someone
-  communicating (invariants 2 and 10). If it is needed, the proposed shape is
-  a check the family opens from Settings, never on Home and never at first
-  launch, which opens Home (docs/DECISIONS.md, "First launch opens Home;
-  setup lives in Settings"), built by the Settings and first run thread.
-  This is listed in the roadmap's decision register.
+| Law | Starts | When the app must ask |
+|---|---|---|
+| Texas, [SB 2420](https://capitol.texas.gov/tlodocs/89R/billtext/html/SB02420F.htm) | Already: Apple applies it to Texas Apple Accounts made from 2026-06-04 ([Apple news](https://developer.apple.com/news/?id=sg176nne)) | Names no moment: the developer needs "a system to use information received" from the app store to verify each user's age category (121.054) |
+| California, [AB 1043 as AB 1856 changed it](https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?bill_id=202520260AB1856) | 2027-01-01 | "when the application is downloaded onto, and launched from, a particular device" (Civil Code 1798.501(d)(1)(A)) |
+| Alabama, [HB161](https://alison.legislature.state.al.us/files/pdf/SearchableInstruments/2026RS/HB161-enr.pdf) | 2027-01-01, but not enforced yet (below) | When someone "downloads an app" (section 9(a)(4)) |
+| Utah, [13-76-202](https://le.utah.gov/xcode/Title13/Chapter76/13-76-S202.html) | 2027-05-06 | When someone "downloads an app" |
+| Louisiana, [R.S. 51:1773](https://legis.la.gov/legis/Law.aspx?d=1428945) | 2027-07-01 | "At the time a user downloads an application or purchases an application" |
+| Colorado, [SB26-051](https://leg.colorado.gov/bills/sb26-051) | 2028-07-01 | "when the application is initially launched or when a user first creates an account" (6-30-102(3)) |
+
+**What 2027-01-01 brings.** California's and Alabama's laws start, and Apple
+begins giving apps the age category of California accounts made from that day,
+when an app asks. **Nothing is due from Brickson on that day:** each duty
+begins with someone downloading or opening the app, and no build has been
+released. They matter from its first download in each state, if they cover
+it. In Alabama, the Attorney General has also promised a court not to
+enforce the law until its rules take effect, estimated as not before July
+2027 ([joint motion](https://storage.courtlistener.com/recap/gov.uscourts.almd.92025/gov.uscourts.almd.92025.23.0.pdf),
+[order](https://storage.courtlistener.com/recap/gov.uscourts.almd.92025/gov.uscourts.almd.92025.24.0.pdf)),
+and Apple has paused its part.
+
+**Which apps they cover.** In the first five, nothing we read leaves an app
+out for having no accounts, purchases or data collection. Colorado leaves out
+"a software application that does not process users' personal data"; whether
+phrases that never leave the device count is a question for a lawyer.
+Illinois's law ([HB 5511](https://ilga.gov/ftp/legislation/104/BillStatus/HTML/10400HB5511.html),
+from 2028-01-01) also has an age request at download or launch, but only for
+platforms where people make profiles, connect and post to each other, and
+Brickson has none of that.
+
+**Open question, not decided: can the request wait for Settings?** This
+section used to propose one shape: a check the family opens from Settings,
+never on Home and never at first launch. California ties the request to the
+app being downloaded and launched, and Colorado to its first launch or first
+account, so that shape may not meet them. It is left open here because the
+answer changes how the app behaves. What is known:
+
+- **Asking can show something on the screen.** In general "the system
+  presents a sheet"; in some regulated regions it "automatically provides the
+  person's age range"
+  ([Apple: requesting an age range](https://developer.apple.com/documentation/declaredagerange/requesting-people-share-their-age-range-with-your-app)).
+  Of Texas it says "Users are notified when age categories are shared"
+  ([Apple: age assurance](https://developer.apple.com/support/age-assurance/)).
+  No page we found says what a new California account sees, or when.
+  Apple's [sandbox](https://developer.apple.com/documentation/storekit/testing-age-assurance-in-sandbox)
+  is the place to look, before anything is designed.
+- **Asking everyone, to be safe, is not simply safe.** California also says
+  that a person "shall not request a signal" about a user "if not required to
+  do so by this title or any other applicable law" (1798.501(e)).
+- **Whatever the answer, it must never get in the way of speaking.** Apple's
+  sheet or notice, or a parental-consent block for a "significant update",
+  must never cover Emergency, Yes, No or Get Attention, and must never delay
+  or stop someone communicating (invariants 2 and 10). First launch opens
+  Home (docs/DECISIONS.md, "First launch opens Home; setup lives in
+  Settings") unless that decision is changed.
+
+**What settles it.** Apple says to "consult your legal counsel", and the
+owner may want a lawyer's view before 1.0 is offered in the US: does each law
+cover an app with no accounts that keeps everything on the device; does a
+request made when the family opens Settings meet California's and Colorado's
+words, or must it come at launch; may it run with nothing shown; and does a
+TestFlight build count? Until then nothing is built. It is one of the owner
+questions a release waits for (docs/ROADMAP.md, *The quality bar*, Q24), and
+the Settings and first run thread builds what is chosen.
 
 ## 7. App Privacy (the privacy "nutrition label")
 
@@ -616,6 +666,6 @@ testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/
 | Get Attention without flashing; Reduce Motion respected | Reduced Motion label | Done 2026-10-23 (Speech engine and Get Attention) |
 | A `site/accessibility/` page for the Accessibility URL | Section 4 | Done 2026-10-23; every pull request keeps it true (AGENTS.md, *Where things are*) |
 | Delete the policy's unbuilt sections before 1.0 | Section 3 | The three sections 1.0 does not ship were deleted 2026-10-23; the R0 rows left are marked true or deleted at release (App Store readiness and ASO) |
-| An age-range check only if needed, opened from Settings, never over Home or at first launch | Section 6 | Settings and first run, after the decision |
+| An age-range request only if needed, never covering or delaying speech; whether it can wait for Settings is open | Section 6 | Settings and first run, after the decision |
 | iPhone Duo layouts checked on both displays in every pose, and Duo screenshots in every submission | Sections 2 and 9 | R0 item 13 (docs/ROADMAP.md), then App Store readiness and ASO for the screenshots |
 | No automatic rating prompt anywhere | Section 8 | Everyone |
