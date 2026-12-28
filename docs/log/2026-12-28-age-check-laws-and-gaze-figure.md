@@ -14,8 +14,9 @@ Apple's pages were read on 2026-12-28:
   starts on 2027-01-01; Utah's and Louisiana's developer duties start in
   2027, now with their days (May 6 and July 1).
 - **Missing:** Alabama (2027-01-01, with enforcement put off), Colorado
-  (2028-07-01), the moment each law names for the request, and California's
-  rule against a request that no law requires.
+  (2028-07-01), the moment each law names for the request, California's rule
+  against a request that no law requires, Apple's own way to ask only where a
+  law requires it, and that the Texas law applies while an appeal runs.
 - **Too broad:** "no exemption for apps without accounts or purchases".
   Nothing found in five of the laws leaves such an app out, but Colorado
   leaves out an app that does not process its users' personal data.
@@ -30,9 +31,10 @@ Apple's pages were read on 2026-12-28:
   due from Brickson that day, because no build has been released.
 
 **The launch question is written down as open, not decided.** The section
-proposed a check opened from Settings, never at first launch. California's
-words are "downloaded onto, and launched from", and Colorado's "initially
-launched". Which way to go changes how the app behaves, so the section lists
+proposed a check opened from Settings, never at first launch. Five of the six
+laws name a moment, download or first launch: California's words are
+"downloaded onto, and launched from", and Colorado's "initially launched".
+Which way to go changes how the app behaves, so the section lists
 what each source says, what nobody has found out yet and what only a lawyer
 can say. Two things hold whatever the answer: nothing covers or delays speech
 (AGENTS.md, invariants 2 and 10), and docs/DECISIONS.md, "First launch opens
@@ -45,7 +47,7 @@ said that 4 degrees at 45 cm is "119 pt at 163 ppi". The working:
 | | Full-size iPad, 132 points per inch | iPad mini, 163 points per inch |
 |---|---|---|
 | 4 degrees at 450 mm: 2 × 450 × tan 2° = 31.4 mm = 1.237 in | **163 pt** | **202 pt** |
-| 3 degrees: 23.6 mm | 123 pt | 151 pt |
+| 3 degrees: 23.6 mm | 122 pt | 151 pt |
 | 110 pt | 2.7 degrees | 2.2 degrees |
 | 88 pt | 2.2 degrees | 1.7 degrees |
 | 119 pt | 2.9 degrees | 2.4 degrees |
@@ -63,14 +65,22 @@ per inch.
 
 ## Commits
 
-- The commit that adds this file: the corrections, the open question, its
-  place in docs/ROADMAP.md and this record.
+- 00ab02d: the corrections, the open question, its place in docs/ROADMAP.md
+  and this record.
+- The commit after it: what the second reader found (Texas in court, Apple's
+  own way to ask only where required, the laws that name a moment, and four
+  slips in this record and the Illinois line).
 
 ## Verified
 
-- In a cloud session on Linux, which cannot build the app: the Python checks
-  AGENTS.md lists for any machine passed, and
-  `python3 scripts/privacy-check.py --outgoing --no-list` found nothing.
+- In a cloud session on Linux, which cannot build the app: eight of the nine
+  Python checks AGENTS.md lists for any machine passed. The ninth,
+  `test-agent-bridge.py`, failed three cases of one test of its 297
+  (`test_a_codex_job_runs_a_clean_copy_of_the_guard`), which fails on any
+  machine that runs as root, as this one does
+  ([2026-12-24](2026-12-24-bridge-test-timing.md), *Not verified*). This
+  change touches no script, and GitHub's run decides.
+- `python3 scripts/privacy-check.py --outgoing --no-list` found nothing.
   There was no private list there, so the words only that list holds were not
   checked.
 - Read on 2026-12-28: Texas SB 2420 (enrolled), California AB 1856 (Chapter
@@ -79,11 +89,15 @@ per inch.
   51:1771, 51:1773 and 51:1774, Colorado SB26-051 (the final act, with the
   scanned signed copy's pages on what is covered, on the request and on the
   start date compared),
-  Illinois HB 5511 (enrolled, and its status page), and Apple's age assurance
-  page, its news of 2026-06-03 and its pages on the Declared Age Range API
-  and on testing in the sandbox. The quotations were compared with those
-  texts.
+  Illinois HB 5511 (enrolled, and its status page), the appeals court's order
+  on Texas in case 25-51073 and the Supreme Court's docket 25A1390, and
+  Apple's age assurance page, its news of 2026-06-03 and its pages on the
+  Declared Age Range API and on testing in the sandbox. The quotations were
+  compared with those texts.
 - The arithmetic in the table was run in a script.
+- A second reader (the report-only verifier) checked every date, quotation
+  and figure against the sources before the first push. What it found is
+  corrected here.
 
 ## Not verified
 
@@ -92,9 +106,12 @@ per inch.
 - What a person sees when an app asks for the age of a new California
   account. The Apple pages read do not say, and it has not been tried in the
   sandbox.
-- Other court cases. One web search found no challenge to California's,
-  Utah's or Louisiana's law, which does not prove there is none. Whether a
-  petition was filed against Colorado's act was not checked.
+- Other court cases. One web search found no challenge to California's or
+  Louisiana's law, which does not prove there is none. A challenge to Utah's
+  was [filed in February 2026](https://ccianet.org/news/2026/02/ccia-challenges-unconstitutional-app-store-law-in-utah/)
+  and [dropped in April](https://www.alstonprivacy.com/challenge-to-utahs-app-store-accountability-act-voluntarily-dismissed-following-statutory-amendments/),
+  after the state changed the law. How the Texas appeal ends is not known, and
+  whether a petition was filed against Colorado's act was not checked.
 - Other countries. Apple's page also names Brazil, Indonesia and the United
   Arab Emirates, and other states may have laws not found here.
 

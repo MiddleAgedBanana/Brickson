@@ -339,52 +339,77 @@ passing App Review is not a sign that a law is met
 
 | Law | Starts | When the app must ask |
 |---|---|---|
-| Texas, [SB 2420](https://capitol.texas.gov/tlodocs/89R/billtext/html/SB02420F.htm) | Already: Apple applies it to Texas Apple Accounts made from 2026-06-04 ([Apple news](https://developer.apple.com/news/?id=sg176nne)) | Names no moment: the developer needs "a system to use information received" from the app store to verify each user's age category (121.054) |
+| Texas, [SB 2420](https://capitol.texas.gov/tlodocs/89R/billtext/html/SB02420F.htm) | In force now, with an appeal still running (below). Apple applies it to Texas Apple Accounts made from 2026-06-04 ([Apple news](https://developer.apple.com/news/?id=sg176nne)) | Names no moment: the developer needs "a system to use information received" from the app store to verify each user's age category (121.054) |
 | California, [AB 1043 as AB 1856 changed it](https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?bill_id=202520260AB1856) | 2027-01-01 | "when the application is downloaded onto, and launched from, a particular device" (Civil Code 1798.501(d)(1)(A)) |
-| Alabama, [HB161](https://alison.legislature.state.al.us/files/pdf/SearchableInstruments/2026RS/HB161-enr.pdf) | 2027-01-01, but not enforced yet (below) | When someone "downloads an app" (section 9(a)(4)) |
+| Alabama, [HB161](https://alison.legislature.state.al.us/files/pdf/SearchableInstruments/2026RS/HB161-enr.pdf) | 2027-01-01, but not enforced yet (below) | When someone "downloads an app" (section 9(a)(4)(a)) |
 | Utah, [13-76-202](https://le.utah.gov/xcode/Title13/Chapter76/13-76-S202.html) | 2027-05-06 | When someone "downloads an app" |
 | Louisiana, [R.S. 51:1773](https://legis.la.gov/legis/Law.aspx?d=1428945) | 2027-07-01 | "At the time a user downloads an application or purchases an application" |
-| Colorado, [SB26-051](https://leg.colorado.gov/bills/sb26-051) | 2028-07-01 | "when the application is initially launched or when a user first creates an account" (6-30-102(3)) |
+| Colorado, [SB26-051](https://leg.colorado.gov/bills/sb26-051) | 2028-07-01 | "when the application is initially launched or when a user first creates an account on the covered application" (6-30-102(3)); Brickson has no accounts, so its first launch |
+
+The table covers only the age request, and other states may have laws not
+found here. Alabama, Utah and Louisiana also want a request "when
+implementing a significant change" to the app. In two states an app already
+on the device when the law starts, and updated recently enough, must still ask
+if it has not: before 2027-07-01 in California (1798.502(b)) and before
+2029-01-01 in Colorado (6-30-103(2)).
+
+**Texas in court.** A lower court had blocked the law. On 2026-06-04 an
+appeals court [put that block on hold](https://www.ca5.uscourts.gov/opinions/pub/25/25-51073-CV0.pdf)
+while the appeal runs, and on 2026-07-06 the Supreme Court
+[left it on hold](https://www.supremecourt.gov/docket/docketfiles/html/public/25a1390.html),
+so the law applies unless the appeal changes that.
 
 **What 2027-01-01 brings.** California's and Alabama's laws start, and Apple
 begins giving apps the age category of California accounts made from that day,
-when an app asks. **Nothing is due from Brickson on that day:** each duty
-begins with someone downloading or opening the app, and no build has been
-released. They matter from its first download in each state, if they cover
-it. In Alabama, the Attorney General has also promised a court not to
-enforce the law until its rules take effect, estimated as not before July
-2027 ([joint motion](https://storage.courtlistener.com/recap/gov.uscourts.almd.92025/gov.uscourts.almd.92025.23.0.pdf),
+when an app asks (iOS and iPadOS 27.3 or later). **Nothing is due from
+Brickson on that day:** both laws put the duty on whoever has an app in an
+app store, and no build of Brickson has been released. They matter from its
+first download in each state, if they cover it. In Alabama, the Attorney
+General has also promised a court not to enforce the law until its rules take
+effect, estimated as not before July 2027. That pauses the lawsuit and the
+enforcing, not the law's start
+([joint motion](https://storage.courtlistener.com/recap/gov.uscourts.almd.92025/gov.uscourts.almd.92025.23.0.pdf),
 [order](https://storage.courtlistener.com/recap/gov.uscourts.almd.92025/gov.uscourts.almd.92025.24.0.pdf)),
 and Apple has paused its part.
 
 **Which apps they cover.** In the first five, nothing we read leaves an app
-out for having no accounts, purchases or data collection. Colorado leaves out
-"a software application that does not process users' personal data"; whether
-phrases that never leave the device count is a question for a lawyer.
+out for having no accounts, purchases or data collection. Alabama, Utah and
+Louisiana do say that they do not require a developer to collect information
+beyond what the age check needs and what its "ordinary course of business"
+collects. Colorado leaves out "a software application that does not process
+users' personal data". What either means for an app whose phrases never leave
+the device is a question for a lawyer.
+
 Illinois's law ([HB 5511](https://ilga.gov/ftp/legislation/104/BillStatus/HTML/10400HB5511.html),
-from 2028-01-01) also has an age request at download or launch, but only for
-platforms where people make profiles, connect and post to each other, and
-Brickson has none of that.
+in force from 2028-01-01) also has an age request at download or launch, due
+by 2028-07-01, but only for platforms where people make profiles, connect and
+post to each other, and Brickson has none of that.
 
 **Open question, not decided: can the request wait for Settings?** This
 section used to propose one shape: a check the family opens from Settings,
-never on Home and never at first launch. California ties the request to the
-app being downloaded and launched, and Colorado to its first launch or first
-account, so that shape may not meet them. It is left open here because the
-answer changes how the app behaves. What is known:
+never on Home and never at first launch. Five of the six laws name a moment:
+California the download and launch, Colorado the first launch, and Alabama,
+Utah and Louisiana the download. A check that waits for someone to open
+Settings may meet none of them. It is left open here because the answer
+changes how the app behaves. What is known:
 
-- **Asking can show something on the screen.** In general "the system
-  presents a sheet"; in some regulated regions it "automatically provides the
-  person's age range"
+- **An app can ask only where it must.** Apple's framework first says whether
+  a person is somewhere that requires this (`isEligibleForAgeFeatures`), then
+  what is required (`requiredRegulatoryFeatures`); for one of its answers,
+  Apple's example says "You must request the person's age range"
   ([Apple: requesting an age range](https://developer.apple.com/documentation/declaredagerange/requesting-people-share-their-age-range-with-your-app)).
-  Of Texas it says "Users are notified when age categories are shared"
+- **Asking may or may not show something on the screen.** In general "the
+  system presents a sheet". In some regulated regions it "automatically
+  provides the person's age range" (same page). Apple says age categories are
+  shared automatically for both new Texas and new California accounts, and of
+  Texas alone that "Users are notified when age categories are shared"
   ([Apple: age assurance](https://developer.apple.com/support/age-assurance/)).
-  No page we found says what a new California account sees, or when.
+  No page we found says what a new California account sees, if anything.
   Apple's [sandbox](https://developer.apple.com/documentation/storekit/testing-age-assurance-in-sandbox)
   is the place to look, before anything is designed.
-- **Asking everyone, to be safe, is not simply safe.** California also says
-  that a person "shall not request a signal" about a user "if not required to
-  do so by this title or any other applicable law" (1798.501(e)).
+- **Asking everyone, to be safe, is not simply safe.** California says that a
+  person "shall not request a signal" about a user "if not required to do so
+  by this title or any other applicable law" (1798.501(e)).
 - **Whatever the answer, it must never get in the way of speaking.** Apple's
   sheet or notice, or a parental-consent block for a "significant update",
   must never cover Emergency, Yes, No or Get Attention, and must never delay
@@ -395,11 +420,12 @@ answer changes how the app behaves. What is known:
 **What settles it.** Apple says to "consult your legal counsel", and the
 owner may want a lawyer's view before 1.0 is offered in the US: does each law
 cover an app with no accounts that keeps everything on the device; does a
-request made when the family opens Settings meet California's and Colorado's
-words, or must it come at launch; may it run with nothing shown; and does a
-TestFlight build count? Until then nothing is built. It is one of the owner
-questions a release waits for (docs/ROADMAP.md, *The quality bar*, Q24), and
-the Settings and first run thread builds what is chosen.
+request made when the family opens Settings meet the words of the five laws
+that name a moment, or must it come at launch; is asking only where Apple's
+framework says so enough; and does a TestFlight build count? Until then
+nothing is built. It is one of the owner questions a release waits for
+(docs/ROADMAP.md, *The quality bar*, Q24), and the Settings and first run
+thread builds what is chosen.
 
 ## 7. App Privacy (the privacy "nutrition label")
 
