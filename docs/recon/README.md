@@ -19,7 +19,7 @@ its tests on iPad and iPhone simulators. Read the synthesis first.
 
 | File | What it is |
 |---|---|
-| [`2026-10-15/README.md`](2026-10-15/README.md) | **The synthesis**: what people with ALS need by stage, what the audits found, the proposed releases R0, R1 and R2, the decisions only the owner can make, and questions for people with ALS, caregivers and speech-language pathologists. Its gaze floor (4 degrees is about 163pt) is right, but the old mistake it explains did not come from an iPad mini's density, which gives about 202pt ([record](../log/2026-12-28-age-check-laws-and-gaze-figure.md)) |
+| [`2026-10-15/README.md`](2026-10-15/README.md) | **The synthesis**: what people with ALS need by stage, what the audits found, the proposed releases R0, R1 and R2, the decisions only the owner can make, and questions for people with ALS, caregivers and speech-language pathologists. Its gaze sizes hold (floors of 110, 88 and 72pt; 4 degrees, about 163pt on a full-size iPad, as the preferred size), but the old mistake it explains did not come from an iPad mini's density, which gives about 202pt ([record](../log/2026-12-28-age-check-laws-and-gaze-figure.md)) |
 | [`code-audit.md`](2026-10-15/code-audit.md) | The app's code, ranked (M1 to M3, L1 to L8) |
 | [`tests-ci-audit.md`](2026-10-15/tests-ci-audit.md) | The tests, scripts and CI, and the test infrastructure upcoming features need |
 | [`docs-repo-audit.md`](2026-10-15/docs-repo-audit.md) | The documents, the repository's settings, the website and the privacy policy |

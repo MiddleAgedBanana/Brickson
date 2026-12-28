@@ -73,13 +73,15 @@ per inch.
 - 058fdda: what the second reader found (Texas in court, Apple's
   own way to ask only where required, the laws that name a moment, and four
   slips in this record and the Illinois line).
-- The commit that adds this line: what Greptile, CodeRabbit and cubic found.
+- 9f1f850: what Greptile, CodeRabbit and cubic found.
   The question and the later re-reading of the sources are now in
   docs/HANDOFF.md, *Next steps, in order*; Q24 points at every open part of
   the question, and its step in docs/DEVICE-CHECKS.md names what a thread
   brings the owner. The first commit had corrected the two research reports
   themselves; they are back as they were written, with the corrections in the
   research index.
+- The commit that adds this line: the research index had called 163 points the
+  sweep's gaze floor; it is the preferred size (CodeRabbit and cubic).
 
 ## Verified
 
@@ -108,6 +110,16 @@ per inch.
 - A second reader (the report-only verifier) checked every date, quotation
   and figure against the sources before the first push. What it found is
   corrected here.
+
+- GitHub's runs, on commits that change no app code. On 058fdda the unit tests
+  and five of the six UI test parts passed, and iPad part 2 never got a
+  machine. On 9f1f850 iPhone part 2 failed one of its 19 tests, the first,
+  `KeyboardProbeTests/testPortraitAtDefaultTextSize`, with "Timed out while
+  launching application via Xcode", while the simulator started its wallpaper
+  and widget processes (`simulator-load-iphone-part2.txt`, 21:49 to 21:52
+  UTC); the same part had passed on 058fdda, and the unit tests and the other
+  five parts passed on 9f1f850. The last push runs every part
+  again, and its result is in the pull request.
 
 ## Not verified
 
