@@ -33,7 +33,7 @@ In the code:
   to use the sound, and the alarm's one status tells it of each failure,
   so no way of failing can forget to.
 - Home, Settings and the tests make the policy with one initialiser, so
-  the screens cannot come to disagree.
+  these two screens agree. A new screen has to use it too.
 
 ## Commits
 

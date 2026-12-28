@@ -71,7 +71,7 @@ Minutes of tests by class over the same runs, lowest to highest:
 
 | Class | iPad | iPhone |
 |---|---|---|
-| `LibraryTests` before #144 / since | 4.1 to 7.6 / 16.0 to 29.5 | 5.9 to 7.0 / 43.6 to 59.2 |
+| `LibraryTests` before #144 / since | 4.1 to 7.6 / 19.9 to 29.5 | 5.9 to 7.0 / 43.6 to 59.2 |
 | `SettingsTests` | 9.0 to 13.6 | 9.7 to 15.2 |
 | `HomeRestBoardTests` | 3.7 to 6.0 | 3.7 to 5.3 |
 | `PhraseDragTests` | 4.4 to 5.3 | 4.1 to 4.7 |
@@ -136,15 +136,17 @@ pull request opened). It is mostly the app:
 | A full category's screen | 10.4 s | 6.9 s | 0.4 to 0.7 s |
 
 So about three quarters is Brickson laying out 64 rows again, longer as
-the text grows; the block that draws first started within 0.02 seconds
-every time. The Move question costs most: each of its 64 rows is laid
-out in both wordings it can show ("Before" and "After"), so that a move
-changes no row's height, and the test's page holds the phrases slowest
-to draw. No fault a person could meet was found: it is one wait after a
-change of text size, on a machine far slower than the owner's Mac,
-where opening the Move question held the screen for 118 to 142
-thousandths of a second (docs/DECISIONS.md, "Long lists show a page at a
-time"). No device was measured.
+the text grows; in these five checks the block that draws first started
+within 0.02 seconds every time. (In the whole job 26 of the 507 timed
+drawings waited longer, up to 2.8 seconds, all of them among the first
+91; why was not looked into.) The Move question costs most:
+each of its 64 rows is laid out in both wordings it can show ("Before"
+and "After"), so that a move changes no row's height, and the test's
+page holds the phrases slowest to draw. No fault a person could meet was
+found: it is one wait after a change of text size, on a machine far
+slower than the owner's Mac, where opening the Move question held the
+screen for 118 to 142 thousandths of a second (docs/DECISIONS.md, "Long
+lists show a page at a time"). No device was measured.
 
 This pull request does not change it. Making those rows cheaper to lay
 out is a change to the app that needs measuring on a Mac. Checking a

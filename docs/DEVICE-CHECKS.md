@@ -679,10 +679,13 @@ person's words.
    on an iPhone, or when an iPad is muted), and (c) let a Clock timer
    set a minute earlier go off. Then
    do the same while Get Attention sounds.
-2. *Passes* when each stops the sound, Home shows "Stopped — Again"
-   (a phrase) or "Alert stopped" (Get Attention), Again or Get Attention
-   brings it back, and **nothing restarts by itself** when the call,
-   Siri or the alarm ends.
+2. *Passes* when each stops the sound, **nothing restarts by itself**
+   when the call, Siri or the alarm ends, and Home says how to bring it
+   back:
+   - a phrase: "Stopped — Again", and Again repeats it;
+   - a phrase spoken while typing: "Stopped: Phrases", and Phrases, then
+     Again, repeats it (Again is not on the typing screen);
+   - Get Attention: "Alert stopped", and Get Attention starts it again.
 3. On iOS 26 and on iOS 27. With only one at hand, the record names
    it, the other is UNVERIFIED and the row stays open. The record also
    says whether Silent mode (on an iPad, mute) was on and how Siri was
@@ -712,6 +715,19 @@ person's words.
    **Thread:** for each voice, reads the log for "A phrase was reported
    finished before its final word", for the row on whether a voice
    reports its final word before finishing.
+6. **Owner:** set the volume well above a fifth of its range, so that
+   "Volume low" stays out of this. Type a plain sentence that takes about
+   20 seconds to say, choose Speak, let it finish and choose Phrases, so
+   that Again says it from now on.
+   - Choose Get Attention, let a call stop it and end the call. Home
+     shows "Alert stopped".
+   - Choose Again, let a second call cut the sentence off and end that
+     call. Home shows "Stopped — Again".
+   - Choose Again once more. Home shows "Alert stopped" at once.
+   - Choose Get Attention. It sounds and Home shows "Sounding".
+
+   *Passes* when Home shows each of these (docs/DECISIONS.md, "Get
+   Attention and Stop on Home", *A newer sound problem takes the line*).
 
 ### S3. Locked
 
@@ -972,8 +988,9 @@ Stop while it shows, the categories and Settings, then the phrases
 
 ### I1. Touch, slowly
 
-*The row on a slow press and a slide (docs/DECISIONS.md, "Show Borders
-and the Large Content Viewer on Home").*
+*The rows on a slow press and a slide (docs/DECISIONS.md, "Show Borders
+and the Large Content Viewer on Home"), and on a finger that rests on a
+button.*
 
 1. **Owner:** at an accessibility text size, on the shipping build,
    follow the row's steps in docs/HANDOFF.md, *Checks that need a real
@@ -983,7 +1000,8 @@ and the Large Content Viewer on Home").*
    tile, slide up about a finger's width and lift, then press one, slide
    sideways on it and lift (docs/DECISIONS.md, "Phrase-grid drag
    cancellation"); then the same with Touch Accommodations'
-   Hold Duration on, and with AssistiveTouch Dwell. Then, in a window
+   Hold Duration on, each press longer than the time that is set, and
+   with AssistiveTouch Dwell. Then, in a window
    where Settings shows its gear alone, the gear steps the row lists.
    **Thread:** names that window first, from A1's frames or the layout
    engine (for example an iPad window narrowed in Stage Manager, or a
@@ -997,6 +1015,17 @@ and the Large Content Viewer on Home").*
 3. **Owner:** the task list by touch, on the iPhone and the iPad.
    *Passes* when every task is done and each control does what its
    words say.
+4. **Owner:** *a finger that lands and rests.* With Touch Accommodations
+   off, put a finger on Yes, keep it still for 10 seconds, lift it, then
+   tap No. Do the same starting on a phrase tile. Then do both again with
+   Touch Accommodations' Hold Duration on (Ignore Repeat and Tap
+   Assistance off); this time press No for longer than the time that is
+   set, because iOS ignores a shorter touch. *Passes* when nothing speaks
+   or opens while the finger rests, lifting says the phrase it was on
+   once, and No then speaks at once. Write down, each time: how long the
+   button looks pressed, whether anything on the screen shows that
+   lifting is what speaks, what was said and when, and the Hold Duration
+   that was set.
 
 ### I2. Voice Control
 
@@ -1661,6 +1690,7 @@ first words:
 | Get Attention heard from the next room | S5 |
 | A phrase spoken while Get Attention sounds | S5 |
 | A phone call, Siri and another app's alarm | S2 |
+| Two calls in a row | S2 |
 | Lock the device during a long phrase | S3 |
 | Get Attention from Home's own control | I6, I5, F2 |
 | Whether a voice reports its final word before finishing | S2 |
@@ -1685,6 +1715,7 @@ first words:
 | Guided Access with each input method | G3 |
 | Which of the VoiceOver, Switch Control and AssistiveTouch flags | I6 |
 | With a real finger at an accessibility text size | I1 |
+| A finger that lands on Yes, then on a phrase tile, and rests there | I1 |
 | Show Borders on, in light and dark | L2 |
 | In the build that ships: the time from an activation completing | M1 |
 | A cold launch's time to first frame | A2, M2 |
