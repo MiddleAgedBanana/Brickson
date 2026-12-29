@@ -1183,9 +1183,11 @@ what passes and who checks it:
   explained before iOS asks (device check D1); every control on every
   screen does what its words say; and every owner question that
   touches the release is answered (the hazards of Q2, the floors of Q3,
-  the TestFlight time of Q9, Get Attention in Settings' bar, the name
-  and bundle identifier, the price, how the name is said, EU trader
-  status).
+  the TestFlight time of Q9, Get Attention in Settings' bar, whether
+  and when US age-check laws make Brickson ask for an age range, with
+  every question listed under "What settles it" in docs/APP-STORE.md,
+  section 6, the name and bundle identifier, the price, how the name is
+  said, EU trader status).
   *Checks:* a thread lists what is open; the owner answers. *Today:*
   phrases and categories are added, edited, moved and deleted, and the
   library backed up and restored, in Settings' Library (2026-11-05;

@@ -19,11 +19,11 @@ its tests on iPad and iPhone simulators. Read the synthesis first.
 
 | File | What it is |
 |---|---|
-| [`2026-10-15/README.md`](2026-10-15/README.md) | **The synthesis**: what people with ALS need by stage, what the audits found, the proposed releases R0, R1 and R2, the decisions only the owner can make, and questions for people with ALS, caregivers and speech-language pathologists |
+| [`2026-10-15/README.md`](2026-10-15/README.md) | **The synthesis**: what people with ALS need by stage, what the audits found, the proposed releases R0, R1 and R2, the decisions only the owner can make, and questions for people with ALS, caregivers and speech-language pathologists. Its gaze sizes hold (floors of 110, 88 and 72pt; 4 degrees, about 163pt on a full-size iPad, as the preferred size), but the old mistake it explains did not come from an iPad mini's density, which gives about 202pt ([record](../log/2026-12-28-age-check-laws-and-gaze-figure.md)) |
 | [`code-audit.md`](2026-10-15/code-audit.md) | The app's code, ranked (M1 to M3, L1 to L8) |
 | [`tests-ci-audit.md`](2026-10-15/tests-ci-audit.md) | The tests, scripts and CI, and the test infrastructure upcoming features need |
 | [`docs-repo-audit.md`](2026-10-15/docs-repo-audit.md) | The documents, the repository's settings, the website and the privacy policy |
-| [`als-aac-research.md`](2026-10-15/als-aac-research.md) | What people living with ALS need from a communication app, with sources |
+| [`als-aac-research.md`](2026-10-15/als-aac-research.md) | What people living with ALS need from a communication app, with sources. **Its gaze target size is wrong:** 4 degrees at 45 cm is about 163pt on a full-size iPad (202pt on an iPad mini), not 119pt; on a full-size iPad 110pt is about 2.7 degrees and 88pt about 2.2, not about 4 and 3 ([the working](../log/2026-12-28-age-check-laws-and-gaze-figure.md), 2026-12-28) |
 | [`apple-platform.md`](2026-10-15/apple-platform.md) | Apple's frameworks and accessibility features that matter, checked against Apple's documentation |
 | [`layout-blueprint.md`](2026-10-15/layout-blueprint.md) | A design for the profile layout engine (R1). Written before the owner's 2026-10-21 rule that layouts come from available space, never per-device checks: read it with docs/DECISIONS.md, *Layouts from the space available*, which replaces its device table |
 | [`simulator-and-build-findings.md`](2026-10-15/simulator-and-build-findings.md) | What the simulators and builds showed |
