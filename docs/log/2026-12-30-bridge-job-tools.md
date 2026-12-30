@@ -81,6 +81,24 @@ fixed, each with a test that failed first where it is code:
   that it is not checked.
 - A job that stopped for an approval was named by a lesser outcome.
 
+### What the second review found
+
+Codex reviewed it again with those fixed: nothing serious, and five
+smaller things, all right and all fixed the same way:
+
+- Two of agy's servers can run under one name (one the owner added and one
+  a plugin brings, or two plugins'), and a yes for one was a yes for both.
+  The job is refused.
+- An MCP server switched off in Codex's settings stayed off for a job that
+  named it, and the job ran without it. It is on for the job now, and a
+  server that offers no tools refuses the job before it starts.
+- Codex's hook check, once passed with a plugin on, was not repeated when
+  an update to that plugin changed the hooks it brings.
+- A refused tool with the word "hook" in its name was taken for a refusal
+  by the guard.
+- A picture's path could lead through a linked folder, inside the agent's
+  picture folder, to another conversation's pictures.
+
 ## Commits
 
 `ef308ec` Codex; `2cbe731` Antigravity; `fcd9181` the documents; then what
@@ -108,16 +126,23 @@ the reviews found.
   before anything started, with the list of Mobbin's tools.
 - The bridge's tests, with new ones for both agents: names matched and
   refused, what is on asked back, tools refused, pictures kept or
-  missing, helpers' records read, the hidden plugins put back. All 310 ran
-  in the cloud at `2cbe731`; three checks in one test fail there only
-  because that container runs as root, which can write to a folder marked
-  read-only (`test_a_codex_job_runs_a_clean_copy_of_the_guard`), so GitHub's
-  run is the evidence for them.
+  missing, helpers' records read, the hidden plugins put back. The whole
+  suite, 314 tests with 3 skipped there, ran in the cloud at `560aaf3`,
+  before the second review's fixes; after them, the 75 that touch what they
+  changed. Three checks in one test fail there
+  only because that container runs as root, which can write to a folder
+  marked read-only (`test_a_codex_job_runs_a_clean_copy_of_the_guard`), so
+  GitHub's run, which is of every test, is the evidence for them.
+- **Against the real Codex 0.180.0**, in the cloud with stand-in servers:
+  a server switched off in its settings came on for the job that named it,
+  and a changed plugin hook changed what the hook check is kept for.
 
 ## Not verified
 
 - A tool that writes to an outside service was never called: no job
   needed one.
+- The fixes to the second review's findings had no review through the
+  bridge of their own.
 - agy write jobs stay paused (docs/AGENT-BRIDGE.md, "agy write jobs are
   paused"), so tools in one are tested only with a stand-in for agy.
 - Each measurement above holds for the version it names. After an update,

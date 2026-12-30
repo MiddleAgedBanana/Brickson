@@ -3070,6 +3070,17 @@ def codex_offered(server):
         raise odd_answer('mcpServerStatus/list')
 
 
+def codex_plugin_hooks(server, plugins):
+    """The hooks these plugins bring, as Codex lists each one: where it is
+    kept, what it runs and whether it is trusted, with a hash."""
+    try:
+        return sorted((hook for folder in server.ask(
+            'hooks/list', {'cwds': [str(server.checkout)]})['data']
+            for hook in folder['hooks'] if hook['pluginId'] in plugins), key=json.dumps)
+    except (TypeError, KeyError, AttributeError):
+        raise odd_answer('hooks/list')
+
+
 def settings_table(value):
     """A table of Codex's settings, empty where they say nothing."""
     if value is not None and not isinstance(value, dict):
@@ -3143,13 +3154,14 @@ class CodexTools:
     id, and whether it is on for the job (apps), and, for each name of one
     that is, its id and its tools' own names (connected). For each server
     and app of the job, the own names of the tools Codex offers or its
-    settings name (known), and the connections those name (links)."""
+    settings name (known), and the connections those name (links). The
+    hooks the job's plugins bring (hooks), as Codex lists them."""
 
     def __init__(self, servers, installed=(), plugins=(), apps=()):
         self.servers, self.installed = servers, installed
         self.plugins = {plugin: [] for plugin in plugins}
         self.apps, self.connected = dict(apps), {}
-        self.known, self.links = {}, {}
+        self.known, self.links, self.hooks = {}, {}, []
 
     def on(self, args):
         """The MCP servers and connected apps on for the job, by name: the
@@ -3207,6 +3219,7 @@ def codex_tools(args, checkout=None, named=True):
         usable = codex_apps(server) if tools.apps else {}
         offered, apps = codex_offered(server)
         settings = codex_settings(server)
+        tools.hooks = codex_plugin_hooks(server, tools.plugins) if tools.plugins else []
     for plugin, brought in brings.items():
         for app, shown in brought.items():
             if app not in tools.apps or not usable.get(app, (False, False))[1]:
@@ -3222,7 +3235,7 @@ def codex_tools(args, checkout=None, named=True):
                    f'{", ".join(sorted(on) + others) or "no plugin"} would be on, not '
                    f'{", ".join([*tools.plugins, *args.mcp]) or "nothing"}, so this version of '
                    'Codex needs a change to the bridge')
-    for name, (plugin, error, _has) in sorted(offered.items()):
+    for name, (plugin, error, has) in sorted(offered.items()):
         if plugin not in tools.plugins and name not in args.mcp:
             continue
         if not SERVER.match(name):
@@ -3231,6 +3244,9 @@ def codex_tools(args, checkout=None, named=True):
         if error:
             raise Stop(f'Codex cannot start the MCP server {name} the job needs: '
                        f'{first_line(str(error))[:300]}')
+        if not has:
+            raise Stop(f'Codex says the MCP server {name} has no tools, so the job would run '
+                       'without it: in Codex it is switched off or not signed in, or it is broken')
         if plugin in tools.plugins:
             tools.plugins[plugin].append(name)
     for plugin, brought in brings.items():
@@ -3321,7 +3337,8 @@ def codex_features_off(images=False, apps=False):
 def codex_tool_set(args, tools):
     """Codex's switches for what a job has: every feature in CODEX_OFF,
     and every plugin, connected app and MCP server that is not the job's,
-    off."""
+    off. One of the job's is switched on, whatever Codex's own settings
+    say: the brief asked for it."""
     switches = codex_features_off(IMAGES in args.tools, any(tools.apps.values()))
     switches += codex_plugin_switches(tools.plugins, tools.installed)
     if any(tools.apps.values()):
@@ -3329,8 +3346,7 @@ def codex_tool_set(args, tools):
         for app, on in tools.apps.items():
             switches += ['-c', f'apps.{app}.enabled={"true" if on else "false"}']
     for name in tools.servers:
-        if name not in args.mcp:
-            switches += ['-c', f'mcp_servers.{name}.enabled=false']
+        switches += ['-c', f'mcp_servers.{name}.enabled={"true" if name in args.mcp else "false"}']
     return switches
 
 
@@ -3923,12 +3939,14 @@ def codex_runs_its_hook(checkout, model, effort, tools):
     with everything off but the job's own plugins, and the MCP servers they
     bring off too, at the job's model's lowest effort), and its own record
     must show the guard's refusal. Only a pass is kept, and one with
-    plugins on stands only for those: a plugin can bring hooks of its
-    own."""
+    plugins on stands only for those and the hooks they bring now: a
+    plugin can bring hooks of its own, and an update can change them with
+    nothing said in Codex's settings."""
     settings, kept = codex_hook_settings(checkout), HOOK_CHECK_KEPT
     if tools.plugins:
         switches = codex_plugin_switches(tools.plugins, tools.installed)
-        settings = hashlib.sha256(json.dumps([settings, switches]).encode()).hexdigest()
+        settings = hashlib.sha256(json.dumps(
+            [settings, switches, tools.hooks]).encode()).hexdigest()
         kept = PLUGIN_CHECK_KEPT
     seen = codex_hook_seen(kept)
     if seen and seen.get('settings') == settings:
@@ -4613,6 +4631,21 @@ def held_work(problems, confirmed):
             'is, uncommitted, for a thread to read') if held else None
 
 
+def picture_in(base, saved):
+    """The bytes of the plain file saved, or None where it is not in base,
+    or is reached there through a link or `..`, which could lead to another
+    conversation's picture."""
+    home, path = os.path.realpath(os.path.expanduser(base)), Path(saved)
+    if '..' in path.parts:
+        return None
+    # A link above base, to it or in the path to it, is the Mac's own.
+    for folder in reversed(path.parents):
+        if os.path.realpath(folder) == home:
+            found = read_plain(home, path.relative_to(folder).as_posix())
+            return found and found[0]
+    return None
+
+
 def pictures_kept(out, extra, base, pictures):
     """Copy the pictures an agent made (pictures: where it saved each or
     None, why it was not made or None) out of base, its own folder, into
@@ -4621,16 +4654,13 @@ def pictures_kept(out, extra, base, pictures):
     None. The agent names the place in its record; only a plain file in
     base is taken, never through a link."""
     kept, lost = [], []
-    home = os.path.realpath(os.path.expanduser(base))
     for saved, failure in pictures:
         name = f'picture-{len(kept) + len(lost) + 1}'
         if saved is None:
             lost.append(f'{name} was not made ({failure})')
             continue
-        place = Path(os.path.realpath(os.path.dirname(saved))) / os.path.basename(saved)
-        ending = place.suffix.lower()
-        inside = str(place).startswith(home + os.sep) and ending in PICTURE_ENDINGS
-        data = read_unlinked(place) if inside else None
+        ending = Path(saved).suffix.lower()
+        data = picture_in(base, saved) if ending in PICTURE_ENDINGS else None
         if data is None:
             lost.append(f'{name} could not be copied from {home_path(Path(saved))}')
             continue
@@ -5151,6 +5181,17 @@ def agy_tools(args):
         servers.update({name: seen.get(name, []) for name in brings})
         if len(brings) == 1:  # as a person would write it: mobbin/search_screens
             nicknames.append((plugin, brings[0]))
+    # agy runs each server under one name and goes by it in its rules, so
+    # leave given to one of two that share it would be given to both.
+    brought = [*own, *(name for _on, brings in installed.values() for name in brings)]
+    twice = [name for name in servers if brought.count(name) > 1]
+    if twice:
+        raise Stop(f'two MCP servers in agy are both named {twice[0]} ('
+                   + ' and '.join([*(['one the owner added'] if twice[0] in own else []),
+                                   *(f'one of the plugin {plugin}' for plugin, (_on, brings)
+                                     in sorted(installed.items()) if twice[0] in brings)])
+                   + '), so what the job may do with one cannot be told from the other: the owner '
+                   'renames or removes one in Antigravity')
     allowed = {}
     for named in server_tools(args):
         home, tool = tool_home(named, servers, nicknames), named.split('/')[1]
@@ -5265,6 +5306,11 @@ def agy_settings(checkout, write, tools):
                             'deny': deny}}
 
 
+# How agy says its guard hook refused a call (agy 1.6.6). The words after it
+# are the guard's; a permission's refusal names the tool, whatever its name.
+AGY_HOOK_REFUSED = 'denied by pre-tool hook'
+
+
 def count_agy_call(tools, args, error, state):
     """Count one MCP tool call of agy's in tools, under server/tool: whether
     it ran, was refused by a permission, failed, or was cancelled when the
@@ -5323,7 +5369,7 @@ def read_agy_stream(path):
             found['steps'][update.get('step_index')] = (info.get('name'), update.get('state'))
             error = info.get('error') if isinstance(info.get('error'), dict) else {}
             message = str(error.get('message') or '')
-            if info.get('name') == 'call_mcp_tool' and 'hook' not in message.lower():
+            if info.get('name') == 'call_mcp_tool' and AGY_HOOK_REFUSED not in message:
                 # A call cancelled as the run ended says DONE here too, with
                 # neither an answer nor an error (agy 1.6.6).
                 count_agy_call(found['tools_used'], info.get('parameters'), message,

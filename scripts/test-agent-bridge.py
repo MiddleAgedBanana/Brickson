@@ -659,8 +659,13 @@ if entry['tool'] == 'codex':
                                   or setting('apps._default.enabled')) != 'false']
     if 'deafapps' in every_mode:
         apps_on = list(apps)
+    # STUB_OWN_OFF names the ones the owner switched off, which a switch of
+    # their own turns on again.
     own_on = [name for name in ('xcode', 'playwright')
-              if setting(f'mcp_servers.{name}.enabled') != 'false']
+              if setting(f'mcp_servers.{name}.enabled') != 'false'
+              and (name not in os.environ.get('STUB_OWN_OFF', '').split(',')
+                   or setting(f'mcp_servers.{name}.enabled') == 'true'
+                   and 'deafservers' not in every_mode)]
     brought = {name: [server for server in plugins[name] if setting(
         f'plugins.{name}.mcp_servers.{server}.enabled') != 'false'] for name in on}
     if args[:1] == ['app-server']:
@@ -732,6 +737,15 @@ if entry['tool'] == 'codex':
                                     'annotations': {'readOnlyHint': tool == 'search'}}
                                 for app, (shown, _plugin) in apps.items()
                                 for tool in ('search', 'save')}})
+            if asked['method'] == 'hooks/list':
+                # Each hook with what it runs hashed: the owner's guard, and
+                # one of each plugin that is on (STUB_PLUGIN_HOOK its hash).
+                answer = {'result': {'data': [{'cwd': os.getcwd(), 'hooks': [
+                    {'pluginId': name, 'enabled': True, 'currentHash': hashed}
+                    for name, hashed in [(None, 'guard')] + [
+                        (name, os.environ.get('STUB_PLUGIN_HOOK', 'one')) for name in on]]}]}}
+                if 'oddhooks' in every_mode:
+                    answer = {'result': {'hooks': []}}
             if asked['method'] == 'config/read':
                 # The settings in force: the owner's (STUB_SETTINGS, which
                 # may hold approvals the owner once gave a tool), with this
@@ -1060,7 +1074,8 @@ def agy_calls(said):
             'refused': f'permission check failed for mcp "{tool}": Permission denied for '
                        f'mcp({tool}). Matches user-configured deny rule.',
             'unasked': f'permission check failed for mcp "{tool}": user denied permission for '
-                       f'mcp({tool})', 'failed': 'the server ended'}.get(ended))
+                       f'mcp({tool})', 'failed': 'the server ended',
+            'hooked': 'tool call denied by pre-tool hook: Stage only your own changes'}.get(ended))
 for number, (server, tool, ended, error) in enumerate(agy_calls('STUB_TOOL_CALLS'), 10):
     events += [{'event': 'step_update', 'step_update': {
         'step_index': number, 'step_type': 'tool', 'state': state, 'tool_info': {
@@ -8132,6 +8147,25 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(summary['outcome'], 'server-missing')
         self.assertIn('xcode', summary['status'])
 
+    def test_a_server_the_owner_switched_off_is_on_for_the_job_that_names_it(self):
+        # It was left off: Codex lists it with no tools, the brief's `*`
+        # was never looked for among them, and a model run went to a job
+        # that could not use it (Codex's second review, before the pull
+        # request opened).
+        env = {'STUB_GROUPS': 'mcp__xcode', 'STUB_OWN_OFF': 'xcode,playwright'}
+        for tools in ('', 'tools: xcode/*\n'):
+            with self.subTest('one that stays off', tools=tools):
+                self.brief.write_text(f'---\nmcp: xcode\n{tools}---\nBuild it.\n')
+                self.refused_before_anything(
+                    self.bridge('codex', '--brief', str(self.brief),
+                                env={**env, 'STUB_MODE': 'deafservers'}),
+                    'Codex says the MCP server xcode has no tools')
+        result = self.bridge('codex', '--brief', str(self.brief), env=env)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = self.calls()
+        self.assertIn('mcp_servers.xcode.enabled=true', call['argv'])
+        self.assertIn('mcp_servers.playwright.enabled=false', call['argv'])
+
     PLUGINS = {'STUB_PLUGINS': 'product-design@curated=canvas,svg-3d-design@curated,mail@curated=post'}
 
     @staticmethod
@@ -8453,6 +8487,12 @@ class BridgeTests(BridgeFixture):
         (made / 'exec-2.png').write_bytes(b'\x89PNG two')
         (self.home / 'secret.png').write_bytes(b'not a picture of the job')
         (made / 'link.png').symlink_to(self.home / 'secret.png')
+        # A folder of another conversation's, reached through a link in the
+        # job's own (Codex's second review, before the pull request opened).
+        other = made.parent / 'another-session'
+        other.mkdir()
+        (other / 'theirs.png').write_bytes(b'not a picture of the job either')
+        (made / 'folder').symlink_to(other)
         places = '~/.codex/generated_images/session/'
         self.brief.write_text('---\ntools: images\n---\nDraw it.\n')
         result = self.bridge('codex', '--brief', str(self.brief), env={
@@ -8468,6 +8508,8 @@ class BridgeTests(BridgeFixture):
                 ('one was not made', f'{places}exec-1.png,failed', 'no picture today'),
                 ('one is gone', f'{places}gone.png', 'gone.png'),
                 ('a link', f'{places}link.png', 'link.png'),
+                ('through a link to a folder', f'{places}folder/theirs.png', 'theirs.png'),
+                ('up out of its own folder', f'{places}../../../secret.png', 'secret.png'),
                 ('outside Codex\'s own folder of pictures', '~/secret.png', 'secret.png')):
             with self.subTest(case):
                 result = self.bridge('codex', '--brief', str(self.brief),
@@ -8544,6 +8586,20 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(self.bridge('codex', '--brief', str(self.brief), env=self.PLUGINS)
                          .returncode, 0)
         self.assertEqual(len(checks()), 2)
+        # A plugin updated in place changes the hooks it brings and none of
+        # Codex's settings (Codex's second review, before the pull request
+        # opened).
+        self.brief.write_text('---\nplugins: product-design\n---\nDraw it.\n')
+        for hashed, asked in (('one', 2), ('two', 3), ('two', 3)):
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief),
+                                         env={**env, 'STUB_PLUGIN_HOOK': hashed}).returncode, 0)
+            self.assertEqual(len(checks()), asked, hashed)
+        with self.subTest('a Codex whose list of hooks the bridge cannot read'):
+            jobs = len(self.calls())
+            result = self.bridge('codex', '--brief', str(self.brief),
+                                 env={**env, 'STUB_MODE': 'oddhooks'})
+            self.assertEqual((result.returncode, len(self.calls())), (2, jobs), result.stdout)
+            self.assertIn('answered hooks/list in a form the bridge does not know', result.stderr)
         with self.subTest('a Codex that leaves them on'):
             self.brief.write_text('---\nplugins: svg-3d-design, mail\n---\nDraw it.\n')
             jobs = len(self.calls())
@@ -8625,6 +8681,8 @@ class BridgeTests(BridgeFixture):
 
     def test_plugins_and_tools_agy_cannot_give_are_refused_before_the_job(self):
         self.agy_with_tools()
+        (self.home / '.gemini' / 'config' / 'mcp_config.json').write_text(
+            json.dumps({'mcpServers': {'exa': {}, 'github': {}, 'kit_one': {}}}))
         for case, brief, env, words in (
                 ('not installed', 'plugins: canva\n', {},
                  "the plugin 'canva', which agy does not have; it has away, figma, guide, mobbin, "
@@ -8647,8 +8705,16 @@ class BridgeTests(BridgeFixture):
                 ('two servers it could mean', 'plugins: Exa\nmcp: exa\ntools: EXA/find\n',
                  {'STUB_AGY_PLUGINS': 'Exa=one'}, 'EXA/find, which could be more than one of the '
                  "job's: name Exa_one or exa"),
+                # agy runs the two under one name, so a rule for one is a
+                # rule for both (Codex's second review, before the pull
+                # request opened).
+                ('a plugin whose server is named as one the owner added',
+                 'plugins: kit\ntools: kit/find\n', {'STUB_AGY_PLUGINS': 'kit=one'},
+                 'two MCP servers in agy are both named kit_one'),
+                ('two plugins whose servers share a name', 'plugins: a_b\ntools: a_b/find\n',
+                 {'STUB_AGY_PLUGINS': 'a_b=c,a=b_c'}, 'two MCP servers in agy are both named a_b_c'),
                 ('a server agy does not have', 'mcp: xcode\n', {},
-                 "MCP servers agy does not have (xcode); beside its plugins' it has exa, github"),
+                 "MCP servers agy does not have (xcode); beside its plugins' it has exa, github, kit_one"),
                 ('a list in another form', 'plugins: mobbin\n', {'STUB_MODE': 'oddplugins'},
                  "could not read agy's plugins")):
             with self.subTest(case):
@@ -8699,6 +8765,22 @@ class BridgeTests(BridgeFixture):
                 if 'unasked' in calls:
                     self.assertIn('asked for a permission nobody can give', summary['status'])
                     self.assertIn('refused the job tools', summary['status'])
+        with self.subTest('a tool with the word hook in its name, which a rule refused'):
+            # agy's words for a refusal name the tool, so this one was taken
+            # for the guard's (Codex's second review, before the pull
+            # request opened).
+            result = self.bridge('agy', '--brief', str(self.brief), env={
+                **self.AGY_PLUGINS, 'STUB_TOOL_CALLS': 'mobbin_mobbin/webhooks=refused'})
+            summary = self.summary(result)
+            self.assertEqual((summary['outcome'], summary['refusals'], summary['tools_used']),
+                             ('tool-refused', [],
+                              {'mobbin_mobbin/webhooks': {**nothing, 'refused': 1}}))
+        with self.subTest('one the guard refused'):
+            result = self.bridge('agy', '--brief', str(self.brief), env={
+                **self.AGY_PLUGINS, 'STUB_TOOL_CALLS': f'{search}=hooked'})
+            summary = self.summary(result)
+            self.assertEqual((summary['outcome'], summary['tools_used']), ('refused', {}))
+            self.assertIn('denied by pre-tool hook', summary['refusals'][0])
         with self.subTest('a helper whose record is gone'):
             # What it ran, and whether outside the sandbox, is not known.
             result = self.bridge('agy', '--brief', str(self.brief), env={

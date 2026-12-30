@@ -128,8 +128,8 @@ The checks before every job:
   guard is registered, first has Codex run `git add -A --dry-run` in its
   checkout, in a read-only sandbox
   with everything off but the job's own plugins (a plugin can bring hooks
-  of its own, so a pass with some on counts for those alone), at the
-  job's model's lowest effort: one small
+  of its own, so a pass with some on counts for those alone, and for the
+  hooks they bring now), at the job's model's lowest effort: one small
   model call. Codex's own record must show the guard's refusal. A pass is
   kept until those change; `status` says which. A write job given a
   worktree of yours is checked only once its branch starts from
@@ -206,7 +206,8 @@ tools: stitch/project_list, mobbin/search_screens, images
   (Mobbin or Figma, say), which the owner must have connected there. A
   plugin switched off in Codex is on for the job alone; agy has no such
   switch, so one switched off in agy is refused.
-- **`mcp`**: MCP servers from the agent's own settings.
+- **`mcp`**: MCP servers from the agent's own settings. One switched off
+  in Codex's is on for the job alone.
 - **`tools`**: the tools the job may use, as `server/tool`, or `server/*`
   for all of a server's; the server is the MCP server's name, the
   connected app's (`mobbin/search_screens`) or, for agy, the plugin's
@@ -221,7 +222,9 @@ tools: stitch/project_list, mobbin/search_screens, images
 - **`images`** in `tools` is the agent's own picture maker. The bridge
   copies each picture into the job's folder as `picture-1.png` and so on.
   Without it, Codex's is off; agy has no switch for its own, so the job
-  is told to make no picture, and one it made anyway is not kept.
+  is told to make no picture, and one it made anyway is not kept. A
+  picture is taken from the agent's own picture folder alone, never
+  through a link.
 
 Name only what the job needs. Anything the owner has already added to
 that agent and signed in to may be switched on for one job without
@@ -243,13 +246,15 @@ own settings are never changed:
   it takes a switch it does not understand without a word. It adds the
   switches to its settings and never puts them in their place, so the
   bridge names every tool of the job's servers and apps, not only the
-  brief's.
+  brief's. A server of the job's that offers no tools refuses the job.
 - **agy** has no switch for one job, so the bridge writes the plugins to
   hide in `.agents/plugins.json` in agy's folder and puts back what was
   there when the job ends (it refuses the job where that file is a link or
   cannot be read, since it could not put it back). It allows the named
   tools one by one, and denies
-  by name every other tool and server agy knows of. A call to one it does
+  by name every other tool and server agy knows of. Where two of agy's
+  servers run under one name, a rule for one would be a rule for both, so
+  a job that needs either is refused. A call to one it does
   not know of ends the job (`ended-by-permission`): agy asks for an
   approval nobody can give. agy lists a server's tools only after it has
   connected to it once, so for a plugin just added, open agy once first.

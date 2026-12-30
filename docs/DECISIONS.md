@@ -10049,7 +10049,9 @@ it.
   the checkout the job runs in (a write job's new worktree too, which is
   taken away again if the check refuses), and its record must show the
   guard's refusal; only a pass is kept, and one with plugins on stands
-  for those alone, since a plugin can bring hooks of its own. Chose this over reading Codex's trust hashes,
+  for those alone and for the hooks Codex lists them with, since a plugin
+  can bring hooks of its own and an update changes them with nothing said
+  in Codex's settings. Chose this over reading Codex's trust hashes,
   because how Codex computes them is its own and may change, and over a
   check before every job, because the settings are what decide and one
   small model call each time they change is enough. Chose the whole of
@@ -10104,7 +10106,9 @@ it.
   - **Codex is asked what is on once the switches are given**, over
     trusting them: it takes a switch it does not understand without a
     word (a plugin's id in quotes, as its documentation shows, left the
-    plugin on).
+    plugin on). A server the brief names is switched on, whatever the
+    owner's settings say, and one that then offers no tools refuses the
+    job, over a job that runs without it.
   - **In Codex, a tool that changes something runs only when named**, for
     every server and connected app (`writes`), over Codex's own default,
     under which a tool that changes something but calls itself harmless
@@ -10115,7 +10119,9 @@ it.
     did not name it.
   - **A tool goes to the server of exactly the name given**, and to a
     close one only where a single one is close, over the first that is,
-    so leave meant for one server never reaches another.
+    so leave meant for one server never reaches another. Two servers agy
+    runs under one name refuse the job, because its rules cannot tell
+    them apart.
   - **Codex's hook check has the job's plugins on and their MCP servers
     off**, over the plugins as the job has them, because a plugin can
     bring hooks, and the check is no place for a tool that changes
@@ -10129,8 +10135,8 @@ it.
     its folder for the length of the job, over changing the owner's
     settings, because agy has no switch for one job.
   - **Pictures are copied into the job's folder**, from inside the
-    agent's own picture folder alone, never through a link, because each
-    agent keeps them where a thread would not look.
+    agent's own picture folder alone, never through a link to a file or a
+    folder, because each agent keeps them where a thread would not look.
   - **A refused tool is never a success** (`tool-refused`), nor is a
     plugin that never arrived (`plugin-missing`) or a picture that was
     not kept (`picture-missing`), because an agent that lacks a tool
