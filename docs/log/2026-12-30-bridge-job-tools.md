@@ -44,16 +44,47 @@ equipped while it was not.
 | Codex 0.180.0 | Takes `-c 'plugins."name@place".enabled=false'` without a word and leaves the plugin on; the same without the quotes works. | Gives its switches without quotes, then asks Codex what is on and refuses the job when that is not exactly what the brief named. |
 | Codex 0.180.0 | `codex plugin list` did not answer in 55 seconds on the owner's Mac. | Asks `codex app-server`, which answers at once. |
 | Codex 0.180.0 | With nobody to approve a step, runs a tool that changes something if the tool says of itself that it does no harm. | Holds every server and connected app to the tools marked as reading, and to the ones the brief names. |
+| Codex 0.180.0 | Adds a job's switches to its settings, never in their place, and a plugin's own file can carry a yes too: a tool allowed there for good ran in a job whose brief did not name it. | Names every tool of the job's servers and apps in its switches, then asks Codex what each may do and refuses the job when that is not what it asked for. |
 | Codex 0.180.0 | Works Mobbin and Figma through a connected app, not an MCP server. | Turns on the app its plugin names, that one alone, and refuses the job when the owner has not connected it. |
 | agy 1.6.6 | A call to a tool that no rule names ends the whole run, with "success" and an empty answer. | Denies every tool it knows of by name, so the call is refused and the job goes on; an unknown one ends the job as `ended-by-permission`. |
 | agy 1.6.6 | Does not say which tools only read. | Lets a job use exactly the tools its brief names. |
 | agy 1.6.6 | Has no switch for one job. | Hides the other plugins through `.agents/plugins.json` in agy's own folder, and puts back what was there. |
 | agy 1.6.6 | Makes a picture through a helper agent with a record of its own. | Reads the helpers' records too, for the tools they used, the pictures they made and any command outside the sandbox. |
 
+### What the first review found
+
+Codex reviewed the whole change through the bridge before it was opened
+and found ten things, one of them serious; all ten were right and are
+fixed, each with a test that failed first where it is code:
+
+- **A tool the owner had once told Codex it may always use kept that yes
+  in a job** (the serious one). Tried against the real Codex 0.180.0 with
+  stand-in servers: the yes held whether it stood in Codex's settings or
+  in a plugin's own file, and is gone in both with the fix.
+- Codex's hook check ran with the job's plugins' tools on. They are off
+  there now.
+- A name that could mean two servers, or two of agy's plugins, went to
+  whichever came last. It is refused.
+- A Codex call to a server the job had off was counted only when that
+  server's group was listed too. The call alone is enough now.
+- agy's list of plugins, where it was a link, would have been replaced
+  and then removed. The job is refused.
+- A helper agent whose record is missing was passed over. The job says so
+  and is not `finished`.
+- A picture that could not be written, on a full disk for one, ended the
+  job without a summary.
+- Work was committed after three outcomes it need not have been
+  (`plugin-missing`, `tool-refused`, `picture-missing`): back to the
+  four the decision names.
+- docs/AGENT-BRIDGE.md said agy's commands reach developer.apple.com and
+  no other site as if the bridge saw to it. It says what was seen, and
+  that it is not checked.
+- A job that stopped for an approval was named by a lesser outcome.
+
 ## Commits
 
-`ef308ec` Codex; `2cbe731` Antigravity; then the documents, and what the
-reviews found.
+`ef308ec` Codex; `2cbe731` Antigravity; `fcd9181` the documents; then what
+the reviews found.
 
 ## Verified
 
@@ -71,7 +102,8 @@ reviews found.
   were hidden, nothing else was used, and `.agents/plugins.json` was gone
   again afterwards. Google's picture service had no room at that moment,
   so the picture was not made, and the job ended `picture-missing` and
-  said why, as it should.
+  said why, as it should. A second job later that morning made its
+  picture and ended `finished`, with the picture in the job's folder.
 - **A brief that names Mobbin and none of its tools** was refused there
   before anything started, with the list of Mobbin's tools.
 - The bridge's tests, with new ones for both agents: names matched and

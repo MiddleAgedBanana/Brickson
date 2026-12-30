@@ -10108,7 +10108,18 @@ it.
   - **In Codex, a tool that changes something runs only when named**, for
     every server and connected app (`writes`), over Codex's own default,
     under which a tool that changes something but calls itself harmless
-    ran with nobody to approve it.
+    ran with nobody to approve it. **The bridge names every tool, not the
+    brief's alone**, and reads the settings back, because Codex merges a
+    switch into its settings: a tool the owner had once allowed for good,
+    or one a plugin's own file allows, otherwise ran in a job whose brief
+    did not name it.
+  - **A tool goes to the server of exactly the name given**, and to a
+    close one only where a single one is close, over the first that is,
+    so leave meant for one server never reaches another.
+  - **Codex's hook check has the job's plugins on and their MCP servers
+    off**, over the plugins as the job has them, because a plugin can
+    bring hooks, and the check is no place for a tool that changes
+    something.
   - **In agy, a job may use exactly the tools named**, over allowing a
     whole server, because agy does not say which tools only read. The
     others are denied one by one, over `mcp(*)`, which would win over the
