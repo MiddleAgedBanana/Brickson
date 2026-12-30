@@ -20,7 +20,8 @@ python3 scripts/agent-bridge.py status
 ```
 
 Each line is checked as it prints: each agent's version, sign-in, quota
-left, the models it offers now with their efforts, Codex's MCP servers,
+left, the models it offers now with their efforts, Codex's plugins and
+MCP servers,
 where the clean copies of the guard are taken from (below), each
 agent's guard hook, the copy of the guard kept for Codex sessions
 started outside Brickson (below), and agy's folder and project. A line
@@ -126,7 +127,9 @@ The checks before every job:
   Codex's version or the adapter), a Codex job, once its copy of the
   guard is registered, first has Codex run `git add -A --dry-run` in its
   checkout, in a read-only sandbox
-  with everything off, at the job's model's lowest effort: one small
+  with everything off but the job's own plugins (a plugin can bring hooks
+  of its own, so a pass with some on counts for those alone), at the
+  job's model's lowest effort: one small
   model call. Codex's own record must show the guard's refusal. A pass is
   kept until those change; `status` says which. A write job given a
   worktree of yours is checked only once its branch starts from
@@ -158,10 +161,9 @@ list. Quote its first line. Change nothing.
   Orchestrator (`gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator`,
   `gemini-pro-orchestrator-argon`) takes none: it picks the models it
   runs, and the summary lists them.
-- **`mcp`** is for Codex only: the MCP servers from Codex's settings to
-  leave on, separated by commas (`mcp: MobileBuildMCP`). Every other one
-  is off, with Codex's connectors, plugins, browser, computer use and
-  memories. agy gets no MCP servers at all.
+- **`plugins`**, **`mcp`** and **`tools`** are for Codex only: what the
+  job has beyond Codex's own commands and web search (*Giving a job its
+  tools*). agy gets no MCP servers at all.
 - A flag and the brief must agree (for `mcp`, the same servers); a brief
   the bridge cannot follow exactly is refused, never half followed.
 - **At most 64 KiB.** A longer brief is refused, never cut. Put long
@@ -173,6 +175,49 @@ rules; what the agent can reach; never push, merge or approve; no
 personal details; never report a check that did not run; end with what
 was done, how it was checked and what was not. `brief.md` in the job
 folder is the whole prompt as sent.
+
+### Giving a job its tools
+
+A job starts with every plugin, MCP server and connector of Codex's off,
+and its picture maker, browser, computer use and memories too. The brief
+names what the job needs, separated by commas, and nothing else comes on:
+
+```markdown
+---
+model: gpt-6.2-sol
+effort: high
+plugins: Product Design, SVG & 3D Design
+mcp: MobileBuildMCP
+tools: images, MobileBuildMCP/screenshot
+---
+```
+
+- **`plugins`**: plugins installed in Codex, by the name Codex shows or
+  by their id. One switched off in Codex is on for this job alone. The
+  job gets the plugin's skills and the MCP servers it brings.
+- **`mcp`**: MCP servers from Codex's own settings.
+- **`tools`**: tools the job may use without anyone to ask. Nobody can
+  approve a step in a job, so Codex refuses every tool that is not marked
+  as only looking: name the ones the job makes things with, as
+  `server/tool`, or `server/*` for all of a server's. `images` is Codex's
+  own picture maker, which Product Design's `ideate` skill needs too.
+
+Name only what the job needs. Anything the owner has already added to
+Codex and signed in to may be switched on for one job without asking; a
+new plugin or a new sign-in is the owner's (docs/DECISIONS.md, "What the
+job-giver may grant without asking"). So is a tool whose work leaves the
+Mac and cannot be undone, such as sending or publishing: never give one
+through `tools` without the owner's yes. A plugin that talks to an
+outside service sends it what the job types there, so the brief says what
+may not leave: never the repository's private notes, or anything about a
+person.
+
+The bridge matches every name against what Codex says it has at that
+moment, and refuses the job before it starts, saying what there is, when
+a plugin, server or tool is not there or does not start. It then has
+Codex say what is on with the job's switches in place, because Codex
+takes a switch it does not understand without a word. Codex's own settings
+are never changed.
 
 What makes a good brief: the goal in a sentence, the files to read or
 change, what done looks like, which checks to run and how, and what not to
@@ -214,7 +259,8 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   the agent is stopped and the job ends `timed-out`.
 - A Codex write job makes its worktree, or with `--worktree` starts its
   branch in the worktree it is given, then checks there, and only there,
-  that the MCP servers the brief names are present, the guard asked
+  that the plugins, MCP servers and tools the brief names are present,
+  the guard asked
   directly, and that Codex runs its hook, since Codex reads that
   checkout's own settings and its hook runs the clean copy of the
   guard there. (The
@@ -339,6 +385,10 @@ and show what they checked. Read `summary.json` first:
   for Codex, `record` and `subagent_records` name them.
   `thinking_tokens` and, for agy, `largest_context` (the most one model
   call held, in tokens).
+- **What it had**: `plugins`, `mcp_servers` and `tools_allowed` (what the
+  brief gave it), `tool_groups` and `skill_plugins` (what Codex's record
+  says it was offered) and `tools_used` (each MCP tool it called, and how
+  many calls ran, were refused or failed).
 - **What it did**: `commits` and `changed_files` from git, `refusals`
   (steps the guard refused), `denied_actions`, `unsandboxed_commands`,
   `left_running` (commands the agent left running when it ended: those
@@ -378,6 +428,8 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `failed` | The agent exited with an error. | Read `stderr.txt` and the summary's error. |
 | `unreadable` | git could not read the checkout after the job. | Read the folder by hand before trusting anything. |
 | `connectors-on` | The agent was offered, or used, tools the job turned off. | Treat the answer with care; check the agent's settings. |
+| `plugin-missing` | A plugin the brief named never reached Codex: none of its skills or tools were offered, so the job ran without it. | Run it again; if it stays, look at the plugin in the Codex app. |
+| `tool-refused` | Codex refused tools the brief does not let the job use (`tools_used` counts the calls). | Name the ones it needs in `tools:` and hand the job off again, or do that step yourself. |
 | `server-missing` | A server the brief named never reached Codex, so the job ran without it and the answer may guess. | Check `codex mcp list`; a server that talks to an app needs that app open. |
 | `ended-by-permission` | agy asked for an approval nobody can give in a job, and stopped there. | Rewrite the brief to stay in its folder, or do that step yourself. |
 | `not-committed` | The agent finished, but the bridge did not commit its work (it found personal details, could not read or stage it, or Codex's record does not say where its sandbox let commands write). | Read the status; the work is uncommitted in the folder. |
@@ -391,8 +443,8 @@ job was refused before it started (nothing ran), and 3 from `result` or
 The bridge commits a write job's work only when the agent's own record
 was read (Codex's session record, agy's transcript, which must name the
 model of at least one step) and the job ended
-`finished`, `refused`, `model-not-confirmed`, `no-thinking` or
-`server-missing`: the job ran confined and to its end, and the outcome
+`finished`, `refused`, `model-not-confirmed`, `no-thinking`,
+`plugin-missing`, `server-missing` or `tool-refused`: the job ran confined and to its end, and the outcome
 says what was less than asked. After any other outcome, the work is left
 uncommitted for a thread to read, and `bridge_commit` says why.
 

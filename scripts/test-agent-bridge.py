@@ -152,6 +152,7 @@ with open(os.environ['PLANTED_RAN'], 'a') as ran:
 STUB = r'''#!/usr/bin/env python3
 import json, os, stat, sys, time, uuid
 entry = {'tool': os.path.basename(sys.argv[0]), 'argv': sys.argv[1:], 'cwd': os.getcwd(),
+         'pid': os.getpid(),
          'stdin_closed': stat.S_ISCHR(os.fstat(0).st_mode),
          'git_env': {key: value for key, value in os.environ.items() if key.startswith('GIT_')},
          'pycache_prefix': os.environ.get('PYTHONPYCACHEPREFIX')}
@@ -627,6 +628,106 @@ if entry['tool'] == 'codex':
             {'slug': 'gpt-hidden', 'visibility': 'hide', 'supported_reasoning_levels': levels('low'),
              'default_reasoning_level': 'low'}]}))
         sys.exit(0)
+    # The plugins installed here, STUB_PLUGINS as id=server+server (or id
+    # alone), each on unless its own switch says otherwise. As codex-cli
+    # 0.180.0 does, a switch with quotes round the id is taken without a
+    # word and does nothing, and one for `_default` leaves these on.
+    plugins = {}
+    for entry in filter(None, os.environ.get('STUB_PLUGINS', '').split(',')):
+        name, _, brings = entry.partition('=')
+        plugins[name] = brings.split('+') if brings else []
+    disabled = [args[i + 1] for i, part in enumerate(args[:-1]) if part == '--disable']
+    on = [] if 'plugins' in disabled else [
+        name for name in plugins if setting(f'plugins.{name}.enabled') != 'false'
+        and (name not in os.environ.get('STUB_PLUGINS_OFF', '').split(',')
+             or setting(f'plugins.{name}.enabled') == 'true')]
+    if 'deafplugins' in every_mode:  # a Codex that takes the switches and does nothing
+        on = list(plugins)
+    # The apps connected here, STUB_APPS as id=shown name=plugin that brings
+    # it, each on unless its own switch, or the one for every app, says
+    # otherwise; STUB_APPS_AWAY names the ones not signed in to.
+    apps = {}
+    for entry in filter(None, os.environ.get('STUB_APPS', '').split(',')):
+        name, shown, brought = entry.split('=')
+        apps[name] = (shown, brought)
+    away = os.environ.get('STUB_APPS_AWAY', '').split(',')
+    apps_on = [] if 'apps' in disabled else [
+        name for name in apps if (setting(f'apps.{name}.enabled')
+                                  or setting('apps._default.enabled')) != 'false']
+    if 'deafapps' in every_mode:
+        apps_on = list(apps)
+    if args[:1] == ['app-server']:
+        # Codex's own server: one JSON question a line, each answered in
+        # turn while stdin is open, with news of its own in between.
+        own = [name for name in ('xcode', 'playwright')
+               if setting(f'mcp_servers.{name}.enabled') != 'false']
+        # The tools of every server here: one that only looks, one that draws.
+        tools = {'look': {'name': 'look', 'annotations': {'readOnlyHint': True}},
+                 'draw': {'name': 'draw'}, 'send': {'name': 'send', 'annotations': None}}
+        for line in sys.stdin:
+            asked = json.loads(line)
+            print(json.dumps({'method': 'configWarning', 'params': {'id': 7}}), flush=True)
+            if 'id' not in asked:
+                continue
+            if 'muteserver' in every_mode:
+                time.sleep(60)
+            if 'brokenserver' in every_mode and asked['method'] != 'initialize':
+                sys.exit(3)
+            answer = {'result': {}}
+            if asked['method'] == 'plugin/installed':
+                answer = {'result': {'marketplaces': [{'name': 'curated', 'plugins': [
+                    {'id': name, 'name': name.split('@')[0], 'installed': True,
+                     'remotePluginId': 'remote-' + name.split('@')[0],
+                     'enabled': name in on, 'interface': {
+                         'displayName': os.environ.get('STUB_SHOWN', '') if name.startswith('app-')
+                         else name.split('@')[0].replace('-', ' ').title()}}
+                    for name in plugins]}, {'name': 'empty', 'path': '/markets/empty.json',
+                                            'plugins': []}]}}
+                if 'oddserver' in every_mode:
+                    answer = {'result': {'installed': []}}
+                if 'refusingserver' in every_mode:
+                    answer = {'error': {'code': -32603, 'message': 'the plugin store is away'}}
+            if asked['method'] == 'plugin/read':
+                wanted = asked['params']
+                [name] = [name for name in plugins if wanted == {
+                    'remoteMarketplaceName': 'curated',
+                    'pluginName': 'remote-' + name.split('@')[0]}] or [None]
+                answer = {'result': {'plugin': {'apps': [
+                    {'id': app, 'name': shown} for app, (shown, brought) in apps.items()
+                    if brought == name] or [{'id': 'asdk_app_1', 'name': 'Mobbin'}]
+                    * ('lostapp' in every_mode)}}} if name else {'error': {'message': 'no such plugin'}}
+            if asked['method'] == 'app/installed':
+                answer = {'result': {'apps': [
+                    {'id': app, 'runtimeName': shown, 'enabled': app in apps_on,
+                     'callable': app in apps_on and app not in away}
+                    for app, (shown, _plugin) in apps.items()]}}
+            if asked['method'] == 'mcpServerStatus/list':
+                # In two pages, as a long list comes.
+                every = [(name, None) for name in own] + [
+                    (server, name) for name in on for server in plugins[name]]
+                page = every[1:] if asked['params'].get('cursor') else every[:1]
+                answer = {'result': {
+                    'nextCursor': None if asked['params'].get('cursor') or len(every) < 2 else '1',
+                    'data': [{'name': name, 'pluginId': plugin, 'tools': tools,
+                              'toolsError': 'no such file: canvas-server'
+                              if 'deadserver' in every_mode else None} for name, plugin in page]}}
+                if not asked['params'].get('cursor'):
+                    # As codex-cli 0.180.0 does: a server switched off is
+                    # still listed, with no tools, and the connected apps'
+                    # tools are listed whatever the switches say.
+                    answer['result']['data'] += [
+                        {'name': name, 'pluginId': None, 'tools': {}, 'toolsError': None}
+                        for name in ('xcode', 'playwright') if name not in own]
+                    if 'apps' not in disabled:
+                        answer['result']['data'].append({
+                            'name': 'codex_apps', 'pluginId': None, 'toolsError': None, 'tools': {
+                                f'{shown.lower().replace(" ", "_")}.{tool}': {
+                                    '_meta': {'connector_id': app, 'connector_name': shown},
+                                    'annotations': {'readOnlyHint': tool == 'search'}}
+                                for app, (shown, _plugin) in apps.items()
+                                for tool in ('search', 'save')}})
+            print(json.dumps({'id': asked['id'], **answer}), flush=True)
+        sys.exit(0)
     if 'mcp' in args and 'list' in args:
         servers = [{'name': 'xcode', 'enabled': True}, {'name': 'playwright', 'enabled': True}]
         # A checkout's own settings can add servers: STUB_LOCAL_SERVER is
@@ -781,6 +882,33 @@ if entry['tool'] == 'codex':
                 'type': 'message', 'role': 'developer', 'content': [{
                     'type': 'input_text', 'text': '<tools>\nDeferred tool namespaces:\n'
                     + ''.join(f'- {group}: its tools\n' for group in groups.split(','))}]}})
+        skills = os.environ.get('STUB_SKILLS', '')
+        if skills:  # as codex-cli 0.180.0 lists the skills a session has
+            lines.append({'type': 'response_item', 'payload': {
+                'type': 'message', 'role': 'developer', 'content': [{
+                    'type': 'input_text', 'text': '<skills_instructions>\n## Skills\n'
+                    '### Available skills\n- imagegen: (file: r0/imagegen/SKILL.md)\n'
+                    + ''.join(f'- {skill}: How to. (file: r1/{skill}/SKILL.md)\n'
+                              for skill in skills.split(',')) + '</skills_instructions>'}]}})
+        for call in filter(None, os.environ.get('STUB_TOOL_CALLS', '').split(',')):
+            tool, _, ended = call.partition('=')
+            server, _, tool = tool.partition('/')
+            shown, _, _rest = tool.partition('.')
+            lines.append({'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
+                'type': 'McpToolCall', 'server': server, 'tool': tool, 'readOnlyHint': False,
+                **({'appName': shown.replace('_', ' ').title(), 'connectorId': 'one'}
+                   if server == 'codex_apps' else {}),
+                'status': 'completed' if ended == 'ran' else 'failed',
+                **({} if ended == 'ran' else {'error': {'message':
+                   'MCP tool call requires approval, but approval policy is never'
+                   if ended == 'refused' else 'the tool ended with an error'}})}}})
+        for number, made in enumerate(filter(None, os.environ.get(
+                'STUB_PICTURES', '').split(','))):  # a path, or `failed`
+            lines.append({'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
+                'type': 'Extension', 'kind': 'image_gen.generation', 'id': f'exec-{number}',
+                'status': 'failed' if made == 'failed' else 'completed', 'result': 'aGk=',
+                'failure': {'message': 'no picture today'} if made == 'failed' else None,
+                'savedPath': None if made == 'failed' else os.path.expanduser(made)}}})
         lines.append({'type': 'event_msg', 'payload': {'type': 'token_count', 'rate_limits': {
             'limit_id': 'codex', 'primary': {'used_percent': 100.0 if 'codexquota' in mode else 12.0,
                                              'window_minutes': 300, 'resets_at': 1900000000},
@@ -1095,8 +1223,8 @@ class BridgeFixture(unittest.TestCase):
         switches = ['-m', 'gpt-stub', '-c', f'model_reasoning_effort="{effort}"',
                     '-c', 'sandbox_workspace_write.network_access=false',
                     '-c', 'sandbox_workspace_write.writable_roots=[]']
-        for feature in ('apps', 'plugins', 'computer_use', 'browser_use', 'in_app_browser',
-                        'image_generation', 'memories'):
+        for feature in ('apps', 'computer_use', 'browser_use', 'in_app_browser',
+                        'image_generation', 'memories', 'plugins'):
             switches += ['--disable', feature]
         for name in servers:
             switches += ['-c', f'mcp_servers.{name}.enabled=false']
@@ -7728,6 +7856,10 @@ class BridgeTests(BridgeFixture):
             self.brief.write_text('---\nmcp: xcode\n---\nJob.\n')
             self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
                                          'only a Codex job can name MCP servers')
+        with self.subTest('plugins in an agy brief'):
+            self.brief.write_text('---\nplugins: stitch\n---\nJob.\n')
+            self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
+                                         'only a Codex job can name plugins')
         with self.subTest('a server name -c cannot carry'):
             self.brief.write_text('Job.\n')
             result = self.bridge('codex', '--brief', str(self.brief), '--mcp', 'a.b')
@@ -7868,7 +8000,8 @@ class BridgeTests(BridgeFixture):
         [call] = self.calls()
         self.assertEqual(call['argv'][1:-1].count('mcp_servers.xcode.enabled=false'), 0)
         self.assertIn('mcp_servers.playwright.enabled=false', call['argv'])
-        self.assertIn('and only these MCP servers: xcode', call['argv'][-1])
+        self.assertIn('mcp_servers.xcode.default_tools_approval_mode="writes"', call['argv'])
+        self.assertIn('only these MCP servers: xcode', call['argv'][-1])
         summary = self.summary(result)
         self.assertEqual((summary['mcp_servers'], summary['tool_groups']), (['xcode'], ['mcp__xcode']))
         # A server it did not name is a problem.
@@ -7883,6 +8016,270 @@ class BridgeTests(BridgeFixture):
         summary = self.summary(result)
         self.assertEqual(summary['outcome'], 'server-missing')
         self.assertIn('xcode', summary['status'])
+
+    PLUGINS = {'STUB_PLUGINS': 'product-design@curated=canvas,svg-3d-design@curated,mail@curated=post'}
+
+    @staticmethod
+    def plugin_switch(name, setting):
+        """A plugin's own switch, put together here: written whole, its id
+        and what follows read as an email address to the privacy check."""
+        return f'plugins.{name}@curated.' + setting
+
+    def test_a_codex_job_has_only_the_plugins_its_brief_names(self):
+        self.brief.write_text('---\nplugins: Product Design\n---\nDraw it.\n')
+        env = {**self.PLUGINS, 'STUB_GROUPS': 'mcp__canvas', 'STUB_SKILLS': 'product-design:ideate'}
+        result = self.bridge('codex', '--brief', str(self.brief), env=env)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = self.calls()
+        switches = call['argv'][1:-1]
+        # Each installed plugin is switched by its own name, with no quotes:
+        # Codex takes a quoted one, or a default for all, and does nothing
+        # (codex-cli 0.180.0).
+        self.assertNotIn('plugins', [after for part, after in zip(switches, switches[1:])
+                                     if part == '--disable'])
+        self.assertEqual([part for part in switches if part.startswith('plugins.')],
+                         ['plugins._default.enabled=false',
+                          self.plugin_switch('mail', 'enabled=false'),
+                          self.plugin_switch('product-design', 'enabled=true'),
+                          self.plugin_switch('svg-3d-design', 'enabled=false'),
+                          self.plugin_switch('product-design', 'mcp_servers.canvas.'
+                                             'default_tools_approval_mode="writes"')])
+        self.assertIn('only these plugins: product-design@curated', call['argv'][-1])
+        self.assertIn('only these MCP servers: canvas', call['argv'][-1])
+        summary = self.summary(result)
+        self.assertEqual((summary['plugins'], summary['mcp_servers'], summary['tools_allowed']),
+                         (['product-design@curated'], ['canvas'], []))
+        with self.subTest('a plugin the owner switched off is on for this job alone'):
+            result = self.bridge('codex', '--brief', str(self.brief),
+                                 env={**env, 'STUB_PLUGINS_OFF': 'product-design@curated'})
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        with self.subTest('by the name Codex shows, where its own is a number'):
+            self.brief.write_text('---\nplugins: Sketch Book\n---\nDraw it.\n')
+            result = self.bridge('codex', '--brief', str(self.brief), env={
+                'STUB_PLUGINS': 'app-69fdb908@curated', 'STUB_SHOWN': 'Sketch book',
+                'STUB_SKILLS': 'app-69fdb908:search'})
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual(self.summary(result)['plugins'], ['app-69fdb908@curated'])
+        with self.subTest('named in full, and one that brings only skills'):
+            self.brief.write_text('---\nplugins: svg-3d-design@curated\n---\nDraw it.\n')
+            result = self.bridge('codex', '--brief', str(self.brief),
+                                 env={**self.PLUGINS, 'STUB_SKILLS': 'svg-3d-design:draw'})
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_a_plugin_that_never_reached_codex_or_was_not_asked_for_is_a_problem(self):
+        for case, brief, env, outcome, words in (
+                ('named, and nothing of it was offered', 'plugins: product-design\n', {},
+                 'plugin-missing', 'the plugin product-design@curated, but Codex was offered none'),
+                ('named, and only its skills were', 'plugins: product-design\n',
+                 {'STUB_SKILLS': 'product-design:ideate'},
+                 'server-missing', 'the MCP server canvas'),
+                ('not named, and its skills were offered', 'effort: low\n',
+                 {'STUB_SKILLS': 'mail:send'}, 'connectors-on', 'the plugin mail'),
+                ('not named, and its server was', 'plugins: svg-3d-design\n',
+                 {'STUB_SKILLS': 'svg-3d-design:draw', 'STUB_GROUPS': 'mcp__post'},
+                 'connectors-on', 'mcp__post')):
+            with self.subTest(case):
+                self.brief.write_text(f'---\n{brief}---\nDraw it.\n')
+                result = self.bridge('codex', '--brief', str(self.brief),
+                                     env={**self.PLUGINS, **env})
+                summary = self.summary(result)
+                self.assertEqual((result.returncode, summary['outcome']), (1, outcome),
+                                 summary['status'])
+                self.assertIn(words, summary['status'])
+
+    def test_a_tool_that_changes_something_runs_only_when_the_brief_names_it(self):
+        env = {**self.PLUGINS, 'STUB_GROUPS': 'mcp__canvas,mcp__xcode',
+               'STUB_SKILLS': 'product-design:ideate'}
+        self.brief.write_text('---\nplugins: product-design\nmcp: xcode\n'
+                              'tools: canvas/draw, xcode/*\n---\nDraw it.\n')
+        result = self.bridge('codex', '--brief', str(self.brief),
+                             env={**env, 'STUB_TOOL_CALLS': 'canvas/draw=ran,canvas/draw=failed'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = self.calls()
+        # Left to itself, Codex runs a tool that changes something without
+        # asking when the tool calls itself harmless (codex-cli 0.180.0).
+        canvas = self.plugin_switch('product-design', 'mcp_servers.canvas.')
+        self.assertEqual([part for part in call['argv'][1:-1] if 'approval_mode' in part],
+                         ['mcp_servers.xcode.default_tools_approval_mode="approve"',
+                          canvas + 'default_tools_approval_mode="writes"',
+                          canvas + 'tools.draw.approval_mode="approve"'])
+        summary = self.summary(result)
+        self.assertEqual(summary['tools_allowed'], ['canvas/draw', 'xcode/*'])
+        self.assertEqual(summary['tools_used'], {'canvas/draw': {'ran': 1, 'refused': 0, 'failed': 1}})
+        # One the brief did not name, which Codex refused: the job looked
+        # equipped and could make nothing.
+        self.brief.write_text('---\nplugins: product-design\nmcp: xcode\n---\nDraw it.\n')
+        result = self.bridge('codex', '--brief', str(self.brief),
+                             env={**env, 'STUB_TOOL_CALLS': 'canvas/draw=refused,canvas/look=ran'})
+        summary = self.summary(result)
+        self.assertEqual((result.returncode, summary['outcome']), (1, 'tool-refused'))
+        self.assertIn('canvas/draw', summary['status'])
+        self.assertNotIn('canvas/look', summary['status'])
+
+    def test_plugins_and_tools_codex_cannot_give_are_refused_before_the_job(self):
+        twice = {'STUB_PLUGINS': 'draw@one,draw@two'}
+        for case, brief, env, words in (
+                ('not installed', 'plugins: figma\n', {},
+                 "the plugin 'figma', which Codex does not have; it has mail@curated, "
+                 'product-design@curated, svg-3d-design@curated'),
+                ('two of that name', 'plugins: draw\n', twice,
+                 'name one of draw@one, draw@two'),
+                ('Codex takes the switches and does nothing', 'plugins: product-design\n',
+                 {'STUB_MODE': 'deafplugins'}, "Codex did not take the bridge's switches"),
+                ('a server that ends', 'plugins: product-design\n', {'STUB_MODE': 'brokenserver'},
+                 '`codex app-server` ended without answering plugin/installed'),
+                ('a server that cannot say', 'plugins: product-design\n',
+                 {'STUB_MODE': 'refusingserver'},
+                 'could not answer plugin/installed: the plugin store is away'),
+                ('an answer in another form', 'plugins: product-design\n',
+                 {'STUB_MODE': 'oddserver'}, 'in a form the bridge does not know'),
+                ('a plugin whose server does not start', 'plugins: product-design\n',
+                 {'STUB_MODE': 'deadserver'},
+                 'cannot start the MCP server canvas the job needs: no such file: canvas-server'),
+                ('a tool its server does not have', 'plugins: product-design\ntools: canvas/paint\n',
+                 {}, 'canvas has no tool paint; it has draw, look, send'),
+                ('a plugin id a switch cannot carry', 'plugins: draw\n',
+                 {'STUB_PLUGINS': 'draw@one,a.b@one'}, 'cannot switch safely (a.b@one)'),
+                ('a tool of a server the job lacks', 'plugins: product-design\ntools: post/send\n', {},
+                 'the job has no MCP server or app post; it has canvas'),
+                ('a tool with no server', 'tools: draw\n', {},
+                 'which is not server/tool, server/* or images')):
+            with self.subTest(case):
+                self.brief.write_text(f'---\n{brief}---\nDraw it.\n')
+                self.refused_before_anything(
+                    self.bridge('codex', '--brief', str(self.brief), env={**self.PLUGINS, **env}),
+                    words)
+
+    # Two apps the owner connected, each brought by a plugin, and one by none.
+    APPS = {'STUB_PLUGINS': 'app-69fdb908@curated,figma@curated=desk,mail@curated',
+            'STUB_SHOWN': 'Mobbin', 'STUB_APPS':
+            'asdk_app_1=Mobbin=app-69fdb908@curated,connector_2=Figma Two=figma@curated,'
+            'connector_3=Mail=mail@curated,connector_4=Wallet=none'}
+
+    def test_a_codex_job_has_the_connected_app_its_plugin_brings_and_no_other(self):
+        self.brief.write_text('---\nplugins: Mobbin, figma\ntools: mobbin/save\n---\nLook.\n')
+        env = {**self.APPS, 'STUB_SKILLS': 'app-69fdb908:search,figma:use',
+               'STUB_GROUPS': 'mcp__codex_apps__mobbin,mcp__codex_apps__figma_two,mcp__desk'}
+        result = self.bridge('codex', '--brief', str(self.brief), env={
+            **env, 'STUB_TOOL_CALLS': 'codex_apps/mobbin.save=ran,codex_apps/mobbin.search=ran'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = self.calls()
+        switches = call['argv'][1:-1]
+        self.assertNotIn('apps', [after for part, after in zip(switches, switches[1:])
+                                  if part == '--disable'])
+        self.assertEqual([part for part in switches if part.startswith('apps.')],
+                         ['apps._default.enabled=false', 'apps.asdk_app_1.enabled=true',
+                          'apps.connector_2.enabled=true', 'apps.connector_3.enabled=false',
+                          'apps.connector_4.enabled=false',
+                          'apps.asdk_app_1.default_tools_approval_mode="writes"',
+                          'apps.asdk_app_1.tools={"mobbin.save"={approval_mode="approve"}}',
+                          'apps.connector_2.default_tools_approval_mode="writes"'])
+        self.assertIn('only these connected apps: mobbin, figma_two', call['argv'][-1])
+        summary = self.summary(result)
+        self.assertEqual((summary['connectors'], summary['mcp_servers']),
+                         (['mobbin', 'figma_two'], ['desk']))
+        self.assertEqual(sorted(summary['tools_used']), ['mobbin/save', 'mobbin/search'])
+        with self.subTest('an app no plugin of the job brings was offered'):
+            result = self.bridge('codex', '--brief', str(self.brief), env={
+                **env, 'STUB_GROUPS': env['STUB_GROUPS'] + ',mcp__codex_apps__mail'})
+            self.assertEqual(self.summary(result)['outcome'], 'connectors-on')
+        with self.subTest('its own was not'):
+            result = self.bridge('codex', '--brief', str(self.brief), env={
+                **env, 'STUB_GROUPS': 'mcp__codex_apps__mobbin,mcp__desk'})
+            self.assertEqual(self.summary(result)['outcome'], 'server-missing')
+            self.assertIn('figma_two', self.summary(result)['status'])
+        with self.subTest('every tool of an app'):
+            self.brief.write_text('---\nplugins: Mobbin\ntools: Mobbin/*\n---\nLook.\n')
+            result = self.bridge('codex', '--brief', str(self.brief), env={
+                **env, 'STUB_GROUPS': 'mcp__codex_apps__mobbin', 'STUB_SKILLS': ''})
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertIn('apps.asdk_app_1.default_tools_approval_mode="approve"',
+                          self.calls()[-1]['argv'])
+
+    def test_a_connected_app_codex_cannot_give_is_refused_before_the_job(self):
+        for case, brief, env, words in (
+                ('not signed in to', 'plugins: Mobbin\n', {'STUB_APPS_AWAY': 'asdk_app_1'},
+                 'the app Mobbin, which Codex is not connected to'),
+                ('not connected at all', 'plugins: Mobbin\n',
+                 {'STUB_APPS': 'connector_9=Other=none', 'STUB_MODE': 'lostapp'},
+                 'the app Mobbin, which Codex is not connected to'),
+                ('Codex takes the switches and does nothing', 'plugins: Mobbin\n',
+                 {'STUB_MODE': 'deafapps'}, "Codex did not take the bridge's switches"),
+                ('a tool it does not have', 'plugins: Mobbin\ntools: mobbin/wipe\n', {},
+                 'mobbin has no tool wipe; it has save, search'),
+                ('a tool of an app the job lacks', 'plugins: Mobbin\ntools: mail/save\n', {},
+                 'the job has no MCP server or app mail; it has mobbin'),
+                ('an app and a server of one name', 'plugins: Mobbin, clash\n',
+                 {'STUB_PLUGINS': 'app-69fdb908@curated,clash@curated=mobbin'},
+                 'two things named mobbin')):
+            with self.subTest(case):
+                self.brief.write_text(f'---\n{brief}---\nLook.\n')
+                self.refused_before_anything(
+                    self.bridge('codex', '--brief', str(self.brief), env={**self.APPS, **env}),
+                    words)
+
+    def test_the_pictures_a_codex_job_makes_are_kept_in_its_folder(self):
+        made = self.home / '.codex' / 'generated_images' / 'session'
+        made.mkdir(parents=True)
+        (made / 'exec-1.png').write_bytes(b'\x89PNG one')
+        (made / 'exec-2.png').write_bytes(b'\x89PNG two')
+        (self.home / 'secret.png').write_bytes(b'not a picture of the job')
+        (made / 'link.png').symlink_to(self.home / 'secret.png')
+        places = '~/.codex/generated_images/session/'
+        self.brief.write_text('---\ntools: images\n---\nDraw it.\n')
+        result = self.bridge('codex', '--brief', str(self.brief), env={
+            'STUB_PICTURES': f'{places}exec-1.png,{places}exec-2.png'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = self.calls()
+        self.assertIn(['--enable', 'image_generation'],
+                      [call['argv'][at:at + 2] for at in range(len(call['argv']))])
+        self.assertIn('a picture maker', call['argv'][-1])
+        self.assertEqual(self.summary(result)['pictures'], ['picture-1.png', 'picture-2.png'])
+        self.assertEqual((self.job_folder(result) / 'picture-2.png').read_bytes(), b'\x89PNG two')
+        for case, pictures, words in (
+                ('one was not made', f'{places}exec-1.png,failed', 'no picture today'),
+                ('one is gone', f'{places}gone.png', 'gone.png'),
+                ('a link', f'{places}link.png', 'link.png'),
+                ('outside Codex\'s own folder of pictures', '~/secret.png', 'secret.png')):
+            with self.subTest(case):
+                result = self.bridge('codex', '--brief', str(self.brief),
+                                     env={'STUB_PICTURES': pictures})
+                summary = self.summary(result)
+                self.assertEqual((result.returncode, summary['outcome']), (1, 'picture-missing'))
+                self.assertIn(words, summary['status'])
+                self.assertNotIn(b'not a picture', b''.join(
+                    file.read_bytes() for file in self.job_folder(result).glob('picture-*')))
+
+    def test_a_codex_that_never_says_what_it_has_ends_the_wait_and_the_server(self):
+        self.brief.write_text('---\nplugins: product-design\n---\nDraw it.\n')
+        quick = Path(self.temp.name) / 'quick-bridge.py'
+        text = BRIDGE.read_text()
+        self.assertEqual(text.count('\nPREFLIGHT_SECONDS = 60\n'), 1)
+        quick.write_text(text.replace('\nPREFLIGHT_SECONDS = 60\n', '\nPREFLIGHT_SECONDS = 2\n'))
+        shutil.copy(BRIDGE.with_name('privacy-check.py'), quick.with_name('privacy-check.py'))
+        self.refused_before_anything(
+            self.bridge('codex', '--brief', str(self.brief), script=quick,
+                        env={**self.PLUGINS, 'STUB_MODE': 'muteserver'}),
+            '`codex app-server` did not answer initialize in 2 s')
+        [asked] = [call for call in self.calls(every=True) if call['argv'][:1] == ['app-server']]
+        self.assertFalse(self.running(asked['pid']))
+
+    def test_codex_hook_is_checked_with_the_jobs_own_plugins_on(self):
+        def checks():
+            return [call['argv'] for call in self.calls(every=True) if self.hook_check(call)]
+        env = {**self.PLUGINS, 'STUB_GROUPS': 'mcp__canvas'}
+        self.assertEqual(self.bridge('codex', '--brief', str(self.brief), env=self.PLUGINS)
+                         .returncode, 0)
+        plain = self.brief.read_text()
+        self.brief.write_text('---\nplugins: product-design\n---\nDraw it.\n')
+        for _ in range(2):
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief), env=env).returncode, 0)
+        self.assertEqual([self.plugin_switch('product-design', 'enabled=true') in argv
+                          for argv in checks()], [False, True])
+        self.brief.write_text(plain)  # a pass with plugins on takes no plain job's place
+        self.assertEqual(self.bridge('codex', '--brief', str(self.brief), env=self.PLUGINS)
+                         .returncode, 0)
+        self.assertEqual(len(checks()), 2)
 
     def test_what_agy_reports_decides_the_outcome(self):
         self.point_agy_at(self.agy_folder)

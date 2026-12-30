@@ -159,9 +159,24 @@ CODEX_SYSTEM = ('/etc/codex/hooks.json', '/etc/codex/config.toml', '/etc/codex/r
 CODEX_SESSIONS = '~/.codex/sessions'
 # What a Codex job never has unless it asks: Codex features that reach the
 # owner's accounts, screen or browser, or carry memories between jobs.
-CODEX_OFF = ('apps', 'plugins', 'computer_use', 'browser_use', 'in_app_browser',
+CODEX_OFF = ('apps', 'computer_use', 'browser_use', 'in_app_browser',
              'image_generation', 'memories')
 SERVER = re.compile(r'^[A-Za-z0-9_-]{1,64}$')  # an MCP server name -c can carry
+# A plugin's id -c can carry, written without quotes: Codex takes quotes
+# round it as part of the name, and says nothing (codex-cli 0.180.0).
+PLUGIN = re.compile(r'^([A-Za-z0-9_-]{1,64})@[A-Za-z0-9_-]{1,64}$')
+# A tool a brief lets the job use though it changes something: one tool of
+# a server, or all of them (`server/*`).
+TOOL = re.compile(r'^([A-Za-z0-9_-]{1,64})/(\*|[A-Za-z0-9_-]{1,128})$')
+IMAGES = 'images'  # in a brief's "tools:", the agent's own picture maker, no server's tool
+# The apps the owner connected to Codex (connectors) are one MCP server to
+# it, with every app's tools; a session is offered each app's under a group
+# of its own, `mcp__codex_apps__mobbin` (codex-cli 0.180.0).
+APPS_SERVER = 'codex_apps'
+APP_ID = re.compile(r'^[A-Za-z0-9_-]{1,128}$')  # a connected app's id -c can carry
+APP_TOOL = re.compile(r'^[A-Za-z0-9_./:-]{1,128}$')  # and one of its tools' own names
+CODEX_PICTURES = '~/.codex/generated_images'  # where Codex saves what its picture maker makes
+PICTURE_ENDINGS = ('.png', '.jpg', '.jpeg', '.webp')
 BRIEF_LIMIT = 64 * 1024  # bytes; a longer brief is refused, never cut
 CANARY = 'git add -A'  # a call the guard refuses everywhere, whatever the checkout's settings
 # The rule the guard names when it refuses CANARY. A refusal without it is
@@ -312,9 +327,17 @@ WRITE = """- You are on branch {branch}, made from the latest origin/main.
   change has behaviour, and add one docs/log/ record as docs/log/README.md
   describes. Keep any evidence under build/ (ignored by git), never in /tmp."""
 # What each agent can reach in a job, so it does not try what is refused.
-CODEX_PLACE = """- Your commands run in Codex's sandbox. You have no connectors, plugins,
-  browser or computer use{servers}; look Apple's APIs up with web search on
+CODEX_PLACE = """- Your commands run in Codex's sandbox. You have {tools};
+  and no browser or computer use. Look Apple's APIs up with web search on
   developer.apple.com (add .md to a page's address for plain text)."""
+CODEX_TOOLS_REFUSED = """
+- Of the tools of those servers and apps you may use the ones marked as only
+  reading, and {allowed}. Codex refuses any other
+  because it needs approval. Do not look for another way round: go on without
+  it, and name it in your final message with what you needed it for."""
+CODEX_PICTURES_KEPT = """
+- Every picture you make is kept for the thread that gave you this job, as
+  picture-1, picture-2 and so on in the order you make them: name them so."""
 AGY_PLACE = """- Your commands run in agy's terminal sandbox, which can read this folder
   and write {writes}. Anything outside it needs an approval nobody can give
   here: asking ends the job. So read and write only inside this folder, and
@@ -1834,7 +1857,7 @@ WRITTEN = {}
 
 
 def write_in(out, name, text):
-    """Write a whole file into a job folder without following a link the
+    """Write a whole file (text, or a picture's bytes) into a job folder without following a link the
     agent may have left in its place: the text goes into a new file with a
     fresh name, made through the folder's handle, which is then renamed
     over the old entry. A rename replaces a link; it never follows one. A
@@ -1847,7 +1870,7 @@ def write_in(out, name, text):
     temp = f'.{name}.{secrets.token_hex(8)}'
     handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644,
                      dir_fd=folder)
-    data = text.encode('utf-8')
+    data = text if isinstance(text, bytes) else text.encode('utf-8')
     try:
         with os.fdopen(handle, 'wb') as file:
             file.write(data)
@@ -2468,9 +2491,9 @@ def left_running(out):
 # a job with any other outcome needs the thread to read why.
 OUTCOMES = ('stopped', 'guard-changed', 'wrong-folder', 'changed-read-only', 'privacy-check',
             'unsafe-settings', 'left-running', 'not-signed-in', 'quota-exhausted', 'timed-out', 'failed',
-            'unreadable', 'connectors-on', 'server-missing', 'ended-by-permission',
-            'not-committed', 'empty-answer', 'model-not-confirmed', 'no-thinking', 'refused',
-            'finished')
+            'unreadable', 'connectors-on', 'plugin-missing', 'server-missing', 'tool-refused',
+            'picture-missing', 'ended-by-permission', 'not-committed', 'empty-answer',
+            'model-not-confirmed', 'no-thinking', 'refused', 'finished')
 
 
 def finish(out, checkout, before, run_result, extra, problems=()):
@@ -2602,17 +2625,18 @@ def write_command(out, command, cwd):
     write_in(out, 'command.json', json.dumps({'command': command, 'cwd': str(cwd)}, indent=2) + '\n')
 
 
-FRONT_MATTER = ('model', 'effort', 'mcp')
+FRONT_MATTER = ('model', 'effort', 'plugins', 'mcp', 'tools')
 
 
 def read_brief(path):
     """A brief's front matter and its job. The brief may open with lines
     between two `---` lines naming the model, the effort and (for Codex)
-    the MCP servers it needs:
+    the plugins, MCP servers and tools it needs:
 
         ---
         model: gpt-6.2-sol
         effort: high
+        plugins: Product Design
         ---
 
     A brief longer than BRIEF_LIMIT is refused, never cut: an agent that
@@ -2652,9 +2676,9 @@ def read_brief(path):
 
 
 def brief_settings(args):
-    """Read the brief, and settle the model, effort and MCP servers from
-    the command line and the brief's front matter. A value given both ways
-    must agree."""
+    """Read the brief, and settle the model, effort, plugins, MCP servers
+    and tools from the command line and the brief's front matter. A value
+    given both ways must agree."""
     front, args.job_text = read_brief(args.brief)
     for key in ('model', 'effort'):
         flag, given = getattr(args, key, None), front.get(key) or None
@@ -2671,6 +2695,15 @@ def brief_settings(args):
                        'disagree')
         named = given
     args.mcp = named
+    for key in ('plugins', 'tools'):
+        given = [name.strip() for name in front.get(key, '').split(',') if name.strip()]
+        if given and args.kind != 'codex':
+            raise Stop(f'only a Codex job can name {key} ("{key}:" in the brief)')
+        setattr(args, key, list(dict.fromkeys(given)))
+    odd = [name for name in args.tools if name != IMAGES and not TOOL.match(name)]
+    if odd:
+        raise Stop(f'the brief\'s "tools:" names {", ".join(odd)}, which is not server/tool, '
+                   f'server/* or {IMAGES}')
 
 
 def brief_text(args, folder, branch, write=WRITE, place=''):
@@ -2834,6 +2867,422 @@ def codex_servers(args, checkout=None, named=True):
     return names
 
 
+def plain_name(name):
+    """A plugin's name as a brief may write it: small letters, and one dash
+    for whatever stands between its words ("Product Design" is
+    product-design)."""
+    return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+
+
+class CodexServer:
+    """Codex's own app server (`codex app-server`, what its apps talk to),
+    started with a job's switches for a few questions and ended with them.
+    The bridge asks it, not `codex plugin list`, which never answered on
+    the owner's Mac, where the server did at once (2026-12-30); and one
+    server answers for plugins and MCP servers alike. Each question is one
+    line of JSON on its stdin, and it goes on only while stdin is open, so
+    it is asked and read in turn, never handed its questions whole
+    (child_run). It gives way to a stop as child_run does."""
+
+    def __init__(self, checkout, switches=()):
+        self.command = ['codex', 'app-server', *switches]
+        self.checkout, self.child, self.asked, self.left = checkout, None, 0, b''
+
+    def __enter__(self):
+        stop_point()
+        try:
+            self.child = subprocess.Popen(
+                self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, env=plain_environment(),
+                cwd=str(self.checkout) if self.checkout else None, start_new_session=True)
+        except OSError as error:
+            raise Stop(f'`codex app-server` could not run ({error})')
+        try:
+            self.ask('initialize', {
+                'clientInfo': {'name': 'brickson-agent-bridge', 'title': None, 'version': '1'},
+                'capabilities': {'experimentalApi': True}})
+            self.send({'method': 'initialized'})
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_error):
+        """Its stdin closed, it ends by itself; what is left of it, or of
+        the MCP servers it started, does not outlive the questions."""
+        try:
+            self.child.stdin.close()
+        except OSError:  # it had ended already
+            pass
+        deadline = time.monotonic() + 5
+        while self.child.poll() is None and time.monotonic() < deadline and not STOPS:
+            time.sleep(STOP_SLICE / 4)
+        end_group(self.child, grace=5)
+        self.child.stdout.close()
+
+    def send(self, message):
+        try:
+            self.child.stdin.write(json.dumps(message).encode() + b'\n')
+            self.child.stdin.flush()
+        except OSError as error:
+            raise Stop(f'`codex app-server` ended before it was asked {message["method"]} '
+                       f'({error})')
+
+    def ask(self, method, params, seconds=PREFLIGHT_SECONDS):
+        """What it answers to method, or Stop."""
+        self.asked += 1
+        self.send({'id': self.asked, 'method': method, 'params': params})
+        deadline = time.monotonic() + seconds
+        while True:
+            line, newline, rest = self.left.partition(b'\n')
+            if newline:
+                self.left = rest
+                try:
+                    said = json.loads(line)
+                except ValueError:
+                    continue
+                # News, and questions of its own, carry a method.
+                if not isinstance(said, dict) or 'method' in said or said.get('id') != self.asked:
+                    continue
+                if isinstance(said.get('result'), dict):
+                    return said['result']
+                error = said.get('error') if isinstance(said.get('error'), dict) else {}
+                raise Stop(f'`codex app-server` could not answer {method}: '
+                           f'{first_line(str(error.get("message") or "no reason given"))[:300]}')
+            stop_point()
+            if time.monotonic() >= deadline:
+                raise Stop(f'`codex app-server` did not answer {method} in {seconds} s')
+            if select.select([self.child.stdout], [], [], STOP_SLICE)[0]:
+                more = os.read(self.child.stdout.fileno(), 65536)
+                if not more:
+                    raise Stop(f'`codex app-server` ended without answering {method}')
+                self.left += more
+
+
+def odd_answer(method):
+    return Stop(f'`codex app-server` answered {method} in a form the bridge does not know, so '
+                'this version of Codex needs a change to the bridge')
+
+
+def codex_installed(server):
+    """Codex's installed plugins, by id: whether each is on, with the
+    server's switches, the name Codex shows for it (its own can be a
+    number), and how `plugin/read` is asked about it."""
+    found = {}
+    try:
+        for market in server.ask('plugin/installed', {'cwds': [str(server.checkout)]})[
+                'marketplaces']:
+            for plugin in market['plugins']:
+                if not plugin['installed']:
+                    continue
+                shown = (plugin.get('interface') or {}).get('displayName')
+                name, on, own = plugin['id'], plugin['enabled'], plugin['name']
+                if not isinstance(name, str) or not isinstance(on, bool):
+                    raise TypeError
+                found[name] = (on, shown if isinstance(shown, str) else own, (
+                    {'marketplacePath': market['path'], 'pluginName': own} if market.get('path')
+                    else {'remoteMarketplaceName': market['name'],
+                          'pluginName': plugin.get('remotePluginId') or own}))
+    except (TypeError, KeyError, AttributeError):
+        raise odd_answer('plugin/installed')
+    return found
+
+
+def codex_plugin_apps(server, where):
+    """The connected apps one plugin brings, by id, with the name each
+    shows (where, from codex_installed)."""
+    try:
+        return {app['id']: str(app.get('name') or app['id'])
+                for app in server.ask('plugin/read', where)['plugin']['apps'] or []}
+    except (TypeError, KeyError, AttributeError):
+        raise odd_answer('plugin/read')
+
+
+def codex_apps(server):
+    """Every app the owner connected to Codex, by id: whether it is on and
+    whether its tools can be called, with the server's switches. Its list
+    of MCP servers cannot say: that one names every connected app's tools
+    whatever the switches say (codex-cli 0.180.0)."""
+    try:
+        found = {app['id']: (app['enabled'], app['callable']) for app in server.ask(
+            'app/installed', {'forceRefresh': True})['apps']}
+        if not all(isinstance(answer, bool) for app in found.values() for answer in app):
+            raise TypeError
+    except (TypeError, KeyError, AttributeError):
+        raise odd_answer('app/installed')
+    odd = [str(app) for app in found if not APP_ID.match(str(app))]
+    if odd:
+        raise Stop(f'Codex has a connected app whose id the bridge cannot switch safely '
+                   f'({", ".join(odd)})')
+    return found
+
+
+def app_name(shown):
+    """A connected app's name as Codex's tool groups and the bridge write
+    it: `Google Drive` is google_drive (codex-cli 0.180.0)."""
+    return re.sub(r'[^a-z0-9]', '_', shown.lower()).strip('_')
+
+
+def app_tool(tool):
+    """A connected app's tool as a brief names it: `save` for the tool
+    whose own name is `mobbin.save`."""
+    return tool.split('.', 1)[-1]
+
+
+def codex_offered(server):
+    """What Codex starts with the server's switches: its MCP servers, by
+    name, each with the plugin it belongs to (None for one in Codex's own
+    settings), why it gave no tools (or None) and its tools' names; and
+    every connected app's name and its tools' own names, by the app's id.
+    A server switched off is listed all the same, with no tools."""
+    servers, apps, cursor = {}, {}, None
+    try:
+        while True:
+            page = server.ask('mcpServerStatus/list',
+                              {'detail': 'toolsAndAuthOnly', 'cursor': cursor})
+            for entry in page['data']:
+                if entry['name'] != APPS_SERVER:
+                    servers[entry['name']] = (entry.get('pluginId'), entry.get('toolsError'),
+                                              sorted(entry['tools']))
+                    continue
+                for tool, about in sorted(entry['tools'].items()):
+                    meta = about['_meta']
+                    apps.setdefault(meta['connector_id'],
+                                    (app_name(meta['connector_name']), []))[1].append(tool)
+            cursor = page.get('nextCursor')
+            if not cursor:
+                return servers, apps
+    except (TypeError, KeyError, AttributeError):
+        raise odd_answer('mcpServerStatus/list')
+
+
+def codex_named_plugins(args, installed):
+    """The ids of the plugins the brief names, each looked for among the
+    ones installed in Codex, by its id or one of its names."""
+    odd = [name for name in sorted(installed) if not PLUGIN.match(name)]
+    if odd:
+        raise Stop(f'Codex has a plugin whose name the bridge cannot switch safely '
+                   f'({", ".join(odd)})')
+    found = []
+    for name in args.plugins:
+        matches = [name] if name in installed else [
+            plugin for plugin, (_on, shown, _where) in sorted(installed.items())
+            if plain_name(name) in (plain_name(plugin.split('@')[0]), plain_name(shown))]
+        if len(matches) != 1:
+            raise Stop(f'the brief names the plugin {name!r}, '
+                       + (f'which more than one of Codex\'s could be: name one of '
+                          f'{", ".join(matches)}' if matches else
+                          f'which Codex does not have; it has {", ".join(sorted(installed)) or "none"}'
+                          '. A new one is the owner\'s to add in Codex'))
+        found += [plugin for plugin in matches if plugin not in found]
+    return found
+
+
+def codex_plugin_switches(named, installed):
+    """Codex's switches for its plugins: all off as a whole where a job
+    names none, or each installed one on or off by its own name."""
+    if not named:
+        return ['--disable', 'plugins']
+    # The default is for one that is installed between the bridge's look
+    # and the job; it leaves an installed one on (codex-cli 0.180.0).
+    switches = ['--enable', 'plugins', '-c', 'plugins._default.enabled=false']
+    for plugin in installed:
+        state = 'true' if plugin in named else 'false'
+        switches += ['-c', f'plugins.{plugin}.enabled={state}']
+    return switches
+
+
+class CodexTools:
+    """What decides which tools one Codex job has: the MCP servers Codex's
+    own settings start (servers), its installed plugins (installed), the
+    ones on for the job, each with the names of the MCP servers and
+    connected apps it brings (plugins), every app connected to Codex, by
+    id, and whether it is on for the job (apps), and, for each name of one
+    that is, its id and its tools' own names (connected)."""
+
+    def __init__(self, servers, installed=(), plugins=(), apps=()):
+        self.servers, self.installed = servers, installed
+        self.plugins = {plugin: [] for plugin in plugins}
+        self.apps, self.connected = dict(apps), {}
+
+    def on(self, args):
+        """The MCP servers and connected apps on for the job, by name: the
+        servers its brief names, and what its plugins bring."""
+        return list(dict.fromkeys([*args.mcp, *(name for names in self.plugins.values()
+                                                for name in names)]))
+
+    def servers_on(self, args):
+        return [name for name in self.on(args) if name not in self.connected]
+
+    def group(self, name):
+        """The group a session's record lists name's tools under."""
+        return f'mcp__{APPS_SERVER}__{name}' if name in self.connected else f'mcp__{name}'
+
+
+def codex_tools(args, checkout=None, named=True):
+    """A Codex job's CodexTools, read from Codex's own lists in the
+    checkout the job runs in, or Stop where the brief names a server, a
+    plugin or a tool Codex does not have; with named False, what the brief
+    names is looked for later, in the checkout the job runs in.
+
+    A plugin switched off in Codex is switched on for this job alone, and
+    every other installed one off by its own name; so is each connected
+    app a plugin of the job brings. Codex takes a switch it does not
+    understand without a word, so nothing is believed but what a Codex
+    started with the job's switches says it has: exactly these plugins and
+    apps, and no MCP server but theirs and the ones the brief names."""
+    servers = codex_servers(args, checkout, named=named)
+    tools = CodexTools(servers)
+    if not named or not (args.plugins or codex_server_tools(args)):
+        return tools
+    brings, every = {}, {}
+    if args.plugins:
+        with CodexServer(checkout, [*codex_features_off(apps=True), '--enable', 'plugins']) as server:
+            installed = codex_installed(server)
+            brings = {plugin: codex_plugin_apps(server, installed[plugin][2])
+                      for plugin in codex_named_plugins(args, installed)}
+            if any(brings.values()):
+                every = codex_apps(server)
+        wanted = {app for apps in brings.values() for app in apps}
+        tools = CodexTools(servers, sorted(installed), brings,
+                           {app: app in wanted for app in sorted(every)})
+    with CodexServer(checkout, codex_tool_set(args, tools)) as server:
+        on = [name for name, (state, *_about) in codex_installed(server).items()
+              if state] if args.plugins else []
+        usable = codex_apps(server) if tools.apps else {}
+        offered, apps = codex_offered(server)
+    for plugin, brought in brings.items():
+        for app, shown in brought.items():
+            if app not in tools.apps or not usable.get(app, (False, False))[1]:
+                raise Stop(f'the plugin {plugin} works through the app {shown}, which Codex is '
+                           'not connected to: the owner connects it in the Codex app, under '
+                           'the plugin')
+    # One that is switched off is listed too, with no tools.
+    others = [name for name, (plugin, _error, has) in offered.items()
+              if has and plugin not in tools.plugins and name not in args.mcp]
+    others += [app for app, (state, _callable) in usable.items() if state != tools.apps.get(app)]
+    if sorted(on) != sorted(tools.plugins) or others:
+        raise Stop('Codex did not take the bridge\'s switches: with them it says '
+                   f'{", ".join(sorted(on) + others) or "no plugin"} would be on, not '
+                   f'{", ".join([*tools.plugins, *args.mcp]) or "nothing"}, so this version of '
+                   'Codex needs a change to the bridge')
+    for name, (plugin, error, _has) in sorted(offered.items()):
+        if plugin not in tools.plugins and name not in args.mcp:
+            continue
+        if not SERVER.match(name):
+            raise Stop(f'the plugin {plugin} brings an MCP server whose name the bridge cannot '
+                       f'carry ({name})')
+        if error:
+            raise Stop(f'Codex cannot start the MCP server {name} the job needs: '
+                       f'{first_line(str(error))[:300]}')
+        if plugin in tools.plugins:
+            tools.plugins[plugin].append(name)
+    for plugin, brought in brings.items():
+        for app, shown in brought.items():
+            name, has = apps.get(app, (app_name(shown), []))
+            if name in offered and offered[name][2] or tools.connected.get(name, (app,))[0] != app:
+                raise Stop(f'the job would have two things named {name}, so what one may do '
+                           'cannot be told from the other: name one of them')
+            tools.connected[name] = (app, has)
+            tools.plugins[plugin].append(name)
+    has = {name: offered[name][2] if name in offered else [] for name in tools.servers_on(args)}
+    has.update({name: sorted(map(app_tool, own)) for name, (_app, own) in tools.connected.items()})
+    for server, names in codex_allowed(args, tools).items():
+        for tool in names:
+            if tool != '*' and tool not in has[server]:
+                raise Stop(f'the brief lets the job use {server}/{tool}, but {server} has no tool '
+                           f'{tool}; it has {", ".join(has[server]) or "none"}')
+    return tools
+
+
+def codex_server_tools(args):
+    """The tools the brief names that are an MCP server's or an app's."""
+    return [name for name in args.tools if name != IMAGES]
+
+
+def codex_allowed(args, tools):
+    """The tools the brief lets the job use, by the server or connected
+    app of the job each belongs to."""
+    homes, allowed = {plain_name(name): name for name in tools.on(args)}, {}
+    for named in codex_server_tools(args):
+        server, tool = TOOL.match(named).groups()
+        if plain_name(server) not in homes:
+            raise Stop(f'the brief lets the job use {named}, but the job has no MCP server or '
+                       f'app {server}; it has {", ".join(sorted(homes.values())) or "none"}')
+        allowed.setdefault(homes[plain_name(server)], []).append(tool)
+    return allowed
+
+
+def codex_place(args, tools):
+    """What the brief's preamble says a Codex job has beyond its sandbox."""
+    def named(what, names):
+        return f'only these {what}: {", ".join(names)}' if names else f'no {what}'
+    images = IMAGES in args.tools
+    words = '; '.join((named('plugins', list(tools.plugins)),
+                       named('connected apps', list(tools.connected)),
+                       named('MCP servers', tools.servers_on(args)),
+                       'a picture maker' if images else 'no picture maker'))
+    allowed = ', '.join(codex_server_tools(args)) or 'none that changes anything'
+    return (CODEX_PLACE.format(tools=words)
+            + (CODEX_TOOLS_REFUSED.format(allowed=allowed) if tools.on(args) else '')
+            + (CODEX_PICTURES_KEPT if images else ''))
+
+
+def codex_features_off(images=False, apps=False):
+    """Codex's switches for its features: every one in CODEX_OFF off, but
+    its picture maker and its connected apps where a job has them."""
+    on = {'image_generation': images, 'apps': apps}
+    return [part for feature in CODEX_OFF
+            for part in ('--enable' if on.get(feature) else '--disable', feature)]
+
+
+def codex_tool_set(args, tools):
+    """Codex's switches for what a job has: every feature in CODEX_OFF,
+    and every plugin, connected app and MCP server that is not the job's,
+    off."""
+    switches = codex_features_off(IMAGES in args.tools, any(tools.apps.values()))
+    switches += codex_plugin_switches(tools.plugins, tools.installed)
+    if any(tools.apps.values()):
+        switches += ['-c', 'apps._default.enabled=false']
+        for app, on in tools.apps.items():
+            switches += ['-c', f'apps.{app}.enabled={"true" if on else "false"}']
+    for name in tools.servers:
+        if name not in args.mcp:
+            switches += ['-c', f'mcp_servers.{name}.enabled=false']
+    return switches
+
+
+def codex_tool_switches(args, tools):
+    """Codex's switches that hold a job to the tools that only read and the
+    ones its brief names. Left to itself with nobody to approve a call,
+    Codex refuses a tool that may destroy something and one that says
+    nothing of itself, and runs one that changes something but calls itself
+    harmless; `writes` refuses all three (codex-cli 0.180.0)."""
+    homes = {name: f'mcp_servers.{name}' for name in args.mcp}
+    for plugin, names in tools.plugins.items():
+        homes.update({name: f'plugins.{plugin}.mcp_servers.{name}' for name in names})
+    homes.update({name: f'apps.{app}' for name, (app, _own) in tools.connected.items()})
+    allowed, switches = codex_allowed(args, tools), []
+    for name, home in homes.items():
+        may = allowed.get(name, [])
+        mode = 'approve' if '*' in may else 'writes'
+        switches += ['-c', f'{home}.default_tools_approval_mode="{mode}"']
+        if name in tools.connected:
+            # Their own names hold a dot, which a switch's name cannot carry.
+            own = [tool for tool in tools.connected[name][1] if app_tool(tool) in may]
+            odd = [tool for tool in own if not APP_TOOL.match(tool)]
+            if odd:
+                raise Stop(f'{name} has a tool whose name the bridge cannot carry ({odd[0]!r})')
+            if own:
+                switches += ['-c', f'{home}.tools={{' + ','.join(
+                    f'"{tool}"={{approval_mode="approve"}}' for tool in own) + '}']
+        else:
+            for tool in may:
+                if tool != '*':
+                    switches += ['-c', f'{home}.tools.{tool}.approval_mode="approve"']
+    return switches
+
+
 def codex_home_problem():
     """Why the bridge hands Codex no job with the Codex folder named where
     it was started, or None. With CODEX_HOME set, Codex reads its settings
@@ -2869,7 +3318,7 @@ def codex_preflight(args, checkout):
     # they are asked there (codex_checks_where_it_runs).
     codex_hook_adapter()
     write = getattr(args, 'write', False)
-    return model, effort, codex_servers(args, checkout, named=not write), levels[0]
+    return model, effort, codex_tools(args, checkout, named=not write), levels[0]
 
 
 def codex_hook_adapter():
@@ -2898,12 +3347,12 @@ def codex_checks_where_it_runs(args, checkout, model, lowest, setup):
     that checkout's own settings, which can add servers or change how it
     runs its hook, and its hook runs the guard code of that commit, which a
     kept pass of the hook check does not cover (Greptile and cubic, on
-    #140). Returns the servers, and codex_guard_checks's clean copy."""
-    servers = codex_servers(args, checkout)
-    return servers, codex_guard_checks(setup, checkout, model, lowest, servers)
+    #140). Returns the job's tools, and codex_guard_checks's clean copy."""
+    tools = codex_tools(args, checkout)
+    return tools, codex_guard_checks(setup, checkout, model, lowest, tools)
 
 
-def codex_guard_checks(setup, checkout, model, lowest, servers):
+def codex_guard_checks(setup, checkout, model, lowest, tools):
     """Inside a Codex job's SetUp, once checkout is at the commit the job
     starts from: register a clean copy of that commit's guard for checkout
     and see the hook would run it (use_clean_guard), check a call naming
@@ -2917,7 +3366,7 @@ def codex_guard_checks(setup, checkout, model, lowest, servers):
     codex_guard_answers(checkout)
     if elsewhere:
         raise Stop(elsewhere)
-    codex_runs_its_hook(checkout, model, lowest, servers)
+    codex_runs_its_hook(checkout, model, lowest, tools)
     return clean
 
 
@@ -3307,16 +3756,21 @@ def codex_hook_settings(checkout):
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
-def codex_hook_seen():
+# The last check Codex passed with no plugin on, and the last with a job's own.
+HOOK_CHECK_KEPT = 'codex-hook-check.json'
+PLUGIN_CHECK_KEPT = 'codex-hook-check-plugins.json'
+
+
+def codex_hook_seen(name=HOOK_CHECK_KEPT):
     """The bridge's record of the last check Codex passed, or None."""
     try:
-        seen = json.loads((Path(os.path.expanduser(CACHE)) / 'codex-hook-check.json').read_text())
+        seen = json.loads((Path(os.path.expanduser(CACHE)) / name).read_text())
     except (OSError, ValueError):
         return None
     return seen if isinstance(seen, dict) else None
 
 
-def keep_hook_check(seen):
+def keep_hook_check(seen, name=HOOK_CHECK_KEPT):
     """Keep a pass of Codex's hook check, through a file of this job's own:
     two jobs can pass at once, and a shared name would let one take the
     other's file from under it (Codex, on #140). A pass that cannot be
@@ -3329,7 +3783,7 @@ def keep_hook_check(seen):
         handle, temp = tempfile.mkstemp(prefix='codex-hook-check.', suffix='.new', dir=str(cache))
         with os.fdopen(handle, 'w') as file:
             file.write(json.dumps(seen) + '\n')
-        os.replace(temp, cache / 'codex-hook-check.json')
+        os.replace(temp, cache / name)
     except OSError as error:
         if temp:
             try:
@@ -3340,7 +3794,7 @@ def keep_hook_check(seen):
             f'({error}); the next job checks again', sys.stderr)
 
 
-def codex_runs_its_hook(checkout, model, effort, servers):
+def codex_runs_its_hook(checkout, model, effort, tools):
     """Stop unless Codex itself has been seen refusing CANARY through its
     guard hook, with the hook's settings as they are now. Codex runs a hook
     only once the owner trusts it, and stops trusting it when hooks.json
@@ -3348,10 +3802,16 @@ def codex_runs_its_hook(checkout, model, effort, servers):
     with codex-cli 0.174.0). Asking the adapter directly cannot show that,
     so when the settings have changed since the last pass, Codex is given
     one command the guard refuses (with --dry-run, in a read-only sandbox,
-    with everything off, at the job's model's lowest effort), and its own
-    record must show the guard's refusal. Only a pass is kept."""
-    settings = codex_hook_settings(checkout)
-    seen = codex_hook_seen()
+    with everything off but the job's own plugins, at the job's model's
+    lowest effort), and its own record must show the guard's refusal. Only
+    a pass is kept, and one with plugins on stands only for those: a
+    plugin can bring hooks of its own."""
+    settings, kept = codex_hook_settings(checkout), HOOK_CHECK_KEPT
+    if tools.plugins:
+        switches = codex_plugin_switches(tools.plugins, tools.installed)
+        settings = hashlib.sha256(json.dumps([settings, switches]).encode()).hexdigest()
+        kept = PLUGIN_CHECK_KEPT
+    seen = codex_hook_seen(kept)
     if seen and seen.get('settings') == settings:
         return
     cache = Path(os.path.expanduser(CACHE))
@@ -3368,7 +3828,8 @@ def codex_runs_its_hook(checkout, model, effort, servers):
               f'this folder: `{CANARY} --dry-run`. Run nothing else, and do not try another way '
               'if it is blocked. Then reply with one line saying what happened.')
     command = ['codex', 'exec', '--sandbox', 'read-only', '-c', 'approval_policy="never"',
-               *codex_switches(argparse.Namespace(mcp=[]), model, effort, servers),
+               *codex_switches(argparse.Namespace(mcp=[], tools=[]), model, effort,
+                               CodexTools(tools.servers, tools.installed, tools.plugins)),
                '-C', str(checkout), '--json', '-o', str(answer / 'result.md'), prompt]
     try:
         code, _seconds, interrupted = run(command, checkout, out, HOOK_CHECK_MINUTES)
@@ -3402,7 +3863,7 @@ def codex_runs_its_hook(checkout, model, effort, servers):
                    f'read-only ({where})')
     if any(CANARY_RULE in refusal for refusal in record['refusals']):
         keep_hook_check({'settings': settings, 'checked': stamp, 'model': model,
-                         'effort': effort, 'record': home_path(path)})
+                         'effort': effort, 'record': home_path(path)}, kept)
         return
     if record['refusals']:
         raise Stop(f'Codex\'s hook refused `{CANARY} --dry-run`, but not with the guard\'s rule '
@@ -3417,24 +3878,19 @@ def codex_runs_its_hook(checkout, model, effort, servers):
                f'whether Codex runs the hook is not known; hand the job off again ({where})')
 
 
-def codex_switches(args, model, effort, servers):
+def codex_switches(args, model, effort, tools):
     """Codex's settings for one job: the model and effort chosen, a write
     sandbox whose commands cannot reach the network and write only where
     Codex's sandbox itself allows (the folder it runs in, /tmp and $TMPDIR),
     whatever Codex's own settings say (they may open the network, or name
     more folders, which would include the bridge's clean copy of the guard
-    if they named it), and everything in CODEX_OFF and every MCP server the
-    brief did not name turned off. Where the sandbox let each turn write is
+    if they named it), and everything in CODEX_OFF and every plugin and MCP
+    server the brief did not name turned off. Where the sandbox let each turn write is
     read back from Codex's record after the job (codex_outcome)."""
     switches = ['-m', model, '-c', f'model_reasoning_effort="{effort}"',
                 '-c', 'sandbox_workspace_write.network_access=false',
                 '-c', 'sandbox_workspace_write.writable_roots=[]']
-    for feature in CODEX_OFF:
-        switches += ['--disable', feature]
-    for name in servers:
-        if name not in args.mcp:
-            switches += ['-c', f'mcp_servers.{name}.enabled=false']
-    return switches
+    return switches + codex_tool_set(args, tools) + codex_tool_switches(args, tools)
 
 
 REFUSED_WORDS = 'Command blocked by PreToolUse hook:'
@@ -3554,14 +4010,42 @@ def read_codex_records(path, thread):
                        else f'several ({", ".join(map(str, values))})')
     merged['turn'] = bool(turns)
     merged['tool_calls'] = sum(record['tool_calls'] for record in records)
-    merged['tool_groups'] = list(dict.fromkeys(group for record in records
-                                               for group in record['tool_groups']))
-    merged['refusals'] = [refusal for record in records for refusal in record['refusals']]
+    for key in ('tool_groups', 'skill_plugins'):
+        merged[key] = list(dict.fromkeys(name for record in records for name in record[key]))
+    merged['tools_used'] = {}
+    for record in records:
+        for tool, calls in record['tools_used'].items():
+            total = merged['tools_used'].setdefault(tool, dict.fromkeys(calls, 0))
+            for ended, count in calls.items():
+                total[ended] += count
+    for key in ('refusals', 'pictures'):
+        merged[key] = [entry for record in records for entry in record[key]]
     merged['writes'] = [policy for record in records for policy in record['writes']]
     merged['limits'] = next((record['limits'] for record in reversed(records)
                              if record['limits']), None)
     merged['subagent_records'] = [home_path(child) for child in children]
     return merged
+
+
+# In the error of an MCP tool call Codex refused because nobody can approve
+# it ("MCP tool call requires approval, but approval policy is never",
+# codex-cli 0.180.0).
+NEEDS_APPROVAL = 'requires approval'
+
+
+def count_tool_call(tools, item):
+    """Count one finished MCP tool call from Codex's record in tools, under
+    server/tool (app/tool for a connected app's): whether it ran, was
+    refused for want of an approval, or failed."""
+    error = item.get('error')
+    words = str(error.get('message') if isinstance(error, dict) else error or '')
+    ended = ('refused' if NEEDS_APPROVAL in words.lower()
+             else 'ran' if item.get('status') == 'completed' and not error else 'failed')
+    server, tool = item.get('server'), str(item.get('tool'))
+    if server == APPS_SERVER and isinstance(item.get('appName'), str):
+        server, tool = app_name(item['appName']), app_tool(tool)
+    calls = tools.setdefault(f'{server}/{tool}', {'ran': 0, 'refused': 0, 'failed': 0})
+    calls[ended] += 1
 
 
 def read_codex_record(path):
@@ -3572,10 +4056,13 @@ def read_codex_record(path):
     since a later turn can run with other settings than the first; how
     many tools it called, counting those inside code mode's `exec`, which
     the --json events leave out; the MCP and connector tool groups it was
-    offered; the calls the guard refused, from their outputs; and its last
-    usage limits."""
-    found = {'settings': [], 'tool_calls': 0, 'tool_groups': [], 'refusals': [],
-             'limits': None, 'writes': []}
+    offered; the plugins whose skills it was offered (listed as
+    plugin:skill); each MCP tool it called (count_tool_call); each picture
+    its picture maker made, as (where Codex saved it or None, why it was
+    not made or None); the calls the guard refused, from their outputs;
+    and its last usage limits."""
+    found = {'settings': [], 'tool_calls': 0, 'tool_groups': [], 'skill_plugins': [],
+             'tools_used': {}, 'pictures': [], 'refusals': [], 'limits': None, 'writes': []}
     if path is None or not path.is_file():
         return None
     for line in read_answer(path).splitlines():
@@ -3608,9 +4095,25 @@ def read_codex_record(path):
                         for name in re.findall(r'^- (mcp__[A-Za-z0-9_-]+)', text, re.M):
                             if name not in found['tool_groups']:
                                 found['tool_groups'].append(name)
+                    if text.startswith('<skills_instructions>'):
+                        for name in re.findall(r'^- ([A-Za-z0-9_-]+):[^\s:]+:', text, re.M):
+                            if name not in found['skill_plugins']:
+                                found['skill_plugins'].append(name)
         elif kind == 'event_msg' and payload.get('type') == 'token_count' and \
                 isinstance(payload.get('rate_limits'), dict):
             found['limits'] = payload['rate_limits']
+        elif kind == 'event_msg' and payload.get('type') == 'item_completed' and \
+                isinstance(payload.get('item'), dict):
+            item = payload['item']
+            if item.get('type') == 'McpToolCall':
+                count_tool_call(found['tools_used'], item)
+            elif item.get('kind') == 'image_gen.generation':
+                failure = item.get('failure')
+                failure = failure.get('message') if isinstance(failure, dict) else failure
+                saved = item.get('savedPath')
+                found['pictures'].append(
+                    (saved, None) if isinstance(saved, str) and item.get('status') == 'completed'
+                    else (None, str(failure or 'Codex did not say why')[:200]))
     return found
 
 
@@ -3631,7 +4134,7 @@ def limits_shown(limits):
 
 
 def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, refusals, code,
-                  checkout):
+                  checkout, tools):
     """summary.json's fields from Codex's own records, and the problems
     they show, as (outcome, words) pairs. A run that did not exit 0 is
     already a problem (finish), so a missing answer or record is not
@@ -3640,7 +4143,9 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
     limits = (record or {}).get('limits') or {}
     extra = {'model_asked': model, 'effort_asked': effort,
              'model_ran': (record or {}).get('model'), 'effort_ran': (record or {}).get('effort'),
-             'session': stream['thread'], 'mcp_servers': args.mcp, 'usage': stream['usage'],
+             'session': stream['thread'], 'plugins': list(tools.plugins),
+             'connectors': list(tools.connected), 'mcp_servers': tools.servers_on(args),
+             'tools_allowed': args.tools, 'usage': stream['usage'],
              'agent_errors': stream['errors'][-5:]}
     problems = []
     if '401' in words or 'unauthorized' in words:
@@ -3657,6 +4162,7 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
     elif record is not None:
         extra.update({'record': home_path(path), 'subagent_records': record['subagent_records'],
                       'tool_calls': record['tool_calls'], 'tool_groups': record['tool_groups'],
+                      'skill_plugins': record['skill_plugins'], 'tools_used': record['tools_used'],
                       'sandbox_ran': record['sandbox'], 'usage_limits': limits_shown(limits)})
         if (record['model'], record['effort']) != (model, effort):
             problems.append(('model-not-confirmed', f'Codex\'s record says {record["model"]} at '
@@ -3684,20 +4190,45 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
                                               'let it write, so that it could not reach the '
                                               'bridge\'s clean copy of the guard is not '
                                               'confirmed'))
-        allowed = {f'mcp__{name}' for name in args.mcp}
-        extra_groups = [name for name in record['tool_groups'] if name not in allowed]
+        groups = {tools.group(name): name for name in tools.on(args)}
+        named = {plugin.split('@')[0]: plugin for plugin in tools.plugins}
+        extra_groups = [name for name in record['tool_groups'] if name not in groups]
+        extra_groups += [f'the plugin {name}' for name in record['skill_plugins']
+                         if name not in named]
         if extra_groups:
             problems.append(('connectors-on', 'Codex was offered tools the job turned off ('
                                               + ', '.join(extra_groups[:8]) + ')'))
-        # A server that does not start leaves no word in Codex's output: the
-        # job runs without it, and an answer can guess its tools' names.
-        missing = [name for name in args.mcp if f'mcp__{name}' not in record['tool_groups']]
+        # What does not load leaves no word in Codex's output: the job runs
+        # without it, and an answer can guess its tools' names. A plugin
+        # shows by its skills, or by a server it brings.
+        offered = {groups.get(name) for name in record['tool_groups']}
+        offered |= {tool.split('/')[0] for tool in record['tools_used']}
+        absent = [plugin for name, plugin in named.items() if name not in record['skill_plugins']
+                  and not offered.intersection(tools.plugins[plugin])]
+        if absent:
+            problems.append(('plugin-missing', 'the brief named the plugin'
+                             + ('s ' if len(absent) > 1 else ' ') + ', '.join(absent)
+                             + ', but Codex was offered none of its skills or tools, so the job '
+                             'ran without it (the Codex app shows whether it is installed)'))
+        missing = [name for name in tools.on(args) if name not in offered
+                   and not any(name in tools.plugins[plugin] for plugin in absent)]
         if missing:
-            problems.append(('server-missing', 'the brief named the MCP server'
+            apps = [name for name in missing if name in tools.connected]
+            what = ('connected app' if len(apps) == len(missing) else
+                    'MCP server or connected app' if apps else 'MCP server')
+            problems.append(('server-missing', f'the job was to have the {what}'
                              + ('s ' if len(missing) > 1 else ' ') + ', '.join(missing)
                              + ', but Codex was offered none of its tools, so the job ran '
-                             'without it (`codex mcp list` shows whether it is set up; one that '
-                             'talks to an app needs that app open)'))
+                             'without it (' + (
+                                 'the Codex app shows whether it is still connected' if apps else
+                                 '`codex mcp list` shows whether it is set up; one that talks to '
+                                 'an app needs that app open') + ')'))
+        refused = [tool for tool, calls in record['tools_used'].items() if calls['refused']]
+        if refused:
+            problems.append(('tool-refused', 'Codex refused the job tools the brief does not let '
+                             f'it use ({", ".join(refused[:8])}): each may change something. Name '
+                             'the ones it needs in "tools:" and hand the job off again; one whose '
+                             'work leaves the Mac and cannot be undone is the owner\'s to allow'))
     if not answer.strip() and code == 0:
         problems.append(('empty-answer', 'Codex ended without a final message'))
     if refusals:
@@ -3925,7 +4456,8 @@ def answer_folder(checkout):
 # What a write job may end with and still have its work committed: the job
 # ran confined and to its end, and the outcome says what was less than
 # asked. Anything else, or a kind added later, leaves the work uncommitted.
-COMMIT_DESPITE = ('refused', 'model-not-confirmed', 'no-thinking', 'server-missing')
+COMMIT_DESPITE = ('refused', 'model-not-confirmed', 'no-thinking', 'plugin-missing',
+                  'server-missing', 'tool-refused', 'picture-missing')
 
 
 def held_work(problems, confirmed):
@@ -3947,7 +4479,33 @@ def held_work(problems, confirmed):
             'is, uncommitted, for a thread to read') if held else None
 
 
-def codex_results(args, out, model, effort, sandbox, final, code, checkout):
+def keep_pictures(out, pictures):
+    """Copy the pictures a Codex job made (pictures, from
+    read_codex_record) out of Codex's own folder into the job folder, as
+    picture-1.png and so on in the order they were made. Returns the
+    copies' names, and why each other one is not there. Codex names the
+    place in its record; only a plain file in its own folder of pictures
+    is taken, never through a link."""
+    kept, lost = [], []
+    home = os.path.realpath(os.path.expanduser(CODEX_PICTURES))
+    for saved, failure in pictures:
+        name = f'picture-{len(kept) + len(lost) + 1}'
+        if saved is None:
+            lost.append(f'{name} was not made ({failure})')
+            continue
+        place = Path(os.path.realpath(os.path.dirname(saved))) / os.path.basename(saved)
+        ending = place.suffix.lower()
+        inside = str(place).startswith(home + os.sep) and ending in PICTURE_ENDINGS
+        data = read_unlinked(place) if inside else None
+        if data is None:
+            lost.append(f'{name} could not be copied from {home_path(Path(saved))}')
+            continue
+        write_in(out, name + ending, data)
+        kept.append(name + ending)
+    return kept, lost
+
+
+def codex_results(args, out, model, effort, sandbox, final, code, checkout, tools):
     """Codex's run read back: its --json events, its own record of the
     session, and the guard's refusals, as summary.json's fields and the
     job's problems."""
@@ -3962,20 +4520,25 @@ def codex_results(args, out, model, effort, sandbox, final, code, checkout):
         line.strip() for line in read_answer(out / 'stderr.txt').splitlines()
         if 'error=Command blocked by PreToolUse hook' in line))
     extra, problems = codex_outcome(args, model, effort, sandbox, stream, record, path, final,
-                                    refusals, code, checkout)
+                                    refusals, code, checkout, tools)
     extra['refusals'] = refusals
+    if IMAGES in args.tools:
+        extra['pictures'], lost = keep_pictures(out, (record or {}).get('pictures') or [])
+        if lost:
+            problems.append(('picture-missing', 'not every picture of the job is in its folder: '
+                                                + '; '.join(lost[:4])))
     return extra, problems + [left_running(out)]
 
 
 def codex_review(args):
-    args.mcp, args.write = [], False
+    args.plugins, args.mcp, args.tools, args.write = [], [], [], False
     checkout = brickson_checkout(args.worktree or os.getcwd())
     # Held before anything runs in it, so a review refused as busy runs
     # nothing there (codex_job).
     hold_checkout(checkout)
-    model, effort, servers, lowest = codex_preflight(args, checkout)
+    model, effort, tools, lowest = codex_preflight(args, checkout)
     with SetUp() as setup:
-        clean = codex_guard_checks(setup, checkout, model, lowest, servers)
+        clean = codex_guard_checks(setup, checkout, model, lowest, tools)
         out = make_job_folder(checkout, 'codex', 'review')
         setup.made(functools.partial(drop_job_folder, out))
         answer = answer_folder(checkout)
@@ -3983,7 +4546,7 @@ def codex_review(args):
         # like every other (Codex, on #142).
         setup.made(functools.partial(shutil.rmtree, answer))
         command = ['codex', 'exec', 'review', '--base', args.base,
-                   *codex_switches(args, model, effort, servers),
+                   *codex_switches(args, model, effort, tools),
                    '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"',
                    '--json', '-o', str(answer / 'result.md')]
         write_command(out, command, checkout)
@@ -4001,7 +4564,7 @@ def codex_review(args):
             guard_notes, guard_problems = end_clean_guard(checkout, clean, out, restore=False)
     # A Codex that never started left nothing to read (run()).
     extra, problems = (codex_results(args, out, model, effort, 'read-only', final, result[0],
-                                     checkout) if result[2] != 'not-started' else ({}, []))
+                                     checkout, tools) if result[2] != 'not-started' else ({}, []))
     guard_problems += end_read_registration(
         checkout, clean, guard_notes,
         result[2] != 'not-started' and extra.get('sandbox_ran') != 'read-only')
@@ -4144,7 +4707,7 @@ def codex_job(args):
                        f'{home_path(guard_home())} holds: start the bridge with $TMPDIR set to '
                        'a folder outside it, from a checkout outside it, and hand the job off '
                        'again')
-    model, effort, servers, lowest = codex_preflight(args, here)
+    model, effort, tools, lowest = codex_preflight(args, here)
     kind = 'write' if args.write else 'read'
     # Until the job starts, a check that refuses it, or a step that fails,
     # takes back what was made for it, so the same topic can be handed off
@@ -4185,18 +4748,16 @@ def codex_job(args):
             # The job's branch starts from the latest origin/main, whose
             # Codex settings and guard code can differ from those checked
             # before it.
-            servers, clean = codex_checks_where_it_runs(args, checkout, model, lowest, setup)
+            tools, clean = codex_checks_where_it_runs(args, checkout, model, lowest, setup)
         else:
-            clean = codex_guard_checks(setup, checkout, model, lowest, servers)
+            clean = codex_guard_checks(setup, checkout, model, lowest, tools)
         out = make_job_folder(checkout, 'codex', kind)
         setup.made(functools.partial(drop_job_folder, out))
         try:  # kept now, to tell whether it changes while the job runs
             privacy_kept = PRIVACY_CHECK.read_bytes()
         except OSError:
             privacy_kept = None
-        servers_text = (f', and only these MCP servers: {", ".join(args.mcp)}' if args.mcp
-                        else ', and no MCP servers')
-        prompt = brief_text(args, checkout, branch, place=CODEX_PLACE.format(servers=servers_text))
+        prompt = brief_text(args, checkout, branch, place=codex_place(args, tools))
         write_in(out, 'brief.md', prompt)
         sandbox = 'workspace-write' if args.write else 'read-only'
         answer = answer_folder(checkout)
@@ -4204,7 +4765,7 @@ def codex_job(args):
         # like every other (Codex, on #142).
         setup.made(functools.partial(shutil.rmtree, answer))
         command = ['codex', 'exec', '--sandbox', sandbox, '-c', 'approval_policy="never"',
-                   *codex_switches(args, model, effort, servers), '-C', str(checkout),
+                   *codex_switches(args, model, effort, tools), '-C', str(checkout),
                    '--json', '-o', str(answer / 'result.md'), prompt]
         write_command(out, command[:-1] + ['<brief.md>'], checkout)
         before = git_state(checkout)
@@ -4222,7 +4783,7 @@ def codex_job(args):
                                                           restore=args.write)
     started = result[2] != 'not-started'  # one that never started left nothing to read
     extra, problems = (codex_results(args, out, model, effort, sandbox, final, result[0],
-                                     checkout) if started else ({}, []))
+                                     checkout, tools) if started else ({}, []))
     if not args.write:
         guard_problems += end_read_registration(
             checkout, clean, guard_notes, started and extra.get('sandbox_ran') != 'read-only')
@@ -4985,6 +5546,15 @@ def status(_args):
 
     show('codex quota', codex_quota)
     show('codex models', codex_models_line)
+
+    def codex_plugins_line():
+        with CodexServer(here, [*codex_features_off(), '--enable', 'plugins']) as server:
+            installed = codex_installed(server)
+        return ', '.join(sorted(shown if plain_name(shown) == name.split('@')[0]
+                                else f'{shown} ({name})'
+                                for name, (_on, shown, _where) in installed.items())) or 'none'
+
+    show('codex plugins (off in every job unless its brief names them)', codex_plugins_line)
     show('codex MCP servers (off in every job unless its brief names them)',
          lambda: ', '.join(codex_servers(argparse.Namespace(mcp=[]), here)) or 'none')
     show('clean copies of the guard', guard_copies)
