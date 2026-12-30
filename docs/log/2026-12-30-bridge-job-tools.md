@@ -1,0 +1,103 @@
+# A bridge job can use the agent's own plugins and tools
+
+*2026-12-30. Pull request #000 (`claude/project-thread-immkqx`). A Claude
+project thread in the cloud, which cannot run Codex or Antigravity's
+jobs; a Claude session on the owner's Mac ran the real ones.*
+
+## What changed and why
+
+Nothing in the app. The agent bridge (docs/AGENT-BRIDGE.md) hands jobs
+from Claude to Codex and Antigravity (agy). Until now every plugin and
+outside tool of both was off in every job, so a design job given through
+the bridge could not use the design tools the owner has added to those
+apps, and the owner had to carry such jobs by hand.
+
+A brief now names what its job needs, in the same words for both agents:
+
+```markdown
+---
+model: gpt-6.2-sol
+effort: high
+plugins: Product Design, Mobbin
+tools: images
+---
+```
+
+Everything it does not name stays off. The decision, with what each
+choice was chosen over, is in docs/DECISIONS.md, "The agent bridge",
+*A job's tools are chosen by name*. It follows the owner's call of
+2026-12-08 ("What the job-giver may grant without asking"): only what the
+owner has already added, for one job, with each grant and each tool used
+written in the job's `summary.json`.
+
+This is the first half of stage 1 of
+[`work/agent-bridge-next.md`](../work/agent-bridge-next.md). An agent
+asking for one more tool in the middle of its job is the other half.
+
+### What the two programs do, measured
+
+Each of these shaped the code, and each could have made a job look
+equipped while it was not.
+
+| Program | What it does | What the bridge does about it |
+|---|---|---|
+| Codex 0.180.0 | Takes `-c 'plugins."name@place".enabled=false'` without a word and leaves the plugin on; the same without the quotes works. | Gives its switches without quotes, then asks Codex what is on and refuses the job when that is not exactly what the brief named. |
+| Codex 0.180.0 | `codex plugin list` did not answer in 55 seconds on the owner's Mac. | Asks `codex app-server`, which answers at once. |
+| Codex 0.180.0 | With nobody to approve a step, runs a tool that changes something if the tool says of itself that it does no harm. | Holds every server and connected app to the tools marked as reading, and to the ones the brief names. |
+| Codex 0.180.0 | Works Mobbin and Figma through a connected app, not an MCP server. | Turns on the app its plugin names, that one alone, and refuses the job when the owner has not connected it. |
+| agy 1.6.6 | A call to a tool that no rule names ends the whole run, with "success" and an empty answer. | Denies every tool it knows of by name, so the call is refused and the job goes on; an unknown one ends the job as `ended-by-permission`. |
+| agy 1.6.6 | Does not say which tools only read. | Lets a job use exactly the tools its brief names. |
+| agy 1.6.6 | Has no switch for one job. | Hides the other plugins through `.agents/plugins.json` in agy's own folder, and puts back what was there. |
+| agy 1.6.6 | Makes a picture through a helper agent with a record of its own. | Reads the helpers' records too, for the tools they used, the pictures they made and any command outside the sandbox. |
+
+## Commits
+
+`ef308ec` Codex; `2cbe731` Antigravity; then the documents, and what the
+reviews found.
+
+## Verified
+
+- **A real Codex job on the owner's Mac** (Codex 0.180.0, from this
+  branch): a look at reading apps with the Product Design, SVG & 3D
+  Design and Mobbin plugins and the picture maker. It ended `finished` in
+  87 seconds: five Mobbin searches ran, the three plugins' skills were
+  offered, one picture was kept in the job's folder, and nothing else was
+  on.
+- **A real Antigravity job on the same Mac** (agy 1.6.6, from
+  `2cbe731`): the same kind of look with the Mobbin and Stitch plugins and
+  the picture maker. Twelve Mobbin searches and two Stitch calls went out,
+  one search failed on the way, and the bridge's count matched agy's own
+  record where agy's own summary had miscounted. Sixteen other plugins
+  were hidden, nothing else was used, and `.agents/plugins.json` was gone
+  again afterwards. Google's picture service had no room at that moment,
+  so the picture was not made, and the job ended `picture-missing` and
+  said why, as it should.
+- **A brief that names Mobbin and none of its tools** was refused there
+  before anything started, with the list of Mobbin's tools.
+- The bridge's tests, with new ones for both agents: names matched and
+  refused, what is on asked back, tools refused, pictures kept or
+  missing, helpers' records read, the hidden plugins put back. All 310 ran
+  in the cloud at `2cbe731`; three checks in one test fail there only
+  because that container runs as root, which can write to a folder marked
+  read-only (`test_a_codex_job_runs_a_clean_copy_of_the_guard`), so GitHub's
+  run is the evidence for them.
+
+## Not verified
+
+- A tool that writes to an outside service was never called: no job
+  needed one.
+- agy write jobs stay paused (docs/AGENT-BRIDGE.md, "agy write jobs are
+  paused"), so tools in one are tested only with a stand-in for agy.
+- Each measurement above holds for the version it names. After an update,
+  Codex's switches are checked by the job itself, before it starts; agy's
+  are seen only in the job's record.
+
+## Follow-ups
+
+- An agent asking for a tool in the middle of its job, and the later
+  stages (docs/work/agent-bridge-next.md).
+- agy's hook where no job can write it, which ends the pause on its write
+  jobs (docs/HANDOFF.md, *Next steps, in order*).
+- Codex 0.180.0 warns that `-c model_reasoning_effort` will go and
+  `--effort` replaces it: the bridge moves to whichever the installed
+  Codex offers.

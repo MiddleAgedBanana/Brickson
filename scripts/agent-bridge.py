@@ -26,18 +26,22 @@ asked directly, refuses `git add -A` with the guard's own rule and lets
 and Codex itself has been seen refusing that command through the hook
 since the hook's settings last changed (one small model call when they do:
 Codex skips a hook it no longer trusts and says nothing). Nothing is
-inherited from the agent's own settings that a job did not choose: Codex
-runs with its connectors, plugins, browser, computer use, memories and
-every MCP server off (unless the brief names a server) and its commands
-off the network, and agy with its terminal sandbox, its read-only or write
-permissions given for the job alone, and no AI credits.
+inherited from the agent's own settings that a job did not choose. Every
+plugin, connected app and MCP server is off but the ones the brief names
+(`plugins:`, `mcp:`, `tools:`), each matched against the agent's own
+lists before the job, and a tool that may change something runs only when
+named. Codex runs with its browser, computer use, memories and, unless
+named, its picture maker off too and its commands off the network, and
+agy with its terminal sandbox, its read-only or write permissions given
+for the job alone, and no AI credits.
 
 Every job gets a folder, build/agent-bridge/<time>-<agent>-<kind>/, in the
 checkout it ran in: brief.md (the whole prompt sent), command.json, the
 agent's own output, result.md (its final message) and summary.json, whose
 `outcome` is one word for how it ended and `ok` true only for `finished`.
 The summary records the model and effort the agent's own records say ran,
-refusals, commits and changed files read from git, not from the agent.
+refusals, the tools it had and used, commits and changed files read from
+git, not from the agent.
 `done` appears when it is over, after summary.json, and counts only with
 the bridge's own record of that end, kept outside every checkout, since an
 agent can write in its job folder; the bridge exits 0 only for
