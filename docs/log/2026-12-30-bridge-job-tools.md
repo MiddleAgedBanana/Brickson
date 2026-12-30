@@ -1,6 +1,6 @@
 # A bridge job can use the agent's own plugins and tools
 
-*2026-12-30. Pull request #000 (`claude/project-thread-immkqx`). A Claude
+*2026-12-30. Pull request #168 (`claude/project-thread-immkqx`). A Claude
 project thread in the cloud, which cannot run Codex or Antigravity's
 jobs; a Claude session on the owner's Mac ran the real ones.*
 
