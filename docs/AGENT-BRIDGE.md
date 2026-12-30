@@ -220,11 +220,13 @@ tools: stitch/project_list, mobbin/search_screens, images
     and a server with none of its tools named is refused before the job
     starts, with the list of what it has.
 - **`images`** in `tools` is the agent's own picture maker. The bridge
-  copies each picture into the job's folder as `picture-1.png` and so on.
-  Without it, Codex's is off; agy has no switch for its own, so the job
-  is told to make no picture, and one it made anyway is not kept. A
-  picture is taken from the agent's own picture folder alone, never
-  through a link.
+  copies each picture into the job's folder, numbered in the order they
+  were made and with its own ending: `picture-1.png`, `picture-2.jpg`
+  (or `.jpeg`, `.webp`). `pictures` in `summary.json` lists them. Without
+  `images`, Codex's picture maker is off; agy has no switch for its own,
+  so the job is told to make no picture, and one it made anyway is not
+  kept. A picture is taken from the agent's own picture folder alone,
+  never through a link.
 
 Name only what the job needs. Anything the owner has already added to
 that agent and signed in to may be switched on for one job without
@@ -249,15 +251,16 @@ own settings are never changed:
   brief's. A server of the job's that offers no tools refuses the job.
 - **agy** has no switch for one job, so the bridge writes the plugins to
   hide in `.agents/plugins.json` in agy's folder and puts back what was
-  there when the job ends (it refuses the job where that file is a link or
-  cannot be read, since it could not put it back). It allows the named
-  tools one by one, and denies
-  by name every other tool and server agy knows of. Where two of agy's
-  servers run under one name, a rule for one would be a rule for both, so
-  a job that needs either is refused. A call to one it does
-  not know of ends the job (`ended-by-permission`): agy asks for an
-  approval nobody can give. agy lists a server's tools only after it has
-  connected to it once, so for a plugin just added, open agy once first.
+  there when the job ends, or before the next job where the Mac or the
+  bridge went down in the middle of one (it refuses the job where that
+  file is a link or cannot be read, since it could not put it back). It
+  allows the named tools one by one, and denies by name every other tool
+  and server agy knows of. Where two of agy's servers run under one name,
+  a rule for one would be a rule for both, so a job that needs either is
+  refused. A call to one it does not know of ends the job
+  (`ended-by-permission`): agy asks for an approval nobody can give. agy
+  lists a server's tools only after it has connected to it once, so for a
+  plugin just added, open agy once first.
 
 What makes a good brief: the goal in a sentence, the files to read or
 change, what done looks like, which checks to run and how, and what not to

@@ -958,9 +958,14 @@ if entry['tool'] == 'codex':
                    {'refused': 'MCP tool call requires approval, but approval policy is never',
                     'barred': 'this page requires approval from its owner'}.get(
                        ended, 'the tool ended with an error')}})}}})
+        whose = {}
         for number, made in enumerate(filter(None, os.environ.get(
-                'STUB_PICTURES', '').split(','))):  # a path, or `failed`
-            lines.append({'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
+                'STUB_PICTURES', '').split(','))):  # a path or `failed`, or time@ or time+@ (a
+            # subagent's) before it
+            made_at, _, made = made.rpartition('@')
+            whose[len(lines)] = made_at.endswith('+')
+            lines.append({**({'timestamp': made_at.rstrip('+')} if made_at else {}),
+                          'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
                 'type': 'Extension', 'kind': 'image_gen.generation', 'id': f'exec-{number}',
                 'status': 'failed' if made == 'failed' else 'completed', 'result': 'aGk=',
                 'failure': {'message': 'no picture today'} if made == 'failed' else None,
@@ -977,7 +982,9 @@ if entry['tool'] == 'codex':
             # naming it as its parent, holds the turn, its tools and its
             # refusals. In 'subagent' mode an exec job has both, and the
             # subagent ran another model.
-            child = lines[0:1] + lines[1:]
+            child = [line for at, line in enumerate(lines) if whose.get(at, True)]
+            if 'subagent' in mode:
+                lines = [line for at, line in enumerate(lines) if not whose.get(at, False)]
             child[0] = {'type': 'session_meta', 'payload': {
                 'id': thread[:-4] + 'beef', 'parent_thread_id': thread,
                 'source': {'subagent': 'review'}}}
@@ -1060,6 +1067,8 @@ events = [{'event': 'init', 'conversation_id': conversation, 'init': {
               else settings.get('toolPermission')}},
           {'event': 'step_update', 'step_update': {'step_index': 1, 'step_type': 'tool',
            'state': 'DONE', 'tool_info': {'name': 'run_command', 'output': 'allowed'}}}]
+if 'cutshort' in mode:  # the Mac lost power, say: the bridge gets to do nothing more
+    os.kill(os.getppid(), 9)
 if 'blocked' in mode:  # agy 1.5.25 marks a refused step ERROR, and goes on
     events.append({'event': 'step_update', 'step_update': {'step_index': 2, 'step_type': 'tool',
                    'state': 'ERROR', 'tool_info': {'name': 'run_command', 'error': {
@@ -1136,13 +1145,27 @@ if 'notranscript' not in mode:  # agy's own record, with the model each step ran
             results.append({'type': 'GENERIC', 'status': 'ERROR' if error else 'CANCELED'
                             if ended == 'canceled' else 'DONE',
                             **({'error': error} if error else {})})
+        if 'helperhooked' in mode:  # the guard refused it a command, and it went on
+            calls.append({'name': 'run_command', 'args': {'CommandLine': '"git add -A"'}})
+            results.append({'type': 'GENERIC', 'status': 'ERROR', 'error':
+                            'tool call denied by pre-tool hook: Stage only your own changes'})
         for made in filter(None, os.environ.get('STUB_PICTURES', '').split(',')):
-            calls.append({'name': 'generate_image', 'args': {'ImageName': '"one"'}})
-            if made != 'cut':
-                results.append({'type': 'GENERIC', 'status': 'ERROR', 'error': 'no picture today'}
-                               if made == 'failed' else {
+            # time@ before it for one the helper made then, time+@ for one
+            # the main conversation did.
+            made_at, _, made = made.rpartition('@')
+            call = {'name': 'generate_image', 'args': {'ImageName': '"one"'}}
+            step = {**({'created_at': made_at.rstrip('+')} if made_at else {}), **(
+                {'type': 'GENERIC', 'status': 'ERROR', 'error': 'no picture today'}
+                if made == 'failed' else {
                     'type': 'GENERIC', 'status': 'DONE', 'media': [{
-                        'mime_type': 'image/jpeg', 'uri': 'file://' + os.path.expanduser(made)}]})
+                        'mime_type': 'image/jpeg', 'uri': 'file://' + os.path.expanduser(made)}]})}
+            if made_at.endswith('+'):
+                steps += [{'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': ran[0],
+                           'tool_calls': [call]}, step]
+                continue
+            calls.append(call)
+            if made != 'cut':
+                results.append(step)
         beside = os.path.join(home, '.gemini', 'antigravity-cli', 'brain', helper,
                               '.system_generated', 'logs')
         os.makedirs(beside)
@@ -8516,6 +8539,15 @@ class BridgeTests(BridgeFixture):
         self.assertIn('a picture maker', call['argv'][-1])
         self.assertEqual(self.summary(result)['pictures'], ['picture-1.png', 'picture-2.png'])
         self.assertEqual((self.job_folder(result) / 'picture-2.png').read_bytes(), b'\x89PNG two')
+        with self.subTest('numbered as they were made, a subagent\'s among them'):
+            (made / 'exec-3.png').write_bytes(b'\x89PNG three')
+            result = self.bridge('codex', '--brief', str(self.brief), env={
+                'STUB_MODE': 'subagent', 'STUB_PICTURES':
+                f'2026-12-30T12:00:01.000Z@{places}exec-1.png,2026-12-30T12:00:09.000Z@'
+                f'{places}exec-3.png,2026-12-30T12:00:05.000Z+@{places}exec-2.png'})
+            self.assertEqual([(self.job_folder(result) / name).read_bytes()
+                              for name in self.summary(result)['pictures']],
+                             [b'\x89PNG one', b'\x89PNG two', b'\x89PNG three'])
         for case, pictures, words in (
                 ('one was not made', f'{places}exec-1.png,failed', 'no picture today'),
                 ('one is gone', f'{places}gone.png', 'gone.png'),
@@ -8550,7 +8582,7 @@ class BridgeTests(BridgeFixture):
             (place / name).write_bytes(data)
         with unittest.mock.patch.object(bridge, 'write_in', full):
             outcome, words = bridge.pictures_kept(out, extra, str(kept), [
-                (str(kept / 'one.png'), None), (str(kept / 'two.png'), None)])
+                (str(kept / 'one.png'), None, ''), (str(kept / 'two.png'), None, '')])
         self.assertEqual((outcome, extra['pictures']), ('picture-missing', ['picture-2.png']))
         self.assertIn('picture-1 could not be written (', words)
         self.assertIn('No space left on device', words)
@@ -8691,6 +8723,44 @@ class BridgeTests(BridgeFixture):
             self.assertEqual(os.readlink(listed), str(own))
             self.assertEqual(own.read_text(), '{"exclude": ["guide"]}')
 
+    def test_agys_own_list_of_plugins_comes_back_whatever_ended_the_job(self):
+        self.agy_with_tools()
+        listed = self.agy_folder / '.agents' / 'plugins.json'
+        own, looks = '{"exclude": ["guide"]}\n', ('agy', '--brief', str(self.brief))
+        driver = self.driver('no-brief', (
+            'original_write_in = bridge.write_in\n'
+            'def write_in(out, name, text):\n'
+            '    if name == "brief.md":\n'
+            '        raise OSError(28, "No space left on device (a stand-in)")\n'
+            '    return original_write_in(out, name, text)\n'
+            'bridge.write_in = write_in\n'))
+        for case, before in (('one that was there', own), ('none', None)):
+            listed.unlink(missing_ok=True)
+            if before is not None:
+                listed.write_text(before)
+                listed.chmod(0o600)
+
+            def as_it_was():
+                self.assertEqual(listed.read_text() if listed.exists() else None, before)
+                if before is not None:
+                    self.assertEqual(listed.stat().st_mode & 0o777, 0o600)
+            with self.subTest(f'{case}, a job that could not be set up'):
+                result = self.drive(driver, *looks, env=self.AGY_PLUGINS)
+                self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+                as_it_was()
+            with self.subTest(f'{case}, a job cut short with its bridge'):
+                result = self.bridge(*looks, env={**self.AGY_PLUGINS, 'STUB_MODE': 'cutshort'})
+                self.assertEqual(result.returncode, -9, result.stderr)
+                self.assertIn('figma', listed.read_text())
+                # The next job finds it and puts the first list back.
+                self.assertEqual(self.bridge(*looks, env=self.AGY_PLUGINS).returncode, 0)
+                as_it_was()
+            with self.subTest(f'{case}, and a change made since is the owner\'s'):
+                listed.write_text('{"exclude": []}')
+                self.assertEqual(self.bridge(*looks, env=self.AGY_PLUGINS).returncode, 0)
+                self.assertEqual(listed.read_text(), '{"exclude": []}')
+            self.log.unlink(missing_ok=True)
+
     def test_a_name_agys_rules_cannot_carry_never_reaches_them(self):
         # A service names its own tools, and one named as a rule is written
         # would change what the job's rules say (cubic, on #168).
@@ -8824,6 +8894,17 @@ class BridgeTests(BridgeFixture):
             summary = self.summary(result)
             self.assertEqual((summary['outcome'], summary['tools_used']), ('refused', {}))
             self.assertIn('denied by pre-tool hook', summary['refusals'][0])
+        for case, calls, mode, said in (
+                ('a tool', f'{search}=hooked,{search}=ran', 'helper', 'call_mcp_tool: '),
+                ('a command', f'{search}=ran', 'helper helperhooked', 'run_command: ')):
+            with self.subTest(f'{case} the guard refused a helper'):
+                result = self.bridge('agy', '--brief', str(self.brief), env={
+                    **self.AGY_PLUGINS, 'STUB_HELPER_CALLS': calls, 'STUB_MODE': mode})
+                summary = self.summary(result)
+                self.assertEqual((summary['outcome'], summary['tools_used']),
+                                 ('refused', {search: {**nothing, 'ran': 1}}), summary['status'])
+                self.assertEqual(summary['refusals'], [
+                    f'{said}tool call denied by pre-tool hook: Stage only your own changes'])
         with self.subTest('a helper whose record is gone'):
             # What it ran, and whether outside the sandbox, is not known.
             result = self.bridge('agy', '--brief', str(self.brief), env={
@@ -8861,6 +8942,15 @@ class BridgeTests(BridgeFixture):
                 if case == 'both there':
                     self.assertEqual((self.job_folder(result) / 'picture-1.jpg').read_bytes(),
                                      b'JPEG one')
+        with self.subTest('numbered as they were made, whoever made them'):
+            result = self.bridge('agy', '--brief', str(self.brief), env={
+                **self.AGY_PLUGINS, 'STUB_PICTURES':
+                f'2026-12-30T12:00:05Z@{places}two_2.jpg,2026-12-30T12:00:01Z+@'
+                f'{places}blue%20circle_1.jpg,2026-12-30T12:00:09Z+@failed'})
+            summary = self.summary(result)
+            self.assertEqual([(self.job_folder(result) / name).read_bytes()
+                              for name in summary['pictures']], [b'JPEG one', b'JPEG two'])
+            self.assertIn('picture-3 was not made (no picture today)', summary['status'])
         with self.subTest('a job that was not given a picture maker keeps none'):
             self.brief.write_text('Look.\n')
             result = self.bridge('agy', '--brief', str(self.brief), env={

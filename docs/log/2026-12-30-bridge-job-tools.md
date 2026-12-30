@@ -113,8 +113,24 @@ way, and eight lines of these documents that said more than is so:
   record of a job, which leaves the shop out, could not say that one of
   them never loaded. Such a brief is refused.
 
-One of them asked for the owner's yes to a brief switching plugins and
-connected apps on. That is the owner's decision of 2026-12-08
+A second look by one of them, at the change with those fixed, found four
+smaller things, and all four are fixed too:
+
+- A step the guard refused inside one of agy's helper agents was blocked
+  and never said: an MCP tool's was counted as a failure, any other's not
+  at all, and the job could end `finished`. It is a refusal now, as in the
+  main conversation.
+- Where the Mac or the bridge went down in the middle of an agy job, that
+  job's list of hidden plugins stayed in agy's folder, and the next job
+  took it for the owner's own. The bridge sets the owner's aside first
+  now, and the next job puts it back.
+- Pictures were numbered the main conversation's first, then each
+  helper's, while the job was told they are numbered in the order it makes
+  them. They are numbered by the time in the agent's own record now.
+- The guide named only the `.png` ending.
+
+In the first round, one asked for the owner's yes to a brief switching
+plugins and connected apps on. That is the owner's decision of 2026-12-08
 (docs/DECISIONS.md, "What the job-giver may grant without asking"); the
 entry on what Codex keeps off now points to it.
 
@@ -126,7 +142,8 @@ entry on what Codex keeps off now points to it.
 - `560aaf3`: what the first review found.
 - `3c9fa28`: what the second found.
 - `926f644`: this pull request's number.
-- The commit that adds this line: what the reviewers on GitHub found.
+- `6844445`: what the reviewers on GitHub found.
+- The commit that adds this line: what their second look found.
 
 ## Verified
 
@@ -153,9 +170,10 @@ entry on what Codex keeps off now points to it.
   missing, helpers' records read, the hidden plugins put back. The whole
   suite, 314 tests with 3 skipped there, ran in the cloud at `560aaf3`,
   before the second review's fixes; after them, the 75 that touch what they
-  changed. Three checks in one test fail there
-  only because that container runs as root, which can write to a folder
-  marked read-only (`test_a_codex_job_runs_a_clean_copy_of_the_guard`).
+  changed, and after the second look on GitHub, the 41 for agy, helpers and
+  pictures. Three checks in one test fail there only because that container
+  runs as root, which can write to a folder marked read-only
+  (`test_a_codex_job_runs_a_clean_copy_of_the_guard`).
 - **Against the real Codex 0.180.0**, in the cloud with stand-in servers:
   a server switched off in its settings came on for the job that named it,
   and a changed plugin hook changed what the hook check is kept for.

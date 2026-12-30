@@ -104,6 +104,7 @@ Standard library only; Python 3.9. Its tests are scripts/test-agent-bridge.py.
 """
 import argparse
 import ast
+import base64
 import contextlib
 import datetime
 import fcntl
@@ -4215,8 +4216,8 @@ def read_codex_record(path):
     offered; the plugins whose skills it was offered (listed as
     plugin:skill); each MCP tool it called (count_tool_call); each picture
     its picture maker made, as (where Codex saved it or None, why it was
-    not made or None); the calls the guard refused, from their outputs;
-    and its last usage limits."""
+    not made or None, when); the calls the guard refused, from their
+    outputs; and its last usage limits."""
     found = {'settings': [], 'tool_calls': 0, 'tool_groups': [], 'skill_plugins': [],
              'tools_used': {}, 'pictures': [], 'refusals': [], 'limits': None, 'writes': []}
     if path is None or not path.is_file():
@@ -4267,9 +4268,11 @@ def read_codex_record(path):
                 failure = item.get('failure')
                 failure = failure.get('message') if isinstance(failure, dict) else failure
                 saved = item.get('savedPath')
-                found['pictures'].append(
-                    (saved, None) if isinstance(saved, str) and item.get('status') == 'completed'
-                    else (None, str(failure or 'Codex did not say why')[:200]))
+                made = isinstance(saved, str) and item.get('status') == 'completed'
+                found['pictures'].append((*(
+                    (saved, None) if made else
+                    (None, str(failure or 'Codex did not say why')[:200])),
+                    str(entry.get('timestamp') or '')))
     return found
 
 
@@ -4658,13 +4661,18 @@ def picture_in(base, saved):
 
 def pictures_kept(out, extra, base, pictures):
     """Copy the pictures an agent made (pictures: where it saved each or
-    None, why it was not made or None) out of base, its own folder, into
-    the job folder, as picture-1.png and so on in the order they were made,
-    and name them in extra. Returns the problem when one is not there, or
+    None, why it was not made or None, and when, in the agent's own words,
+    or '') out of base, its own folder, into the job folder, as
+    picture-1.png and so on, and name them in extra. They are numbered in
+    the order they were made, as the job is told, not one agent's after
+    another's: a helper makes one between two of the main conversation's
+    (CodeRabbit, on #168). Returns the problem when one is not there, or
     None. The agent names the place in its record; only a plain file in
     base is taken, never through a link."""
     kept, lost = [], []
-    for saved, failure in pictures:
+    # Both agents write the time as one form of ISO 8601 in UTC, which
+    # sorts as text; what has the same time stays in the order given.
+    for saved, failure, _made in sorted(pictures, key=lambda picture: picture[2]):
         name = f'picture-{len(kept) + len(lost) + 1}'
         if saved is None:
             lost.append(f'{name} was not made ({failure})')
@@ -5246,10 +5254,31 @@ def agy_place(args, tools):
             + (PICTURES_KEPT if images else ''))
 
 
+def agy_plugins_aside(checkout):
+    """Where the bridge keeps AGY_PLUGINS as it was while a job has its own
+    list there: outside the checkout, as its other records are."""
+    name = hashlib.sha256(str(checkout).encode()).hexdigest()[:40]
+    return Path(os.path.expanduser(CACHE)) / 'agy-plugins' / f'{name}.json'
+
+
 def agy_plugins_kept(checkout):
     """AGY_PLUGINS as it is in agy's folder, for put_back_agy_plugins (None
     for no file), or Stop for one the bridge could not put back: a link, or
-    a file it cannot read, which a job would replace and then remove."""
+    a file it cannot read, which a job would replace and then remove. A
+    list still set aside is from a job that was cut short with its bridge
+    (the Mac lost power), so what is in the folder is that job's: the one
+    set aside is put back first (CodeRabbit, on #168)."""
+    aside = agy_plugins_aside(checkout)
+    data = read_unlinked(aside)
+    if data is not None:
+        try:
+            kept = json.loads(data)
+            before = kept['file'] and (base64.b64decode(kept['file'][0]), int(kept['file'][1]))
+        except (ValueError, KeyError, IndexError, TypeError) as error:
+            raise Stop(f'{aside} should hold {AGY_PLUGINS} of {checkout} as it was before a job '
+                       f'that was cut short, and the bridge cannot read it ({error}): look at '
+                       'both files, then remove it')
+        put_back_agy_plugins(checkout, before)
     before = read_plain(checkout, AGY_PLUGINS)
     if before is None and os.path.lexists(checkout / AGY_PLUGINS):
         raise Stop(f'{AGY_PLUGINS} in {checkout} is not a plain file it can read and put back, and '
@@ -5257,11 +5286,17 @@ def agy_plugins_kept(checkout):
     return before
 
 
-def hide_agy_plugins(checkout, tools):
+def hide_agy_plugins(checkout, tools, before):
     """Hide from agy, in its folder, every plugin the job does not have:
     agy reads the names in AGY_PLUGINS and offers the model nothing of
-    them, and no switch of a run does (agy 1.6.6)."""
+    them, and no switch of a run does (agy 1.6.6). What is there now
+    (before, from agy_plugins_kept) is set aside first."""
+    aside = agy_plugins_aside(checkout)
+    file = before and (base64.b64encode(before[0]).decode(), before[1])
     try:
+        aside.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        put_plain(aside.parent, aside.name,
+                  json.dumps({'folder': str(checkout), 'file': file}).encode(), 0o600)
         put_plain(checkout, AGY_PLUGINS,
                   (json.dumps({'exclude': tools.hidden}, indent=2) + '\n').encode(), 0o644)
     except OSError as error:
@@ -5275,14 +5310,16 @@ def put_back_agy_plugins(checkout, before):
     try:
         if before is not None:
             put_plain(checkout, AGY_PLUGINS, *before)
-            return
-        folder = open_folder(checkout, AGY_PLUGINS.split('/')[:-1])
-        try:
-            os.unlink(AGY_PLUGINS.split('/')[-1], dir_fd=folder)
-        finally:
-            os.close(folder)
-    except FileNotFoundError:
-        pass
+        else:
+            try:
+                folder = open_folder(checkout, AGY_PLUGINS.split('/')[:-1])
+                try:
+                    os.unlink(AGY_PLUGINS.split('/')[-1], dir_fd=folder)
+                finally:
+                    os.close(folder)
+            except FileNotFoundError:
+                pass
+        agy_plugins_aside(checkout).unlink(missing_ok=True)
     except OSError as error:
         raise Stop(f'the bridge could not take its {AGY_PLUGINS} out of {checkout} ({error}): agy '
                    'started there by hand has only this job\'s plugins until it is removed')
@@ -5348,6 +5385,15 @@ def count_agy_call(tools, args, error, state):
     calls[ended] += 1
 
 
+def agy_refusal(name, message):
+    """The refusal of a step of agy's by the guard, or by a permission, as
+    summary.json's refusals say it, or None. An MCP tool's is the guard's
+    alone: what a permission refuses there, count_agy_call counts."""
+    refused = (AGY_HOOK_REFUSED in message if name == 'call_mcp_tool' else
+               any(word in message.lower() for word in ('denied', 'hook', 'permission')))
+    return f'{name}: {message[:400]}' if refused else None
+
+
 def agy_args(call):
     """The arguments of a call in agy's transcript, which writes each value
     as JSON in a string of its own."""
@@ -5394,13 +5440,14 @@ def read_agy_stream(path):
             found['steps'][update.get('step_index')] = (info.get('name'), update.get('state'))
             error = info.get('error') if isinstance(info.get('error'), dict) else {}
             message = str(error.get('message') or '')
-            if info.get('name') == 'call_mcp_tool' and AGY_HOOK_REFUSED not in message:
+            refusal = agy_refusal(info.get('name'), message)
+            if refusal:
+                found['refusals'].append(refusal)
+            elif info.get('name') == 'call_mcp_tool':
                 # A call cancelled as the run ended says DONE here too, with
                 # neither an answer nor an error (agy 1.6.6).
                 count_agy_call(found['tools_used'], info.get('parameters'), message,
                                update['state'] if 'output' in info or message else 'CANCELED')
-            elif any(word in message.lower() for word in ('denied', 'hook', 'permission')):
-                found['refusals'].append(f'{info.get("name")}: {message[:400]}')
         elif kind == 'result' and isinstance(event.get('result'), dict):
             found['result'] = event['result']
             found['conversation'] = event['result'].get('conversation_id') or found['conversation']
@@ -5426,11 +5473,12 @@ def agy_transcript(conversation):
     runs it without asking (2026-12-07), so one that ran means the job did
     not get the mode it was given.
 
-    Also each MCP tool the conversation called (tools_used), each picture
-    it made, as (where agy saved it or None, why it was not made or None),
-    and the helper agents it started, by their conversations: agy hands
-    work such as making a picture to a helper with a conversation of its
-    own, whose steps its stream leaves out (agy 1.6.6)."""
+    Also each MCP tool the conversation called (tools_used), the steps the
+    guard or a permission refused (agy_refusal), each picture it made, as
+    (where agy saved it or None, why it was not made or None, when), and
+    the helper agents it started, by their conversations: agy hands work
+    such as making a picture to a helper with a conversation of its own,
+    whose steps its stream leaves out (agy 1.6.6)."""
     if not isinstance(conversation, str) or not AGY_ID.match(conversation):
         return None
     kept = Path(os.path.expanduser(AGY_BRAIN)) / conversation / '.system_generated'
@@ -5438,9 +5486,11 @@ def agy_transcript(conversation):
     if not path.is_file():
         return None
     found = {'path': home_path(path), 'models': [], 'thinking_steps': 0, 'canceled_steps': 0,
-             'unsandboxed': 0, 'largest_context': 0, 'tools_used': {}, 'pictures': [],
+             'unsandboxed': 0, 'largest_context': 0, 'tools_used': {}, 'refusals': [],
+             'pictures': [],
              'helpers': sorted(helper.stem for helper in kept.glob('subagents/*.json'))}
     asked = []  # the calls of the last step that called tools still without their result
+    when = ''  # the time of the step read last that has one
     for line in read_answer(path).splitlines():
         try:
             step = json.loads(line)
@@ -5450,6 +5500,7 @@ def agy_transcript(conversation):
             continue
         if isinstance(step.get('model'), str) and step['model'] not in found['models']:
             found['models'].append(step['model'])
+        when = str(step.get('created_at') or when)
         if step.get('thinking'):
             found['thinking_steps'] += 1
         if step.get('status') == 'CANCELED':
@@ -5458,7 +5509,7 @@ def agy_transcript(conversation):
             held = sum(step.get(key) for key in ('input_tokens', 'cache_read_tokens')
                        if isinstance(step.get(key), int))
             found['largest_context'] = max(found['largest_context'], held)
-            found['pictures'] += [(None, UNFINISHED) for name, _args in asked
+            found['pictures'] += [(None, UNFINISHED, when) for name, _args in asked
                                   if name == 'generate_image']
             calls = step.get('tool_calls') if isinstance(step.get('tool_calls'), list) else []
             asked = [(call.get('name') if isinstance(call, dict) else None, agy_args(call))
@@ -5467,15 +5518,19 @@ def agy_transcript(conversation):
             (name, args), error = asked.pop(0), str(step.get('error') or '')
             if str(args.get('BypassSandbox')).lower() == 'true' and step.get('status') == 'DONE':
                 found['unsandboxed'] += 1
-            if name == 'call_mcp_tool':
+            refusal = agy_refusal(name, error)
+            if refusal:
+                found['refusals'].append(refusal)
+            elif name == 'call_mcp_tool':
                 count_agy_call(found['tools_used'], args, error, step.get('status'))
-            elif name == 'generate_image':
+            if name == 'generate_image':
                 media = step.get('media') if isinstance(step.get('media'), list) else []
                 places = [str(one.get('uri')) for one in media if isinstance(one, dict)]
                 found['pictures'] += [
-                    (urllib.parse.unquote(place.removeprefix('file://')), None)
-                    for place in places] or [(None, first_line(error) or 'agy says no more')]
-    found['pictures'] += [(None, UNFINISHED) for name, _args in asked if name == 'generate_image']
+                    (urllib.parse.unquote(place.removeprefix('file://')), None, when)
+                    for place in places] or [(None, first_line(error) or 'agy says no more', when)]
+    found['pictures'] += [(None, UNFINISHED, when) for name, _args in asked
+                          if name == 'generate_image']
     return found if found['models'] else None
 
 
@@ -5514,7 +5569,9 @@ def agy_outcome(checkout, slug, level, tools, stream, transcript, helpers, stder
     thinking = usage.get('thinking_tokens') or 0
     denied = result.get('denied_actions') or []
     used, read = stream['tools_used'], [record for record in (transcript, *helpers) if record]
+    refusals = stream['refusals']
     for record in read[1 if transcript else 0:]:  # the stream has the main conversation's own
+        refusals = [*refusals, *record['refusals']]
         for tool, calls in record['tools_used'].items():
             before = used.setdefault(tool, dict.fromkeys(calls, 0))
             used[tool] = {ended: before[ended] + count for ended, count in calls.items()}
@@ -5536,7 +5593,7 @@ def agy_outcome(checkout, slug, level, tools, stream, transcript, helpers, stder
              'agy_error': result.get('error'), 'finished_reason': result.get('finished_reason'),
              'denied_actions': denied, 'ran_in': stream['ran_in'],
              'permission_mode': stream['permission_mode'], 'tool_steps': len(stream['steps']),
-             'refusals': stream['refusals']}
+             'refusals': list(dict.fromkeys(refusals))}
     problems = []
     if stream['ran_in'] and Path(stream['ran_in']).resolve() != checkout:
         problems.append(('wrong-folder', f'ran in the wrong folder ({stream["ran_in"]})'))
@@ -5595,8 +5652,8 @@ def agy_outcome(checkout, slug, level, tools, stream, transcript, helpers, stder
         if slug.startswith('gemini') and not thinking and not (
                 transcript and transcript['thinking_steps']):
             problems.append(('no-thinking', f'{slug} used no thinking tokens'))
-    if stream['refusals']:
-        problems.append(('refused', f'the guard or a permission refused {len(stream["refusals"])} '
+    if refusals:
+        problems.append(('refused', f'the guard or a permission refused {len(extra["refusals"])} '
                                     'of agy\'s steps (refusals lists them)'))
     return extra, problems
 
@@ -5675,7 +5732,7 @@ def agy_job(args):
         except OSError:
             privacy_kept = None
         setup.made(functools.partial(put_back_agy_plugins, checkout, plugins_before))
-        hide_agy_plugins(checkout, tools)
+        hide_agy_plugins(checkout, tools, plugins_before)
         prompt = brief_text(args, checkout, branch, place=agy_place(args, tools))
         write_in(out, 'brief.md', prompt)
         settings = agy_settings(checkout, args.write, tools)
