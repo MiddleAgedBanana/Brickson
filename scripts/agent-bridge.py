@@ -118,6 +118,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
 ADAPTER = 'brickson_guard_adapter.py'
@@ -133,6 +134,9 @@ AGY_ORIGIN = PUBLIC_ORIGIN
 AGY_PROJECTS = '~/.gemini/config/projects'
 AGY_CONFIG = '~/.gemini/config/config.json'
 AGY_BRAIN = '~/.gemini/antigravity-cli/brain'
+AGY_SERVERS = '~/.gemini/config/mcp_config.json'  # the MCP servers the owner gave agy by hand
+AGY_TOOLS = '~/.gemini/antigravity-cli/mcp'  # SERVER/TOOL.json: each server's tools, as agy last saw them
+AGY_PLUGINS = '.agents/plugins.json'  # in agy's folder while a job runs: the plugins it hides
 # agy runs a command without its guard when its hook is missing or fails
 # (exits with an error, runs out of time, or prints no decision), and a
 # write job's sandbox lets agy remove the hook from its own folder. Until
@@ -335,14 +339,22 @@ CODEX_TOOLS_REFUSED = """
   reading, and {allowed}. Codex refuses any other
   because it needs approval. Do not look for another way round: go on without
   it, and name it in your final message with what you needed it for."""
-CODEX_PICTURES_KEPT = """
+SERVICE_NOTICES = """
+- A service may add a notice of its own to an answer (usage, plans, sales):
+  leave it out of your final message."""
+PICTURES_KEPT = """
 - Every picture you make is kept for the thread that gave you this job, as
   picture-1, picture-2 and so on in the order you make them: name them so."""
 AGY_PLACE = """- Your commands run in agy's terminal sandbox, which can read this folder
   and write {writes}. Anything outside it needs an approval nobody can give
   here: asking ends the job. So read and write only inside this folder, and
-  install nothing. You have no MCP servers or connectors; look Apple's APIs
+  install nothing. You have {tools}. Look Apple's APIs
   up on developer.apple.com (add .md to a page's address for plain text)."""
+AGY_TOOLS_ALLOWED = """
+- Of the tools of those MCP servers you may use exactly these: {allowed}.
+  Call no other: it is refused, and may end the job. Do not look for another
+  way round: go on without it, and name it in your final message with what
+  you needed it for."""
 
 
 class Stop(Exception):
@@ -2687,8 +2699,6 @@ def brief_settings(args):
         setattr(args, key, flag or given)
     named = sorted(set(getattr(args, 'mcp', None) or []))
     if 'mcp' in front:
-        if args.kind != 'codex':
-            raise Stop('only a Codex job can name MCP servers ("mcp:" in the brief)')
         given = sorted({name.strip() for name in front['mcp'].split(',') if name.strip()})
         if named and named != given:
             raise Stop(f'--mcp {", ".join(named)} and the brief\'s "mcp: {front["mcp"]}" '
@@ -2697,8 +2707,6 @@ def brief_settings(args):
     args.mcp = named
     for key in ('plugins', 'tools'):
         given = [name.strip() for name in front.get(key, '').split(',') if name.strip()]
-        if given and args.kind != 'codex':
-            raise Stop(f'only a Codex job can name {key} ("{key}:" in the brief)')
         setattr(args, key, list(dict.fromkeys(given)))
     odd = [name for name in args.tools if name != IMAGES and not TOOL.match(name)]
     if odd:
@@ -3133,7 +3141,7 @@ def codex_tools(args, checkout=None, named=True):
     apps, and no MCP server but theirs and the ones the brief names."""
     servers = codex_servers(args, checkout, named=named)
     tools = CodexTools(servers)
-    if not named or not (args.plugins or codex_server_tools(args)):
+    if not named or not (args.plugins or server_tools(args)):
         return tools
     brings, every = {}, {}
     if args.plugins:
@@ -3195,7 +3203,7 @@ def codex_tools(args, checkout=None, named=True):
     return tools
 
 
-def codex_server_tools(args):
+def server_tools(args):
     """The tools the brief names that are an MCP server's or an app's."""
     return [name for name in args.tools if name != IMAGES]
 
@@ -3204,7 +3212,7 @@ def codex_allowed(args, tools):
     """The tools the brief lets the job use, by the server or connected
     app of the job each belongs to."""
     homes, allowed = {plain_name(name): name for name in tools.on(args)}, {}
-    for named in codex_server_tools(args):
+    for named in server_tools(args):
         server, tool = TOOL.match(named).groups()
         if plain_name(server) not in homes:
             raise Stop(f'the brief lets the job use {named}, but the job has no MCP server or '
@@ -3222,10 +3230,11 @@ def codex_place(args, tools):
                        named('connected apps', list(tools.connected)),
                        named('MCP servers', tools.servers_on(args)),
                        'a picture maker' if images else 'no picture maker'))
-    allowed = ', '.join(codex_server_tools(args)) or 'none that changes anything'
+    allowed = ', '.join(server_tools(args)) or 'none that changes anything'
     return (CODEX_PLACE.format(tools=words)
-            + (CODEX_TOOLS_REFUSED.format(allowed=allowed) if tools.on(args) else '')
-            + (CODEX_PICTURES_KEPT if images else ''))
+            + (CODEX_TOOLS_REFUSED.format(allowed=allowed) + SERVICE_NOTICES
+               if tools.on(args) else '')
+            + (PICTURES_KEPT if images else ''))
 
 
 def codex_features_off(images=False, apps=False):
@@ -4479,15 +4488,15 @@ def held_work(problems, confirmed):
             'is, uncommitted, for a thread to read') if held else None
 
 
-def keep_pictures(out, pictures):
-    """Copy the pictures a Codex job made (pictures, from
-    read_codex_record) out of Codex's own folder into the job folder, as
-    picture-1.png and so on in the order they were made. Returns the
-    copies' names, and why each other one is not there. Codex names the
-    place in its record; only a plain file in its own folder of pictures
-    is taken, never through a link."""
+def pictures_kept(out, extra, base, pictures):
+    """Copy the pictures an agent made (pictures: where it saved each or
+    None, why it was not made or None) out of base, its own folder, into
+    the job folder, as picture-1.png and so on in the order they were made,
+    and name them in extra. Returns the problem when one is not there, or
+    None. The agent names the place in its record; only a plain file in
+    base is taken, never through a link."""
     kept, lost = [], []
-    home = os.path.realpath(os.path.expanduser(CODEX_PICTURES))
+    home = os.path.realpath(os.path.expanduser(base))
     for saved, failure in pictures:
         name = f'picture-{len(kept) + len(lost) + 1}'
         if saved is None:
@@ -4502,7 +4511,9 @@ def keep_pictures(out, pictures):
             continue
         write_in(out, name + ending, data)
         kept.append(name + ending)
-    return kept, lost
+    extra['pictures'] = kept
+    return ('picture-missing', 'not every picture of the job is in its folder: '
+            + '; '.join(lost[:4])) if lost else None
 
 
 def codex_results(args, out, model, effort, sandbox, final, code, checkout, tools):
@@ -4523,10 +4534,8 @@ def codex_results(args, out, model, effort, sandbox, final, code, checkout, tool
                                     refusals, code, checkout, tools)
     extra['refusals'] = refusals
     if IMAGES in args.tools:
-        extra['pictures'], lost = keep_pictures(out, (record or {}).get('pictures') or [])
-        if lost:
-            problems.append(('picture-missing', 'not every picture of the job is in its folder: '
-                                                + '; '.join(lost[:4])))
+        problems.append(pictures_kept(out, extra, CODEX_PICTURES,
+                                      (record or {}).get('pictures') or []))
     return extra, problems + [left_running(out)]
 
 
@@ -4909,6 +4918,175 @@ def agy_quota_problem(group):
     return None
 
 
+def agy_plugins():
+    """The plugins installed in agy, by name: whether each is on, and the
+    MCP servers it brings, by the names agy runs them under (the plugin's
+    own and the server's, `mobbin_mobbin`; agy 1.6.6). Asked in the home
+    folder, so no folder's own settings change the answer."""
+    said = run_quiet(['agy', 'plugin', 'list', '--json'], cwd=os.path.expanduser('~'))
+    try:
+        if said.returncode != 0:
+            raise ValueError
+        return {entry['name']: (entry['enabled'] is True, [
+            f'{entry["name"]}_{server}' for server in entry.get('mcpServers') or []])
+                for entry in json.loads(said.stdout)}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Stop('could not read agy\'s plugins (`agy plugin list --json`, exit '
+                   f'{said.returncode}, printed something the bridge does not know: '
+                   f'{first_line(said.stderr) or first_line(said.stdout) or "nothing"})')
+
+
+def agy_own_servers():
+    """The MCP servers the owner gave agy by hand, beside its plugins'."""
+    path = Path(os.path.expanduser(AGY_SERVERS))
+    if not path.exists():
+        return []
+    try:
+        return sorted(json.loads(path.read_text(encoding='utf-8'))['mcpServers'])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Stop(f'could not read agy\'s MCP servers in {AGY_SERVERS} '
+                   f'({type(error).__name__}: {error})')
+
+
+def agy_seen_tools():
+    """Each MCP server agy has reached on this Mac, and its tools' names,
+    as agy keeps them. They say what a tool is for and takes, and nothing
+    of whether it only reads (agy 1.6.6)."""
+    base = Path(os.path.expanduser(AGY_TOOLS))
+    try:
+        return {folder.name: sorted(file.stem for file in folder.glob('*.json'))
+                for folder in sorted(base.iterdir()) if folder.is_dir()}
+    except OSError:
+        return {}
+
+
+class AgyTools:
+    """What one agy job has beyond its sandbox: the plugins its brief names
+    (plugins) and every other installed one, hidden from it (hidden); the
+    MCP servers those plugins bring and the brief names, each with its
+    tools' names (servers), and the tools of each the job may use
+    (allowed); and every other server agy knows (others)."""
+
+    def __init__(self, plugins=(), hidden=(), servers=None, allowed=None, others=()):
+        self.plugins, self.hidden, self.others = list(plugins), list(hidden), list(others)
+        self.servers, self.allowed = servers or {}, allowed or {}
+
+    def may(self, server, tool):
+        return tool in self.allowed.get(server, []) or '*' in self.allowed.get(server, [])
+
+    def names(self):
+        """The tools the job may use, as agy names them."""
+        return [f'{server}/{tool}' for server, tools in self.allowed.items() for tool in tools]
+
+    def rules(self):
+        """agy's permission rules for MCP tools, as (allow, deny). A call
+        that no rule names ends the whole run, and one a rule denies is
+        refused and the run goes on (agy 1.6.6), so what the job does not
+        have is denied by name: a rule for all of them would win over the
+        ones it has."""
+        if not self.servers:
+            return [], ['mcp(*)']
+        return ([f'mcp({name})' for name in self.names()],
+                [f'mcp({server}/{tool})' for server, tools in self.servers.items()
+                 for tool in tools if not self.may(server, tool)]
+                + [f'mcp({server}/*)' for server in self.others])
+
+
+def agy_tools(args):
+    """An agy job's AgyTools, from agy's own lists, or Stop where the brief
+    names a plugin, a server or a tool agy does not have, or a server and
+    none of its tools: agy does not say which tools only read, so a job
+    uses the ones its brief names and no other."""
+    installed, own, seen = agy_plugins(), agy_own_servers(), agy_seen_tools()
+    plugins = []
+    for name in args.plugins:
+        found = [plugin for plugin in installed if plain_name(plugin) == plain_name(name)]
+        if len(found) != 1:
+            raise Stop(f'the brief names the plugin {name!r}, which agy does not have; it has '
+                       f'{", ".join(sorted(installed)) or "none"}. A new one is the owner\'s to '
+                       'add in Antigravity')
+        if not installed[found[0]][0]:
+            raise Stop(f'the brief names the plugin {found[0]}, which is switched off in agy, and '
+                       'agy has no switch for one job: the owner turns it on in Antigravity')
+        plugins += [plugin for plugin in found if plugin not in plugins]
+    unknown = [name for name in args.mcp if name not in own]
+    if unknown:
+        raise Stop(f'the brief names MCP servers agy does not have ({", ".join(unknown)}); beside '
+                   f'its plugins\' it has {", ".join(own) or "none"}')
+    servers, homes = {name: seen.get(name, []) for name in args.mcp}, {}
+    for plugin in plugins:
+        brings = installed[plugin][1]
+        servers.update({name: seen.get(name, []) for name in brings})
+        if len(brings) == 1:  # as a person would write it: mobbin/search_screens
+            homes[plain_name(plugin)] = brings[0]
+    homes.update({plain_name(name): name for name in servers})
+    allowed = {}
+    for named in server_tools(args):
+        server, tool = TOOL.match(named).groups()
+        home = homes.get(plain_name(server))
+        if home is None:
+            raise Stop(f'the brief lets the job use {named}, but the job has no MCP server '
+                       f'{server}; it has {", ".join(servers) or "none"}')
+        if tool != '*' and tool not in servers[home]:
+            raise Stop(f'the brief lets the job use {named}, but {home} has no tool {tool}; it '
+                       f'has {", ".join(servers[home]) or "none agy has kept a list of yet"}')
+        allowed.setdefault(home, []).append(tool)
+    for server in servers:
+        if server not in allowed:
+            raise Stop(f'the brief gives the job the MCP server {server} and names none of its '
+                       'tools, and agy does not say which only read: name the ones the job needs '
+                       f'in "tools:" ({server}/TOOL, or {server}/* for all of them); it has '
+                       f'{", ".join(servers[server]) or "none agy has kept a list of yet"}')
+    others = {name for _on, brings in installed.values() for name in brings} | {*own, *seen}
+    return AgyTools(plugins, sorted(set(installed) - set(plugins)), servers, allowed,
+                    sorted(others - set(servers)))
+
+
+def agy_place(args, tools):
+    """What the brief's preamble says an agy job may do and has."""
+    def named(what, names):
+        return f'only these {what}: {", ".join(names)}' if names else f'no {what}'
+    images = IMAGES in args.tools
+    words = '; '.join((named('plugins', tools.plugins), named('MCP servers', list(tools.servers)),
+                       'a picture maker' if images else 'no picture to make'))
+    return (AGY_PLACE.format(tools=words, writes='only inside it, outside its git folder'
+                             if args.write else 'nothing')
+            + (AGY_TOOLS_ALLOWED.format(allowed=', '.join(tools.names())) + SERVICE_NOTICES
+               if tools.servers else '')
+            + (PICTURES_KEPT if images else ''))
+
+
+def hide_agy_plugins(checkout, tools):
+    """Hide from agy, in its folder, every plugin the job does not have:
+    agy reads the names in AGY_PLUGINS and offers the model nothing of
+    them, and no switch of a run does (agy 1.6.6)."""
+    try:
+        put_plain(checkout, AGY_PLUGINS,
+                  (json.dumps({'exclude': tools.hidden}, indent=2) + '\n').encode(), 0o644)
+    except OSError as error:
+        raise Stop(f'the bridge could not write {AGY_PLUGINS} in {checkout}, which keeps the '
+                   f'plugins the job does not have from agy ({error})')
+
+
+def put_back_agy_plugins(checkout, before):
+    """Put AGY_PLUGINS back as it was before the job (before, from
+    read_plain; None for no file), or Stop."""
+    try:
+        if before is not None:
+            put_plain(checkout, AGY_PLUGINS, *before)
+            return
+        folder = open_folder(checkout, AGY_PLUGINS.split('/')[:-1])
+        try:
+            os.unlink(AGY_PLUGINS.split('/')[-1], dir_fd=folder)
+        finally:
+            os.close(folder)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        raise Stop(f'the bridge could not take its {AGY_PLUGINS} out of {checkout} ({error}): agy '
+                   'started there by hand has only this job\'s plugins until it is removed')
+
+
 def agy_preflight(args, checkout):
     """Everything an agy job needs, checked before anything is made:
     signed in (asked without starting a sign-in), the model offered, its
@@ -4929,30 +5107,59 @@ def agy_preflight(args, checkout):
     return slug, level, models[slug]
 
 
-def agy_settings(checkout, write):
+def agy_settings(checkout, write, tools):
     """agy's settings for this session alone (--settings; never saved):
     commands in the terminal sandbox without asking, never AI credits, no
-    MCP tools, no browser pages opened or files downloaded, Apple's
+    MCP tools but the ones the brief names (tools, AgyTools), no browser
+    pages opened or files downloaded, Apple's
     documentation readable, and in a read-only job no writes in the folder
     (proven 2026-12-07: the sandbox then refuses them). A read-only job
     names agy's Default mode with an empty agentMode (a missing one means
     Auto since agy 1.5.4) and a write job accept-edits, never Auto, which
     would let it judge commands outside the sandbox for itself."""
-    deny = ['mcp(*)', 'execute_url(*)', 'download_url(*)']
+    allow, deny = tools.rules()
+    deny += ['execute_url(*)', 'download_url(*)']
     if not write:
         deny.append(f'write_file({checkout})')
     return {'agentMode': 'accept-edits' if write else '', 'toolPermission': 'proceed-in-sandbox',
             'enableTerminalSandbox': True, 'useG1Credits': False,
-            'permissions': {'allow': ['read_url(developer.apple.com)'], 'ask': [], 'deny': deny}}
+            'permissions': {'allow': ['read_url(developer.apple.com)', *allow], 'ask': [],
+                            'deny': deny}}
+
+
+def count_agy_call(tools, args, error, state):
+    """Count one MCP tool call of agy's in tools, under server/tool: whether
+    it ran, was refused by a permission, failed, or was cancelled when the
+    run ended over another."""
+    args = args if isinstance(args, dict) else {}
+    ended = ('canceled' if state == 'CANCELED' else 'ran' if state == 'DONE' and not error
+             else 'refused' if 'permission' in error.lower() else 'failed')
+    calls = tools.setdefault(f'{args.get("ServerName")}/{args.get("ToolName")}',
+                             {'ran': 0, 'refused': 0, 'failed': 0, 'canceled': 0})
+    calls[ended] += 1
+
+
+def agy_args(call):
+    """The arguments of a call in agy's transcript, which writes each value
+    as JSON in a string of its own."""
+    args = call.get('args') if isinstance(call, dict) else None
+    said = {}
+    for name, value in (args if isinstance(args, dict) else {}).items():
+        try:
+            said[name] = json.loads(value)
+        except (TypeError, ValueError):
+            said[name] = value
+    return said
 
 
 def read_agy_stream(path):
     """What agy's stream-json events say: the conversation, the folder and
     permission mode it started with, its model, each tool step by its
-    last state, the steps the guard or a permission refused, MCP calls
-    that ran, and its result."""
+    last state, the steps the guard or a permission refused, each MCP tool
+    it called (count_agy_call), the helper agents it started, by their
+    conversations, and its result."""
     found = {'conversation': None, 'ran_in': None, 'permission_mode': None, 'model': None,
-             'steps': {}, 'refusals': [], 'mcp_calls': 0, 'result': None}
+             'steps': {}, 'refusals': [], 'tools_used': {}, 'helpers': [], 'result': None}
     for line in read_answer(path).splitlines():
         try:
             event = json.loads(line)
@@ -4967,21 +5174,32 @@ def read_agy_stream(path):
                          permission_mode=init.get('permission_mode'), model=init.get('model'))
         elif kind == 'step_update':
             update = event.get('step_update') if isinstance(event.get('step_update'), dict) else {}
+            helpers = update.get('subagent_info')
+            helpers = helpers.get('subagents') if isinstance(helpers, dict) else None
+            found['helpers'] += [helper['conversation_id'] for helper in helpers or []
+                                 if isinstance(helper, dict)
+                                 and isinstance(helper.get('conversation_id'), str)]
             if update.get('step_type') != 'tool' or update.get('state') not in ('DONE', 'ERROR'):
                 continue
             info = update.get('tool_info') if isinstance(update.get('tool_info'), dict) else {}
             found['steps'][update.get('step_index')] = (info.get('name'), update.get('state'))
             error = info.get('error') if isinstance(info.get('error'), dict) else {}
             message = str(error.get('message') or '')
-            if any(word in message.lower() for word in ('denied', 'hook', 'permission')):
+            if info.get('name') == 'call_mcp_tool' and 'hook' not in message.lower():
+                # A call cancelled as the run ended says DONE here too, with
+                # neither an answer nor an error (agy 1.6.6).
+                count_agy_call(found['tools_used'], info.get('parameters'), message,
+                               update['state'] if 'output' in info or message else 'CANCELED')
+            elif any(word in message.lower() for word in ('denied', 'hook', 'permission')):
                 found['refusals'].append(f'{info.get("name")}: {message[:400]}')
-            elif info.get('name') == 'call_mcp_tool' and update.get('state') == 'DONE':
-                found['mcp_calls'] += 1
         elif kind == 'result' and isinstance(event.get('result'), dict):
             found['result'] = event['result']
             found['conversation'] = event['result'].get('conversation_id') or found['conversation']
     found['refusals'] = list(dict.fromkeys(found['refusals']))
     return found
+
+
+UNFINISHED = 'the job ended before it was finished'  # of a picture a helper was making
 
 
 def agy_transcript(conversation):
@@ -4997,16 +5215,23 @@ def agy_transcript(conversation):
     run outside the sandbox (BypassSandbox) asks for an approval nobody
     can give in a job, so it never runs in the bridge's modes; auto mode
     runs it without asking (2026-12-07), so one that ran means the job did
-    not get the mode it was given."""
+    not get the mode it was given.
+
+    Also each MCP tool the conversation called (tools_used), each picture
+    it made, as (where agy saved it or None, why it was not made or None),
+    and the helper agents it started, by their conversations: agy hands
+    work such as making a picture to a helper with a conversation of its
+    own, whose steps its stream leaves out (agy 1.6.6)."""
     if not isinstance(conversation, str) or not AGY_ID.match(conversation):
         return None
-    path = (Path(os.path.expanduser(AGY_BRAIN)) / conversation / '.system_generated' / 'logs'
-            / 'transcript.jsonl')
+    kept = Path(os.path.expanduser(AGY_BRAIN)) / conversation / '.system_generated'
+    path = kept / 'logs' / 'transcript.jsonl'
     if not path.is_file():
         return None
     found = {'path': home_path(path), 'models': [], 'thinking_steps': 0, 'canceled_steps': 0,
-             'unsandboxed': 0, 'largest_context': 0}
-    asked = []  # for each call of the last step that called tools: whether it bypassed
+             'unsandboxed': 0, 'largest_context': 0, 'tools_used': {}, 'pictures': [],
+             'helpers': sorted(helper.stem for helper in kept.glob('subagents/*.json'))}
+    asked = []  # the calls of the last step that called tools still without their result
     for line in read_answer(path).splitlines():
         try:
             step = json.loads(line)
@@ -5024,13 +5249,38 @@ def agy_transcript(conversation):
             held = sum(step.get(key) for key in ('input_tokens', 'cache_read_tokens')
                        if isinstance(step.get(key), int))
             found['largest_context'] = max(found['largest_context'], held)
+            found['pictures'] += [(None, UNFINISHED) for name, _args in asked
+                                  if name == 'generate_image']
             calls = step.get('tool_calls') if isinstance(step.get('tool_calls'), list) else []
-            asked = [str(((call.get('args') if isinstance(call, dict) else None) or {})
-                         .get('BypassSandbox')).lower() == 'true' for call in calls]
+            asked = [(call.get('name') if isinstance(call, dict) else None, agy_args(call))
+                     for call in calls]
         elif asked:
-            if asked.pop(0) and step.get('status') == 'DONE':
+            (name, args), error = asked.pop(0), str(step.get('error') or '')
+            if str(args.get('BypassSandbox')).lower() == 'true' and step.get('status') == 'DONE':
                 found['unsandboxed'] += 1
+            if name == 'call_mcp_tool':
+                count_agy_call(found['tools_used'], args, error, step.get('status'))
+            elif name == 'generate_image':
+                media = step.get('media') if isinstance(step.get('media'), list) else []
+                places = [str(one.get('uri')) for one in media if isinstance(one, dict)]
+                found['pictures'] += [
+                    (urllib.parse.unquote(place.removeprefix('file://')), None)
+                    for place in places] or [(None, first_line(error) or 'agy says no more')]
+    found['pictures'] += [(None, UNFINISHED) for name, _args in asked if name == 'generate_image']
     return found if found['models'] else None
+
+
+def agy_helpers(started, transcript):
+    """agy_transcript of every helper agent of a job, and of theirs, from
+    the conversations its stream says it started and its transcript keeps;
+    None for one whose transcript cannot be read."""
+    waiting, found = [*started, *(transcript['helpers'] if transcript else [])], {}
+    while waiting:
+        conversation = waiting.pop(0)
+        if conversation not in found:
+            found[conversation] = agy_transcript(conversation)
+            waiting += (found[conversation] or {}).get('helpers', [])
+    return list(found.values())
 
 
 def agy_failure(words):
@@ -5046,19 +5296,31 @@ def agy_failure(words):
     return 'failed'
 
 
-def agy_outcome(checkout, slug, level, stream, transcript, stderr, code):
-    """summary.json's fields from agy's own records, and the problems they
-    show, as (outcome, words) pairs."""
+def agy_outcome(checkout, slug, level, tools, stream, transcript, helpers, stderr, code):
+    """summary.json's fields from agy's own records (its stream, its
+    transcript and its helper agents'), and the problems they show, as
+    (outcome, words) pairs."""
     result = stream['result'] or {}
     usage = result.get('usage') if isinstance(result.get('usage'), dict) else {}
     thinking = usage.get('thinking_tokens') or 0
     denied = result.get('denied_actions') or []
+    used, read = stream['tools_used'], [record for record in (transcript, *helpers) if record]
+    for record in read[1 if transcript else 0:]:  # the stream has the main conversation's own
+        for tool, calls in record['tools_used'].items():
+            before = used.setdefault(tool, dict.fromkeys(calls, 0))
+            used[tool] = {ended: before[ended] + count for ended, count in calls.items()}
+    bypassed = sum(record['unsandboxed'] for record in read)
     extra = {'model_asked': slug, 'effort_asked': level, 'model_started': stream['model'],
              'models_ran': transcript['models'] if transcript else None,
              'thinking_tokens': thinking,
              'thinking_steps': transcript['thinking_steps'] if transcript else None,
-             'unsandboxed_commands': transcript['unsandboxed'] if transcript else None,
+             'unsandboxed_commands': bypassed if transcript else None,
              'largest_context': transcript['largest_context'] if transcript else None,
+             'plugins': tools.plugins, 'mcp_servers': list(tools.servers),
+             'tools_allowed': tools.names(), 'tools_used': used,
+             # A helper's model is agy's own choice, not the job's.
+             'helpers': [record['models'] if record else 'its transcript was not found'
+                         for record in helpers],
              'conversation': stream['conversation'],
              'transcript': transcript['path'] if transcript else None,
              'usage': usage or None, 'agy_status': result.get('status'),
@@ -5072,9 +5334,9 @@ def agy_outcome(checkout, slug, level, stream, transcript, stderr, code):
     if stream['permission_mode'] != 'proceed-in-sandbox':
         problems.append(('unsafe-settings', f'agy started with permission mode '
                                             f'{stream["permission_mode"]}, not proceed-in-sandbox'))
-    if transcript and transcript['unsandboxed']:
-        count = transcript['unsandboxed']
-        problems.append(('unsafe-settings', f'agy ran {count} command{"s" if count > 1 else ""} '
+    if bypassed:
+        problems.append(('unsafe-settings', f'agy ran {bypassed} '
+                                            f'command{"s" if bypassed > 1 else ""} '
                                             'outside its terminal sandbox without asking, which '
                                             'its mode for this job never allows'))
     ended_well = code == 0 and result.get('status') == 'SUCCESS'
@@ -5093,9 +5355,17 @@ def agy_outcome(checkout, slug, level, stream, transcript, stderr, code):
         problems.append(('ended-by-permission', f'agy asked for a permission nobody can give in a '
                                                 f'job, so it ended there ({len(denied)} denied: '
                                                 'denied_actions lists them)'))
-    if stream['mcp_calls']:
-        problems.append(('connectors-on', f'agy ran {stream["mcp_calls"]} MCP tool calls, which '
-                                          'the job turned off'))
+    ran = [tool for tool, calls in used.items() if calls['ran']
+           and not tools.may(*tool.partition('/')[::2])]
+    if ran:
+        problems.append(('connectors-on', f'agy ran MCP tools the job turned off '
+                                          f'({", ".join(ran[:8])})'))
+    refused = [tool for tool, calls in used.items() if calls['refused']]
+    if refused:
+        problems.append(('tool-refused', 'agy refused the job tools the brief does not let it use '
+                         f'({", ".join(refused[:8])}). Name the ones it needs in "tools:", with '
+                         'their plugin or server, and hand the job off again; one whose work '
+                         'leaves the Mac and cannot be undone is the owner\'s to allow'))
     if ended_well:
         if not str(result.get('response') or '').strip():
             problems.append(('empty-answer', 'agy ended without a final message'))
@@ -5156,6 +5426,7 @@ def agy_job(args):
     # (CodeRabbit, on #140).
     checkout = hold_agy_folder()
     slug, level, display = agy_preflight(args, checkout)
+    tools = agy_tools(args)
     # Read while the folder is held, so a project an earlier job made is
     # seen (CodeRabbit, on #140).
     project = agy_project(checkout)
@@ -5189,10 +5460,12 @@ def agy_job(args):
             privacy_kept = PRIVACY_CHECK.read_bytes()
         except OSError:
             privacy_kept = None
-        prompt = brief_text(args, checkout, branch, place=AGY_PLACE.format(
-            writes='only inside it, outside its git folder' if args.write else 'nothing'))
+        plugins_before = read_plain(checkout, AGY_PLUGINS)
+        setup.made(functools.partial(put_back_agy_plugins, checkout, plugins_before))
+        hide_agy_plugins(checkout, tools)
+        prompt = brief_text(args, checkout, branch, place=agy_place(args, tools))
         write_in(out, 'brief.md', prompt)
-        settings = agy_settings(checkout, args.write)
+        settings = agy_settings(checkout, args.write, tools)
         seconds = int(args.timeout * 60)  # at least 60: parse_args refuses less
         command = ['agy', '-p', prompt,
                    *(['--project', project] if project else ['--new-project']),
@@ -5217,18 +5490,31 @@ def agy_job(args):
                 guard_code, code_problem, _put_back = restore_guard_code(checkout, code,
                                                                          before['head'])
             finally:
-                guard_cache, cache_problem = clear_guard_caches(checkout)
+                try:
+                    guard_cache, cache_problem = clear_guard_caches(checkout)
+                finally:
+                    plugins_problem = None
+                    try:
+                        put_back_agy_plugins(checkout, plugins_before)
+                    except Stop as error:
+                        plugins_problem = str(error)
     started = result[2] != 'not-started'  # one that never started left nothing to read
-    extra, problems = (agy_outcome(checkout, slug, level, stream,
-                                   agy_transcript(stream['conversation']),
+    transcript = agy_transcript(stream['conversation'])
+    helpers = agy_helpers(stream['helpers'], transcript)
+    extra, problems = (agy_outcome(checkout, slug, level, tools, stream, transcript, helpers,
                                    read_answer(out / 'stderr.txt'), result[0])
                        if started else ({}, []))
+    if IMAGES in args.tools:
+        problems.append(pictures_kept(out, extra, AGY_BRAIN, [
+            picture for record in (transcript, *helpers) if record
+            for picture in record['pictures']]))
     extra = {'agent': 'agy', 'kind': kind,
              'read_only': not args.write, 'model_name': display, 'settings': settings,
              **extra, 'guard_hook': guard_hook, 'guard_code': guard_code,
              'guard_cache': guard_cache}
     problems += [('guard-changed', problem) for problem in (guard_problem, code_problem,
                                                              cache_problem) if problem]
+    problems.append(('unsafe-settings', plugins_problem) if plugins_problem else None)
     problems.append(left_running(out))
     try:
         extra['project'] = agy_project(checkout)
@@ -5550,9 +5836,16 @@ def status(_args):
     def codex_plugins_line():
         with CodexServer(here, [*codex_features_off(), '--enable', 'plugins']) as server:
             installed = codex_installed(server)
+        names = [shown for _on, shown, _where in installed.values()]
         return ', '.join(sorted(shown if plain_name(shown) == name.split('@')[0]
-                                else f'{shown} ({name})'
+                                and names.count(shown) == 1 else f'{shown} ({name})'
                                 for name, (_on, shown, _where) in installed.items())) or 'none'
+
+    def agy_plugins_line():
+        # With what each brings, as a brief names it: agy says nothing else of it.
+        return ', '.join(name + (f' ({", ".join(brings)})' if brings else '')
+                         + ('' if on else ' [switched off]')
+                         for name, (on, brings) in sorted(agy_plugins().items())) or 'none'
 
     show('codex plugins (off in every job unless its brief names them)', codex_plugins_line)
     show('codex MCP servers (off in every job unless its brief names them)',
@@ -5563,6 +5856,10 @@ def status(_args):
     show('agy', lambda: version('agy'))
     show('agy sign-in and quota', agy_quota)
     show('agy models', lambda: ', '.join(agy_models()))
+    show('agy plugins, each with its MCP servers (hidden in every job unless its brief names them)',
+         agy_plugins_line)
+    show('agy MCP servers the owner added (denied in every job unless its brief names them)',
+         lambda: ', '.join(agy_own_servers()) or 'none')
     show('agy folder', agy_folder)
     show('agy guard hook', agy_guard)
     show('agy write jobs', lambda: (

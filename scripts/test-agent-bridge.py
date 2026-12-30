@@ -156,6 +156,9 @@ entry = {'tool': os.path.basename(sys.argv[0]), 'argv': sys.argv[1:], 'cwd': os.
          'stdin_closed': stat.S_ISCHR(os.fstat(0).st_mode),
          'git_env': {key: value for key, value in os.environ.items() if key.startswith('GIT_')},
          'pycache_prefix': os.environ.get('PYTHONPYCACHEPREFIX')}
+if os.path.exists(os.environ.get('STUB_KEEP', '')):  # a file as it is while the agent runs
+    with open(os.environ['STUB_KEEP']) as kept:
+        entry['kept'] = kept.read()
 with open(os.environ['STUB_LOG'], 'a') as log:
     log.write(json.dumps(entry) + '\n')
 args = sys.argv[1:]
@@ -975,6 +978,18 @@ if args == ['models']:
                        ('claude-sonnet-5-5-high', 'Claude Sonnet 5.5 (High)')):
         print(f'{slug}\t{name}')
     sys.exit(0)
+if args[:3] == ['plugin', 'list', '--json']:  # as agy 1.6.6 answers: name=its servers, name! off
+    if 'oddplugins' in every_mode:
+        print('No plugins yet.')
+        sys.exit(0)
+    plugins = []
+    for said in filter(None, os.environ.get('STUB_AGY_PLUGINS', '').split(',')):
+        name, _, servers = said.partition('=')
+        plugins.append({'name': name.rstrip('!'), 'enabled': not name.endswith('!'),
+                        'version': '1.0', 'skills': ['use'],
+                        'mcpServers': servers.split('+') if servers else None})
+    print(json.dumps(plugins))
+    sys.exit(0)
 settings = json.loads(opt('--settings') or '{}')
 model = opt('--model') or ''
 conversation = str(uuid.uuid4())
@@ -997,9 +1012,30 @@ if 'blocked' in mode:  # agy 1.5.25 marks a refused step ERROR, and goes on
                    'state': 'ERROR', 'tool_info': {'name': 'run_command', 'error': {
                        'type': 'TOOL_ERROR', 'message':
                        'tool call denied by pre-tool hook: Stage only your own changes'}}}})
-if 'mcp' in mode:
-    events.append({'event': 'step_update', 'step_update': {'step_index': 3, 'step_type': 'tool',
-                   'state': 'DONE', 'tool_info': {'name': 'call_mcp_tool', 'output': 'done'}}})
+# The MCP tools it called, in the forms agy 1.6.6 writes them: server/tool=
+# ran, refused (a rule denied it), unasked (no rule names it), failed, or
+# canceled when the run ended over another, which its stream calls DONE.
+def agy_calls(said):
+    for call in filter(None, os.environ.get(said, '').split(',') if job else []):
+        tool, _, ended = call.partition('=')
+        yield (*tool.split('/'), ended, {
+            'refused': f'permission check failed for mcp "{tool}": Permission denied for '
+                       f'mcp({tool}). Matches user-configured deny rule.',
+            'unasked': f'permission check failed for mcp "{tool}": user denied permission for '
+                       f'mcp({tool})', 'failed': 'the server ended'}.get(ended))
+for number, (server, tool, ended, error) in enumerate(agy_calls('STUB_TOOL_CALLS'), 10):
+    events += [{'event': 'step_update', 'step_update': {
+        'step_index': number, 'step_type': 'tool', 'state': state, 'tool_info': {
+            'name': 'call_mcp_tool', 'parameters': {
+                'Arguments': {}, 'ServerName': server, 'ToolName': tool},
+            **({} if state == 'ACTIVE' else {'error': {'type': 'TOOL_ERROR', 'message': error}}
+               if error else {'output': '{}'} if ended == 'ran' else {})}}}
+        for state in ('ACTIVE', 'ERROR' if error else 'DONE')]
+helper = conversation[:-4] + 'beef'
+if os.environ.get('STUB_PICTURES') and job or 'helper' in mode:
+    events.append({'event': 'step_update', 'step_update': {
+        'step_index': 30, 'step_type': 'subagent', 'state': 'DONE', 'subagent_info': {
+            'subagents': [{'type_name': 'image-generator', 'conversation_id': helper}]}}})
 result = {'conversation_id': conversation, 'status': 'SUCCESS', 'response': 'agy final answer',
           'usage': {'thinking_tokens': 0 if 'nothink' in mode else 40}}
 if 'denied' in mode:  # an ask nobody can answer ends the run, with exit 0
@@ -1035,6 +1071,31 @@ if 'notranscript' not in mode:  # agy's own record, with the model each step ran
                   {'step_index': len(steps) + 1, 'type': 'GENERIC', 'status': 'DONE'},
                   {'step_index': len(steps) + 2, 'type': 'GENERIC',
                    'status': 'DONE' if 'bypass' in mode else 'ERROR'}]
+    if os.environ.get('STUB_PICTURES') or 'helper' in mode:
+        # A helper agent's own conversation: MCP calls, and its pictures: a
+        # path, `failed`, or `cut` for one the end of the job cut short.
+        calls, results = [], []
+        for server, tool, ended, error in agy_calls('STUB_HELPER_CALLS'):
+            calls.append({'name': 'call_mcp_tool', 'args': {
+                'Arguments': '{}', 'ServerName': json.dumps(server), 'ToolName': json.dumps(tool)}})
+            results.append({'type': 'GENERIC', 'status': 'ERROR' if error else 'CANCELED'
+                            if ended == 'canceled' else 'DONE',
+                            **({'error': error} if error else {})})
+        for made in filter(None, os.environ.get('STUB_PICTURES', '').split(',')):
+            calls.append({'name': 'generate_image', 'args': {'ImageName': '"one"'}})
+            if made != 'cut':
+                results.append({'type': 'GENERIC', 'status': 'ERROR', 'error': 'no picture today'}
+                               if made == 'failed' else {
+                    'type': 'GENERIC', 'status': 'DONE', 'media': [{
+                        'mime_type': 'image/jpeg', 'uri': 'file://' + os.path.expanduser(made)}]})
+        beside = os.path.join(home, '.gemini', 'antigravity-cli', 'brain', helper,
+                              '.system_generated', 'logs')
+        os.makedirs(beside)
+        with open(os.path.join(beside, 'transcript.jsonl'), 'w') as transcript:
+            transcript.write(''.join(json.dumps(step) + '\n' for step in [
+                {'type': 'USER_INPUT', 'status': 'DONE'},
+                {'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': 'gemini-4-hydrogen-high',
+                 'input_tokens': 9, 'tool_calls': calls}, *results]))
     if 'blanktranscript' in mode:
         steps = []
     elif 'oddtranscript' in mode:  # a form the bridge does not know, and a broken line
@@ -1467,7 +1528,7 @@ class BridgeTests(BridgeFixture):
         prompt = argv[-1]
         self.assertIn('cat AGENTS.md', prompt)
         self.assertIn('This job is read-only', prompt)
-        self.assertIn('and no MCP servers', prompt)
+        self.assertIn('no plugins; no connected apps; no MCP servers', prompt)
         self.assertIn('List the files in docs/log/.', prompt)
         out = self.job_folder(result)
         self.assertEqual(out.parent, self.worktree / 'build' / 'agent-bridge')
@@ -7701,13 +7762,24 @@ class BridgeTests(BridgeFixture):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_status_names_what_is_installed(self):
-        result = self.bridge('status')
+        (self.home / '.gemini' / 'config' / 'mcp_config.json').write_text(
+            json.dumps({'mcpServers': {'exa': {}}}))
+        result = self.bridge('status', env={
+            'STUB_PLUGINS': 'draw@one,draw@two,mail@one',
+            'STUB_AGY_PLUGINS': 'stitch=StitchMCP,guide,away!=away'})
         self.assertEqual(result.returncode, 0, result.stderr)
         for line in ('codex: codex-cli stub',
                      'codex sign-in: signed in',
                      'codex models: gpt-stub (low, medium, high; default medium)',
                      'codex MCP servers (off in every job unless its brief names them): '
                      'xcode, playwright',
+                     'codex plugins (off in every job unless its brief names them): '
+                     'Draw (draw@one), Draw (draw@two), Mail',
+                     'agy plugins, each with its MCP servers (hidden in every job unless its '
+                     'brief names them): away (away_away) [switched off], guide, '
+                     'stitch (stitch_StitchMCP)',
+                     'agy MCP servers the owner added (denied in every job unless its brief names '
+                     'them): exa',
                      'codex guard hook: ~/.codex/hooks/brickson_guard_adapter.py; refuses '
                      '`git add -A` when asked',
                      'agy: stub 1.0',
@@ -7852,14 +7924,6 @@ class BridgeTests(BridgeFixture):
             self.assertNotIn('mcp_servers.xcode.enabled=false', call['argv'])
             self.log.unlink()  # the cases below check that nothing ran or was made
             shutil.rmtree(self.worktree / 'build' / 'agent-bridge')
-        with self.subTest('MCP servers in an agy brief'):
-            self.brief.write_text('---\nmcp: xcode\n---\nJob.\n')
-            self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
-                                         'only a Codex job can name MCP servers')
-        with self.subTest('plugins in an agy brief'):
-            self.brief.write_text('---\nplugins: stitch\n---\nJob.\n')
-            self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
-                                         'only a Codex job can name plugins')
         with self.subTest('a server name -c cannot carry'):
             self.brief.write_text('Job.\n')
             result = self.bridge('codex', '--brief', str(self.brief), '--mcp', 'a.b')
@@ -8281,6 +8345,165 @@ class BridgeTests(BridgeFixture):
                          .returncode, 0)
         self.assertEqual(len(checks()), 2)
 
+    # agy's plugins with the servers each brings, the ones the owner added by
+    # hand, and each server's tools as agy keeps them once it has seen them.
+    AGY_PLUGINS = {'STUB_AGY_PLUGINS': 'figma=figma,mobbin=mobbin,stitch=StitchMCP,guide,away!=away'}
+    AGY_SEEN = {'figma_figma': ('make', 'read'), 'mobbin_mobbin': ('save', 'search'),
+                'exa': ('find',), 'gone_gone': ('old',)}
+
+    def agy_with_tools(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        (self.home / '.gemini' / 'config' / 'mcp_config.json').write_text(
+            json.dumps({'mcpServers': {'exa': {}, 'github': {}}}))
+        for server, tools in self.AGY_SEEN.items():
+            folder = self.home / '.gemini' / 'antigravity-cli' / 'mcp' / server
+            folder.mkdir(parents=True)
+            for tool in tools:
+                (folder / f'{tool}.json').write_text(json.dumps({'name': tool}))
+
+    def test_an_agy_job_has_only_the_plugins_and_tools_its_brief_names(self):
+        self.agy_with_tools()
+        listed = self.agy_folder / '.agents' / 'plugins.json'
+        seen = {'STUB_KEEP': '.agents/plugins.json'}
+        for case, brief, hidden, allow, deny, words in (
+                ('none', '', ['away', 'figma', 'guide', 'mobbin', 'stitch'], [], ['mcp(*)'],
+                 'You have no plugins; no MCP servers; no picture to make.'),
+                ('one plugin, by the name a person writes, and one of its tools',
+                 'plugins: Mobbin\ntools: mobbin/search, images\n',
+                 ['away', 'figma', 'guide', 'stitch'], ['mcp(mobbin_mobbin/search)'],
+                 ['mcp(mobbin_mobbin/save)', 'mcp(away_away/*)', 'mcp(exa/*)',
+                  'mcp(figma_figma/*)', 'mcp(github/*)', 'mcp(gone_gone/*)',
+                  'mcp(stitch_StitchMCP/*)'],
+                 'only these plugins: mobbin; only these MCP servers: mobbin_mobbin; a picture'),
+                ('every tool of one, and a server the owner added',
+                 'plugins: figma\nmcp: exa\ntools: figma_figma/*, exa/find\n',
+                 ['away', 'guide', 'mobbin', 'stitch'], ['mcp(figma_figma/*)', 'mcp(exa/find)'],
+                 ['mcp(away_away/*)', 'mcp(github/*)', 'mcp(gone_gone/*)',
+                  'mcp(mobbin_mobbin/*)', 'mcp(stitch_StitchMCP/*)'],
+                 'exactly these: figma_figma/*, exa/find.'),
+                ('one that brings only skills', 'plugins: guide\n',
+                 ['away', 'figma', 'mobbin', 'stitch'], [], ['mcp(*)'], 'only these plugins: guide')):
+            with self.subTest(case):
+                self.brief.write_text(f'---\neffort: high\n{brief}---\nLook.\n')
+                result = self.bridge('agy', '--brief', str(self.brief),
+                                     env={**self.AGY_PLUGINS, **seen})
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                call = self.calls()[-1]
+                # What agy reads in its folder while it runs, and nothing after.
+                self.assertEqual(json.loads(call['kept']), {'exclude': hidden})
+                self.assertFalse(listed.exists())
+                rules = json.loads(call['argv'][call['argv'].index('--settings') + 1])['permissions']
+                self.assertEqual(rules['allow'], ['read_url(developer.apple.com)', *allow])
+                self.assertEqual(rules['deny'][:len(deny) + 1], [*deny, 'execute_url(*)'])
+                self.assertIn(words, ' '.join(call['argv'][1].split()))
+        with self.subTest('a list that was there is put back'):
+            listed.write_text('{"exclude": ["guide"]}')
+            self.assertEqual(self.bridge('agy', '--brief', str(self.brief),
+                                         env=self.AGY_PLUGINS).returncode, 0)
+            self.assertEqual(listed.read_text(), '{"exclude": ["guide"]}')
+
+    def test_plugins_and_tools_agy_cannot_give_are_refused_before_the_job(self):
+        self.agy_with_tools()
+        for case, brief, env, words in (
+                ('not installed', 'plugins: canva\n', {},
+                 "the plugin 'canva', which agy does not have; it has away, figma, guide, mobbin, "
+                 'stitch'),
+                ('switched off', 'plugins: away\n', {}, 'the plugin away, which is switched off'),
+                ('none of its tools named', 'plugins: mobbin\n', {},
+                 'names none of its tools, and agy does not say which only read: name the ones the '
+                 'job needs in "tools:" (mobbin_mobbin/TOOL, or mobbin_mobbin/* for all of them); '
+                 'it has save, search'),
+                ('a tool it does not have', 'plugins: mobbin\ntools: mobbin/wipe\n', {},
+                 'mobbin_mobbin has no tool wipe; it has save, search'),
+                ('a server agy never reached', 'plugins: stitch\ntools: stitch/list\n', {},
+                 'has no tool list; it has none agy has kept a list of yet'),
+                ('a tool of a server the job lacks', 'plugins: mobbin\ntools: figma/read\n', {},
+                 'the job has no MCP server figma; it has mobbin_mobbin'),
+                ('a server agy does not have', 'mcp: xcode\n', {},
+                 "MCP servers agy does not have (xcode); beside its plugins' it has exa, github"),
+                ('a list in another form', 'plugins: mobbin\n', {'STUB_MODE': 'oddplugins'},
+                 "could not read agy's plugins")):
+            with self.subTest(case):
+                self.brief.write_text(f'---\n{brief}---\nLook.\n')
+                result = self.bridge('agy', '--brief', str(self.brief),
+                                     env={**self.AGY_PLUGINS, **env})
+                self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+                self.assertIn(words, result.stderr)
+                self.assertFalse((self.agy_folder / '.agents' / 'plugins.json').exists())
+
+    def test_the_tools_an_agy_job_used_are_read_from_its_records_and_its_helpers(self):
+        self.agy_with_tools()
+        self.brief.write_text('---\nplugins: mobbin\ntools: mobbin/search\n---\nLook.\n')
+        search, save = 'mobbin_mobbin/search', 'mobbin_mobbin/save'
+        nothing = {'ran': 0, 'refused': 0, 'failed': 0, 'canceled': 0}
+        for case, calls, helper, outcome, used, words in (
+                ('what the brief names', f'{search}=ran,{search}=failed', f'{search}=ran', 'finished',
+                 {search: {**nothing, 'ran': 2, 'failed': 1}}, ''),
+                ('one it does not, which a rule refused', f'{search}=ran,{save}=refused', '',
+                 'tool-refused', {search: {**nothing, 'ran': 1}, save: {**nothing, 'refused': 1}},
+                 f'the brief does not let it use ({save})'),
+                ('a helper was refused one', '', f'{save}=refused,{search}=ran', 'tool-refused',
+                 {search: {**nothing, 'ran': 1}, save: {**nothing, 'refused': 1}}, save),
+                ('one ran that no rule lets through', f'{save}=ran', '', 'connectors-on',
+                 {save: {**nothing, 'ran': 1}}, f'agy ran MCP tools the job turned off ({save})'),
+                ('one ran in a helper', '', 'exa/find=ran', 'connectors-on',
+                 {'exa/find': {**nothing, 'ran': 1}}, 'exa/find'),
+                # A call no rule names ends the run, and the others of its
+                # step with it: agy says SUCCESS and exits 0.
+                ('one no rule names', f'gone/old=unasked,{search}=canceled', '', 'tool-refused',
+                 {'gone/old': {**nothing, 'refused': 1}, search: {**nothing, 'canceled': 1}},
+                 'gone/old')):
+            with self.subTest(case):
+                result = self.bridge('agy', '--brief', str(self.brief), env={
+                    **self.AGY_PLUGINS, 'STUB_TOOL_CALLS': calls, 'STUB_HELPER_CALLS': helper,
+                    'STUB_MODE': 'helper denied' if 'unasked' in calls else 'helper'})
+                summary = self.summary(result)
+                self.assertEqual((summary['outcome'], summary['ok']),
+                                 (outcome, outcome == 'finished'), summary['status'])
+                self.assertEqual(summary['tools_used'], used)
+                self.assertIn(words, summary['status'])
+                self.assertEqual((summary['plugins'], summary['mcp_servers'],
+                                  summary['tools_allowed'], summary['helpers']),
+                                 (['mobbin'], ['mobbin_mobbin'], [search],
+                                  [['gemini-4-hydrogen-high']]))
+                self.assertEqual(summary['refusals'], [])
+                if 'unasked' in calls:
+                    self.assertIn('asked for a permission nobody can give', summary['status'])
+
+    def test_the_pictures_an_agy_job_makes_are_kept_in_its_folder(self):
+        self.agy_with_tools()
+        made = self.home / '.gemini' / 'antigravity-cli' / 'brain' / 'main'
+        made.mkdir(parents=True)
+        (made / 'blue circle_1.jpg').write_bytes(b'JPEG one')
+        (made / 'two_2.jpg').write_bytes(b'JPEG two')
+        (self.home / 'secret.jpg').write_bytes(b'not a picture of the job')
+        places = '~/.gemini/antigravity-cli/brain/main/'
+        self.brief.write_text('---\ntools: images\n---\nDraw it.\n')
+        for case, pictures, outcome, kept, words in (
+                ('both there', f'{places}blue%20circle_1.jpg,{places}two_2.jpg', 'finished',
+                 ['picture-1.jpg', 'picture-2.jpg'], ''),
+                ('one was not made', f'failed,{places}two_2.jpg', 'picture-missing',
+                 ['picture-2.jpg'], 'picture-1 was not made (no picture today)'),
+                ('the job ended first', 'cut', 'picture-missing', [],
+                 'the job ended before it was finished'),
+                ("outside agy's own folder", '~/secret.jpg', 'picture-missing', [], 'secret.jpg')):
+            with self.subTest(case):
+                result = self.bridge('agy', '--brief', str(self.brief),
+                                     env={**self.AGY_PLUGINS, 'STUB_PICTURES': pictures})
+                summary = self.summary(result)
+                self.assertEqual((summary['outcome'], summary['pictures']), (outcome, kept),
+                                 summary['status'])
+                self.assertIn(words, summary['status'])
+                if case == 'both there':
+                    self.assertEqual((self.job_folder(result) / 'picture-1.jpg').read_bytes(),
+                                     b'JPEG one')
+        with self.subTest('a job that was not given a picture maker keeps none'):
+            self.brief.write_text('Look.\n')
+            result = self.bridge('agy', '--brief', str(self.brief), env={
+                **self.AGY_PLUGINS, 'STUB_PICTURES': f'{places}two_2.jpg'})
+            self.assertNotIn('pictures', self.summary(result))
+
     def test_what_agy_reports_decides_the_outcome(self):
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook()
@@ -8289,7 +8512,6 @@ class BridgeTests(BridgeFixture):
                  ('bypass', 'unsafe-settings', 1, 'agy ran 1 command outside its terminal sandbox'),
                  ('nothink', 'no-thinking', 1, 'gemini-4-neon-high used no thinking tokens'),
                  ('agyerror', 'quota-exhausted', 1, 'RESOURCE_EXHAUSTED: quota exceeded'),
-                 ('mcp', 'connectors-on', 1, 'agy ran 1 MCP tool calls'),
                  ('unsafe', 'unsafe-settings', 1, 'permission mode request-review'),
                  ('notranscript', 'model-not-confirmed', 1, "agy's transcript of the conversation "
                                                             'was not found'),
