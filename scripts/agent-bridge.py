@@ -3128,7 +3128,17 @@ def codex_named_plugins(args, installed):
                           f'{", ".join(matches)}' if matches else
                           f'which Codex does not have; it has {", ".join(sorted(installed)) or "none"}'
                           '. A new one is the owner\'s to add in Codex'))
-        found += [plugin for plugin in matches if plugin not in found]
+        # Codex's record names a plugin without its shop, so it could not say
+        # which of two had loaded.
+        for plugin in (one for one in matches if one not in found):
+            short = plugin.split('@')[0]
+            if short in [one.split('@')[0] for one in found]:
+                raise Stop(f'the brief names two plugins called {short} ('
+                           + ', '.join([one for one in found if one.split('@')[0] == short]
+                                       + [plugin])
+                           + '), and Codex\'s record of a job cannot say which of them loaded: '
+                           'name one')
+            found.append(plugin)
     return found
 
 
@@ -4174,9 +4184,9 @@ def read_codex_records(path, thread):
 
 
 # In the error of an MCP tool call Codex refused because nobody can approve
-# it ("MCP tool call requires approval, but approval policy is never",
-# codex-cli 0.180.0).
-NEEDS_APPROVAL = 'requires approval'
+# it (codex-cli 0.180.0), in full: a service can say an approval is missing
+# too, of a tool the job may use.
+NEEDS_APPROVAL = 'tool call requires approval, but approval policy is never'
 
 
 def count_tool_call(tools, item):
@@ -4981,6 +4991,9 @@ def codex_job(args):
 
 AGY_SLUG = re.compile(r'^[a-z0-9][a-z0-9.-]{0,79}$')
 AGY_ID = re.compile(r'^[0-9A-Za-z-]{8,64}$')
+# A name one of agy's permission rules, mcp(server/tool), can carry. A
+# service names its own tools, so one could be written as a rule is.
+AGY_RULE_NAME = re.compile(r'^[^()*,/\x00-\x1f]+\Z')
 
 
 def agy_usage():
@@ -5142,13 +5155,14 @@ class AgyTools:
         that no rule names ends the whole run, and one a rule denies is
         refused and the run goes on (agy 1.6.6), so what the job does not
         have is denied by name: a rule for all of them would win over the
-        ones it has."""
+        ones it has. A server the job does not have, under a name no rule
+        can carry, is left for no rule to name."""
         if not self.servers:
             return [], ['mcp(*)']
         return ([f'mcp({name})' for name in self.names()],
                 [f'mcp({server}/{tool})' for server, tools in self.servers.items()
                  for tool in tools if not self.may(server, tool)]
-                + [f'mcp({server}/*)' for server in self.others])
+                + [f'mcp({server}/*)' for server in self.others if AGY_RULE_NAME.match(server)])
 
 
 def agy_tools(args):
@@ -5192,6 +5206,14 @@ def agy_tools(args):
                                      in sorted(installed.items()) if twice[0] in brings)])
                    + '), so what the job may do with one cannot be told from the other: the owner '
                    'renames or removes one in Antigravity')
+    for server, tools in servers.items():
+        odd = [f'the MCP server {server} has a tool named {tool!r}' for tool in tools
+               if not AGY_RULE_NAME.match(tool)]
+        if not AGY_RULE_NAME.match(server):
+            odd = [f'an MCP server is named {server!r}']
+        if odd:
+            raise Stop(f'{odd[0]}, which agy\'s permission rules cannot carry, so what the job may '
+                       'do with it cannot be held to its brief')
     allowed = {}
     for named in server_tools(args):
         home, tool = tool_home(named, servers, nicknames), named.split('/')[1]
@@ -5309,6 +5331,9 @@ def agy_settings(checkout, write, tools):
 # How agy says its guard hook refused a call (agy 1.6.6). The words after it
 # are the guard's; a permission's refusal names the tool, whatever its name.
 AGY_HOOK_REFUSED = 'denied by pre-tool hook'
+# And that its permissions refused an MCP tool. A service can say something
+# of a permission too, of a tool the job may use.
+AGY_RULE_REFUSED = 'permission check failed for mcp'
 
 
 def count_agy_call(tools, args, error, state):
@@ -5317,7 +5342,7 @@ def count_agy_call(tools, args, error, state):
     run ended over another."""
     args = args if isinstance(args, dict) else {}
     ended = ('canceled' if state == 'CANCELED' else 'ran' if state == 'DONE' and not error
-             else 'refused' if 'permission' in error.lower() else 'failed')
+             else 'refused' if AGY_RULE_REFUSED in error else 'failed')
     calls = tools.setdefault(f'{args.get("ServerName")}/{args.get("ToolName")}',
                              {'ran': 0, 'refused': 0, 'failed': 0, 'canceled': 0})
     calls[ended] += 1

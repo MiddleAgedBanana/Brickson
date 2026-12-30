@@ -10066,7 +10066,8 @@ it.
   its settings. Browser, computer use, memories and every plugin,
   connected app, MCP server and picture maker the brief does not name are
   off, because a Brickson job has no business in mail or files ("a job's
-  tools are chosen by name", below). A write
+  tools are chosen by name", below); what a brief may name is the owner's
+  own decision ("What the job-giver may grant without asking"). A write
   job's commands cannot reach the network
   (`sandbox_workspace_write.network_access=false`, which Codex's record
   must confirm), as a read-only job's cannot, so the sandbox stops a push
@@ -10095,9 +10096,11 @@ it.
 - **A job's tools are chosen by name** (2026-12-30,
   [`log/2026-12-30-bridge-job-tools.md`](log/2026-12-30-bridge-job-tools.md)).
   A brief names the plugins, MCP servers and tools its job needs, the
-  same way for both agents, and everything else is off, over switching on
-  whatever the owner has added: an agent offered a hundred tools picks
-  worse ones, and a job has no business in most of them. Measured with
+  same way for both agents, and every other plugin, server and connected
+  app is off, over switching on whatever the owner has added: an agent
+  offered a hundred tools picks worse ones, and a job has no business in
+  most of them. Of what is on, a Codex job may also use the tools that
+  only read, and an agy job the named ones alone (below). Measured with
   codex-cli 0.180.0 and agy 1.6.6:
   - **Each name is matched against the agent's own list at the time**,
     never a list kept here, and a name it does not have refuses the job

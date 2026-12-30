@@ -99,10 +99,34 @@ smaller things, all right and all fixed the same way:
 - A picture's path could lead through a linked folder, inside the agent's
   picture folder, to another conversation's pictures.
 
+The reviewers on GitHub then found three more in the code, fixed the same
+way, and eight lines of these documents that said more than is so:
+
+- A service's own no to a tool the job may use ("Permission denied for
+  this workspace") was counted as the agent's permissions refusing a tool
+  the brief left out.
+- A server or a tool can be named as one of agy's permission rules is
+  written, and the name went into the rules as it was. The job is refused
+  now, or, for a server the job does not have, no rule names it, so a call
+  to it ends the run.
+- A brief could name two plugins of one name from two shops, and Codex's
+  record of a job, which leaves the shop out, could not say that one of
+  them never loaded. Such a brief is refused.
+
+One of them asked for the owner's yes to a brief switching plugins and
+connected apps on. That is the owner's decision of 2026-12-08
+(docs/DECISIONS.md, "What the job-giver may grant without asking"); the
+entry on what Codex keeps off now points to it.
+
 ## Commits
 
-`ef308ec` Codex; `2cbe731` Antigravity; `fcd9181` the documents; then what
-the reviews found.
+- `ef308ec`: Codex jobs.
+- `2cbe731`: Antigravity jobs.
+- `fcd9181`: the documents.
+- `560aaf3`: what the first review found.
+- `3c9fa28`: what the second found.
+- `926f644`: this pull request's number.
+- The commit that adds this line: what the reviewers on GitHub found.
 
 ## Verified
 
@@ -131,8 +155,7 @@ the reviews found.
   before the second review's fixes; after them, the 75 that touch what they
   changed. Three checks in one test fail there
   only because that container runs as root, which can write to a folder
-  marked read-only (`test_a_codex_job_runs_a_clean_copy_of_the_guard`), so
-  GitHub's run, which is of every test, is the evidence for them.
+  marked read-only (`test_a_codex_job_runs_a_clean_copy_of_the_guard`).
 - **Against the real Codex 0.180.0**, in the cloud with stand-in servers:
   a server switched off in its settings came on for the job that named it,
   and a changed plugin hook changed what the hook check is kept for.

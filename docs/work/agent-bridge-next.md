@@ -11,8 +11,9 @@ only.*
 
 - **Problem:** the owner still carries every message between Claude,
   Codex and Antigravity (agy). The bridge hands a job from Claude to
-  Codex or agy one way only, with only the tools its brief names (since
-  2026-12-30; before that, none), no network and agy in its default
+  Codex or agy one way only, with the plugins, servers and tools its
+  brief names beside the agent's own (since 2026-12-30; before that, none
+  beside them), Codex's commands off the network and agy in its default
   mode. When an agent needs a tool, a permission or another
   agent's help, the owner has to relay it by hand.
 - **Proposed outcome:** each app works in its own harness, with the

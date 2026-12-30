@@ -473,12 +473,12 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `connectors-on` | The agent was offered, or used, tools the job turned off. | Treat the answer with care; check the agent's settings. |
 | `ended-by-permission` | agy asked for an approval nobody can give in a job, and stopped there; `denied_actions` names it. | Rewrite the brief to stay in its folder, name the MCP tool in `tools:` where it was one, or do that step yourself. |
 | `plugin-missing` | A plugin the brief named never reached Codex: none of its skills or tools were offered, so the job ran without it. | Run it again; if it stays, look at the plugin in the Codex app. |
-| `tool-refused` | The agent was refused tools the brief does not let the job use (`tools_used` counts the calls). | Name the ones it needs in `tools:` and hand the job off again, or do that step yourself. |
+| `tool-refused` | The agent's own permissions refused it tools the brief does not let the job use (`tools_used` counts the calls). A service's own refusal of a tool the brief names is counted there as `failed`, and does not change the outcome. | Name the ones it needs in `tools:` and hand the job off again, or do that step yourself. |
 | `picture-missing` | A picture the agent set out to make was not made, or could not be copied into the job's folder. | Read the status for which one; ask again for that picture alone. |
 | `server-missing` | A server the brief named never reached Codex, so the job ran without it and the answer may guess. | Check `codex mcp list`; a server that talks to an app needs that app open. |
 | `not-committed` | The agent finished, but the bridge did not commit its work (it found personal details, could not read or stage it, or Codex's record does not say where its sandbox let commands write). | Read the status; the work is uncommitted in the folder. |
 | `empty-answer` | No final message. | Read `output.txt`. |
-| `model-not-confirmed` | The agent's records do not show the model asked for, or the record of a helper agy started was not found, so what ran there is not known (`unsandboxed_commands` is then empty). | Treat the result as from an unknown model; the status says which it was. |
+| `model-not-confirmed` | The agent's records do not show the model asked for, or the record of a helper agy started was not found, so what ran there is not known (no command of that helper's is in `unsandboxed_commands`, which then says nothing of whether one left the sandbox). | Treat the result as from an unknown model; the status says which it was. |
 | `no-thinking` | A Gemini model used no thinking. | Run it again; a mid-November fault looked like this. |
 | `refused` | The guard refused some of the agent's steps. | Read `refusals`: the agent tried something the rules forbid. |
 

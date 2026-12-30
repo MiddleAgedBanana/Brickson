@@ -955,8 +955,9 @@ if entry['tool'] == 'codex':
                    if server == 'codex_apps' else {}),
                 'status': 'completed' if ended == 'ran' else 'failed',
                 **({} if ended == 'ran' else {'error': {'message':
-                   'MCP tool call requires approval, but approval policy is never'
-                   if ended == 'refused' else 'the tool ended with an error'}})}}})
+                   {'refused': 'MCP tool call requires approval, but approval policy is never',
+                    'barred': 'this page requires approval from its owner'}.get(
+                       ended, 'the tool ended with an error')}})}}})
         for number, made in enumerate(filter(None, os.environ.get(
                 'STUB_PICTURES', '').split(','))):  # a path, or `failed`
             lines.append({'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
@@ -1075,6 +1076,7 @@ def agy_calls(said):
                        f'mcp({tool}). Matches user-configured deny rule.',
             'unasked': f'permission check failed for mcp "{tool}": user denied permission for '
                        f'mcp({tool})', 'failed': 'the server ended',
+            'barred': 'Permission denied for this workspace',  # the service's own words
             'hooked': 'tool call denied by pre-tool hook: Stage only your own changes'}.get(ended))
 for number, (server, tool, ended, error) in enumerate(agy_calls('STUB_TOOL_CALLS'), 10):
     events += [{'event': 'step_update', 'step_update': {
@@ -8279,6 +8281,12 @@ class BridgeTests(BridgeFixture):
         summary = self.summary(result)
         self.assertEqual(summary['tools_allowed'], ['canvas/draw', 'xcode/*'])
         self.assertEqual(summary['tools_used'], {'canvas/draw': {'ran': 1, 'refused': 0, 'failed': 1}})
+        # The service's own no to a tool the job may use is not Codex's.
+        result = self.bridge('codex', '--brief', str(self.brief),
+                             env={**env, 'STUB_TOOL_CALLS': 'canvas/draw=ran,canvas/draw=barred'})
+        summary = self.summary(result)
+        self.assertEqual((summary['outcome'], summary['tools_used']), (
+            'finished', {'canvas/draw': {'ran': 1, 'refused': 0, 'failed': 1}}), summary['status'])
         # One the brief did not name, which Codex refused: the job looked
         # equipped and could make nothing.
         self.brief.write_text('---\nplugins: product-design\nmcp: xcode\n---\nDraw it.\n')
@@ -8383,6 +8391,10 @@ class BridgeTests(BridgeFixture):
                  'product-design@curated, svg-3d-design@curated'),
                 ('two of that name', 'plugins: draw\n', twice,
                  'name one of draw@one, draw@two'),
+                # Codex's record names a plugin without its shop, so one of
+                # the two could stay away unseen (Codex on pull request 168).
+                ('both of that name', 'plugins: draw@one, draw@two\n', twice,
+                 'names two plugins called draw (draw@one, draw@two)'),
                 ('Codex takes the switches and does nothing', 'plugins: product-design\n',
                  {'STUB_MODE': 'deafplugins'}, "Codex did not take the bridge's switches"),
                 ('a server that ends', 'plugins: product-design\n', {'STUB_MODE': 'brokenserver'},
@@ -8679,6 +8691,34 @@ class BridgeTests(BridgeFixture):
             self.assertEqual(os.readlink(listed), str(own))
             self.assertEqual(own.read_text(), '{"exclude": ["guide"]}')
 
+    def test_a_name_agys_rules_cannot_carry_never_reaches_them(self):
+        # A service names its own tools, and one named as a rule is written
+        # would change what the job's rules say (cubic, on #168).
+        self.agy_with_tools()
+        kept = self.home / '.gemini' / 'antigravity-cli' / 'mcp' / 'exa' / 'x),mcp(*.json'
+        kept.write_text('{}')
+        self.brief.write_text('---\nmcp: exa\ntools: exa/find\n---\nLook.\n')
+        with self.subTest('a tool of a server the job has'):
+            result = self.bridge('agy', '--brief', str(self.brief), env=self.AGY_PLUGINS)
+            self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+            self.assertIn("the MCP server exa has a tool named 'x),mcp(*'", result.stderr)
+        with self.subTest('a server it has'):
+            self.brief.write_text('---\nplugins: kit\ntools: kit/find\n---\nLook.\n')
+            result = self.bridge('agy', '--brief', str(self.brief),
+                                 env={'STUB_AGY_PLUGINS': 'kit=a(b)'})
+            self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+            self.assertIn("an MCP server is named 'kit_a(b)'", result.stderr)
+        with self.subTest('a server it does not have is in no rule, so a call to it ends the run'):
+            kept.unlink()
+            self.brief.write_text('---\nmcp: exa\ntools: exa/find\n---\nLook.\n')
+            result = self.bridge('agy', '--brief', str(self.brief),
+                                 env={'STUB_AGY_PLUGINS': 'kit=a(b),mail=mail'})
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            argv = self.calls()[-1]['argv']
+            rules = json.loads(argv[argv.index('--settings') + 1])['permissions']
+            self.assertIn('mcp(mail_mail/*)', rules['deny'])
+            self.assertNotIn('kit_', ' '.join(rules['deny']))
+
     def test_plugins_and_tools_agy_cannot_give_are_refused_before_the_job(self):
         self.agy_with_tools()
         (self.home / '.gemini' / 'config' / 'mcp_config.json').write_text(
@@ -8733,6 +8773,9 @@ class BridgeTests(BridgeFixture):
         for case, calls, helper, outcome, used, words in (
                 ('what the brief names', f'{search}=ran,{search}=failed', f'{search}=ran', 'finished',
                  {search: {**nothing, 'ran': 2, 'failed': 1}}, ''),
+                # A service can refuse the account a tool the job may use.
+                ('one the service refused', f'{search}=ran,{search}=barred', f'{search}=barred',
+                 'finished', {search: {**nothing, 'ran': 1, 'failed': 2}}, ''),
                 ('one it does not, which a rule refused', f'{search}=ran,{save}=refused', '',
                  'tool-refused', {search: {**nothing, 'ran': 1}, save: {**nothing, 'refused': 1}},
                  f'the brief does not let it use ({save})'),
