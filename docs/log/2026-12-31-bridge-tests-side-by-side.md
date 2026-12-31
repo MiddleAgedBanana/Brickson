@@ -15,7 +15,16 @@ reasons and what was not chosen are in docs/DECISIONS.md, "Tests"
 `python3 scripts/test-agent-bridge.py` does this by itself. With the name of
 a test it runs that one alone, as before. The tests that fail when something
 took too long are marked `by_the_clock` and run after the others, with the
-machine to themselves.
+machine to themselves. Told to stop, it lets each process end the test it is
+in, which clears away what that test started, and starts no other; told
+again, or after a minute, it ends them at once.
+
+Codex reviewed the change on the owner's Mac before the pull request opened
+and found four things, all fixed here: seven tests that fail when something
+took too long had no mark (it named one; looking for others like it found
+the rest, and the test for missing marks now looks for more); a process that stopped early and said all
+was well passed; a stop left what the tests had started running; and a stop
+at the moment a process started could miss that process.
 
 ## Commits
 
@@ -23,11 +32,13 @@ machine to themselves.
 
 ## Verified
 
-- Six tests of the new way to run, with a small test file of their own:
+- Eight tests of the new way to run, with a small test file of their own:
   every test runs once, two run at the same time, a marked one waits for the
   others, a failure in any process fails the run and is shown, a process that
-  ends early fails it, a named test runs alone, and a stopped run stops its
-  processes. A seventh fails when a test that times something has no mark.
+  ran fewer tests than it was given fails it, a named test runs alone, and a
+  stop does as above, once, twice and as a process starts. A ninth fails when
+  a test that times something has no mark. Thirteen deliberate breaks of the
+  code, one at a time, each fail one of them.
 
 ## Not verified
 

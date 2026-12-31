@@ -1376,7 +1376,9 @@ def side_by_side(file, processes):
     """Run the tests of file, the program that runs, in that many processes
     at once, then those by_the_clock in one more, and return its exit code.
     What each process says is shown whole once it has ended, so the failures
-    of two never mix."""
+    of two never mix. Told to stop (Ctrl-C, SIGTERM), it lets each end the
+    test it is in, which clears away what that test started; told again, or
+    after a minute, it ends them at once."""
     def every(tests):
         for test in tests:
             yield from every(test) if isinstance(test, unittest.TestSuite) else [test]
@@ -1385,31 +1387,43 @@ def side_by_side(file, processes):
     for test in every(unittest.defaultTestLoader.loadTestsFromModule(sys.modules['__main__'])):
         by_clock = getattr(getattr(test, test._testMethodName), 'by_the_clock', False)
         (alone if by_clock else together).append(test.id().replace('__main__.', '', 1))
+    stops = []  # only noted when it comes, so no process it must reach is missed
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: stops.append(time.monotonic()))
     for parts in ([together[number::processes] for number in range(processes)], [alone]):
-        running = []
-        try:
-            for names in filter(None, parts):
-                said = tempfile.TemporaryFile()
-                running.append((names, said, subprocess.Popen(
-                    [sys.executable, file, *names], stdout=said, stderr=subprocess.STDOUT)))
-            for _names, _said, process in running:
-                process.wait()
-        finally:  # a stop too shows what they said so far
-            for names, said, process in running:
-                if process.poll() is None:
-                    process.terminate()
-                    process.wait()
-                said.seek(0)
-                text = said.read().decode(errors='replace')
-                said.close()
-                sys.stderr.write(text)
-                if not re.search(r'^Ran \d+ test', text, re.MULTILINE):
-                    failed = True
-                    print(f'A process ended before its tests did: {" ".join(names)}',
-                          file=sys.stderr)
-                failed = failed or process.returncode != 0
+        running, told = [], False
+        for names in filter(None, parts):
+            if stops:
+                break
+            said = tempfile.TemporaryFile()
+            # In a session of its own a terminal's Ctrl-C reaches it once, from
+            # here; with --catch, unittest ends the test it is in and no more.
+            running.append((names, said, subprocess.Popen(
+                [sys.executable, file, '--catch', *names], stdout=said,
+                stderr=subprocess.STDOUT, start_new_session=True)))
+        while left := [process for *_rest, process in running if process.poll() is None]:
+            if stops and not told:
+                told = True
+                for process in left:
+                    process.send_signal(signal.SIGINT)
+            elif len(stops) > 1 or stops and time.monotonic() - stops[0] > 60:
+                for process in left:
+                    process.kill()
+            time.sleep(0.05)
+        for names, said, process in running:
+            said.seek(0)
+            text = said.read().decode(errors='replace')
+            said.close()
+            sys.stderr.write(text)
+            ran = re.findall(r'^Ran (\d+) test', text, re.MULTILINE)
+            if ran[-1:] != [str(len(names))] and not stops:
+                failed = True
+                print(f'A process ended before its tests did: {" ".join(names)}', file=sys.stderr)
+            failed = failed or process.returncode != 0
+    failed = failed or bool(stops)
     print(f'{len(together)} tests in {processes} processes, then {len(alone)} by the clock: '
-          f'{time.monotonic() - began:.0f} s, {"FAILED" if failed else "all passed"}',
+          f'{time.monotonic() - began:.0f} s, '
+          f'{"stopped" if stops else "FAILED" if failed else "all passed"}',
           file=sys.stderr, flush=True)
     return 1 if failed else 0
 
@@ -1419,7 +1433,6 @@ def main(processes=os.cpu_count() or 1):
     other options) in this process, or all of them side by side."""
     if sys.argv[1:]:
         unittest.main()
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     sys.exit(side_by_side(sys.argv[0], processes))
 
 
@@ -2662,6 +2675,7 @@ class BridgeTests(BridgeFixture):
         summary = json.loads((self.job_folder(result) / 'summary.json').read_text())
         self.assertEqual(summary['status'], 'timed out')
 
+    @by_the_clock
     def test_a_command_the_agent_ran_in_a_session_of_its_own_is_stopped_too(self):
         # Codex runs each command in a session of its own, so stopping the
         # agent's process group left a timed-out job's `sleep 300` running
@@ -2940,6 +2954,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(bridge.announced_folder('checking\n' + line), folder)
         self.assertEqual(bridge.announced_folder(line + 'Codex is working\n'), folder)
 
+    @by_the_clock
     def test_a_helper_that_outlives_its_command_gets_the_grace_too(self):
         # Told to stop, a command's group gets TERM and the grace before
         # KILL: a helper still cleaning up when the command itself has ended
@@ -3350,6 +3365,7 @@ class BridgeTests(BridgeFixture):
                 self.assertIs(bridge.partial_clone(full, self.git_env), partial)
         config.write_text(plain)
 
+    @by_the_clock
     def test_an_agent_that_ends_during_a_look_has_ended_not_timed_out(self):
         # An agent that ends while a slow look runs into the time limit has
         # ended: its exit is read before the time-out is (Codex's review of
@@ -5079,6 +5095,7 @@ class BridgeTests(BridgeFixture):
         self.assertIn('uncommitted', result.stderr)
         self.assertEqual(self.calls(), [])
 
+    @by_the_clock
     def test_a_timeout_stops_what_the_agent_started(self):
         result = self.bridge('codex', '--brief', str(self.brief), '--timeout', '0.02',
                              env={'STUB_MODE': 'spawn'})
@@ -5087,6 +5104,7 @@ class BridgeTests(BridgeFixture):
         self.assertTrue(self.ended(self.spawned()), 'what the agent started still runs')
         self.assertFalse((self.worktree / 'late.txt').exists())
 
+    @by_the_clock
     def test_a_bridge_told_to_stop_stops_its_agent_first(self):
         import signal
         bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
@@ -5433,6 +5451,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(summary['commits'], [])
         self.assertEqual(self.staged(folder), b'')
 
+    @by_the_clock
     def test_nothing_is_committed_when_codex_does_not_finish(self):
         cases = [('failed', 'work fail', [], 'failed (exit 3)'),
                  ('timed out', 'work sleep', ['--timeout', '0.02'], 'timed out')]
@@ -5850,6 +5869,7 @@ class BridgeTests(BridgeFixture):
                 self.assertEqual(json.loads((self.job_folder(again) / 'summary.json')
                                             .read_text())['guard_code'], 'unchanged')
 
+    @by_the_clock
     def test_the_guards_code_is_put_back_when_the_bridge_is_stopped(self):
         import signal
         self.point_agy_at(self.agy_folder)
@@ -10197,16 +10217,16 @@ class SideBySideTests(unittest.TestCase):
     """This file run with no test named: its tests in several processes at
     once, and nothing lost or hidden by that."""
 
-    def run_file(self, body, *names, stop=None):
+    def run_file(self, body, *names, stop=None, before=''):
         """A test file with these tests that runs as this one does, in two
         processes. Each test can note a word (note) and wait for another's
-        (seen)."""
+        (seen). before runs first, where the file is the program."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.notes = Path(folder.name)
         file = self.notes / 'test-it.py'
         file.write_text(f'''\
-import importlib.util, os, sys, time, unittest
+import importlib.util, os, signal, subprocess, sys, time, unittest
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('suite', {str(Path(__file__).resolve())!r})
 suite = importlib.util.module_from_spec(spec)
@@ -10223,10 +10243,11 @@ def seen(word):
 class It(unittest.TestCase):
 {textwrap.indent(textwrap.dedent(body), '    ')}
 if __name__ == '__main__':
+{textwrap.indent(textwrap.dedent(before), '    ')}
     suite.main(processes=2)
 ''')
         process = subprocess.Popen([sys.executable, str(file), *names], stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, text=True)
+                                   stderr=subprocess.STDOUT, text=True, start_new_session=True)
         if stop:
             stop(process)
         said = process.communicate(timeout=60)[0]
@@ -10277,40 +10298,108 @@ if __name__ == '__main__':
                 self.assertIn('AssertionError: of a', said)
 
     def test_a_process_that_ends_before_its_tests_do_fails_the_run(self):
-        code, said = self.run_file('def test_a(self): os._exit(0)\ndef test_b(self): pass')
-        self.assertEqual(code, 1, said)
-        self.assertIn('ended before its tests did: It.test_a', said)
+        # test_a and test_c share a process.
+        for ends in ('os._exit(0)', 'self._outcome.result.stop()'):  # nothing said, or all well
+            with self.subTest(ends):
+                code, said = self.run_file(f'def test_a(self): {ends}\n'
+                                           'def test_b(self): pass\ndef test_c(self): pass')
+                self.assertEqual(code, 1, said)
+                self.assertIn('ended before its tests did: It.test_a It.test_c', said)
 
     def test_a_named_test_runs_alone_in_this_process(self):
         code, said = self.run_file("def test_a(self): note('a')\ndef test_b(self): note('b')",
                                    'It.test_b')
         self.assertEqual((code, self.noted('a'), len(self.noted('b'))), (0, [], 1), said)
 
-    def test_a_stopped_run_stops_its_processes_and_shows_what_they_said(self):
+    def stop_once_a_runs(self, *signals):
+        """A stop for run_file: each signal in turn, once test_a runs, Ctrl-C
+        as a terminal sends it, to the whole group."""
         def stop(process):
             end = time.monotonic() + 20
             while not self.noted('a') and time.monotonic() < end:
                 time.sleep(0.02)
-            process.terminate()
+            for number in signals:
+                (os.killpg if number == signal.SIGINT else os.kill)(process.pid, number)
+                time.sleep(0.3)  # two that come together count as one
+        return stop
 
+    def gone(self, word):
+        """Whether the process noted as word has ended."""
+        pid, end = int(self.noted(word)[0]), time.monotonic() + 5
+        while time.monotonic() < end:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            time.sleep(0.02)
+        return False
+
+    def test_a_stopped_run_ends_the_tests_it_is_in_and_starts_no_other(self):
+        # So that what those tests started ends with them, as after any test.
+        for number in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(number):
+                code, said = self.run_file('''
+                    def test_a(self):
+                        child = subprocess.Popen(['sleep', '30'], start_new_session=True)
+                        self.addCleanup(lambda: (child.kill(), child.wait(), note('cleaned')))
+                        print('halfway', flush=True)
+                        note('a')
+                        time.sleep(1.5)
+                    def test_b(self): pass
+                    def test_c(self): note('c')
+                    @suite.by_the_clock
+                    def test_d(self): note('d')
+                    ''', stop=self.stop_once_a_runs(number))
+                self.assertEqual(code, 1, said)
+                self.assertIn('halfway', said)
+                self.assertEqual([len(self.noted(word)) for word in ('cleaned', 'c', 'd')],
+                                 [1, 0, 0], said)
+                self.assertTrue(self.gone('a'))
+
+    @by_the_clock
+    def test_a_run_told_to_stop_twice_ends_its_processes_at_once(self):
+        began = time.monotonic()
         code, said = self.run_file('''
             def test_a(self):
-                print('halfway', flush=True)
                 note('a')
                 time.sleep(30)
             def test_b(self): pass
-            ''', stop=stop)
-        self.assertNotEqual(code, 0)
-        self.assertIn('halfway', said)
-        with self.assertRaises(ProcessLookupError):
-            os.kill(int(self.noted('a')[0]), 0)
+            ''', stop=self.stop_once_a_runs(signal.SIGTERM, signal.SIGTERM))
+        self.assertEqual(code, 1, said)
+        self.assertTrue(self.gone('a'))
+        self.assertLess(time.monotonic() - began, 20)
+
+    def test_a_stop_as_a_process_starts_reaches_that_process_too(self):
+        # Codex's review of this change: noted before the process was known,
+        # a stop left it running all its tests.
+        code, said = self.run_file('''
+            def test_a(self): note('a')
+            def test_b(self): note('b')
+            def test_c(self):
+                time.sleep(3)
+                note('c')
+            ''', before='''
+            real = subprocess.Popen
+            class Stopped(real):
+                def __init__(self, *args, **named):
+                    super().__init__(*args, **named)
+                    note('started')
+                    os.kill(os.getpid(), signal.SIGTERM)
+            suite.subprocess.Popen = Stopped
+            ''')
+        self.assertEqual((code, len(self.noted('started'))), (1, 1), said)
+        time.sleep(4)
+        self.assertEqual(self.noted('c'), [], said)
 
     def test_every_test_that_times_something_runs_by_the_clock(self):
         module = sys.modules[type(self).__module__]
         for name, test in ((f'{case.__name__}.{name}', test) for case in vars(module).values()
                            if isinstance(case, type) and issubclass(case, unittest.TestCase)
                            for name, test in vars(case).items() if name.startswith('test_')):
-            if re.search(r'assertLess\((took|.*(time|monotonic)\(\))', inspect.getsource(test)):
+            if re.search(r'assertLess\((took|.*(time|monotonic)\(\))'  # it took too long
+                         r"|'--timeout', '0\.0| / 60\)"  # a job's limit of a few seconds
+                         r"|within=\d\)|late\.txt",  # the end of something, or its sign
+                         inspect.getsource(test)):
                 with self.subTest(name):
                     self.assertTrue(getattr(test, 'by_the_clock', False))
 

@@ -8000,7 +8000,7 @@ request merges only when they pass.
   that did not change. Record:
   [`log/2026-12-25-guard-timing-check.md`](log/2026-12-25-guard-timing-check.md).
 - **2026-12-31, default, reversible:** the agent bridge's tests run in as
-  many processes at once as the machine has processors, and the twelve
+  many processes at once as the machine has processors, and the twenty
   that fail when something took too long (`by_the_clock`) run after them,
   on their own. `python3 scripts/test-agent-bridge.py` does this by
   itself, so no command, workflow or habit changes; with a test's name it
@@ -8015,9 +8015,11 @@ request merges only when they pass.
   Macs GitHub gives a run; over fewer tests; and over running the checks'
   files beside each other, since the guard's tests time its answers
   (2026-12-25, above). **What keeps it honest:** a failure in any process
-  fails the run and is shown whole, a process that ends before its tests
-  do fails it too, and a test that times something without the mark fails
-  a test. Revisit if a bridge test fails in a full run and passes alone.
+  fails the run and is shown whole; a process that ran fewer tests than it
+  was given fails it too, whatever it said; and most tests that time
+  something without the mark fail a test. A run told to stop lets each
+  process end the test it is in, so nothing a test started is left.
+  Revisit if a bridge test fails in a full run and passes alone.
   Record:
   [`log/2026-12-31-bridge-tests-side-by-side.md`](log/2026-12-31-bridge-tests-side-by-side.md).
 
