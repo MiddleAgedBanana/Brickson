@@ -8017,8 +8017,13 @@ request merges only when they pass.
   (2026-12-25, above). **What keeps it honest:** a failure in any process
   fails the run and is shown whole; a process that ran fewer tests than it
   was given fails it too, whatever it said; and most tests that time
-  something without the mark fail a test. A run told to stop lets each
-  process end the test it is in, so nothing a test started is left.
+  something without the mark fail a test. A run told to stop interrupts
+  the commands of each process and lets it end the test it is in, so
+  nothing a test started is left; told again, or after a minute, it ends
+  every process with all that its tests started. **Known and accepted:** a
+  stop in the instant in which Python's own test runner has begun to heed
+  stops and does not know its tests yet is forgotten by that process; a
+  second stop, or the minute, ends it, and the run counts as failed.
   Revisit if a bridge test fails in a full run and passes alone.
   Record:
   [`log/2026-12-31-bridge-tests-side-by-side.md`](log/2026-12-31-bridge-tests-side-by-side.md).

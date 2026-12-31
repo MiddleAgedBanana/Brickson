@@ -17,7 +17,9 @@ a test it runs that one alone, as before. The tests that fail when something
 took too long are marked `by_the_clock` and run after the others, with the
 machine to themselves. Told to stop, it interrupts the commands of each
 process and lets it end the test it is in, which clears away what that test
-started, and starts no other; told again, or after a minute, it ends them all.
+started, and starts no other; told again, or after a minute, it ends them
+with all that their tests started. A process that cannot start stops the run
+the same way, and a run whose output nobody reads can still be stopped.
 
 Codex reviewed the change on the owner's Mac before the pull request opened
 and found four things, all fixed here: seven tests that fail when something
@@ -32,17 +34,23 @@ at the moment a process started could miss that process.
   the marks, the tests of it and the decision.
 - `2f61f26` Stop a side-by-side test run cleanly, and count every test: the
   four findings above.
-- The commit that adds this line: a stop now also reaches the commands a test
-  is waiting for (cubic's review of the pull request), and this list.
+- `009af3f` Stop the commands a side-by-side test waits for, too: a stop
+  reaches the commands a test is waiting for (cubic's review of the pull
+  request).
+- The commit that adds this line: the forced end takes all that the tests
+  started (Greptile's review), a process that cannot start stops the run, and
+  a stop works while nobody reads the output (CodeRabbit's review). Its third
+  finding is accepted in docs/DECISIONS.md, "Tests" (2026-12-31).
 
 ## Verified
 
-- Eight tests of the new way to run, with a small test file of their own:
+- Ten tests of the new way to run, with a small test file of their own:
   every test runs once, two run at the same time, a marked one waits for the
   others, a failure in any process fails the run and is shown, a process that
   ran fewer tests than it was given fails it, a named test runs alone, and a
-  stop does as above, once, twice and as a process starts. A ninth fails when
-  a test that times something has no mark. Fifteen deliberate breaks of the
+  stop does as above, once, twice, as a process starts, when one cannot start
+  and when nobody reads the output. An eleventh fails when a test that times
+  something has no mark. Nineteen deliberate breaks of the
   code, one at a time, each fail one of them.
 
 ## Not verified

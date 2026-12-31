@@ -1378,43 +1378,62 @@ def side_by_side(file, processes):
     What each process says is shown whole once it has ended, so the failures
     of two never mix. Told to stop (Ctrl-C, SIGTERM), it interrupts the
     commands of each and lets it end the test it is in, which clears away
-    what that test started; told again, or after a minute, it ends them all."""
+    what that test started; told again, or after a minute, it ends them with
+    all that they started. A process that cannot start stops the run."""
     def every(tests):
         for test in tests:
             yield from every(test) if isinstance(test, unittest.TestSuite) else [test]
 
     def tell(processes, number):
-        for process in processes:
-            try:  # with the commands of its tests, as a terminal would
+        for process in processes:  # with the commands of its tests, as a terminal would
+            with contextlib.suppress(ProcessLookupError, PermissionError):  # it has just ended
                 os.killpg(process.pid, number)
-            except (ProcessLookupError, PermissionError):  # it has just ended
-                pass
+
+    def end(processes):
+        """Whatever session a test started something in, that ends too."""
+        listed = subprocess.run(['ps', '-A', '-o', 'pid=,ppid='], capture_output=True,
+                                text=True).stdout.splitlines()
+        parents = dict(map(int, line.split()) for line in listed)
+        ends = {process.pid for process in processes}
+        while more := {pid for pid, parent in parents.items() if parent in ends} - ends:
+            ends |= more
+        tell(processes, signal.SIGKILL)
+        for pid in ends:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
 
     began, alone, together, failed = time.monotonic(), [], [], False
     for test in every(unittest.defaultTestLoader.loadTestsFromModule(sys.modules['__main__'])):
         by_clock = getattr(getattr(test, test._testMethodName), 'by_the_clock', False)
         (alone if by_clock else together).append(test.id().replace('__main__.', '', 1))
-    stops = []  # only noted when it comes, so no process it must reach is missed
-    for number in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(number, lambda *_: stops.append(time.monotonic()))
+    stops = []
     for parts in ([together[number::processes] for number in range(processes)], [alone]):
         running, told = [], False
+        # Only noted when it comes, so no process it must reach is missed.
+        usual = [(number, signal.signal(number, lambda *_: stops.append(time.monotonic())))
+                 for number in (signal.SIGTERM, signal.SIGINT)]
         for names in filter(None, parts):
             if stops:
                 break
-            said = tempfile.TemporaryFile()
-            # In a session of its own a terminal's Ctrl-C reaches it once, from
-            # tell; with --catch, unittest ends the test it is in and no more.
-            running.append((names, said, subprocess.Popen(
-                [sys.executable, file, '--catch', *names], stdout=said,
-                stderr=subprocess.STDOUT, start_new_session=True)))
+            try:
+                said = tempfile.TemporaryFile()
+                # In a session of its own a terminal's Ctrl-C reaches it once, from
+                # tell; with --catch, unittest ends the test it is in and no more.
+                running.append((names, said, subprocess.Popen(
+                    [sys.executable, file, '--catch', *names], stdout=said,
+                    stderr=subprocess.STDOUT, start_new_session=True)))
+            except OSError as error:
+                stops.append(time.monotonic())
+                print(f'A process could not start: {error}', file=sys.stderr)
         while left := [process for *_rest, process in running if process.poll() is None]:
             if stops and not told:
                 told = True
                 tell(left, signal.SIGINT)
             elif len(stops) > 1 or stops and time.monotonic() - stops[0] > 60:
-                tell(left, signal.SIGKILL)
+                end(left)
             time.sleep(0.05)
+        for number, handler in usual:  # nothing runs now, so a stop may end this one
+            signal.signal(number, handler)
         for names, said, process in running:
             said.seek(0)
             text = said.read().decode(errors='replace')
@@ -10253,6 +10272,7 @@ if __name__ == '__main__':
 ''')
         process = subprocess.Popen([sys.executable, str(file), *names], stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        self.addCleanup(process.kill)
         if stop:
             stop(process)
         said = process.communicate(timeout=60)[0]
@@ -10262,6 +10282,11 @@ if __name__ == '__main__':
         """The process of each time a test noted word."""
         path = self.notes / word
         return path.read_text().split() if path.exists() else []
+
+    def wait_for(self, word):
+        end = time.monotonic() + 20
+        while not self.noted(word) and time.monotonic() < end:
+            time.sleep(0.02)
 
     def test_every_test_runs_once_and_two_at_a_time(self):
         code, said = self.run_file('''
@@ -10320,9 +10345,7 @@ if __name__ == '__main__':
         """A stop for run_file: each signal in turn, once test_a runs, Ctrl-C
         as a terminal sends it, to the whole group."""
         def stop(process):
-            end = time.monotonic() + 20
-            while not self.noted('a') and time.monotonic() < end:
-                time.sleep(0.02)
+            self.wait_for('a')
             for number in signals:
                 (os.killpg if number == signal.SIGINT else os.kill)(process.pid, number)
                 time.sleep(0.3)  # two that come together count as one
@@ -10330,6 +10353,7 @@ if __name__ == '__main__':
 
     def gone(self, word):
         """Whether the process noted as word has ended."""
+        self.wait_for(word)
         pid, end = int(self.noted(word)[0]), time.monotonic() + 5
         while time.monotonic() < end:
             try:
@@ -10369,14 +10393,15 @@ if __name__ == '__main__':
         began = time.monotonic()
         code, said = self.run_file('''
             def test_a(self):
-                child = subprocess.Popen(['sh', '-c', 'trap "" INT; sleep 30'])
-                note('child', child.pid)
+                note('orphan', subprocess.check_output(  # heeds no Ctrl-C, being behind &
+                    ['sh', '-c', 'sleep 30 > /dev/null & echo $!'], text=True).strip())
+                note('detached', subprocess.Popen(['sleep', '30'], start_new_session=True).pid)
                 note('a')
                 time.sleep(30)
             def test_b(self): pass
             ''', stop=self.stop_once_a_runs(signal.SIGTERM, signal.SIGTERM))
         self.assertEqual(code, 1, said)
-        self.assertTrue(self.gone('a') and self.gone('child'))
+        self.assertEqual([word for word in ('a', 'orphan', 'detached') if not self.gone(word)], [])
         self.assertLess(time.monotonic() - began, 20)
 
     def test_a_stop_as_a_process_starts_reaches_that_process_too(self):
@@ -10400,6 +10425,41 @@ if __name__ == '__main__':
         self.assertEqual((code, len(self.noted('started'))), (1, 1), said)
         time.sleep(4)
         self.assertEqual(self.noted('c'), [], said)
+
+    def test_a_process_that_cannot_start_stops_the_run(self):
+        code, said = self.run_file('''
+            def test_a(self):
+                note('a')
+                time.sleep(3)
+            def test_b(self): pass
+            def test_c(self): note('c')
+            ''', before='''
+            real = subprocess.Popen
+            def second(*args, **named):
+                if '--catch' in args[0] and 'It.test_b' in args[0]:
+                    seen('a')
+                    raise BlockingIOError(35, 'no more processes')
+                return real(*args, **named)
+            suite.subprocess.Popen = second
+            ''')
+        self.assertEqual(code, 1, said)
+        self.assertIn('no more processes', said)
+        self.assertTrue(self.gone('a'))
+        self.assertEqual(self.noted('c'), [], said)
+
+    @by_the_clock
+    def test_a_stop_ends_a_run_whose_output_nobody_reads(self):
+        def stop(process):
+            self.assertTrue(self.gone('a'))
+            time.sleep(0.5)
+            os.kill(process.pid, signal.SIGTERM)
+            process.wait(timeout=10)
+        code, _said = self.run_file('''
+            def test_a(self):
+                print('x' * 300_000)
+                note('a')
+            ''', stop=stop)
+        self.assertNotEqual(code, 0)
 
     def test_every_test_that_times_something_runs_by_the_clock(self):
         module = sys.modules[type(self).__module__]
