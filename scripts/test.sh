@@ -143,9 +143,12 @@ results_dir="${TEST_RESULTS_DIR:-build/TestResults}"
 catalog="${STRING_CATALOG:-Brickson/Resources/Localizable.xcstrings}"
 
 # Prints one build setting of the app, as Xcode reads it from the
-# generated project; nothing when it is not set.
+# generated project; nothing when it is not set. Asked by the scheme and
+# with this run's own folder: asked by the target, Xcode leaves a folder for
+# this checkout in its shared DerivedData.
 build_setting() {
-    xcodebuild "${project[@]}" -target Brickson -showBuildSettings -json | /usr/bin/python3 -c '
+    xcodebuild "${project[@]}" -scheme Brickson -derivedDataPath "$derived_data" \
+        -showBuildSettings -json | /usr/bin/python3 -c '
 import json, sys
 text = sys.stdin.read()
 entries = json.loads(text[text.find("["):])
