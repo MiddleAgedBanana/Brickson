@@ -8023,6 +8023,36 @@ request merges only when they pass.
   guard grow slower unseen. Revisit if the check fails again for a guard
   that did not change. Record:
   [`log/2026-12-25-guard-timing-check.md`](log/2026-12-25-guard-timing-check.md).
+- **2026-12-31, default, reversible:** the agent bridge's tests run in as
+  many processes at once as the machine has processors, and the twenty
+  that fail when something took too long (`by_the_clock`) run after them,
+  on their own. `python3 scripts/test-agent-bridge.py` does this by
+  itself, so no command, workflow or habit changes; with a test's name it
+  runs that one as before. Why: "Script checks" took 35.1 minutes on main
+  and 38.7 and 40.5 on the two runs of the next bridge pull request, of
+  which the bridge's tests took 25.3, 29.1 and 30.8, one after the other
+  on a Mac with three processors. The bridge's next changes add some
+  sixty tests, which would bring it to the 45 minutes at which the
+  2026-12-13 entry above asks for another look, and past its limit of 60
+  on the slowest machine seen there. Chosen over a longer limit, which
+  hides the growth; over a second job, which takes one more of the few
+  Macs GitHub gives a run; over fewer tests; and over running the checks'
+  files beside each other, since the guard's tests time its answers
+  (2026-12-25, above). **What keeps it honest:** a failure in any process
+  fails the run and is shown whole; a process that ran fewer tests than it
+  was given fails it too, whatever it said; and most tests that time
+  something without the mark fail a test. A run told to stop interrupts
+  the commands of each process and lets it end the test it is in, so
+  nothing a test started is left; told again, or after a minute, it ends
+  every process with all that the system still shows as started by it. Not
+  followed there: a command in a session of its own whose starter has
+  already ended, which then belongs to nobody. Finding it would take a
+  reading of every process all through every run, and could still miss one,
+  for a command that ends by itself (the longest one in these tests waits
+  ten minutes) and that the first stop lets its own test clear away.
+  Revisit if a bridge test fails in a full run and passes alone.
+  Record:
+  [`log/2026-12-31-bridge-tests-side-by-side.md`](log/2026-12-31-bridge-tests-side-by-side.md).
 
 ## Guards for Apple's look
 
