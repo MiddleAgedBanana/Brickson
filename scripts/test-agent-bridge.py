@@ -1405,10 +1405,18 @@ def side_by_side(file, processes):
                 os.killpg(process.pid, number)
 
     def end(processes):
-        """Whatever session a test started something in, that ends too."""
-        listed = subprocess.run(['ps', '-A', '-o', 'pid=,ppid='], capture_output=True,
-                                text=True).stdout.splitlines()
-        parents = dict(map(int, line.split()) for line in listed)
+        """Whatever session a test started something in, that ends too,
+        unless ps cannot be run (no more processes, say), which is said."""
+        try:
+            listed = subprocess.run(['ps', '-A', '-o', 'pid=,ppid='], capture_output=True,
+                                    text=True).stdout
+        except OSError as error:
+            listed = ''
+            if not unlisted:
+                unlisted.append(error)
+                print(f'ps could not run ({error}), so what a test started in a session of its '
+                      'own may still run', file=sys.stderr)
+        parents = dict(map(int, line.split()) for line in listed.splitlines())
         ends = {process.pid for process in processes}
         while more := {pid for pid, parent in parents.items() if parent in ends} - ends:
             ends |= more
@@ -1417,7 +1425,7 @@ def side_by_side(file, processes):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, signal.SIGKILL)
 
-    began, alone, together, failed = time.monotonic(), [], [], False
+    began, alone, together, failed, unlisted = time.monotonic(), [], [], False, []
     for test in every(unittest.defaultTestLoader.loadTestsFromModule(sys.modules['__main__'])):
         by_clock = getattr(getattr(test, test._testMethodName), 'by_the_clock', False)
         (alone if by_clock else together).append(test.id().replace('__main__.', '', 1))
@@ -9806,10 +9814,64 @@ class RoomTests(BridgeFixture):
         self.assertNotIn('imagegen', self.switches(self.calls()[-1])[
             'permissions.bridge-room.filesystem'])
 
+    def test_temporary_folders_of_any_depth_are_emptied(self):
+        # Deeper than Python calls itself, and than a process may hold open.
+        writer = self.bin / 'codex'
+        writer.write_text(writer.read_text().replace(
+            "if 'work' in mode:\n", "if 'deep' in mode:\n"
+            "    top = os.getcwd(); os.chdir('tmp')\n"
+            "    for _ in range(1500):\n"
+            "        open('file', 'w').close(); os.symlink(top, 'way-out')\n"
+            "        os.mkdir('a'); os.mkdir('b'); os.mkdir('c'); os.chdir('b')\n"
+            "    os.chdir(top); open('kept.md', 'w').close()\n"
+            "if 'work' in mode:\n", 1))
+        result = self.room(env={'STUB_MODE': 'deep'})
+        summary = self.summary(result)
+        self.assertEqual((summary['outcome'], summary['changed_files']),
+                         ('finished', ['desk/kept.md']), summary['status'])
+        self.assertEqual(os.listdir(self.desk / 'tmp'), [])
+        self.assertTrue((self.job_folder(result) / 'done').exists())
+
+    def test_a_folder_moved_while_it_is_emptied_empties_no_other(self):
+        bridge = self.loaded()
+        inner, other = self.home / 'tmp/a/b', self.home / 'other'
+        inner.mkdir(parents=True)
+        (inner / 'left').write_text('')
+        (other / 'b').mkdir(parents=True)
+        (other / 'mine.md').write_text('kept')
+        listed = os.listdir
+
+        def moves(folder):
+            names = listed(folder)
+            if inner.exists() and names == ['left']:
+                (other / 'b').rmdir()
+                inner.rename(other / 'b')
+            return names
+        handle = os.open(self.home, os.O_RDONLY)
+        self.addCleanup(os.close, handle)
+        with (unittest.mock.patch.object(bridge.os, 'listdir', moves),
+              self.assertRaisesRegex(OSError, 'moved')):
+            bridge.remove_entry(handle, 'tmp')
+        self.assertEqual(sorted(listed(other)), ['b', 'mine.md'])
+
+    @unittest.skipIf(os.geteuid() == 0, 'root may look into any folder')
+    def test_an_empty_folder_nobody_may_look_into_is_removed(self):
+        # `..` does not open from inside one (Codex, before the pull request).
+        bridge, top = self.loaded(), self.home / 'tmp'
+        for mode in (0o000, 0o400, 0o600):
+            (top / f'shut-{mode:o}').mkdir(parents=True)
+            (top / f'shut-{mode:o}').chmod(mode)
+        handle = os.open(self.home, os.O_RDONLY)
+        self.addCleanup(os.close, handle)
+        bridge.remove_entry(handle, 'tmp')
+        self.assertFalse(top.exists())
+
     def test_what_a_job_changed_on_its_desk_is_named(self):
         self.assertEqual(self.room().returncode, 0)
         for name in ('changed.md', 'gone.md', 'same.md', 'drawing.sh'):
             (self.desk / name).write_text('first\n')
+        for name in ('closed', 'open'):
+            (self.desk / name).mkdir(mode=0o755)
         writer = self.bin / 'codex'
         writer.write_text(writer.read_text().replace(
             "if 'work' in mode:\n", "if 'edits' in mode:\n"
@@ -9817,6 +9879,7 @@ class RoomTests(BridgeFixture):
             "    open('changed.md', 'w').write('second')\n    open('own/file', 'w').close()\n"
             "    open('tmp/left', 'w').close()\n    open('.gitignore', 'w').write('*')\n"
             "    os.symlink('same.md', 'link'); os.chmod('drawing.sh', 0o755)\n"
+            "    os.chmod('closed', 0o700)\n"
             "if 'deep' in mode:\n"  # past what a path may be on any system
             "    top = os.getcwd()\n"
             "    for _ in range(20):\n"
@@ -9826,8 +9889,9 @@ class RoomTests(BridgeFixture):
         summary = self.summary(self.room(env={'STUB_MODE': 'edits'}))
         # Whatever git would leave out of what it names.
         self.assertEqual((summary['outcome'], summary['changed_files']), (
-            'finished', ['desk/.gitignore', 'desk/changed.md', 'desk/drawing.sh', 'desk/gone.md',
-                         'desk/link', 'desk/new.md', 'desk/own/.git/', 'desk/own/file']))
+            'finished', ['desk/.gitignore', 'desk/changed.md', 'desk/closed/', 'desk/drawing.sh',
+                         'desk/gone.md', 'desk/link', 'desk/new.md', 'desk/own/.git/',
+                         'desk/own/file']))
         self.assertEqual(os.listdir(self.desk / 'tmp'), [])
         self.assertEqual(self.git_out(self.top, 'status', '--porcelain'), b'')
         # A file there is a job's, whatever its name is in a checkout.
@@ -10420,6 +10484,31 @@ if __name__ == '__main__':
             ''', stop=self.stop_once_a_runs(signal.SIGTERM, signal.SIGTERM))
         self.assertEqual(code, 1, said)
         self.assertEqual([word for word in ('a', 'orphan', 'detached') if not self.gone(word)], [])
+        self.assertLess(time.monotonic() - began, 20)
+
+    @by_the_clock
+    def test_a_run_told_to_stop_twice_ends_its_processes_without_ps_too(self):
+        # A Mac with no room for one more process cannot say what they
+        # started (CodeRabbit, on #170).
+        began = time.monotonic()
+        code, said = self.run_file('''
+            def test_a(self):
+                note('orphan', subprocess.check_output(  # heeds no Ctrl-C, being behind &
+                    ['sh', '-c', 'sleep 30 > /dev/null & echo $!'], text=True).strip())
+                note('a')
+                time.sleep(30)
+            def test_b(self): pass
+            ''', before='''
+            real = subprocess.run
+            def no_ps(args, **named):
+                if args[0] == 'ps':
+                    raise BlockingIOError(35, 'no more processes')
+                return real(args, **named)
+            suite.subprocess.run = no_ps
+            ''', stop=self.stop_once_a_runs(signal.SIGTERM, signal.SIGTERM))
+        self.assertEqual((code, said.count('no more processes')), (1, 1), said)
+        self.assertNotIn('Traceback', said)
+        self.assertEqual([word for word in ('a', 'orphan') if not self.gone(word)], [])
         self.assertLess(time.monotonic() - began, 20)
 
     def test_a_stop_as_a_process_starts_reaches_that_process_too(self):

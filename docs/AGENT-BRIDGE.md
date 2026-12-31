@@ -342,8 +342,9 @@ away spoils the job.
 - **The job's folder** is in the room but off the desk,
   `~/code/agent-rooms/<name>/build/agent-bridge/`, and `jobs`, `result`
   and `wait` work as for any job. `changed_files` names every file on the
-  desk it made, changed or removed, and every folder it left empty, but
-  for what was in `tmp/`, whatever a `.gitignore` there says; one that
+  desk it made, changed or removed, and every folder it left empty,
+  whatever a `.gitignore` there says, and so what is still in `tmp/` when
+  that was not emptied after it; one that
   cannot be read ends the job `unreadable`, with the rest of its result,
   and refuses the next one there. A room takes no `--write`, and no job's
   work is committed there: its small repository holds one empty commit of

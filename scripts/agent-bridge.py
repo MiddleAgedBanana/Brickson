@@ -1523,17 +1523,37 @@ def restore_guard_code(checkout, saved, start, agent='agy', restore=True):
 
 def remove_entry(folder, name):
     """Remove name in the folder handle folder, and everything under it,
-    without following a link: a link is removed, never followed."""
-    if not stat.S_ISDIR(os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode):
-        os.unlink(name, dir_fd=folder)
-        return
-    inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+    without following a link: a link is removed, never followed. However
+    deep it goes, one folder is open at a time, and the way back up is
+    checked: a folder moved meanwhile must not have another emptied."""
+    def place(handle):
+        about = os.fstat(handle)
+        return about.st_dev, about.st_ino
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    handle, above, names = os.dup(folder), [], [name]
     try:
-        for entry in os.listdir(inner):
-            remove_entry(inner, entry)
+        while names or above:
+            if not names:
+                back, names = above.pop()
+                emptied, handle = handle, os.open('..', flags, dir_fd=handle)
+                os.close(emptied)
+                if place(handle) != back:
+                    raise OSError(f'{names[-1][:80]} was moved while it was being removed')
+                os.rmdir(names.pop(), dir_fd=handle)
+            elif not stat.S_ISDIR(os.stat(names[-1], dir_fd=handle,
+                                          follow_symlinks=False).st_mode):
+                os.unlink(names.pop(), dir_fd=handle)
+            else:
+                with contextlib.suppress(OSError):  # an empty one need not be opened to go
+                    os.rmdir(names[-1], dir_fd=handle)
+                    names.pop()
+                    continue
+                above.append((place(handle), names))
+                outer, handle = handle, os.open(names[-1], flags, dir_fd=handle)
+                os.close(outer)
+                names = os.listdir(handle)
     finally:
-        os.close(inner)
-    os.rmdir(name, dir_fd=folder)
+        os.close(handle)
 
 
 def clear_guard_caches(checkout):
@@ -5249,14 +5269,13 @@ class Room:
         found, unread = {}, []
 
         def name(path):
-            return os.path.relpath(path, self.top)
+            return os.path.relpath(path, self.top) + '/' * str(path).endswith('/')
         for folder, folders, files in os.walk(self.desk, onerror=lambda error: unread.append(
                 name(error.filename or self.desk))):
-            if not (folders or files):
-                found[f'{name(folder)}/'] = 'an empty folder'
             for path in [os.path.join(folder, entry) for entry in
                          (*files, *(entry for entry in folders
-                                    if os.path.islink(os.path.join(folder, entry))))]:
+                                    if os.path.islink(os.path.join(folder, entry))),
+                          *([] if folders or files else ['']))]:
                 found[name(path)] = None
                 with contextlib.suppress(OSError):
                     mode = os.lstat(path).st_mode
