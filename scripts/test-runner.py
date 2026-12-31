@@ -40,6 +40,7 @@ FAKE_XCODEBUILD = """\
 for argument in "$@"; do
     case "$argument" in
         -showBuildSettings)
+            (IFS=$'\\t'; echo "$*") >> "$RUNNER_QUESTIONS"
             printf '[{"target":"Brickson","buildSettings":{"IPHONEOS_DEPLOYMENT_TARGET":"%s","DEVELOPMENT_TEAM":"%s"}}]\\n' \\
                 "$FIXTURE_TARGET" "$FIXTURE_TEAM"
             exit 0 ;;
@@ -265,6 +266,7 @@ def run_script(build_body, mode="ui", destination="id=fixture-simulator",
         catalog_path.write_text(CATALOG)
         environment = dict(os.environ, PATH=f"{directory}:/usr/bin:/bin",
                            RUNNER_INVOCATIONS=f"{directory}/invocations",
+                           RUNNER_QUESTIONS=f"{directory}/questions",
                            RUNNER_EVENTS=f"{directory}/events",
                            RUNNER_SIMCTL=f"{directory}/simctl",
                            RUNNER_LOAD_PARENT=f"{directory}/load-parent",
@@ -310,6 +312,8 @@ def run_script(build_body, mode="ui", destination="id=fixture-simulator",
                                           "forbidden-code", "copilot-review")]
         result.calls = lines(Path(directory, "invocations"))
         result.invocations = len(result.calls)
+        result.questions = [line.split('\t') for line in lines(Path(directory, "questions"))]
+        result.derived_data = environment["DERIVED_DATA_DIR"]
         result.simctl = lines(Path(directory, "simctl"))
         result.markers = [line.rstrip() for line in lines(Path(directory, "markers"))]
         result.markers_left = sorted(path.name for pattern in ("*.claimed", "*.started")
@@ -476,6 +480,20 @@ class SimulatorChoiceTests(unittest.TestCase):
         }, target="18.0", sdk="27.1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Testing Brickson on: id=EIGHTEEN", result.stdout)
+
+    # Asking by the target makes Xcode leave a folder in its shared
+    # DerivedData, one for each checkout, and fails this test; so does
+    # leaving -derivedDataPath out.
+    def test_reading_a_setting_leaves_nothing_in_xcodes_shared_folder(self):
+        result = self.choose({
+            runtime("27.1"): [device("iPad Pro 13-inch (M5)", "PRO")],
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.questions)
+        for words in result.questions:
+            self.assertNotIn("-target", words)
+            self.assertEqual(words[words.index("-scheme") + 1], "Brickson")
+            self.assertEqual(words[words.index("-derivedDataPath") + 1], result.derived_data)
 
     # Choosing a simulator older than the deployment target, or naming a
     # floor other than the project's, fails this test.
