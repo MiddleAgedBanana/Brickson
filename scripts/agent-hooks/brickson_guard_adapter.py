@@ -21,12 +21,11 @@ Code's onFailure: block, and Codex lets a tool run when its hook fails.
 The guard always runs isolated (python -I): a module an agent left beside
 it never loads in the standard library's place. Nor does one left beside
 this adapter: before it imports anything, it takes its own folder off
-Python's search path, where Python put it (agy's copy sits in agy's
-folder, which an agy job can write), so it is safe however its hook line
-runs it.
+Python's search path, where Python put it, so it is safe however its hook
+line runs it.
 
-Antigravity: the guard is the one in the worktree that holds this file
-(<worktree>/.agents/hooks/), and every call is checked.
+Antigravity: the guard is the one beside this file, in the clean copy the
+agent bridge keeps where no job can write, and every call is checked.
 Codex: the hook is global. The folder Codex was started in, where Codex
 runs the hook, chooses the guard; a folder a call names (the folder a
 command runs in, which the agent chooses) never does. Started inside a
@@ -92,8 +91,10 @@ ANTIGRAVITY_FILES = {
 PATH_KEYS = ('Path', 'AbsolutePath', 'TargetFile', 'File', 'FilePath', 'NotebookPath',
              'DirectoryPath', 'SearchPath', 'SearchDirectory')
 SEARCH_KEYS = ('SearchPath', 'SearchDirectory', 'DirectoryPath')
-# Tools whose text may run in a shell: a command, or input to a running one.
-ANTIGRAVITY_SHELL = ('run_command', 'send_command_input')
+# Tools whose text may run in a shell, a command or input to a running one,
+# and the arguments that do not hold it (None: only CommandLine does).
+ANTIGRAVITY_SHELL = {'run_command': None, 'send_command_input': (),
+                     'manage_task': ('Action', 'TaskId')}
 PATCH_PATH = re.compile(r'^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$',
                         re.MULTILINE)
 
@@ -168,7 +169,7 @@ def first_refusal(guard, checks):
 
 # Antigravity ---------------------------------------------------------------
 
-def antigravity_checks(call, root):
+def antigravity_checks(call):
     tool = call.get('toolCall')
     if not isinstance(tool, dict) or not isinstance(tool.get('name'), str):
         raise Refuse('the hook call names no tool')
@@ -179,17 +180,24 @@ def antigravity_checks(call, root):
     explicit = args.get('Cwd') if isinstance(args.get('Cwd'), str) and args.get('Cwd') else None
     # A command with no Cwd runs in a workspace folder the hook is not told
     # (on 2026-11-08 the CLI ran one in the first of two); check it against
-    # every one and refuse if any refuses. With none, this worktree.
+    # every one and refuse if any refuses. With none, the folder agy runs
+    # its hook in.
     places = [explicit] if explicit and os.path.isdir(explicit) else \
         [p for p in dict.fromkeys(folders) if os.path.isdir(p)]
-    places = places or [str(root)]
+    places = places or [os.getcwd()]
     checks = []
     if name in ANTIGRAVITY_SHELL:
-        texts = [args.get('CommandLine')] if name == 'run_command' else \
-            [v for v in args.values() if isinstance(v, str)]
+        other = ANTIGRAVITY_SHELL[name]
+        texts = [args.get('CommandLine')] if other is None else \
+            [value for key, value in args.items() if key not in other]
+        # What is sent to a running command is run where that command is,
+        # which no call says. So it is asked from the top folder too, where a
+        # file named from any other is not found, and the guard refuses what
+        # it cannot read.
+        spots = places if other is None else [*places, os.sep]
         for text in texts:
             if isinstance(text, str) and text:
-                checks += [('Bash', {'command': text}, place) for place in places]
+                checks += [('Bash', {'command': text}, place) for place in spots]
     elif name == 'call_mcp_tool':
         server, tool_name = args.get('ServerName'), args.get('ToolName')
         if not isinstance(server, str) or not isinstance(tool_name, str):
@@ -228,7 +236,7 @@ def run_antigravity(raw):
         call = json.loads(raw)
         if not isinstance(call, dict):
             raise Refuse('the hook call is not a JSON object')
-        reason = first_refusal(root / GUARD_RELATIVE, antigravity_checks(call, root))
+        reason = first_refusal(root / GUARD_RELATIVE, antigravity_checks(call))
     except ValueError:
         reason = 'Brickson guard adapter: the hook call could not be read, so it is refused.'
     except Refuse as error:

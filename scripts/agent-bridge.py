@@ -3784,9 +3784,10 @@ def main_commit(clone):
     since only the owner merges to main: never from the branch a checkout
     is on, which a job, a thread or a pull request under review may have
     changed, and never from a working tree (Codex, on this pull request
-    before it opened). `status` fetches it first (STATUS_FETCH_SECONDS); a
-    job takes it as last fetched, which a write job's own fetch has just
-    moved when it runs in a worktree of that clone, whose refs it shares.
+    before it opened). `status` fetches it first (STATUS_FETCH_SECONDS), and
+    so does an agy job; a Codex job takes it as last fetched, which a write
+    job's own fetch has just moved when it runs in a worktree of that clone,
+    whose refs it shares.
     Named in full, so a tag or branch called origin/main is never taken
     for it."""
     try:
@@ -4668,7 +4669,12 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
 
 def without_home(text):
     """text with the home folder's path written ~, as the privacy check
-    asks: an agent names files by their full path."""
+    asks: an agent names files by their full path. A link to a file here
+    keeps its words alone: it opens nothing where the text is read (agy
+    links every file it names). Its address keeps its path, and `file://`
+    with no path after it is a word like any other."""
+    text = re.sub(r'\[([^\]\n]+)\]\(<?file://[^\n)]*\)', r'\1', text)
+    text = re.sub(r'file://(?=/)', '', text)
     home = os.path.expanduser('~')
     for place in sorted({home, os.path.realpath(home)}, key=len, reverse=True):
         if place not in ('', '/'):
@@ -6420,6 +6426,12 @@ def put_back_agy_plugins(checkout, before):
                    'started there by hand has only this job\'s plugins until it is removed')
 
 
+def agy_refusal_line(why):
+    """The shell line that refuses the call agy is about to make."""
+    return "printf '%s\\n' " + shlex.quote(json.dumps({
+        'decision': 'deny', 'reason': f'Brickson guard hook: {why}'}))
+
+
 def agy_hook_line(adapter, log=None):
     """The shell line agy runs before each tool call: the bridge's hook
     program (AGY_HOOK) asking adapter, noting the call in log. Its answer is
@@ -6428,10 +6440,8 @@ def agy_hook_line(adapter, log=None):
     for leave to run the call."""
     program = shlex.join(['python3', '-I', str(guard_home() / 'agy' / 'hook.py'), str(adapter),
                           *([str(log)] if log else [])])
-    refusal = json.dumps({'decision': 'deny', 'reason': 'Brickson guard hook: it could not run, '
-                                                        'so this call is refused.'})
-    return (f'said=$({program}) && printf \'%s\\n\' "$said" || '
-            f'printf \'%s\\n\' {shlex.quote(refusal)}')
+    refusal = agy_refusal_line('it could not run, so this call is refused.')
+    return f'said=$({program}) && printf \'%s\\n\' "$said" || {refusal}'
 
 
 class AgyHook:
@@ -6442,8 +6452,11 @@ class AgyHook:
     the program (AGY_HOOK) and the job's log are in the guard store, which
     a job's settings keep it out of (agy_settings), as they do the folder
     that file is in. Between jobs the same hook stays, without a log, for a
-    session the owner starts there. Making it is all there is to installing
-    it, so no one copies a file into place."""
+    session the owner starts there; when what it runs changed during a job
+    (broken), one that refuses every call stays instead. Making it is all
+    there is to installing it, so no one copies a file into place."""
+
+    broken = False
 
     def __init__(self, checkout, clone, commit):
         self.checkout, self.commit, self.log = checkout, commit, None
@@ -6456,6 +6469,10 @@ class AgyHook:
 
     def command(self):
         """The line agy runs, for the job that has started or for none."""
+        if self.broken:
+            return agy_refusal_line('what it runs changed while a job ran, so it refuses every '
+                                    'call until `python3 scripts/agent-bridge.py status` has '
+                                    'made it again.')
         return agy_hook_line(self.copy / GUARD_COPY[-1], self.log)
 
     def settings(self):
@@ -6495,30 +6512,43 @@ class AgyHook:
     def end(self):
         """The hook without a log again, once the job has ended, or was not
         started. Returns what happened to the job's, for summary.json, and
-        the job's problem when it was changed."""
+        the job's problems when it, or what it runs, was changed: looked at
+        first, so the hook put back never names what the job changed."""
         changed = read_plain(self.checkout, AGY_HOOKS) != self.settings()
+        problems = [problem for problem in (
+            copy_changed(self.commit, self.copy, self.blobs), self.program_changed()) if problem]
+        self.broken = bool(problems)
         log, self.log = self.log, None
         try:
             self.write()
         except Stop as error:
-            return (f'not put back: {error}',
-                    ('changed its own guard hook, and ' if changed else '')
-                    + f'{error}: agy started there by hand may run unguarded until the next job, '
-                    'or `status`, puts it back')
+            return (f'not put back: {error}', [
+                *problems, ('changed its own guard hook, and ' if changed else '')
+                + f'{error}: agy started there by hand may run unguarded until the next job, '
+                'or `status`, puts it back'])
         finally:
             self.log = log
         if changed:
-            return ('changed by the job and put back',
-                    f'changed its own guard hook ({AGY_HOOKS}); the bridge put it back')
-        return 'unchanged', None
+            problems.append(f'changed its own guard hook ({AGY_HOOKS}); the bridge put it back')
+        if self.broken:
+            return ('put back as one that refuses every call, until the next job, or `status`, '
+                    'has made what it runs again', problems)
+        return 'changed by the job and put back' if changed else 'unchanged', problems
+
+    def program_changed(self):
+        if read_plain(guard_home(), 'agy/hook.py') == (AGY_HOOK.encode(), 0o444):
+            return None
+        return ('the program of agy\'s guard hook changed while the job ran; the next job writes '
+                'it again')
 
     def undo(self):
         """Take start() back, for a job that never ran."""
-        _hook, problem = self.end()
+        _hook, problems = self.end()
         with contextlib.suppress(OSError):
-            self.log.unlink()
-        if problem:
-            raise Stop(problem)
+            if self.log:
+                self.log.unlink()
+        if problems:
+            raise Stop('; '.join(problems))
 
     def calls(self):
         """The calls in the job's log, each as (the call, its answer or
@@ -6528,48 +6558,94 @@ class AgyHook:
             entries = [json.loads(line) for line in data.splitlines()]
             said = {entry['answered']: entry['decision'] for entry in entries
                     if 'answered' in entry}
-            return [(entry, said.get(entry['asked'])) for entry in entries if 'asked' in entry]
+            calls = [(entry, said.get(entry['asked'])) for entry in entries if 'asked' in entry]
+            hash(tuple((call.get('conversation'), call.get('step')) for call, _said in calls))
+            return calls
         except (AttributeError, ValueError, KeyError, TypeError):
             return None
 
-    def judged(self, out, records, ended):
+    def others(self, conversation):
+        """The conversations the hook was asked about but the job's own: its
+        helper agents', whether or not agy's records name them."""
+        return list(dict.fromkeys(call.get('conversation') for call, _said in self.calls() or []
+                                  if call.get('conversation') != conversation))
+
+    def judged(self, out, records, seen, ended, done):
         """What the job's log says, once it is over: summary.json's fields,
-        and the problems it shows. Its lines are kept in the job folder
-        (GUARD_CALLS). agy runs a call whose hook fails, so each command in
-        agy's own records (records, agy_transcript) must have one the guard
-        allowed, word for word, and each call the hook was asked about an
-        answer, but in a job that did not end by itself (ended), which may
-        have been stopped between the two."""
-        problems = [copy_changed(self.commit, self.copy, self.blobs)]
-        if read_plain(guard_home(), 'agy/hook.py') != (AGY_HOOK.encode(), 0o444):
-            problems.append('the program of agy\'s guard hook changed while the job ran; the next '
-                            'job writes it again')
-        calls, data = self.calls(), read_regular(self.log)
+        and the problems it shows, as (outcome, words). Its lines are kept
+        in the job folder (GUARD_CALLS). agy runs a call whose hook fails,
+        so each call in agy's own records (records, agy_transcript) must be
+        one the guard was asked about, by its conversation and its number
+        there, and one that ran must have its leave (unjudged). None of a
+        record's steps may be missing (seen: the steps agy's stream has of a
+        conversation, each with whether it says a call ended there), and no
+        call the hook was asked about without an answer, but in a job that
+        did not end by itself (ended), which may have been stopped between
+        the two. The last calls a job made can be without their results,
+        cut short by its end, unless agy's stream says one ended, or that
+        the job did all it was asked (done): then a result is missing, and
+        whether the call ran is not known (none of 119 conversations on the
+        owner's Mac had such a call, 2026-12-31; Codex, before the pull
+        request)."""
+        problems, calls, data = [], self.calls(), read_regular(self.log)
         if data is not None:
-            write_in(out, GUARD_CALLS, data.decode('utf-8', 'replace'))
-            with contextlib.suppress(OSError):
+            try:
+                write_in(out, GUARD_CALLS, data.decode('utf-8', 'replace'))
                 self.log.unlink()
+            except OSError as error:  # a full disk, say: the job still ends
+                problems.append(('unreadable', f'the bridge could not put {GUARD_CALLS} in the '
+                                               f'job\'s folder ({error}); until the next agy job '
+                                               f'it is {home_path(self.log)}'))
         if calls is None:
-            return {'guard_calls': None}, [*problems, 'the log of its guard hook is gone or could '
-                                                      'not be read, so whether the guard judged '
-                                                      'its calls is not known']
-        allowed = collections.Counter(call.get('command') for call, said in calls
-                                      if call.get('tool') == 'run_command' and said == 'allow')
-        ran = collections.Counter(command for record in records for command in record['commands'])
-        unjudged = list((ran - allowed).elements())
-        if unjudged:
-            problems.append(f'agy ran {len(unjudged)} command{"s" if len(unjudged) > 1 else ""} '
-                            f'its guard never allowed ({first_line(str(unjudged[0]))[:120]}), as it '
-                            f'does when its hook fails ({GUARD_CALLS} has every call the guard '
-                            'judged)')
+            return {'guard_calls': None}, [*problems, (
+                'guard-changed', 'the log of its guard hook is gone or could not be read, so '
+                                 'whether the guard judged its calls is not known')]
+        asked = collections.defaultdict(dict)  # by conversation: each number's calls and answers
+        for call, said in calls:
+            asked[call.get('conversation')].setdefault(call.get('step'), []).append((call, said))
+        never, gaps = [], 0
+        for record in records:
+            judged = asked[record['conversation']]
+            never += [call['command'] or call['tool'] for call in record['calls']
+                      if not self.allowed(call, judged.get(call['step'], []), ended)]
+            told = seen.get(record['conversation'], {})
+            open_calls = set() if done else {
+                call['step'] for call in record['calls'] if call['ended'] == 'unfinished'
+                and not told.get(call['step'])} - record['expected']
+            gaps += len({*record['expected'], *told, *judged} - record['steps'] - open_calls)
+        if never:
+            problems.append(('guard-changed', f'agy made {len(never)} '
+                             f'call{"s" if len(never) > 1 else ""} its guard never allowed '
+                             f'({first_line(str(never[0]))[:120]}), as it does when its hook fails '
+                             f'({GUARD_CALLS} has every call the guard judged)'))
+        if gaps and ended:
+            problems.append(('guard-changed', f'{gaps} step{"s" if gaps > 1 else ""} of the job '
+                             f'{"are" if gaps > 1 else "is"} missing from agy\'s own record of it, '
+                             'so whether the guard judged every call is not known'))
         lost = sum(said is None for _call, said in calls)
         if lost and ended:
-            problems.append(f'its guard hook gave no answer about {lost} '
-                            f'call{"s" if lost > 1 else ""}, which agy then runs unguarded '
-                            f'({GUARD_CALLS} names each)')
+            problems.append(('guard-changed', f'its guard hook gave no answer about {lost} '
+                             f'call{"s" if lost > 1 else ""}, which agy then runs unguarded '
+                             f'({GUARD_CALLS} names each)'))
         return ({'guard_calls': {'asked': len(calls),
                                  'refused': sum(said == 'deny' for _call, said in calls)}},
                 problems)
+
+    @staticmethod
+    def allowed(call, asked, ended):
+        """Whether the guard was asked about a call in agy's record (asked:
+        what its log has under that number) and, when it ran, let it. One
+        agy's record says was refused must have been asked about too: those
+        words could be a command's own. One without a result was cut short
+        by the job's end, before the hook was asked in a job that was
+        stopped (ended)."""
+        same = [said for one, said in asked if one.get('tool') == call['tool']
+                and call['command'] in (None, one.get('command'))]
+        if len(same) != len(asked):
+            return False
+        if call['ended'] == 'ran':
+            return set(same) == {'allow'}
+        return bool(same) or (call['ended'] == 'unfinished' and not ended)
 
 
 def agy_preflight(args, checkout):
@@ -6663,11 +6739,15 @@ def agy_args(call, whole):
 def read_agy_stream(path):
     """What agy's stream-json events say: the conversation, the folder and
     permission mode it started with, its model, each tool step by its
-    last state, the steps the guard or a permission refused, each MCP tool
-    it called (count_agy_call), the helper agents it started, by their
-    conversations, and its result."""
+    last state, the numbers of all its steps, those the guard or a
+    permission refused, each MCP tool it called (count_agy_call), the
+    helper agents it started, by their conversations, and its result; and
+    its final message (answer), apart from what it said before that between
+    its steps (said_before): agy 1.6.6 joins them all in its result."""
     found = {'conversation': None, 'ran_in': None, 'permission_mode': None, 'model': None,
-             'steps': {}, 'refusals': {}, 'tools_used': {}, 'helpers': [], 'result': None}
+             'steps': {}, 'numbers': {}, 'refusals': {}, 'tools_used': {}, 'helpers': [],
+             'result': None}
+    said = {}  # each message, by its step's number: agy sends it in pieces
     for line in read_answer(path).splitlines():
         try:
             event = json.loads(line)
@@ -6682,11 +6762,21 @@ def read_agy_stream(path):
                          permission_mode=init.get('permission_mode'), model=init.get('model'))
         elif kind == 'step_update':
             update = event.get('step_update') if isinstance(event.get('step_update'), dict) else {}
+            if type(update.get('step_index')) is int and (
+                    update.get('conversation_id') in (None, found['conversation'])):
+                number = update['step_index']
+                found['numbers'][number] = found['numbers'].get(number, False) or (
+                    update.get('step_type') == 'tool' and update.get('state') in ('DONE', 'ERROR'))
             helpers = update.get('subagent_info')
             helpers = helpers.get('subagents') if isinstance(helpers, dict) else None
             found['helpers'] += [helper['conversation_id'] for helper in helpers or []
                                  if isinstance(helper, dict)
                                  and isinstance(helper.get('conversation_id'), str)]
+            words = update.get('text_delta')
+            if update.get('step_type') == 'agent_response' and isinstance(words, str) and (
+                    update.get('conversation_id') in (None, found['conversation'])):
+                number = update.get('step_index')
+                said[number] = said.get(number, '') + words
             if update.get('step_type') != 'tool' or update.get('state') not in ('DONE', 'ERROR'):
                 continue
             info = update.get('tool_info') if isinstance(update.get('tool_info'), dict) else {}
@@ -6705,10 +6795,55 @@ def read_agy_stream(path):
             found['result'] = event['result']
             found['conversation'] = event['result'].get('conversation_id') or found['conversation']
     found['refusals'] = list(found['refusals'].values())
+    whole = str((found['result'] or {}).get('response') or '')
+    spoken = [number for number, words in said.items() if words.strip()]
+    last = said[spoken[-1]] if spoken else ''
+    words, answer, before = last.strip(), whole, ''
+    if words and whole.rstrip().endswith(words):
+        # Its first line can begin with the spaces that make it code; agy's
+        # result leaves them out where nothing stands before them, so they
+        # are taken from the stream (Codex, before the pull request).
+        spaces, at = last[:len(last) - len(last.lstrip())], whole.rfind(words)
+        answer, before = spaces + whole[at:], whole[:at].removesuffix(spaces)
+        # What it said before its last call only tells what it was about to
+        # do: no final message (Codex, before the pull request).
+        if type(spoken[-1]) is int and any(
+                number > spoken[-1] for number, ended in found['numbers'].items() if ended):
+            answer, before = '', whole
+    found.update(answer=answer, said_before=before)
     return found
 
 
+def keep_agy_words(out, stream):
+    """Write agy's final message in its job's folder, and beside it what it
+    said before that, where there is any. Returns the job's problem when
+    they cannot be written, on a full disk, say: the job still ends."""
+    try:
+        write_in(out, 'result.md', stream['answer'])
+        if stream['said_before'].strip():
+            write_in(out, 'said-before.md', stream['said_before'])
+    except OSError as error:
+        return 'unreadable', f'the bridge could not write agy\'s words in its folder ({error})'
+    return None
+
+
 UNFINISHED = 'the job ended before it was finished'  # of a picture a helper was making
+
+
+def agy_steps(path):
+    """The steps of agy's record of a conversation, by their numbers: agy
+    counts them from 0 and leaves none out, though it once wrote one after
+    those that followed it (agy 1.6.6). One without a number, or a line
+    that cannot be read, is none this bridge knows."""
+    steps = {}
+    for line in read_answer(path).splitlines():
+        try:
+            step = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(step, dict) and type(step.get('step_index')) is int:
+            steps[step['step_index']] = step
+    return steps
 
 
 def agy_transcript(conversation):
@@ -6719,42 +6854,40 @@ def agy_transcript(conversation):
     short near a context limit can be told from one that ended early; with
     its path. None when there is none, and when no step in it names a model
     (empty, broken, or in a form this bridge does not know): then nothing
-    in it shows how the job ran. A step that calls tools is followed by one step
-    for each call's result, in order (agy 1.5.25). A command agy asks to
-    run outside the sandbox (BypassSandbox) asks for an approval nobody
-    can give in a job, so it never runs in the bridge's modes; auto mode
-    runs it without asking (2026-12-07), so one that ran means the job did
-    not get the mode it was given.
+    in it shows how the job ran. A step that calls tools is followed by one
+    step for each call's result, numbered on from it in the calls' order
+    (each of 948 calls, agy 1.6.6). A command agy asks to run outside the
+    sandbox (BypassSandbox) asks for an approval nobody can give in a job,
+    so it never runs in the bridge's modes; auto mode runs it without
+    asking (2026-12-07), so one that ran means the job did not get the mode
+    it was given.
 
-    Also each command it ran, but one the guard refused or the end of the
-    run cancelled (commands); each MCP tool it called (tools_used); the
-    steps the guard or a permission refused (agy_refusal); each picture it
-    made, as (where agy saved it or None, why it was not made or None,
-    when); and the helper agents it started, by their conversations: agy
-    hands work such as making a picture to a helper with a conversation of
-    its own, whose steps its stream leaves out (agy 1.6.6)."""
+    Also each call it made, of any tool, but one the end of the run
+    cancelled (calls); the numbers of its steps, and those it should have
+    (steps and expected, for AgyHook.judged); each MCP tool it called
+    (tools_used); the steps the guard or a permission refused
+    (agy_refusal); each picture it made, as (where agy saved it or None,
+    why it was not made or None, when); and the helper agents it started,
+    by their conversations: agy hands work such as making a picture to a
+    helper with a conversation of its own, whose steps its stream leaves
+    out (agy 1.6.6)."""
     if not isinstance(conversation, str) or not AGY_ID.match(conversation):
         return None
     kept = Path(os.path.expanduser(AGY_BRAIN)) / conversation / '.system_generated'
-    # agy keeps it twice (1.6.6): whole, and with every long text cut, where
-    # a command's could not be told from one its guard never judged.
-    whole = (kept / 'logs/transcript_full.jsonl').is_file()
-    path = kept / ('logs/transcript_full.jsonl' if whole else 'logs/transcript.jsonl')
-    if not path.is_file():
+    # agy keeps it twice (1.6.6): whole, and with every long text cut.
+    paths = [path for path in (kept / 'logs/transcript_full.jsonl', kept / 'logs/transcript.jsonl')
+             if path.is_file()]
+    if not paths:
         return None
-    found = {'path': home_path(path), 'models': [], 'thinking_steps': 0, 'canceled_steps': 0,
-             'unsandboxed': 0, 'largest_context': 0, 'commands': [], 'tools_used': {},
+    path, whole = paths[0], paths[0].name == 'transcript_full.jsonl'
+    steps, calls = agy_steps(path), {}  # each call, by the number of its result
+    found = {'path': home_path(path), 'conversation': conversation, 'models': [],
+             'thinking_steps': 0, 'canceled_steps': 0,
+             'unsandboxed': 0, 'largest_context': 0, 'calls': [], 'tools_used': {},
              'refusals': [], 'pictures': [],
              'helpers': sorted(helper.stem for helper in kept.glob('subagents/*.json'))}
-    asked = []  # the calls of the last step that called tools still without their result
     when = ''  # the time of the step read last that has one
-    for line in read_answer(path).splitlines():
-        try:
-            step = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(step, dict):
-            continue
+    for number, step in sorted(steps.items()):
         if isinstance(step.get('model'), str) and step['model'] not in found['models']:
             found['models'].append(step['model'])
         when = str(step.get('created_at') or when)
@@ -6766,18 +6899,18 @@ def agy_transcript(conversation):
             held = sum(step.get(key) for key in ('input_tokens', 'cache_read_tokens')
                        if isinstance(step.get(key), int))
             found['largest_context'] = max(found['largest_context'], held)
-            found['pictures'] += [(None, UNFINISHED, when) for name, _args in asked
-                                  if name == 'generate_image']
-            calls = step.get('tool_calls') if isinstance(step.get('tool_calls'), list) else []
-            asked = [(call.get('name') if isinstance(call, dict) else None, agy_args(call, whole))
-                     for call in calls]
-        elif asked:
-            (name, args), error = asked.pop(0), str(step.get('error') or '')
+            made = step.get('tool_calls') if isinstance(step.get('tool_calls'), list) else []
+            calls.update((number + place, {
+                'step': number + place, 'tool': call.get('name') if isinstance(call, dict) else None,
+                'args': agy_args(call, whole), 'when': when, 'ended': 'unfinished'})
+                for place, call in enumerate(made, 1))
+        elif number in calls:
+            call, error = calls[number], str(step.get('error') or '')
+            name, args = call['tool'], call['args']
+            call['ended'] = ('canceled' if step.get('status') == 'CANCELED'
+                             else 'refused' if AGY_HOOK_REFUSED in error else 'ran')
             if str(args.get('BypassSandbox')).lower() == 'true' and step.get('status') == 'DONE':
                 found['unsandboxed'] += 1
-            if name == 'run_command' and step.get('status') != 'CANCELED' \
-                    and AGY_HOOK_REFUSED not in error:
-                found['commands'].append(args.get('CommandLine'))
             refusal = agy_refusal(name, error)
             if refusal:
                 found['refusals'].append(refusal)
@@ -6789,15 +6922,23 @@ def agy_transcript(conversation):
                 found['pictures'] += [
                     (urllib.parse.unquote(place.removeprefix('file://')), None, when)
                     for place in places] or [(None, first_line(error) or 'agy says no more', when)]
-    found['pictures'] += [(None, UNFINISHED, when) for name, _args in asked
-                          if name == 'generate_image']
+    found['pictures'] += [(None, UNFINISHED, call['when']) for call in calls.values()
+                          if call['tool'] == 'generate_image' and call['ended'] == 'unfinished']
+    # A command agy cut in the short record is not known word for word.
+    found['calls'] = [{'step': call['step'], 'tool': call['tool'], 'ended': call['ended'],
+                       'command': call['args'].get('CommandLine') if whole else None}
+                      for call in calls.values() if call['ended'] != 'canceled']
+    found['steps'] = {*steps}
+    found['expected'] = {*range(max(steps, default=-1) + 1),
+                         *(number for other in paths[1:] for number in agy_steps(other))}
     return found if found['models'] else None
 
 
 def agy_helpers(started, transcript):
     """agy_transcript of every helper agent of a job, and of theirs, from
-    the conversations its stream says it started and its transcript keeps;
-    None for one whose transcript cannot be read."""
+    the conversations its stream says it started, those its guard was asked
+    about (AgyHook.others) and those its transcript keeps; None for one
+    whose transcript cannot be read."""
     waiting, found = [*started, *(transcript['helpers'] if transcript else [])], {}
     while waiting:
         conversation = waiting.pop(0)
@@ -6893,16 +7034,23 @@ def agy_outcome(checkout, slug, level, tools, stream, transcript, helpers, stder
                          'their plugin or server, and hand the job off again; one whose work '
                          'leaves the Mac and cannot be undone is the owner\'s to allow'))
     if ended_well:
-        if not str(result.get('response') or '').strip():
-            problems.append(('empty-answer', 'agy ended without a final message'))
+        if not stream['answer'].strip():
+            problems.append(('empty-answer', 'agy ended without a final message' + (
+                ': it said nothing after its last step (said-before.md has what it said before)'
+                if stream['said_before'].strip() else '')))
+        # Work agy committed itself waits on this too: nothing says the
+        # guard judged each call (AgyHook.judged) where agy's record of the
+        # conversation is not there (Codex, before the pull request).
         if lost:
-            problems.append(('model-not-confirmed', f'the transcript of {lost} helper '
+            problems.append(('guard-changed', f'the transcript of {lost} helper '
                              f'agent{"s" if lost > 1 else ""} was not found, so what ran there, '
-                             'and whether in the sandbox, is not confirmed'))
+                             'and whether in the sandbox and with the guard\'s leave, is not '
+                             'known'))
         orchestrator = level is None and slug.startswith('gemini-pro-orchestrator')
         if transcript is None:
-            problems.append(('model-not-confirmed', 'agy\'s transcript of the conversation was '
-                                                    'not found, so which model ran is not confirmed'))
+            problems.append(('guard-changed', 'agy\'s transcript of the conversation was not '
+                                              'found, so which model ran, and whether the guard '
+                                              'judged every call, is not known'))
         elif orchestrator and not transcript['models']:
             problems.append(('model-not-confirmed', 'agy\'s transcript names no model'))
         elif not orchestrator and (transcript['models'] != [slug] or stream['model'] != slug):
@@ -6968,7 +7116,11 @@ def agy_job(args):
     _cache, cache_problem = clear_guard_caches(checkout)
     if cache_problem:
         raise Stop(cache_problem)
+    # agy's folder is a clone of its own: what it fetched moved nothing in
+    # the owner's, which the guard is taken from (Codex, before the pull
+    # request).
     clone = owner_clone()
+    git(clone, *FETCH_MAIN, stoppable=True)
     try:
         guard = AgyHook(checkout, clone, main_commit(clone))
     except OSError as error:
@@ -7011,10 +7163,10 @@ def agy_job(args):
     try:
         result = run(command, checkout, out, seconds / 60 + 1, None, JOB_UNTOLD)
         stream = read_agy_stream(out / 'output.txt')
-        write_in(out, 'result.md', str((stream['result'] or {}).get('response') or ''))
+        words_problem = keep_agy_words(out, stream)
     finally:  # an error in reading agy's output never skips these
         try:
-            guard_hook, guard_problem = guard.end()
+            guard_hook, guard_problems = guard.end()
         finally:
             try:
                 guard_code, code_problem, _put_back = restore_guard_code(checkout, code,
@@ -7030,16 +7182,18 @@ def agy_job(args):
                         plugins_problem = str(error)
     started = result[2] != 'not-started'  # one that never started left nothing to read
     transcript = agy_transcript(stream['conversation'])
-    helpers = agy_helpers(stream['helpers'], transcript)
+    helpers = agy_helpers([*stream['helpers'], *guard.others(stream['conversation'])], transcript)
     extra, problems = (agy_outcome(checkout, slug, level, tools, stream, transcript, helpers,
                                    read_answer(out / 'stderr.txt'), result[0])
                        if started else ({}, []))
-    judged, unjudged = guard.judged(out, [record for record in (transcript, *helpers) if record],
-                                    ended=result[0] is not None)
     ended = stream['result'] or {}
-    problems.append(undone_problem(
-        extra, str(ended.get('response') or ''),
-        result[0] if ended.get('status') == 'SUCCESS' and not ended.get('denied_actions') else 1))
+    done = (result[0] == 0 and ended.get('status') == 'SUCCESS'
+            and not ended.get('denied_actions'))
+    judged, unjudged = guard.judged(out, [record for record in (transcript, *helpers) if record],
+                                    {stream['conversation']: stream['numbers']},
+                                    ended=result[0] is not None, done=done)
+    problems.append(words_problem)
+    problems.append(undone_problem(extra, stream['answer'], 0 if done else 1))
     if IMAGES in args.tools:
         problems.append(pictures_kept(out, extra, AGY_BRAIN, [
             picture for record in (transcript, *helpers) if record
@@ -7049,8 +7203,8 @@ def agy_job(args):
              'sites': args.sites,
              **extra, 'guard_copy': guard.commit, 'guard_hook': guard_hook, **judged,
              'guard_code': guard_code, 'guard_cache': guard_cache}
-    problems += [('guard-changed', problem) for problem in (
-        guard_problem, *unjudged, code_problem, cache_problem) if problem]
+    problems += [*(('guard-changed', problem) for problem in guard_problems), *unjudged,
+                 *(('guard-changed', problem) for problem in (code_problem, cache_problem) if problem)]
     problems.append(('unsafe-settings', plugins_problem) if plugins_problem else None)
     problems.append(left_running(out))
     try:
@@ -7079,8 +7233,7 @@ def agy_job(args):
             extra['bridge_commit'] = held
         else:
             extra['bridge_commit'], problem = commit_work(
-                checkout, out, branch, str((stream['result'] or {}).get('response') or ''),
-                result, privacy_kept, agent='agy')
+                checkout, out, branch, stream['answer'], result, privacy_kept, agent='agy')
             if problem:
                 problems.append(('stopped' if problem.startswith('stopped')
                                  else 'not-committed', problem))

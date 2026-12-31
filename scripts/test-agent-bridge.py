@@ -1244,8 +1244,8 @@ model = opt('--model') or ''
 conversation = str(uuid.uuid4())
 
 
-def guard_says(command):
-    """What agy's hooks say of a command it is about to run, asked as agy
+def guard_says(tool, args, conversation, number):
+    """What agy's hooks say of a call it is about to make, asked as agy
     asks them (1.6.6): the reason for the first refusal, or None. A hook
     that is missing, fails or answers what cannot be read refuses nothing.
     In unjudged mode agy never asks; in unanswered mode the hook's own
@@ -1259,11 +1259,10 @@ def guard_says(command):
     said = None
     for entry in [one for group in hooks.values() if isinstance(group, dict)
                   for one in group.get('PreToolUse', [])]:
-        if entry['matcher'] not in ('*', 'run_command') or 'unjudged' in mode:
+        if entry['matcher'] not in ('*', tool) or 'unjudged' in mode:
             continue
         for hook in entry['hooks']:
-            call = {'toolCall': {'id': 'x', 'name': 'run_command', 'args': {
-                        'CommandLine': command, 'Cwd': os.getcwd()}}, 'stepIdx': 1,
+            call = {'toolCall': {'id': 'x', 'name': tool, 'args': args}, 'stepIdx': number,
                     'conversationId': conversation, 'workspacePaths': [os.getcwd()],
                     'cwd': os.getcwd(), 'hookEventName': 'PreToolUse'}
             answer = subprocess.run(['sh', '-c', hook['command']], input=json.dumps(call),
@@ -1283,22 +1282,49 @@ def guard_says(command):
     return said
 
 
-def command_step(command, **step):
-    """A command's call and its result in agy's transcript, once the guard
-    has been asked about it; a refused one ran nothing."""
-    refused = guard_says(command)
-    if refused:
-        step = {'status': 'ERROR', 'error': f'tool call denied by pre-tool hook: {refused}'}
-    return ({'name': 'run_command', 'args': {'BypassSandbox': 'false',
-                                             'CommandLine': json.dumps(command)}},
-            {'type': 'GENERIC', 'status': 'DONE', **step})
+class Talk:
+    """A conversation as agy keeps it (1.6.6, measured 2026-12-31): its steps
+    numbered from 0, one that calls tools followed by one for each call's
+    result, which has the number the guard was asked under."""
+
+    def __init__(self, name):
+        self.name, self.steps = name, []
+        self.add('USER_INPUT')
+
+    def add(self, kind, **step):
+        self.steps.append({'step_index': len(self.steps), 'type': kind, 'status': 'DONE', **step})
+        return self.steps[-1]
+
+    def calls(self, calls, **step):
+        """A step of its model that makes calls, each as (its tool, its
+        arguments, what its result says, or None for one the end of the job
+        cut short), and their results, once the guard has been asked about
+        each; one it refuses ran nothing. Returns the results."""
+        first = self.add('PLANNER_RESPONSE', model=ran[0], **step, tool_calls=[
+            {'name': tool, 'args': {name: json.dumps(value) for name, value in args.items()}}
+            for tool, args, _result in calls])['step_index'] + 1
+        said = [guard_says(tool, args, self.name, number)
+                for number, (tool, args, _result) in enumerate(calls, first)]
+        return [self.add('GENERIC', **(result if not refused else {
+            'status': 'ERROR', 'error': f'tool call denied by pre-tool hook: {refused}'}))
+            for refused, (_tool, _args, result) in zip(said, calls) if result is not None]
 
 
-def keep_steps(logs, steps):
+def commands(name):
+    """The commands a test names, as calls agy makes."""
+    return [('run_command', {'BypassSandbox': 'false', 'CommandLine': command, 'Cwd': os.getcwd()},
+             {}) for command in json.loads(os.environ.get(name, '[]'))]
+
+
+def keep_steps(conversation, steps):
     """A conversation's steps as agy keeps them (1.6.6): whole, and beside
     it a short record, with each argument as JSON in a string, cut after
     2,048 bytes. In shortonly mode only the short one, as a version that
     keeps no other would."""
+    logs = os.path.join(home, '.gemini', 'antigravity-cli', 'brain', conversation,
+                        '.system_generated', 'logs')
+    os.makedirs(logs)
+
     def plain(value):
         try:
             return json.loads(value)
@@ -1316,10 +1342,18 @@ def keep_steps(logs, steps):
         return {**step, 'tool_calls': [
             {**call, 'args': {name: change(value) for name, value in call['args'].items()}}
             for call in step['tool_calls']]}
+    if 'helperstops' in mode and conversation != main.name:
+        steps = steps[:-1]
+    if 'lostresult' in mode and conversation == main.name:  # its first call's, in both
+        asked = next(at for at, step in enumerate(steps) if step.get('tool_calls'))
+        steps = steps[:asked + 1] + steps[asked + 2:]
     for name, change in (('transcript.jsonl', cut), ('transcript_full.jsonl', plain)):
+        early = conversation == main.name and (
+            'bothendearly' in mode or 'endsearly' in mode and change is plain)
         if change is cut or 'shortonly' not in mode:
             with open(os.path.join(logs, name), 'w') as transcript:
-                transcript.write(''.join(json.dumps(said(step, change)) + '\n' for step in steps))
+                transcript.write(''.join(json.dumps(said(step, change)) + '\n'
+                                         for step in (steps[:-3] if early else steps)))
 
 
 if '--new-project' in args:  # agy makes a project for the folder, with no grants
@@ -1333,50 +1367,91 @@ cwd = os.environ.get('STUB_AGY_CWD') or os.getcwd()
 events = [{'event': 'init', 'conversation_id': conversation, 'init': {
               'cwd': cwd, 'model': model, 'tools': ['run_command', 'call_mcp_tool'],
               'permission_mode': 'request-review' if 'unsafe' in mode
-              else settings.get('toolPermission')}},
-          {'event': 'step_update', 'step_update': {'step_index': 1, 'step_type': 'tool',
-           'state': 'DONE', 'tool_info': {'name': 'run_command', 'output': 'allowed'}}}]
+              else settings.get('toolPermission')}}]
 if 'cutshort' in mode:  # the Mac lost power, say: the bridge gets to do nothing more
     os.kill(os.getppid(), 9)
-if 'blocked' in mode:  # agy 1.5.25 marks a refused step ERROR, and goes on
-    for number in (2, 2, 3) if 'blocked twice' in mode else (2,):  # one told of twice, and one more
-        events.append({'event': 'step_update', 'step_update': {
-            'step_index': number, 'step_type': 'tool', 'state': 'ERROR', 'tool_info': {
-                'name': 'run_command', 'error': {'type': 'TOOL_ERROR', 'message':
-                    'tool call denied by pre-tool hook: Stage only your own changes'}}}})
+# The models each step ran on, in agy's own record.
+ran = (['gemini-4-neon-high', 'gemini-4-hydrogen-high']
+       if model.startswith('gemini-pro-orchestrator')
+       else ['gemini-4-neon-low' if 'othermodel' in mode else model])
+main = Talk(conversation)
+# Each model call's own context: what it read anew and from cache.
+for number, name in enumerate(ran, 1):
+    main.add('PLANNER_RESPONSE', model=name, input_tokens=1000 * number,
+             cache_read_tokens=30000 * number)
+
+
 # The MCP tools it called, in the forms agy 1.6.6 writes them: server/tool=
 # ran, refused (a rule denied it), unasked (no rule names it), failed, or
 # canceled when the run ended over another, which its stream calls DONE.
 def agy_calls(said):
     for call in filter(None, os.environ.get(said, '').split(',') if job else []):
         tool, _, ended = call.partition('=')
-        yield (*tool.split('/'), ended, {
+        error = {
             'refused': f'permission check failed for mcp "{tool}": Permission denied for '
                        f'mcp({tool}). Matches user-configured deny rule.',
             'unasked': f'permission check failed for mcp "{tool}": user denied permission for '
                        f'mcp({tool})', 'failed': 'the server ended',
             'barred': 'Permission denied for this workspace',  # the service's own words
-            'hooked': 'tool call denied by pre-tool hook: Stage only your own changes'}.get(ended))
-for number, (server, tool, ended, error) in enumerate(agy_calls('STUB_TOOL_CALLS'), 10):
+            'hooked': 'tool call denied by pre-tool hook: Stage only your own changes'}.get(ended)
+        server, tool = tool.split('/')
+        yield 'call_mcp_tool', {'Arguments': {}, 'ServerName': server, 'ToolName': tool}, (
+            {'status': 'ERROR', 'error': error} if error
+            else {'status': 'CANCELED'} if ended == 'canceled' else {})
+
+
+asked = [*agy_calls('STUB_TOOL_CALLS'), *commands('STUB_COMMANDS')]
+if 'blocked' in mode:  # agy 1.5.25 marks a refused step ERROR, and goes on
+    asked += [('run_command', {'CommandLine': command}, {})
+              for command in ('ls', *['git add -A'] * (1 + ('blocked twice' in mode)))]
+for tool, args, said in asked:
+    [said] = main.calls([(tool, args, said)])
     events += [{'event': 'step_update', 'step_update': {
-        'step_index': number, 'step_type': 'tool', 'state': state, 'tool_info': {
-            'name': 'call_mcp_tool', 'parameters': {
-                'Arguments': {}, 'ServerName': server, 'ToolName': tool},
-            **({} if state == 'ACTIVE' else {'error': {'type': 'TOOL_ERROR', 'message': error}}
-               if error else {'output': '{}'} if ended == 'ran' else {})}}}
-        for state in ('ACTIVE', 'ERROR' if error else 'DONE')]
+        'conversation_id': conversation, 'step_index': said['step_index'], 'step_type': 'tool',
+        'state': state, 'tool_info': {'name': tool, 'parameters': args, **(
+            {} if state == 'ACTIVE' or said['status'] == 'CANCELED' else {'output': '{}'}
+            if 'error' not in said else {'error': {'type': 'TOOL_ERROR',
+                                                   'message': said['error']}})}}}
+        for state in ('ACTIVE', *(['ERROR'] * (1 + ('blocked twice' in mode))  # one told of twice
+                                  if 'error' in said else ['DONE']))]
+if 'bypass' in mode or 'denied' in mode:
+    # As agy 1.5.25 writes it: in auto mode the command ran (2026-12-07); in
+    # the bridge's modes asking ended the run.
+    main.calls([('run_command', {'BypassSandbox': 'false', 'CommandLine': 'ls'}, {}),
+                ('run_command', {'BypassSandbox': 'true', 'CommandLine': 'touch ~/x'},
+                 {} if 'bypass' in mode else {'status': 'ERROR'})])
 helper = conversation[:-4] + 'beef'
 if os.environ.get('STUB_PICTURES') and job or 'helper' in mode:
-    events.append({'event': 'step_update', 'step_update': {
-        'step_index': 30, 'step_type': 'subagent', 'state': 'DONE', 'subagent_info': {
-            'subagents': [{'type_name': 'image-generator', 'conversation_id': helper}]}}})
-# The commands of the main conversation, each asked about as it runs.
-commands = [command_step(command) for command in json.loads(os.environ.get('STUB_COMMANDS', '[]'))]
-events += [{'event': 'step_update', 'step_update': {
-    'step_index': number, 'step_type': 'tool', 'state': said['status'], 'tool_info': {
-        'name': 'run_command', **({'error': {'type': 'TOOL_ERROR', 'message': said['error']}}
-                                  if 'error' in said else {'output': ''})}}}
-    for number, (_call, said) in enumerate(commands, 40)]
+    # A helper agent's own conversation: MCP calls, commands and its
+    # pictures: a path, `failed`, or `cut` for one the end of the job cut
+    # short.
+    if 'unnamed' not in mode:
+        events.append({'event': 'step_update', 'step_update': {
+            'step_index': main.add('GENERIC')['step_index'], 'step_type': 'subagent',
+            'state': 'DONE', 'subagent_info': {'subagents': [
+                {'type_name': 'image-generator', 'conversation_id': helper}]}}})
+    asked = [*agy_calls('STUB_HELPER_CALLS'), *([(
+        'run_command', {'CommandLine': 'git add -A'}, {})] if 'helperhooked' in mode else []),
+        *commands('STUB_HELPER_COMMANDS')]
+    for made in filter(None, os.environ.get('STUB_PICTURES', '').split(',')):
+        # time@ before it for one the helper made then, time+@ for one the
+        # main conversation did.
+        made_at, _, made = made.rpartition('@')
+        said = None if made == 'cut' else {
+            **({'created_at': made_at.rstrip('+')} if made_at else {}),
+            **({'status': 'ERROR', 'error': 'no picture today'} if made == 'failed' else {
+                'media': [{'mime_type': 'image/jpeg',
+                           'uri': 'file://' + os.path.expanduser(made)}]})}
+        call = ('generate_image', {'ImageName': 'one'}, said)
+        if made_at.endswith('+'):
+            main.calls([call])
+        else:
+            asked.append(call)
+    beside = Talk(helper)
+    beside.calls(asked, input_tokens=9)
+    beside.steps[1]['model'] = 'gemini-4-hydrogen-high'
+    if 'losthelper' not in mode and 'notranscript' not in mode:
+        keep_steps(helper, beside.steps)
 result = {'conversation_id': conversation, 'status': 'SUCCESS', 'response': os.environ.get(
               'STUB_ANSWER', 'agy final answer\nNot done: nothing'),
           'usage': {'thinking_tokens': 0 if 'nothink' in mode else 40}}
@@ -1386,85 +1461,26 @@ if 'agyerror' in mode:
     result.update(status='ERROR', error='RESOURCE_EXHAUSTED: quota exceeded', response='')
 if 'empty' in mode:
     result['response'] = ''
+# What it says between its steps (STUB_SAID, one a line) and at the end, each
+# in pieces; its result joins them all.
+said = [line + '\n' for line in os.environ.get('STUB_SAID', '').splitlines()]
+for words in [*said, result['response']] if said else []:
+    number = main.add('PLANNER_RESPONSE', model=ran[0], content=words)['step_index']
+    events += [{'event': 'step_update', 'step_update': {
+        'conversation_id': conversation, 'step_index': number, 'state': state,
+        'step_type': 'agent_response', 'text_delta': piece}}
+        for state, piece in (('ACTIVE', words[:5]), ('DONE', words[5:]))]
+if 'joined' in mode:
+    result['response'] = ''.join([*said, result['response']])
 events.append({'event': 'result', 'result': result})
 for event in events:
     print(json.dumps(event))
-if 'notranscript' not in mode:  # agy's own record, with the model each step ran on
-    logs = os.path.join(home, '.gemini', 'antigravity-cli', 'brain', conversation,
-                        '.system_generated', 'logs')
-    os.makedirs(logs, exist_ok=True)
-    ran = (['gemini-4-neon-high', 'gemini-4-hydrogen-high']
-           if model.startswith('gemini-pro-orchestrator')
-           else ['gemini-4-neon-low' if 'othermodel' in mode else model])
-    steps = [{'step_index': 0, 'type': 'USER_INPUT', 'status': 'DONE'}]
-    # Each model call's own context: what it read anew and from cache.
-    steps += [{'step_index': number, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': name,
-               'input_tokens': 1000 * number, 'cache_read_tokens': 30000 * number}
-              for number, name in enumerate(ran, 1)]
-    if 'bypass' in mode or 'denied' in mode:
-        # As agy 1.5.25 writes it: the call's arguments as text, then one
-        # step for each call's result. In auto mode the command ran
-        # (2026-12-07); in the bridge's modes asking ended the run.
-        calls = [{'name': 'run_command', 'args': {'BypassSandbox': 'false', 'CommandLine': '"ls"'}},
-                 {'name': 'run_command', 'args': {'BypassSandbox': 'true',
-                                                  'CommandLine': '"touch ~/x"'}}]
-        guard_says('ls'), guard_says('touch ~/x')  # asked before any permission is
-        steps += [{'step_index': len(steps), 'type': 'PLANNER_RESPONSE', 'status': 'DONE',
-                   'model': ran[0], 'tool_calls': calls},
-                  {'step_index': len(steps) + 1, 'type': 'GENERIC', 'status': 'DONE'},
-                  {'step_index': len(steps) + 2, 'type': 'GENERIC',
-                   'status': 'DONE' if 'bypass' in mode else 'ERROR'}]
-    for call, said in commands:
-        steps += [{'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': ran[0],
-                   'tool_calls': [call]}, said]
-    if os.environ.get('STUB_PICTURES') or 'helper' in mode:
-        # A helper agent's own conversation: MCP calls, and its pictures: a
-        # path, `failed`, or `cut` for one the end of the job cut short.
-        calls, results = [], []
-        for server, tool, ended, error in agy_calls('STUB_HELPER_CALLS'):
-            calls.append({'name': 'call_mcp_tool', 'args': {
-                'Arguments': '{}', 'ServerName': json.dumps(server), 'ToolName': json.dumps(tool)}})
-            results.append({'type': 'GENERIC', 'status': 'ERROR' if error else 'CANCELED'
-                            if ended == 'canceled' else 'DONE',
-                            **({'error': error} if error else {})})
-        if 'helperhooked' in mode:  # the guard refused it a command, and it went on
-            call, said = command_step('git add -A')
-            calls.append(call)
-            results.append(said)
-        for command in json.loads(os.environ.get('STUB_HELPER_COMMANDS', '[]')):
-            call, said = command_step(command)
-            calls.append(call)
-            results.append(said)
-        for made in filter(None, os.environ.get('STUB_PICTURES', '').split(',')):
-            # time@ before it for one the helper made then, time+@ for one
-            # the main conversation did.
-            made_at, _, made = made.rpartition('@')
-            call = {'name': 'generate_image', 'args': {'ImageName': '"one"'}}
-            step = {**({'created_at': made_at.rstrip('+')} if made_at else {}), **(
-                {'type': 'GENERIC', 'status': 'ERROR', 'error': 'no picture today'}
-                if made == 'failed' else {
-                    'type': 'GENERIC', 'status': 'DONE', 'media': [{
-                        'mime_type': 'image/jpeg', 'uri': 'file://' + os.path.expanduser(made)}]})}
-            if made_at.endswith('+'):
-                steps += [{'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': ran[0],
-                           'tool_calls': [call]}, step]
-                continue
-            calls.append(call)
-            if made != 'cut':
-                results.append(step)
-        beside = os.path.join(home, '.gemini', 'antigravity-cli', 'brain', helper,
-                              '.system_generated', 'logs')
-        os.makedirs(beside)
-        if 'losthelper' not in mode:
-            keep_steps(beside, [
-                {'type': 'USER_INPUT', 'status': 'DONE'},
-                {'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': 'gemini-4-hydrogen-high',
-                 'input_tokens': 9, 'tool_calls': calls}, *results])
-    if 'blanktranscript' in mode:
-        steps = []
-    elif 'oddtranscript' in mode:  # a form the bridge does not know, and a broken line
-        steps = [{'kind': 'planner', 'llm': model}, 'not a step']
-    keep_steps(logs, steps)
+if 'blanktranscript' in mode:
+    main.steps = []
+elif 'oddtranscript' in mode:  # a form the bridge does not know, and a broken line
+    main.steps = [{'kind': 'planner', 'llm': model}, 'not a step']
+if 'notranscript' not in mode:
+    keep_steps(conversation, main.steps)
 sys.exit(1 if 'agyerror' in mode else 3 if 'fail' in mode else 0)
 '''
 
@@ -2368,7 +2384,7 @@ class BridgeTests(BridgeFixture):
                 self.assertTrue(summary['status'].startswith('changed its own guard hook'),
                                 summary['status'])
                 self.assertIn('the bridge put it back', summary['status'])
-                self.assertIn('agy ran 1 command its guard never allowed (touch one)',
+                self.assertIn('agy made 1 call its guard never allowed (touch one)',
                               summary['status'])
                 self.assertIn('put back', summary['guard_hook'])
                 self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
@@ -2415,8 +2431,29 @@ class BridgeTests(BridgeFixture):
         for case, env, words, calls in (
                 ('asked of all of them', {}, None, {'asked': 5, 'refused': 1}),
                 ('never asked', {'STUB_MODE': 'unjudged helper'},
-                 'agy ran 5 commands its guard never allowed (ls docs)',
+                 'agy made 5 calls its guard never allowed (ls docs)',
                  {'asked': 0, 'refused': 0}),
+                # The whole record stops short of what the other one, the
+                # stream or the guard's log has, so what it leaves out is
+                # not known to have been judged.
+                ('its record ends early', {'STUB_MODE': 'helper endsearly'},
+                 "3 steps of the job are missing from agy's own record of it",
+                 {'asked': 5, 'refused': 1}),
+                ('both its records end early', {'STUB_MODE': 'helper bothendearly'},
+                 "2 steps of the job are missing from agy's own record of it",
+                 {'asked': 5, 'refused': 1}),
+                # The call is there, its result is in neither.
+                ('a call without its result', {'STUB_MODE': 'helper lostresult'},
+                 "1 step of the job is missing from agy's own record of it",
+                 {'asked': 5, 'refused': 1}),
+                # The helper's last one, in a job that did all it was asked;
+                # one that stopped at an ask nobody can answer may have
+                # ended in the middle of it (Codex, before the pull request).
+                ('a helper\'s last without its result', {'STUB_MODE': 'helper helperstops'},
+                 "1 step of the job is missing from agy's own record of it",
+                 {'asked': 5, 'refused': 1}),
+                ('the same of a job that stopped', {'STUB_MODE': 'helper helperstops denied'},
+                 None, {'asked': 7, 'refused': 1}),
                 ('asked, and never answered', {'STUB_MODE': 'unanswered helper'},
                  'its guard hook gave no answer about 5 calls, which agy then runs unguarded',
                  {'asked': 5, 'refused': 0}),
@@ -2434,8 +2471,13 @@ class BridgeTests(BridgeFixture):
                 kept = out / 'guard-calls.jsonl'
                 if words is None:
                     # Only the refused step: a refused command never ran.
-                    self.assertEqual(summary['outcome'], 'refused', summary['status'])
+                    stopped = 'denied' in env.get('STUB_MODE', '')
+                    self.assertEqual(summary['outcome'], 'ended-by-permission' if stopped
+                                     else 'refused', summary['status'])
                     self.assertNotIn('its guard', summary['status'])
+                    self.assertNotIn('own record', summary['status'])
+                    if stopped:
+                        continue
                     asked = [json.loads(line) for line in kept.read_text().splitlines()]
                     self.assertEqual([entry['command'] for entry in asked if 'asked' in entry],
                                      ['ls docs', 'touch one', 'touch one', 'git add -A',
@@ -2459,14 +2501,30 @@ class BridgeTests(BridgeFixture):
                                   'STUB_HELPER_COMMANDS': json.dumps([long + 'b'])}, 'finished'),
                 ('the short one alone', {'STUB_MODE': 'helper shortonly',
                                          'STUB_COMMANDS': '["ls docs"]'}, 'finished'),
-                # Not known to be the one it judged: said, never passed over.
+                # Its number alone tells which one it is.
                 ('cut in the only one', {'STUB_MODE': 'helper shortonly',
-                                         'STUB_COMMANDS': json.dumps([long])}, 'guard-changed')):
+                                         'STUB_COMMANDS': json.dumps([long])}, 'finished'),
+                ('cut in the only one, and never asked', {
+                    'STUB_MODE': 'helper shortonly unjudged',
+                    'STUB_COMMANDS': json.dumps([long])}, 'guard-changed')):
             with self.subTest(case):
                 result = self.bridge('agy', '--brief', str(self.brief),
                                      env={'STUB_MODE': 'helper', **env})
                 summary = self.summary(result)
                 self.assertEqual(summary['outcome'], outcome, summary['status'])
+
+    def test_a_helper_agys_records_do_not_name_is_known_by_what_its_guard_was_asked(self):
+        self.point_agy_at(self.agy_folder)
+        for mode, outcome, helpers in (
+                ('helper unnamed', 'finished', [['gemini-4-hydrogen-high']]),
+                ('helper unnamed losthelper', 'guard-changed',
+                 ['its transcript was not found'])):
+            with self.subTest(mode):
+                result = self.bridge('agy', '--brief', str(self.brief), env={
+                    'STUB_MODE': mode, 'STUB_HELPER_COMMANDS': '["touch two"]'})
+                summary = self.summary(result)
+                self.assertEqual((summary['outcome'], summary['helpers']), (outcome, helpers),
+                                 summary['status'])
 
     def test_the_bridge_never_commits_what_agy_did_unguarded(self):
         self.point_agy_at(self.agy_folder)
@@ -2491,9 +2549,27 @@ class BridgeTests(BridgeFixture):
                 if how == 'copy':  # its adapter says nothing: refused, never let through
                     self.assertEqual(summary['guard_calls'], {'asked': 1, 'refused': 1})
                     self.assertNotIn('never allowed', summary['status'])
+                # What stays for a session started there by hand never runs
+                # what the job changed: it refuses, and says what to do.
+                self.assertIn('refuses every call', summary['guard_hook'])
+                said = self.ask_agys_hook('ls')
+                self.assertEqual(said['decision'], 'deny')
+                self.assertIn('agent-bridge.py status', said['reason'])
+                self.assertEqual(self.bridge('status').returncode, 0)
+                self.assertEqual(self.ask_agys_hook('ls'), {'decision': 'allow', 'reason': ''})
                 again = self.bridge('agy', '--brief', str(self.brief),
                                     env={'STUB_COMMANDS': '["touch one"]'})
                 self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
+
+    def ask_agys_hook(self, command):
+        """What the hook in agy's folder says of a command, between jobs."""
+        [hook] = json.loads(self.agy_hooks().read_text())['brickson-guard']['PreToolUse'][0]['hooks']
+        answer = subprocess.run(['sh', '-c', hook['command']], capture_output=True, text=True,
+                                timeout=60, cwd=self.agy_folder, env={
+                                    **os.environ, 'HOME': str(self.home)}, input=json.dumps(
+                                    {'toolCall': {'name': 'run_command',
+                                                  'args': {'CommandLine': command}}}))
+        return json.loads(answer.stdout)
 
     def test_agys_guard_is_origin_mains_whatever_codex_has_installed(self):
         # Codex's hook runs the adapter the owner installed; agy's runs the
@@ -2508,6 +2584,18 @@ class BridgeTests(BridgeFixture):
         shutil.rmtree(self.agy_folder / 'build')
         self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
                                      "agy's guard hook: the guard hook refused `git status` too")
+        self.assertIn(f'/copies/{commit}/', self.agy_hooks().read_text())
+
+    def test_agys_guard_is_the_one_main_holds_when_its_job_starts(self):
+        # The owner's clone, which it is taken from, was last fetched before
+        # main moved; agy's own folder is another clone.
+        self.point_agy_at(self.agy_folder)
+        old = self.git_out(self.owner, 'rev-parse', 'origin/main').decode().strip()
+        commit = self.adapter_on_main(ADAPTER + '# newer\n')
+        self.git(self.owner, 'update-ref', 'refs/remotes/origin/main', old)
+        self.assertNotEqual(old, commit)
+        result = self.bridge('agy', '--brief', str(self.brief))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn(f'/copies/{commit}/', self.agy_hooks().read_text())
 
     def test_a_copy_agys_hook_runs_is_never_pruned(self):
@@ -2565,6 +2653,68 @@ class BridgeTests(BridgeFixture):
         self.assertTrue(summary['bridge_commit'].startswith('not committed: agy failed (exit 3)'),
                         summary)
         self.assertEqual(summary['commits'], [])
+
+    def test_agys_final_message_is_its_last_one_and_the_rest_is_kept(self):
+        # agy 1.6.6 joins what it said between its steps to its result, and
+        # "Waiting for the helper agent" once became a commit's title.
+        self.point_agy_at(self.agy_folder)
+        answer = 'Moved the notes.\n\nRead both files again.\nNot done: nothing'
+        for branch, said, mode, kept in (
+                ('joined', 'I will look first.\nWaiting for the helper.', 'work joined',
+                 'I will look first.\nWaiting for the helper.\n'),
+                ('last', 'I will look first.', 'work', None),
+                ('alone', '', 'work', None)):
+            with self.subTest(branch):
+                result = self.bridge(
+                    'agy', '--brief', str(self.brief), '--write', '--branch', branch,
+                    env={'STUB_MODE': mode, 'STUB_SAID': said, 'STUB_ANSWER': answer})
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertEqual(self.git_out(self.agy_folder, 'log', '-1', '--format=%s'),
+                                 b'Moved the notes.\n')
+                out = self.job_folder(result)
+                self.assertEqual((out / 'result.md').read_text(), answer)
+                before = out / 'said-before.md'
+                self.assertEqual(before.read_text() if before.exists() else None, kept)
+
+    def test_an_agy_result_that_does_not_end_on_its_last_message_is_kept_whole(self):
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+
+        def step(words, conversation='main', number=4, kind='agent_response', state='DONE'):
+            return {'event': 'step_update', 'step_update': {
+                'conversation_id': conversation, 'step_index': number, 'state': state,
+                'step_type': kind, 'text_delta': words}}
+        for said, response, answer, before in (
+                ([step('One.\n'), step('Two.', number=5)], 'One.\nTwo.', 'Two.', 'One.\n'),
+                ([step('One.\n'), step('Two.', number=5)], 'Three.', 'Three.', ''),
+                ([step('One.\n'), step(' \n', number=5)], 'One.\n', 'One.\n', ''),
+                # A helper's words are not the job's, nor are a tool's.
+                ([step('o.', number=3, kind='tool'), step('Two.'), step('Two.', 'helper', 6)],
+                 'One.\nTwo.', 'Two.', 'One.\n'),
+                ([step(7), step(None, number=5)], 'One.', 'One.', ''),
+                # What it said before its last call is no final message
+                # (Codex, before the pull request): the helper's call and
+                # the one still under way end nothing.
+                ([step('One.\n'), step('Two.', number=5), step('o.', number=6, kind='tool')],
+                 'One.\nTwo.', '', 'One.\nTwo.'),
+                ([step('Two.'), step('o.', 'helper', 6, 'tool'),
+                  step('o.', number=7, kind='tool', state='ACTIVE')], 'Two.', 'Two.', ''),
+                # The spaces that make a first line code are the message's own.
+                ([step('One.\n'), step('    let x = 1\n\nDone.\n', number=5)],
+                 'One.\n    let x = 1\n\nDone.', '    let x = 1\n\nDone.', 'One.\n'),
+                # agy's result leaves them out where the message is all it said.
+                ([step('    let x = 1\n\nDone.\n')], 'let x = 1\n\nDone.\n',
+                 '    let x = 1\n\nDone.\n', ''),
+                ([], 'One.', 'One.', '')):
+            with self.subTest(response=response, said=len(said)):
+                stream = Path(self.temp.name) / 'stream.txt'
+                stream.write_text(''.join(json.dumps(event) + '\n' for event in (
+                    {'event': 'init', 'conversation_id': 'main', 'init': {}}, *said,
+                    {'event': 'result', 'result': {'conversation_id': 'main',
+                                                   'response': response}})))
+                found = bridge.read_agy_stream(stream)
+                self.assertEqual((found['answer'], found['said_before']), (answer, before))
 
     def test_a_folder_the_job_leaves_where_the_bridge_writes_is_moved_aside(self):
         # A write job's agent can write in its job folder. A folder it left
@@ -5321,7 +5471,16 @@ class BridgeTests(BridgeFixture):
                  ('a home folder', f'Add the file\n\nChanged {self.home}/code/x/docs/new.md and '
                   f'{os.path.realpath(self.home)}/code/y.md, not {self.home}2/z.md\n',
                   'Add the file', f'Changed ~/code/x/docs/new.md and ~/code/y.md, not '
-                  f'{self.home}2/z.md')]
+                  f'{self.home}2/z.md'),
+                 # agy names a file with a link to it on this computer; a
+                 # link to a page stays.
+                 ('links to files here', f'Correct [guide.md](file://{self.home}/code/x/guide.md)'
+                  f'\n\nChanged [`a.md`](<file://{self.home}/a b.md>) and [b](file:///b.md#L3), '
+                  f'see file://{self.home}/c.md and [the page](https://www.w3.org/WAI/).\n',
+                  'Correct guide.md',
+                  'Changed `a.md` and b, see ~/c.md and [the page](https://www.w3.org/WAI/).'),
+                 ('the word itself', 'Keep the file:// scheme\n\nBoth `file://` and file:///b.md.\n',
+                  'Keep the file:// scheme', 'Both `file://` and /b.md.')]
         for number, (case, answer, subject, body) in enumerate(cases):
             with self.subTest(case):
                 result, folder, out, summary = self.codex_write(f'message-{number}',
@@ -9537,7 +9696,7 @@ class BridgeTests(BridgeFixture):
                 'STUB_MODE': 'helper losthelper'})
             summary = self.summary(result)
             self.assertEqual((summary['outcome'], summary['unsandboxed_commands']),
-                             ('model-not-confirmed', None), summary['status'])
+                             ('guard-changed', None), summary['status'])
             self.assertIn('the transcript of 1 helper agent was not found', summary['status'])
 
     def test_the_pictures_an_agy_job_makes_are_kept_in_its_folder(self):
@@ -9554,12 +9713,16 @@ class BridgeTests(BridgeFixture):
                  ['picture-1.jpg', 'picture-2.jpg'], ''),
                 ('one was not made', f'failed,{places}two_2.jpg', 'picture-missing',
                  ['picture-2.jpg'], 'picture-1 was not made (no picture today)'),
-                ('the job ended first', 'cut', 'picture-missing', [],
+                ('the job stopped first', 'cut', 'ended-by-permission', [],
+                 'the job ended before it was finished'),
+                # One that did all it was asked has every call's result.
+                ('its result is missing', 'cut', 'guard-changed', [],
                  'the job ended before it was finished'),
                 ("outside agy's own folder", '~/secret.jpg', 'picture-missing', [], 'secret.jpg')):
             with self.subTest(case):
                 result = self.bridge('agy', '--brief', str(self.brief),
-                                     env={**self.AGY_PLUGINS, 'STUB_PICTURES': pictures})
+                                     env={**self.AGY_PLUGINS, 'STUB_PICTURES': pictures, **(
+                                         {'STUB_MODE': 'denied'} if 'stopped' in case else {})})
                 summary = self.summary(result)
                 self.assertEqual((summary['outcome'], summary['pictures']), (outcome, kept),
                                  summary['status'])
@@ -9590,8 +9753,11 @@ class BridgeTests(BridgeFixture):
                  ('nothink', 'no-thinking', 1, 'gemini-4-neon-high used no thinking tokens'),
                  ('agyerror', 'quota-exhausted', 1, 'RESOURCE_EXHAUSTED: quota exceeded'),
                  ('unsafe', 'unsafe-settings', 1, 'permission mode request-review'),
-                 ('notranscript', 'model-not-confirmed', 1, "agy's transcript of the conversation "
-                                                            'was not found'),
+                 # Nor is it known whether the guard judged each call, so
+                 # work agy committed itself never goes on (Codex, before
+                 # the pull request).
+                 ('notranscript', 'guard-changed', 1, "agy's transcript of the conversation "
+                                                      'was not found'),
                  ('othermodel', 'model-not-confirmed', 1, 'gemini-4-neon-low ran, not '
                                                           'gemini-4-neon-high alone'),
                  ('empty', 'empty-answer', 1, 'agy ended without a final message'),
@@ -12388,36 +12554,114 @@ class AgyHookTests(unittest.TestCase):
         with self.assertRaisesRegex(self.bridge.Stop, 'did not note in its log the two calls'):
             hook.start()
 
-    def test_each_command_agy_ran_needs_a_leave_of_its_own(self):
-        # What agy's records say it ran, against what the hook noted.
+    def audited(self):
+        """hook() and its job folder, to hold agy's records against its log."""
         out, hook = self.home / 'out', self.hook()
         out.mkdir()
         self.bridge.FOLDERS[out] = os.open(out, os.O_RDONLY)
         self.addCleanup(os.close, self.bridge.FOLDERS[out])
+        return out, hook
 
-        def call(command, said, tool='run_command'):
-            asked = {'asked': f'{command} {said} {tool}', 'tool': tool, 'command': command}
-            return [asked] + ([{'answered': asked['asked'], 'decision': said}] if said else [])
+    @staticmethod
+    def noted_call(said, step=2, command='touch one', tool='run_command', talk='main'):
+        """The lines the hook notes of a call, by its conversation and step."""
+        asked = {'asked': f'{talk} {step} {said}', 'conversation': talk, 'step': step,
+                 'tool': tool, 'command': command}
+        return [asked] + ([{'answered': asked['asked'], 'decision': said}] if said else [])
 
-        never, silent = "ran 1 command its guard never allowed (touch one)", 'gave no answer about 1'
-        for case, noted, ended, words in (
-                ('allowed', call('touch one', 'allow'), True, None),
-                ('refused', call('touch one', 'deny'), True, never),
-                ('another tool allowed', call('touch one', 'allow', 'other'), True, never),
-                ('another command allowed', call('touch two', 'allow'), True, never),
-                ('no answer', call('touch one', 'allow') + call('touch two', None), True, silent),
-                ('no answer, and the job was stopped',
-                 call('touch one', 'allow') + call('touch two', None), False, None),
-                ('never asked, and the job was stopped', [], False, never)):
+    @staticmethod
+    def record(*calls, expected=0, talk='main'):
+        """agy's record of a conversation up to its last call, its calls each
+        as (how it ended, its step, command, tool), and how many steps it
+        should have. A call left unfinished has no step for its result."""
+        calls = [dict(zip(('ended', 'step', 'command', 'tool'), (*call, *('ran', 2, 'touch one',
+                 'run_command')[len(call):]))) for call in calls]
+        return {'conversation': talk, 'calls': calls, 'expected': set(range(expected)),
+                'steps': set(range(calls[-1]['step'] + 1)) - {
+                    call['step'] for call in calls if call['ended'] == 'unfinished'}}
+
+    def test_each_call_agy_made_needs_a_leave_of_its_own(self):
+        # What agy's records say it did, against what the hook noted: each
+        # by its conversation and its number there, never by its words.
+        out, hook = self.audited()
+        noted, record = self.noted_call, self.record
+        never, silent = 'agy made 1 call its guard never allowed', 'gave no answer about 1'
+        DONE = 'and it says it did all it was asked'
+        for case, lines, records, ended, words in (
+                ('allowed', noted('allow'), [record(())], True, None),
+                ('refused, and it ran', noted('deny'), [record(())], True, f'{never} (touch one)'),
+                ('refused', noted('deny'), [record(('refused',))], True, None),
+                # Those words can be a command's own.
+                ('refused, by its own words alone', [], [record(('refused',))], True, never),
+                ('another tool allowed', noted('allow', tool='other'), [record(())], True, never),
+                ('another command allowed', noted('allow', command='touch two'), [record(())],
+                 True, never),
+                # One allowed and then cancelled, and the same words again
+                # once the hook was gone (Codex, before the pull request).
+                ('its twin allowed', noted('allow', 2),
+                 [record(('ran', 4))], True, never),
+                ('a helper\'s twin allowed', noted('allow', talk='helper'), [record(())], True, never),
+                ('a helper\'s own', noted('allow') + noted('allow', talk='helper'),
+                 [record(()), record((), talk='helper')], True, None),
+                ('text sent to a command that runs', noted('allow'), [record(
+                    (), ('ran', 3, None, 'send_command_input'))], True,
+                 f'{never} (send_command_input)'),
+                ('cut short, and asked', noted('allow'), [record(('unfinished',))], True, None),
+                ('cut short, and never asked', [], [record(('unfinished',))], True, never),
+                ('the same of a job that was stopped', [], [record(('unfinished',))], False, None),
+                # Its result is only missing from the record (Codex, before
+                # the pull request).
+                ('without its result, and others after it', noted('deny') + noted('allow', 3),
+                 [record(('unfinished',), ('ran', 3), expected=4)], True,
+                 '1 step of the job is missing'),
+                ('without its result, and the stream says it ended', noted('deny', talk='seen'),
+                 [record(('unfinished',), talk='seen')], True, '2 steps of the job are missing'),
+                ('without its result, in a job that did all it was asked', noted('allow'),
+                 [record(('unfinished',))], DONE, '1 step of the job is missing'),
+                ('a helper\'s, and it was refused', noted('allow') + noted('deny', talk='helper'),
+                 [record(()), record(('unfinished',), talk='helper')], DONE,
+                 '1 step of the job is missing'),
+                ('all of them whole, in such a job', noted('allow') + noted('deny', talk='helper'),
+                 [record(()), record(('refused',), talk='helper')], DONE, None),
+                ('no answer', noted(None), [record(('unfinished',))], True, silent),
+                ('no answer, and the job was stopped', noted(None), [record(('unfinished',))],
+                 False, None),
+                ('never asked, and the job was stopped', [], [record(())], False, never),
+                ('a step the log alone has', noted('allow') + noted('allow', 4), [record(())], True,
+                 '1 step of the job is missing'),
+                ('a step left out', noted('allow'), [record((), expected=6)], True,
+                 '3 steps of the job are missing'),
+                ('a step left out, and the job was stopped', noted('allow'),
+                 [record((), expected=6)], False, None),
+                ('a step the stream alone has', noted('allow', talk='seen'),
+                 [record((), talk='seen')], True, '1 step of the job is missing')):
             with self.subTest(case):
-                self.log.write_text(''.join(json.dumps(entry) + '\n' for entry in noted))
-                fields, problems = hook.judged(out, [{'commands': ['touch one']}], ended)
-                problems = [problem for problem in problems if problem]
+                self.log.write_text(''.join(json.dumps(entry) + '\n' for entry in lines))
+                fields, problems = hook.judged(out, records, {'seen': {2: True, 7: False}},
+                                               ended=bool(ended), done=ended is DONE)
                 self.assertEqual(len(problems), 1 if words else 0, problems)
-                self.assertIn(words or '', ' '.join(problems))
+                self.assertIn(words or '', ' '.join(text for _kind, text in problems))
+                self.assertLessEqual({kind for kind, _text in problems}, {'guard-changed'})
                 self.assertEqual(fields['guard_calls']['asked'],
-                                 sum('asked' in entry for entry in noted))
+                                 sum('asked' in entry for entry in lines))
                 self.assertFalse(self.log.exists())
+
+    def test_a_guard_log_that_cannot_be_copied_never_stops_the_job_from_ending(self):
+        # A full disk: the log stays where it is, and the job says so, over
+        # an error that leaves it without its end (Codex, before the pull
+        # request).
+        out, hook = self.audited()
+        self.log.write_text(''.join(json.dumps(entry) + '\n' for entry in self.noted_call('allow')))
+        with unittest.mock.patch.object(self.bridge, 'write_in', side_effect=OSError(28, 'full')):
+            fields, problems = hook.judged(out, [self.record(())], {}, ended=True, done=True)
+            self.assertEqual(self.bridge.keep_agy_words(out, {'answer': 'x', 'said_before': ''})[0],
+                             'unreadable')
+        self.assertEqual(fields, {'guard_calls': {'asked': 1, 'refused': 0}})
+        [(kind, words)] = problems
+        self.assertEqual(kind, 'unreadable')
+        self.assertIn(self.log.name, words)
+        self.assertTrue(self.log.exists())
+        self.assertNotIn('unreadable', self.bridge.COMMIT_DESPITE)
 
     def test_the_line_itself_refuses_when_the_program_cannot_run(self):
         allow = 'import json\nprint(json.dumps({"decision": "allow"}))\n'
@@ -12665,6 +12909,62 @@ class GuardAdapterTests(unittest.TestCase):
         self.assertEqual(said['decision'], 'deny', said)
         self.assertIn('Stage only your own changes', said['reason'])
         self.assertEqual(self.ran(self.planted_ran), [])
+
+    def ask_agy(self, args, tool='run_command', adapter=ADAPTER_SOURCE, **parts):
+        """The adapter's answer to a call of agy's, whose hook runs in the
+        checkout; parts are what else agy tells it."""
+        answer = subprocess.run(
+            [sys.executable, str(adapter), '--format', 'antigravity'],
+            input=json.dumps({'toolCall': {'name': tool, 'args': args}, **parts}),
+            cwd=str(self.checkout), env=self.env, capture_output=True, text=True, timeout=60)
+        return json.loads(answer.stdout)
+
+    def test_what_agy_sends_a_running_command_is_judged(self):
+        # agy's manage_task can send words to a command that is running, a
+        # shell among them; its other arguments (seen on the owner's Mac,
+        # 2026-12-31) are no command. An argument this adapter does not know
+        # is read as one.
+        spaces = [str(self.checkout)]
+        for args, refused in (
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': 'git add -A\n'}, True),
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Words': 'git add -A'}, True),
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': 'git status\n'}, False),
+                ({'Action': 'kill', 'TaskId': 'git add -A'}, False), ({'Action': 'list'}, False)):
+            with self.subTest(args=args):
+                said = self.ask_agy(args, 'manage_task', workspacePaths=spaces)
+                self.assertEqual(said['decision'], 'deny' if refused else 'allow', said)
+        said = self.ask_agy({'Input': 'git add -A', 'TaskId': 'x'}, 'send_command_input',
+                            workspacePaths=spaces)
+        self.assertEqual(said['decision'], 'deny', said)
+
+    def test_an_agy_call_that_names_no_folder_is_judged_where_agy_runs(self):
+        # The guard is run in the folder the call is in: agy's own when the
+        # call and agy name none, never the clean copy's, which is no
+        # checkout, so what the guard asks git there would be about nothing.
+        where = self.base / 'where'
+        noting = STAND_IN_GUARD + (f'with open({str(where)!r}, "a") as noted:\n'
+                                   '    noted.write(os.getcwd() + " " + call["cwd"] + "\\n")\n')
+        copy = self.brickson(self.base / 'noting', guard=noting)
+        adapter, here = copy / ADAPTER_PATH, str(self.checkout)
+        adapter.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ADAPTER_SOURCE, adapter)
+        for case, parts in (('none', {}), ('none that is there', {'workspacePaths': ['/not/here']}),
+                            ('an empty list', {'workspacePaths': []})):
+            with self.subTest(case):
+                said = self.ask_agy({'CommandLine': 'git status'}, adapter=adapter, **parts)
+                self.assertEqual(said['decision'], 'allow', said)
+        self.assertEqual(where.read_text().splitlines(), [f'{here} {here}'] * 3)
+        # What is sent to a running command runs where that one is, which no
+        # call says, whatever folder this one names: it is asked from the top
+        # folder too, where no file is found by its name alone.
+        for tool, args in (('manage_task', {'Action': 'send_input', 'TaskId': 'task-1'}),
+                           ('send_command_input', {})):
+            with self.subTest(tool):
+                where.unlink()
+                said = self.ask_agy({**args, 'Input': 'git commit -F words.txt'}, tool,
+                                    adapter=adapter, workspacePaths=[here])
+                self.assertEqual(said['decision'], 'allow', said)
+                self.assertEqual(where.read_text().splitlines(), [f'{here} {here}', '/ /'])
 
     def test_a_call_never_chooses_the_guard(self):
         # Codex tells the hook the folder a command runs in, which the agent

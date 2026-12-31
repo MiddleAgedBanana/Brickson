@@ -11200,7 +11200,7 @@ can still propose such a change in words, for a thread to make.
   it is a reviewed change; the tests run every agy write case through a
   copy of the bridge with only that line changed. Read jobs, whose
   sandbox cannot change the adapter, run as before.
-- **agy's guard hook runs from the guard store, and every command agy ran
+- **agy's guard hook runs from the guard store, and every call agy made
   must be one it allowed** (2026-12-30), which lifts the pause above. agy
   still runs a command when its hook fails, so two things together replace
   the pause: a job cannot reach what the hook runs, and the bridge reads
@@ -11209,7 +11209,8 @@ can still propose such a change in words, for a thread to make.
     over an installed one it only compares. The one file agy reads names
     the program, the guard and its adapter in the bridge's own store, all
     from `origin/main`'s clean copy, so the owner installs and copies
-    nothing, and an adapter fixed on `main` is agy's at the next job. This
+    nothing, and an adapter fixed on `main` is agy's at the next job, which
+    fetches `main` in the owner's clone first, as `status` does. This
     reverses the rule of 2026-12-08 that agy's adapter must be the same
     file as the one installed for Codex.
   - *A job's own settings deny writes there and to the whole folders that
@@ -11224,14 +11225,43 @@ can still propose such a change in words, for a thread to make.
     all. It allows itself 25 seconds of the 60 agy gives the hook, so agy
     never gives up first and runs the command.
   - *The job's record is held against that log*, over trusting that the
-    hook ran: a command in agy's own transcript, a helper agent's too,
-    that has no answer allowing it, word for word, ends the job
-    `guard-changed`, and nothing is committed. A hook that fails in a way
-    nobody foresaw is then found, not assumed away. Read from the whole
-    one of the two records agy keeps, over the short one the bridge read
-    before, which cuts a long command, so that one the guard had allowed
-    failed a job on the owner's Mac; and over letting a cut command pass
-    when its beginning matches.
+    hook ran: a call in agy's own transcript, a helper agent's too, that
+    ran with no answer allowing it ends the job `guard-changed`, and
+    nothing is committed. A hook that fails in a way nobody foresaw is
+    then found, not assumed away.
+  - *Each call is matched by its conversation and its number there*
+    (2026-12-31), over its words: one allowed and then cancelled would
+    have covered the same words run again without a hook (Codex, before
+    the pull request). agy asks its hook under the number of the step that
+    holds the call's result (583 of 583 calls in its records on the
+    owner's Mac), so its words are only compared as well, and a command
+    that agy's short record cuts still has its number.
+  - *Every tool, over a list of those that run commands*: the guard is
+    asked about each call whatever its tool, and agy has at least three
+    that reach a shell (`run_command`, `send_command_input` and
+    `manage_task`, which types into a running one). In the last two the
+    adapter hands the guard every argument but those known to hold no
+    text, since no record of agy's shows which one does. Nor does a call
+    say in which folder the running command is, so the guard is asked from
+    the top folder of the Mac as well: it refuses to publish a file it
+    cannot find, over reading another of the same name (Codex, before the
+    pull request).
+  - *A record with a step missing counts as not judged*, over reading what
+    is there: agy numbers its steps from 0 without a gap (115 of 115
+    conversations), so the numbers of its other record, its stream and the
+    guard's log show what one that ends early leaves out, and so does a
+    call without its result, unless the job ended in the middle of it.
+    One that did all it was asked did not (none of 119 conversations on
+    the owner's Mac had such a call, 2026-12-31), so there it always
+    counts, a helper's too, even where the guard was asked: whether the
+    call ran is not known. A record that is not there at all counts the
+    same (2026-12-31), over only leaving the model unconfirmed, which would
+    have let work agy committed itself be integrated. In a job that was
+    stopped only what ran unasked counts, since its record can end before
+    its log does.
+  - *A hook whose program or guard changed is replaced by one that refuses
+    every call* until the next job, or `status`, makes both again, over
+    putting back one that names what the job changed.
   - *No switch to pause it again*: a job whose hook does not refuse `git
     add -A`, let `git status` through and note both is refused before agy
     starts.

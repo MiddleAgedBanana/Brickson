@@ -586,7 +586,8 @@ agy job at a time.
 Every job has a folder, `build/agent-bridge/<time>-<agent>-<kind>/`, in
 the checkout it ran in: `brief.md` (not for a Codex review),
 `command.json`, the agent's own output
-(`output.txt`, `stderr.txt`), `result.md` (its final message),
+(`output.txt`, `stderr.txt`), `result.md` (its final message; what agy said
+before its last step ended is in `said-before.md`),
 `summary.json`, and `done`, written last. The bridge also keeps its own
 record, outside the checkout, of the `summary.json` and `result.md` it
 wrote; `jobs`, `result` and `wait` call a job done only when both match,
@@ -637,7 +638,7 @@ job was refused before it started (nothing ran), and 3 from `result` or
 |---|---|---|
 | `finished` | The agent ended normally and every check passed. | Read `result.md`, then the commits. |
 | `stopped` | The bridge was told to stop; work is left as it is. | Read the folder before another job. If `may_still_run` is true, something the agent started may still run: find it with `ps` on the Mac and stop it first. |
-| `guard-changed` | The job changed the guard hook, the guard's own code or the clean copy of it, or a job of any kind changed a file that runs outside any sandbox or decides what does (anything in `.claude/hooks/`, `.githooks/`, `.codex/` or `.agents/`, or `.claude/settings.json` or `.claude/settings.local.json`), a write job's commits changed such a file even where a later commit put it back, the clean copy is reached through a link or no longer read-only, the bridge could not remove a bytecode cache beside the guard's code, or agy ran a command its guard never allowed, or its hook gave no answer about a call (*agy's guard hook*). After a write job or an agy job the bridge puts back what it can; after a Codex read job or review it leaves the guard's code as it is, since a change there may be the thread's own. Commits that change the code stay, unpushed, and nothing more is committed. | Read those commits and the job's `status`, then each of `guard_hook`, `guard_code`, `guard_cache` `guard_copy` and, for Codex, `guard_registration`, and repair what one says was not put back: agy's hook the bridge writes again at the next job or `status`, and refuses the job where it cannot; the calls agy's guard was asked about are in `guard-calls.jsonl`; the guard's code is restored from `origin/main`, and until a thread has done so the work it shows as uncommitted in agy's folder refuses the next agy job; a cache is removed by hand, and the next agy job tries first and is refused if it cannot. A file the status names that runs outside the sandbox is left where the job put it: read it before anything else runs in that checkout, and put it back from `origin/main` (or as it was before the job, for one git ignores: `.agents/` and `.claude/settings.local.json`), or remove it where it was not there before. One git ignores does not hold the next agy job back, so repair agy's folder before it. Until then, never run agy, Codex or Claude Code in that folder yourself: its guard, hooks or settings may be the ones the job left. |
+| `guard-changed` | The job changed the guard hook, the guard's own code or the clean copy of it, or a job of any kind changed a file that runs outside any sandbox or decides what does (anything in `.claude/hooks/`, `.githooks/`, `.codex/` or `.agents/`, or `.claude/settings.json` or `.claude/settings.local.json`), a write job's commits changed such a file even where a later commit put it back, the clean copy is reached through a link or no longer read-only, the bridge could not remove a bytecode cache beside the guard's code, or agy made a call its guard never allowed or had no answer about, or its own record of the job, or of a helper agent's part of it, lacks a step or was not found, so that is not known (*agy's guard hook*; `unsandboxed_commands` then names no command of that helper's). After a write job or an agy job the bridge puts back what it can; after a Codex read job or review it leaves the guard's code as it is, since a change there may be the thread's own. Commits that change the code stay, unpushed, and nothing more is committed. | Read those commits and the job's `status`, then each of `guard_hook`, `guard_code`, `guard_cache` `guard_copy` and, for Codex, `guard_registration`, and repair what one says was not put back: agy's hook the bridge writes again at the next job or `status`, and refuses the job where it cannot; the calls agy's guard was asked about are in `guard-calls.jsonl`; the guard's code is restored from `origin/main`, and until a thread has done so the work it shows as uncommitted in agy's folder refuses the next agy job; a cache is removed by hand, and the next agy job tries first and is refused if it cannot. A file the status names that runs outside the sandbox is left where the job put it: read it before anything else runs in that checkout, and put it back from `origin/main` (or as it was before the job, for one git ignores: `.agents/` and `.claude/settings.local.json`), or remove it where it was not there before. One git ignores does not hold the next agy job back, so repair agy's folder before it. Until then, never run agy, Codex or Claude Code in that folder yourself: its guard, hooks or settings may be the ones the job left. |
 | `wrong-folder` | agy ran somewhere other than its folder. | Read what it did; check agy's project. |
 | `changed-read-only` | A read-only job changed files. | Read the change; nothing is committed. |
 | `privacy-check` | The privacy check found personal details in agy's commits, could not run, or ran but its report could not be kept (`privacy_check` is then `not kept`, and the status says why). | Read `privacy-check-branch.txt` (place and kind only), fix before any push; where there is none, or `privacy_check` is `not kept`, run the check on the commits again before any push, whatever file is there. |
@@ -647,7 +648,7 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `quota-exhausted` | The agent's usage limit was reached. | Wait for the reset `status` shows, or use the other agent. |
 | `timed-out` | It ran past `--timeout`, or agy's own time limit. | Read what it did; give it more time or less work. |
 | `failed` | The agent exited with an error. | Read `stderr.txt` and the summary's error. |
-| `unreadable` | git could not read the checkout after the job. | Read the folder by hand before trusting anything. |
+| `unreadable` | git could not read the checkout after the job, or the bridge could not write what agy said, or its guard's log, in the job's folder (a full disk, say). | Read the status for which. Read the folder by hand before trusting anything. |
 | `connectors-on` | The agent was offered, or used, tools the job turned off. | Treat the answer with care; check the agent's settings. |
 | `other-website` | The brief named `sites`, and Codex got a page of another website, or one whose website its record does not say: `other_websites` names it. In a room, the job may have seen what the room keeps out. A write job's work is committed all the same. | Read in Codex's record (`record`) what it opened. Name the website in `sites` if the job needs it, or treat the answer with care. |
 | `ended-by-permission` | agy asked for an approval nobody can give in a job, and stopped there; `denied_actions` names it. | Rewrite the brief to stay in its folder, name the MCP tool in `tools:` where it was one, or do that step yourself. |
@@ -656,8 +657,8 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `picture-missing` | A picture the agent set out to make was not made, or could not be copied into the job's folder. | Read the status for which one; ask again for that picture alone. |
 | `server-missing` | A server the brief named never reached Codex, so the job ran without it and the answer may guess. | Check `codex mcp list`; a server that talks to an app needs that app open. |
 | `not-committed` | The agent finished, but the bridge did not commit its work (it found personal details, or could not read or stage it). | Read the status; the work is uncommitted in the folder. |
-| `empty-answer` | No final message. | Read `output.txt`. |
-| `model-not-confirmed` | The agent's records do not show the model asked for, or the record of a helper agy started was not found, so what ran there is not known (no command of that helper's is in `unsandboxed_commands`, which then says nothing of whether one left the sandbox). | Treat the result as from an unknown model; the status says which it was. |
+| `empty-answer` | No final message, or none after the agent's last step. | Read `said-before.md` where there is one, and `output.txt`. |
+| `model-not-confirmed` | The agent's records do not show the model asked for. | Treat the result as from an unknown model; the status says which it was. |
 | `no-thinking` | A Gemini model used no thinking. | Run it again; a mid-November fault looked like this. |
 | `not-done` | The agent says it left part of the job undone, or did not say (its last line should begin `Not done:`). A write job's work is committed all the same; where the bridge commits nothing, `not_done` says only that `result.md` alone holds the words, since no privacy check passed them. | Read `not_done` and `result.md`. Give the job what it lacked (`sites`, `tools`, an answer in the brief) and hand off what is left, or do it yourself. |
 | `refused` | The guard refused some of the agent's steps. | Read `refusals`: the agent tried something the rules forbid. |
@@ -886,7 +887,7 @@ a hook that exits with an error, cannot be found, runs past its time or
 answers with something agy cannot read lets the command run, and only an
 answer that refuses stops it (measured on agy 1.5.29, and its
 documentation says so). So what the hook runs sits where no agy job can
-write, and the bridge checks afterwards that every command was judged.
+write, and the bridge checks afterwards that every call was judged.
 
 - **The hook** is `.agents/hooks.json` in agy's folder, which git
   ignores. The bridge writes it over whatever is there before every job
@@ -912,10 +913,17 @@ write, and the bridge checks afterwards that every command was judged.
 - **Each call is noted** in a log of the job's own before the guard is
   asked, and its answer after. When the job ends the bridge keeps the log
   as `guard-calls.jsonl` in the job's folder and holds agy's own records
-  against it, its helper agents' too: a command agy ran that the guard
-  never allowed, or a call with no answer, ends the job `guard-changed`,
-  and nothing of a write job is committed. `guard_calls` in
-  `summary.json` counts the calls asked about and refused.
+  against it, its helper agents' too, each call of any tool by its
+  conversation and its number there: a call the guard never allowed that
+  ran, a call with no answer, or a step missing from agy's record, or the
+  record itself, ends the job `guard-changed`: nothing of a write job is
+  committed, and what agy committed itself cannot be integrated.
+  `guard_calls` in `summary.json` counts the calls asked about and
+  refused.
+- **What the job changed never stays in use.** If the program, the guard
+  or its adapter is not as the bridge made it when the job ends, the hook
+  left for a session you start there refuses every call, and says that
+  `python3 scripts/agent-bridge.py status` puts it right.
 
 ## Known limits
 
