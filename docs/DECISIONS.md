@@ -5646,8 +5646,8 @@ Apple does about settings that work against each other:
   up which setting is on. What happens to a touch held past the delay is
   not said, since no Apple page says it: "may not count as a tap", until
   device check I1, step 5, settles it.
-- **The Accessibility Shortcut inside Assistive Access is to be tried
-  before it is relied on.** Apple's Assistive Access guide says a
+- **The Accessibility Shortcut inside Assistive Access is to be turned on
+  there first, and tried before it is relied on.** Apple's Assistive Access guide says a
   triple-click there turns features on; its iPhone and iPad guides say it
   can only enter and leave Assistive Access. Someone who needs it for
   Switch Control could be left without a way in. Device check G4 settles

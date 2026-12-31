@@ -472,6 +472,7 @@ final class SettingsTests: XCTestCase {
             (
                 "moreAccessibility", "More Accessibility Settings", "Accessibility Shortcut",
                 [
+                    "For Assistive Access, first turn on its own Accessibility Shortcut",
                     "check inside Assistive Access that a triple-click turns each feature on and off",
                     "drag the handle at the bottom of the lens", "Choose Share Accessibility Settings again",
                 ]

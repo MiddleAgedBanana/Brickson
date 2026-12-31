@@ -48,15 +48,16 @@ and
 [iPad](https://support.apple.com/guide/ipad/quickly-turn-accessibility-features-on-or-off-ipad9a245f9e/ipados)
 pages say "you can't use it to turn on other features while Assistive
 Access is active". Someone who counts on a triple-click for Switch Control
-there could be left without a way in, so the guide now says to try it
-inside Assistive Access before relying on it.
+there could be left without a way in, so the guide now says to turn that
+setting on first, then to try it inside Assistive Access before relying on
+it.
 
 The choices are in docs/DECISIONS.md, "Setup answers are kept as offered,
 never as completed", the 2026-12-31 paragraph.
 
 **A new device check** (docs/DEVICE-CHECKS.md, I1, step 5): the
-resting-finger check again, with Tap Assistance on, alone and with Hold
-Duration. No Apple page says whether a button then speaks when the delay
+resting-finger check again, with Tap Assistance on, for each of its two
+touch locations, alone and with Hold Duration. No Apple page says whether a button then speaks when the delay
 runs out, when the finger lifts, or never, so the guide says only that such
 a touch "may not count as a tap".
 
@@ -79,16 +80,25 @@ follow it. The device check would show which is right.
 
 ## Commits
 
-- The commit that adds this file: the words, their String Catalog keys, the
-  UI test's words, the device check and the documents.
+- 3e23d2a: the words, their String Catalog keys, the UI test's words, the
+  device check and the documents.
+- The commit that adds this line: what Codex found before the pull request
+  opened. The guide says to turn on Assistive Access's own Accessibility
+  Shortcut before testing it, and the device check waits for each phrase to
+  end and covers both touch locations.
 
 ## Verified
 
 - Apple's pages above, read on 2026-12-31: the article, and the user guides
   for iOS and iPadOS 27, with iOS and iPadOS 26's for Touch Accommodations.
-- `testFamilySetupGuidesPassTheAccessibilityAudit` reads five new phrases,
-  at least one for each correction. None of the five was anywhere in the app's
+- `testFamilySetupGuidesPassTheAccessibilityAudit` reads six new phrases,
+  at least one for each correction. None of the six was anywhere in the app's
   source before the change, so it fails without it. It runs on CI.
+- `codex review --base origin/main` on the owner's Mac read 3e23d2a and
+  made three findings, all taken but for one phrase: it asked that the
+  family keep another way to leave Assistive Access during the test, and
+  Apple's guide gives only the triple-click, which Keep Brickson Open
+  already explains. It did not run the app.
 - In a cloud session on Linux: every string in the two guide files is a key
   in the String Catalog and no key is left over; the catalog keeps Xcode's
   order and style; the repository's Python checks passed, except the

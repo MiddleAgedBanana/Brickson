@@ -353,7 +353,7 @@
     "Double-tap the screen with three fingers to zoom in or out." : {
 
     },
-    "During Guided Access, a triple-click reaches them only if Accessibility Shortcut is turned on in Settings > Accessibility > Guided Access. Assistive Access has its own Accessibility Shortcut setting, in Settings > Accessibility > Assistive Access. Before relying on it, check inside Assistive Access that a triple-click turns each feature on and off." : {
+    "During Guided Access, a triple-click reaches them only if Accessibility Shortcut is turned on in Settings > Accessibility > Guided Access. For Assistive Access, first turn on its own Accessibility Shortcut, in Settings > Accessibility > Assistive Access. Then, before relying on it, check inside Assistive Access that a triple-click turns each feature on and off." : {
 
     },
     "During Guided Access, emergency calls and Crash Detection are not available. To make an emergency call, end the session first. Before relying on it, check that Eye Tracking, Switch Control or Voice Control still work with it on this device." : {
