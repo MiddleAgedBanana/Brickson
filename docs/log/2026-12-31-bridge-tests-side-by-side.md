@@ -15,9 +15,9 @@ reasons and what was not chosen are in docs/DECISIONS.md, "Tests"
 `python3 scripts/test-agent-bridge.py` does this by itself. With the name of
 a test it runs that one alone, as before. The tests that fail when something
 took too long are marked `by_the_clock` and run after the others, with the
-machine to themselves. Told to stop, it lets each process end the test it is
-in, which clears away what that test started, and starts no other; told
-again, or after a minute, it ends them at once.
+machine to themselves. Told to stop, it interrupts the commands of each
+process and lets it end the test it is in, which clears away what that test
+started, and starts no other; told again, or after a minute, it ends them all.
 
 Codex reviewed the change on the owner's Mac before the pull request opened
 and found four things, all fixed here: seven tests that fail when something
@@ -28,7 +28,12 @@ at the moment a process started could miss that process.
 
 ## Commits
 
-- The pull request's own.
+- `1a6c134` Run the agent bridge's tests side by side: the new way to run,
+  the marks, the tests of it and the decision.
+- `2f61f26` Stop a side-by-side test run cleanly, and count every test: the
+  four findings above.
+- The commit that adds this line: a stop now also reaches the commands a test
+  is waiting for (cubic's review of the pull request), and this list.
 
 ## Verified
 
@@ -37,7 +42,7 @@ at the moment a process started could miss that process.
   others, a failure in any process fails the run and is shown, a process that
   ran fewer tests than it was given fails it, a named test runs alone, and a
   stop does as above, once, twice and as a process starts. A ninth fails when
-  a test that times something has no mark. Thirteen deliberate breaks of the
+  a test that times something has no mark. Fifteen deliberate breaks of the
   code, one at a time, each fail one of them.
 
 ## Not verified

@@ -1376,12 +1376,19 @@ def side_by_side(file, processes):
     """Run the tests of file, the program that runs, in that many processes
     at once, then those by_the_clock in one more, and return its exit code.
     What each process says is shown whole once it has ended, so the failures
-    of two never mix. Told to stop (Ctrl-C, SIGTERM), it lets each end the
-    test it is in, which clears away what that test started; told again, or
-    after a minute, it ends them at once."""
+    of two never mix. Told to stop (Ctrl-C, SIGTERM), it interrupts the
+    commands of each and lets it end the test it is in, which clears away
+    what that test started; told again, or after a minute, it ends them all."""
     def every(tests):
         for test in tests:
             yield from every(test) if isinstance(test, unittest.TestSuite) else [test]
+
+    def tell(processes, number):
+        for process in processes:
+            try:  # with the commands of its tests, as a terminal would
+                os.killpg(process.pid, number)
+            except (ProcessLookupError, PermissionError):  # it has just ended
+                pass
 
     began, alone, together, failed = time.monotonic(), [], [], False
     for test in every(unittest.defaultTestLoader.loadTestsFromModule(sys.modules['__main__'])):
@@ -1397,18 +1404,16 @@ def side_by_side(file, processes):
                 break
             said = tempfile.TemporaryFile()
             # In a session of its own a terminal's Ctrl-C reaches it once, from
-            # here; with --catch, unittest ends the test it is in and no more.
+            # tell; with --catch, unittest ends the test it is in and no more.
             running.append((names, said, subprocess.Popen(
                 [sys.executable, file, '--catch', *names], stdout=said,
                 stderr=subprocess.STDOUT, start_new_session=True)))
         while left := [process for *_rest, process in running if process.poll() is None]:
             if stops and not told:
                 told = True
-                for process in left:
-                    process.send_signal(signal.SIGINT)
+                tell(left, signal.SIGINT)
             elif len(stops) > 1 or stops and time.monotonic() - stops[0] > 60:
-                for process in left:
-                    process.kill()
+                tell(left, signal.SIGKILL)
             time.sleep(0.05)
         for names, said, process in running:
             said.seek(0)
@@ -10231,9 +10236,9 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location('suite', {str(Path(__file__).resolve())!r})
 suite = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(suite)
-def note(word):
+def note(word, pid=os.getpid()):
     with open(Path({folder.name!r}) / word, 'a') as notes:
-        notes.write(f'{{os.getpid()}}\\n')
+        notes.write(f'{{pid}}\\n')
 def seen(word):
     end = time.monotonic() + 20
     while time.monotonic() < end:
@@ -10343,17 +10348,20 @@ if __name__ == '__main__':
                         child = subprocess.Popen(['sleep', '30'], start_new_session=True)
                         self.addCleanup(lambda: (child.kill(), child.wait(), note('cleaned')))
                         print('halfway', flush=True)
-                        note('a')
-                        time.sleep(1.5)
-                    def test_b(self): pass
+                        command = subprocess.Popen(['sleep', '30'])
+                        if seen('b'):
+                            note('a')
+                        if command.wait() == -signal.SIGINT:
+                            note('told')
+                    def test_b(self): note('b')
                     def test_c(self): note('c')
                     @suite.by_the_clock
                     def test_d(self): note('d')
                     ''', stop=self.stop_once_a_runs(number))
                 self.assertEqual(code, 1, said)
                 self.assertIn('halfway', said)
-                self.assertEqual([len(self.noted(word)) for word in ('cleaned', 'c', 'd')],
-                                 [1, 0, 0], said)
+                self.assertEqual([len(self.noted(word)) for word in ('told', 'cleaned', 'c', 'd')],
+                                 [1, 1, 0, 0], said)
                 self.assertTrue(self.gone('a'))
 
     @by_the_clock
@@ -10361,12 +10369,14 @@ if __name__ == '__main__':
         began = time.monotonic()
         code, said = self.run_file('''
             def test_a(self):
+                child = subprocess.Popen(['sh', '-c', 'trap "" INT; sleep 30'])
+                note('child', child.pid)
                 note('a')
                 time.sleep(30)
             def test_b(self): pass
             ''', stop=self.stop_once_a_runs(signal.SIGTERM, signal.SIGTERM))
         self.assertEqual(code, 1, said)
-        self.assertTrue(self.gone('a'))
+        self.assertTrue(self.gone('a') and self.gone('child'))
         self.assertLess(time.monotonic() - began, 20)
 
     def test_a_stop_as_a_process_starts_reaches_that_process_too(self):
