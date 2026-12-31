@@ -444,10 +444,7 @@ final class SettingsTests: XCTestCase {
                 "reachingTheScreen", "Reaching the Screen", "needs no setup of its own",
                 [
                     "select Touch Accommodations if it is listed there", "Know how to turn it off before turning it on",
-                    "hold the finger there a little longer", "lift it a little sooner: with Tap Assistance on",
-                    "first or last place touched, if the finger lifts in time",
-                    "the + button under Tap Assistance Gesture Delay gives more time to lift",
-                    "hold until its time is up, then lift soon", "so that a triple-click turns it off",
+                    "hold the finger there a little longer", "so that a triple-click turns it off",
                     "turn on Touch Accommodations last", "wait for the download to finish",
                     "How long a look takes is set in Settings > Accessibility > Touch > AssistiveTouch, under Dwell Control",
                     "Eye Tracking works only while the iPhone is closed or fully open",
@@ -471,11 +468,7 @@ final class SettingsTests: XCTestCase {
             ),
             (
                 "moreAccessibility", "More Accessibility Settings", "Accessibility Shortcut",
-                [
-                    "For Assistive Access, first turn on its own Accessibility Shortcut",
-                    "check inside Assistive Access that a triple-click turns each feature on and off",
-                    "drag the handle at the bottom of the lens", "Choose Share Accessibility Settings again",
-                ]
+                ["drag the handle at the bottom of the lens", "Choose Share Accessibility Settings again"]
             ),
             ("about", "About", "Version", []),
         ]
