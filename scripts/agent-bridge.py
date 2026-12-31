@@ -216,7 +216,9 @@ ROOM_PROFILE = 'bridge-room'
 # 0.180.0, 2026-12-30), and what is in them is any program's.
 ROOM_SHUT = ('/tmp', '/var/tmp')
 # What a command in a room is told of the environment: never the name of
-# the job, a token or a path of the owner's.
+# the job or a token. The owner's account name is in the desk's own path
+# whatever is left out here, and of HOME the wall opens only what a room
+# reads.
 ROOM_VARIABLES = ('PATH', 'HOME', 'TMPDIR', 'TMPPREFIX', 'OPENSSL_CONF', 'NODE_PATH', 'LANG',
                   'LC_*', 'SHELL', 'USER', 'LOGNAME', 'TERM')
 ROOM_BRIEF, ROOM_TEMPORARY, ROOM_PICTURES = 'BRIEF.md', 'tmp', 'pictures'
@@ -3741,10 +3743,11 @@ def use_clean_guard(setup, checkout, guarded=True):
     checkout so Codex's hook runs it there whatever the job does to the
     checkout's own (taken back if the job does not start), and check the
     hook runs it (codex_hook_runs_copy). A registration an earlier job left
-    is replaced, and this job's own then stays (registration_kept). A
-    room's desk holds no guard code of its own (guarded False). Returns
+    is replaced, and this job's own then stays (registration_kept). Returns
     what end_clean_guard needs: the copy's commit, guard and bytes, and
-    the checkout's own HEAD and guard code, to put back."""
+    the checkout's own HEAD and guard code, to put back; no code for a
+    room's desk (guarded False), where a file is a job's whatever its name
+    is in a checkout."""
     clone = owner_clone()
     commit = main_commit(clone)
     earlier = registered_commit(checkout) is not None
@@ -3756,8 +3759,8 @@ def use_clean_guard(setup, checkout, guarded=True):
     codex_hook_runs_copy(checkout, guard)
     return {'commit': commit, 'guard': guard, 'blobs': blobs, 'earlier': earlier,
             'head': git(checkout, 'rev-parse', '--verify', 'HEAD^{commit}'),
-            'code': (keep_guard_code(checkout, agent='Codex') if guarded
-                     else dict.fromkeys(GUARD_CODE)), 'hooks': hook_snapshot(checkout)}
+            'code': keep_guard_code(checkout, agent='Codex') if guarded else None,
+            'hooks': hook_snapshot(checkout)}
 
 
 def registration_kept(may_still_run, guard_code, caches_cleared, earlier):
@@ -3818,15 +3821,18 @@ def end_clean_guard(checkout, clean, out, restore=True):
     problems, notes, standing = [], {'guard_copy': clean['commit']}, 'not put back'
     cache_problem = None
     try:
-        notes['guard_code'], problem, standing = restore_guard_code(
-            checkout, clean['code'], clean['head'], agent='Codex', restore=restore)
-        problems.append(problem)
+        if clean['code'] is None:  # a room's desk has none
+            standing = 'as it was'
+        else:
+            notes['guard_code'], problem, standing = restore_guard_code(
+                checkout, clean['code'], clean['head'], agent='Codex', restore=restore)
+            problems.append(problem)
     finally:
         try:
             if restore:
                 notes['guard_cache'], cache_problem = clear_guard_caches(checkout)
                 problems.append(cache_problem)
-            else:
+            elif clean['code'] is not None:
                 notes['guard_cache'] = ('left as they are: the job was given the checkout '
                                         'read-only, so they may be a thread\'s own')
         finally:
@@ -3921,7 +3927,10 @@ def hook_snapshot(checkout):
                 found[name] = 'link to ' + os.readlink(path)
             elif os.path.isfile(path):
                 with open(path, 'rb') as handle:
-                    found[name] = (f'{hashlib.sha256(handle.read()).hexdigest()} mode '
+                    summed = hashlib.sha256()
+                    for piece in iter(lambda: handle.read(READ_AT_ONCE), b''):
+                        summed.update(piece)
+                    found[name] = (f'{summed.hexdigest()} mode '
                                    f'{stat.S_IMODE(os.fstat(handle.fileno()).st_mode):o}')
             elif not os.path.isdir(path):
                 found[name] = 'not a plain file'
@@ -5233,16 +5242,18 @@ class Room:
             raise Stop(f'{self.desk / ROOM_TEMPORARY} could not be emptied ({error})') from error
 
     def holds(self):
-        """Every file on the desk, by its name in the room, with something
-        that changes when it does, or when who may read, change or run it
-        does; and the names of what could not be read. A link is itself,
-        never what it leads to."""
+        """Every file on the desk, and every folder with nothing in it, by
+        its name in the room, with something that changes when it does, or
+        when who may read, change or run it does; and the names of what
+        could not be read. A link is itself, never what it leads to."""
         found, unread = {}, []
 
         def name(path):
             return os.path.relpath(path, self.top)
         for folder, folders, files in os.walk(self.desk, onerror=lambda error: unread.append(
                 name(error.filename or self.desk))):
+            if not (folders or files):
+                found[f'{name(folder)}/'] = 'an empty folder'
             for path in [os.path.join(folder, entry) for entry in
                          (*files, *(entry for entry in folders
                                     if os.path.islink(os.path.join(folder, entry))))]:
@@ -5324,8 +5335,10 @@ def codex_wall(desk, reads, off, access='write'):
     file it cannot read and will not start without, and say where its
     libraries are; web search that answers from ROOM_SITES alone, since the
     open web holds this public repository; no AGENTS.md read as
-    instructions, since one there is an earlier job's; and the skills kept
-    at off switched off. With access 'read' the desk is only read, for the
+    instructions, since one there is an earlier job's; none of the program
+    the owner has Codex start after each turn, since it would run outside
+    the wall and be told what the job said; and the skills kept at off
+    switched off. With access 'read' the desk is only read, for the
     check that Codex runs its hook. Codex's own profile of permissions,
     since its older sandbox lets a command read the whole Mac, with
     ROOM_SHUT shut by name."""
@@ -5347,6 +5360,7 @@ def codex_wall(desk, reads, off, access='write'):
         # A login shell would read the owner's own shell settings first.
         'allow_login_shell': False,
         'project_doc_max_bytes': 0,
+        'notify': [],
         'web_search': 'live',
         'tools.web_search.allowed_domains': list(ROOM_SITES),
         'skills.config': [{'path': place, 'enabled': False} for place in off]}
@@ -5541,7 +5555,8 @@ def codex_wall_holds(room, wall, reads):
                    f'bridge\'s check to its end (exit {said.returncode}; '
                    f'{first_line(said.stderr)[:300] or "it said nothing"})')
     if made or len(lines) > 1:
-        words = [line.replace(os.path.expanduser('~'), '~') for line in lines[:-1]]
+        lines[-1:] = [f'it can write {place}' for place in made]
+        words = [line.replace(os.path.expanduser('~'), '~') for line in lines]
         raise Stop('the room\'s wall does not hold, so no job starts in it: '
                    + '; '.join(dict.fromkeys(words))[:600])
 
@@ -5717,12 +5732,10 @@ def codex_room(args):
                                        + ', '.join(name[:80] for name in unread[:4]) + ')'))
     changed = sorted(name for name in {*held, *holds}
                      if name not in held or name not in holds or held[name] != holds[name])
-    # A room holds no guard code of its own to say anything of.
-    kept = {name: note for name, note in guard_notes.items()
-            if name not in ('guard_code', 'guard_cache')}
     return out, finish(out, room.top, before, result,
                        {'agent': 'codex', 'kind': 'room', 'read_only': False,
-                        'room': home_path(room.desk), 'changed_files': changed, **extra, **kept},
+                        'room': home_path(room.desk), 'changed_files': changed, **extra,
+                        **guard_notes},
                        problems)
 
 

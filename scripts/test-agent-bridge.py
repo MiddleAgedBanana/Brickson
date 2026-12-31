@@ -688,6 +688,10 @@ if entry['tool'] == 'codex':
             if walled:
                 command[number] = f'{kind}=' + ('http://127.0.0.1:1/' if kind == 'net'
                                                 else '/walled' + place)
+        if 'saysnothing' in every_mode:  # what got through is not said
+            subprocess.run(command, stdout=subprocess.DEVNULL)
+            print('checked')
+            sys.exit(0)
         sys.exit(subprocess.run(command).returncode)
     if args[:1] == ['app-server']:
         # Codex's own server: one JSON question a line, each answered in
@@ -726,7 +730,9 @@ if entry['tool'] == 'codex':
                 [name] = [name for name in plugins if wanted == {
                     'remoteMarketplaceName': 'curated',
                     'pluginName': 'remote-' + name.split('@')[0]}] or [None]
-                answer = {'result': {'plugin': {'mcpServers': plugins.get(name), 'apps': [
+                answer = {'result': {'plugin': {'mcpServers': [
+                    server for server in plugins.get(name) or []
+                    if 'untoldserver' not in every_mode], 'apps': [
                     {'id': app, 'name': shown} for app, (shown, brought) in apps.items()
                     if brought == name] or [{'id': 'asdk_app_1', 'name': 'Mobbin'}]
                     * ('lostapp' in every_mode)}}} if name else {'error': {'message': 'no such plugin'}}
@@ -1000,6 +1006,8 @@ if entry['tool'] == 'codex':
             if 'wideroom' in mode:
                 entries.append({'path': {'type': 'path', 'path': os.path.join(home, 'code')},
                                 'access': 'read'})
+            if 'writeroom' in mode:  # what Codex adds of its own, to write
+                entries[-1]['access'] = 'write'
             if 'narrowroom' in mode:  # /var/tmp not shut after all
                 entries = [entry for entry in entries
                            if entry['path'].get('path') != '/var/tmp']
@@ -9572,6 +9580,8 @@ class RoomTests(BridgeFixture):
                          ('false', '0'))
         self.assertEqual((set_to['web_search'], set_to['tools.web_search.allowed_domains']),
                          ('"live"', '["developer.apple.com"]'))
+        # The program the owner has Codex start after each turn runs outside the wall.
+        self.assertEqual(set_to['notify'], '[]')
         self.assertEqual(set_to['skills.config'], '[' + ', '.join(
             f'{{path="{path}", enabled=false}}' for path in (
                 self.skill('.agents', 'skills', 'about-the-app'),
@@ -9641,11 +9651,18 @@ class RoomTests(BridgeFixture):
         (self.desk / 'earlier.svg').write_text('a lamp')
         (self.desk / 'tmp' / 'left').mkdir()
         (self.top / '.DS_Store').write_text('')
+        # A link the job left where the bridge writes next leads nowhere.
+        elsewhere = self.home / 'elsewhere.md'
+        elsewhere.write_text('of the owner\'s\n')
+        (self.desk / 'BRIEF.md').unlink()
+        (self.desk / 'BRIEF.md').symlink_to(elsewhere)
         self.brief.write_text('Draw it again.\n')
         result = self.room(env={'STUB_SKILLS': '', 'STUB_KEEP': 'earlier.svg'})
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(self.calls()[-1]['kept'], 'a lamp')
         self.assertEqual((self.desk / 'BRIEF.md').read_text(), 'Draw it again.\n')
+        self.assertFalse((self.desk / 'BRIEF.md').is_symlink())
+        self.assertEqual(elsewhere.read_text(), 'of the owner\'s\n')
         self.assertEqual(os.listdir(self.desk / 'tmp'), [])
         # A plain job in a room has no picture maker and none of its files.
         self.assertNotIn('imagegen', self.switches(self.calls()[-1])[
@@ -9672,9 +9689,15 @@ class RoomTests(BridgeFixture):
         # Whatever git would leave out of what it names.
         self.assertEqual((summary['outcome'], summary['changed_files']), (
             'finished', ['desk/.gitignore', 'desk/changed.md', 'desk/drawing.sh', 'desk/gone.md',
-                         'desk/link', 'desk/new.md', 'desk/own/file']))
+                         'desk/link', 'desk/new.md', 'desk/own/.git/', 'desk/own/file']))
         self.assertEqual(os.listdir(self.desk / 'tmp'), [])
         self.assertEqual(self.git_out(self.top, 'status', '--porcelain'), b'')
+        # A file there is a job's, whatever its name is in a checkout.
+        (self.desk / 'scripts').mkdir()
+        (self.desk / 'scripts/privacy-check.py').write_text('print()\n')
+        summary = self.summary(self.room())
+        self.assertEqual((summary['outcome'], summary['guard_registration']),
+                         ('finished', 'removed'))
         # What cannot be read is said, and the job still ends.
         result = self.room(env={'STUB_MODE': 'deep'})
         summary = self.summary(result)
@@ -9686,7 +9709,7 @@ class RoomTests(BridgeFixture):
         # And before the next, which could change it with nobody the wiser.
         jobs = sorted(os.listdir(self.top / 'build' / 'agent-bridge'))
         result = self.room()
-        self.assertEqual((result.returncode, len(self.calls())), (2, 3), result.stdout)
+        self.assertEqual((result.returncode, len(self.calls())), (2, 4), result.stdout)
         self.assertIn('2 of the files and folders on the desk could not be read (desk/ddd',
                       result.stderr)
         self.assertEqual(sorted(os.listdir(self.top / 'build' / 'agent-bridge')), jobs)
@@ -9818,6 +9841,16 @@ class RoomTests(BridgeFixture):
             held, unread = bridge.Room('look').holds()
         self.assertEqual((held['desk/drawing.dmg'], unread),
                          (f'{mode} {hashlib.sha256(b"0123456789").hexdigest()}', []))
+        # One where a checkout keeps its hooks is read for them as well.
+        (self.desk / '.claude/hooks').mkdir(parents=True)
+        (self.desk / 'drawing.dmg').rename(self.desk / '.claude/hooks/drawing.dmg')
+        held, pieces[:] = bridge.hook_snapshot(self.desk), []
+        self.assertIn(hashlib.sha256(b'0123456789').hexdigest(),
+                      held['.claude/hooks/drawing.dmg'])
+        with unittest.mock.patch.object(bridge.hashlib, 'sha256', return_value=unittest.mock.Mock(
+                update=pieces.append)):
+            bridge.hook_snapshot(self.desk)
+        self.assertEqual(pieces, [b'0123', b'4567', b'89'])
 
     def test_a_job_whose_desk_is_gone_still_says_how_it_ended(self):
         writer = self.bin / 'codex'
@@ -9867,6 +9900,10 @@ class RoomTests(BridgeFixture):
             self.refused(self.room(env={'STUB_MODE': 'nosandbox'}),
                          'did not run the bridge\'s check to its end (exit 1; error: no sandbox '
                          'here)')
+        with self.subTest('a write that nothing said'):
+            self.refused(self.room(env={'STUB_LEAK': f'write={self.top}',
+                                        'STUB_MODE': 'saysnothing'}),
+                         'so no job starts in it: it can write ~/code/agent-rooms/look/agent-bridge-')
         with self.subTest('a check that stops half way'):
             writer = self.bin / 'codex'
             writer.write_text(writer.read_text().replace(
@@ -9891,13 +9928,18 @@ class RoomTests(BridgeFixture):
                 self.refused(self.room(), f'holds {name}, which the bridge did not put there')
                 stray.rmdir()
         aside = self.home / 'aside'
-        for name in ('desk', '.git'):
-            with self.subTest(f'{name} is a link'):
+        for name in ('', 'desk', '.git'):
+            with self.subTest(f'{name or "the room"} is a link'):
                 (self.top / name).rename(aside)
                 (self.top / name).symlink_to(aside)
                 self.refused(self.room(), f'{self.top / name} is not a plain folder')
                 (self.top / name).unlink()
                 aside.rename(self.top / name)
+        with self.subTest('another job works in it'):
+            import fcntl
+            with open(self.top / '.git' / 'agent-bridge.lock', 'w') as held:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.refused(self.room(), f'another bridge job is using {self.top}')
         with self.subTest('a folder the bridge did not make'):
             other = self.top.parent / 'mine'
             (other / 'desk').mkdir(parents=True)
@@ -9945,6 +9987,10 @@ class RoomTests(BridgeFixture):
                 self.refused(self.room(env=env), words)
             asked = Path(f'{self.log}-asked').read_text()
             self.assertNotIn('mcpServerStatus/list', asked)  # which starts them
+        with self.subTest('a plugin that does not say it brings one'):
+            self.brief.write_text('---\nplugins: canvas\n---\nLook.\n')
+            self.refused(self.room(env={'STUB_MODE': 'untoldserver'}),
+                         'a room takes no MCP server (draw)')
         self.brief.write_text('---\nplugins: svg-3d-design\n---\nLook.\n')
         for mode, words in (
                 ('widecheck', 'Codex ran its guard hook check with sandbox workspace-write, not '
@@ -10028,6 +10074,7 @@ class RoomTests(BridgeFixture):
         for mode, outcome, words in (
                 ('profileonly', 'finished', 'finished'),
                 ('wideroom', 'unsafe-settings', 'read of ~/code'),
+                ('writeroom', 'unsafe-settings', 'write of ~/.codex/tmp/arg0/codex-arg0x'),
                 ('narrowroom', 'unsafe-settings', f'no deny of {os.path.realpath("/var/tmp")}'),
                 ('openroom', 'unsafe-settings', 'does not say, in a form the bridge knows'),
                 ('nowhere', 'unsafe-settings', 'does not say, in a form the bridge knows'),

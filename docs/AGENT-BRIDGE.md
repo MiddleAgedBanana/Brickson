@@ -298,15 +298,17 @@ to read `AGENTS.md`. A room can (Codex only, for now):
 python3 scripts/agent-bridge.py codex --room clock-designs --brief build/brief.md
 ```
 
-The job works in `~/code/agent-rooms/clock-designs/desk`, which holds the
-brief (`BRIEF.md`) and whatever earlier jobs in that room made. Its
-commands can read that folder, the system's own programs and fonts,
-Codex's own programs and the files of the plugins the brief names, and
-nothing else on the Mac; they can write that folder alone, and reach no
-network. The bridge does not tell it that this project exists or give it
-the project's rules, so **the brief carries everything the job must
-know**, safety rules included. Read the brief once more as a stranger: a
-name or a picture that gives the old design away spoils the job.
+The job works in `~/code/agent-rooms/clock-designs/desk`, which holds
+the brief (`BRIEF.md`) and whatever earlier jobs in that room made. Its
+commands can read that folder, what Codex opens for running the system's
+own programs (`:minimal`), the system's fonts and one of its bundles
+that drawing needs, Codex's own programs, and the files of the plugins
+the brief names and of the picture maker. They can write that folder
+alone, and reach no network. The bridge does not tell it that this
+project exists or give it the project's rules, so **the brief carries
+everything the job must know**, safety rules included. Read the brief
+once more as a stranger: a name or a picture that gives the old design
+away spoils the job.
 
 - **What it can have:** plugins with their skills and connected apps
   (Mobbin, say) and the picture maker, named as in any brief. Every other
@@ -315,9 +317,11 @@ name or a picture that gives the old design away spoils the job.
   the job what the room keeps from it. A plugin that brings one is
   refused, before the server is started, and no job starts unless Codex
   says every server it knows is off. A hook runs outside the wall
-  too, so every hook but the guard's, the owner's own or a plugin's, is
-  switched off for the job; Codex's settings stay as they are, and other
-  sessions keep their hooks. If Codex says one would still run, no job
+  too, so every other hook, the owner's own or a plugin's, is switched
+  off for the job, and only the guard's runs. So is the program Codex's
+  settings may name for the end of a turn (`notify`), which would be told
+  what the job said. Codex's settings stay as they are, and other
+  sessions keep all of it. If Codex says one would still run, no job
   starts.
 - **Web search** answers from developer.apple.com alone, because this
   repository is public and the open web would show it. A connected app
@@ -331,38 +335,44 @@ name or a picture that gives the old design away spoils the job.
   earlier work on the desk: that is how to send notes on a first round.
   A job that must not see the last one's work takes a new name. Nothing
   removes a room but a thread, once it has copied what is needed: `rm -r
-  ~/code/agent-rooms/<name>`. Temporary files (`tmp/`) are emptied before
-  and after each job. A folder of that name which the bridge did not make
-  is refused, and left as it is.
+  ~/code/agent-rooms/<name>`. Temporary files (`tmp/`) are emptied
+  before each job, and after it unless something of it may still run. A
+  folder of that name which the bridge did not make is refused, and left
+  as it is.
 - **The job's folder** is in the room but off the desk,
   `~/code/agent-rooms/<name>/build/agent-bridge/`, and `jobs`, `result`
   and `wait` work as for any job. `changed_files` names every file on the
-  desk it made, changed or removed, whatever a `.gitignore` there says; one
-  that cannot be read ends the job `unreadable`, with the rest of its
-  result, and refuses the next one there. A room has no branch, no commits
-  and no `--write`.
+  desk it made, changed or removed, and every folder it left empty, but
+  for what was in `tmp/`, whatever a `.gitignore` there says; one that
+  cannot be read ends the job `unreadable`, with the rest of its result,
+  and refuses the next one there. A room takes no `--write`, and no job's
+  work is committed there: its small repository holds one empty commit of
+  the bridge's.
 
 Before each job the bridge asks Codex which settings it has with the
-job's switches, which must be exactly those the bridge gave: Codex adds
-what the owner's settings hold, and a profile of permissions there by
-the room's name could open it. Then it tries the wall itself, with no
-model: Codex's own sandbox, given the job's switches, must fail to read
-a file beside the desk, one in `/tmp` and one in `/var/tmp`, Codex's
-settings and the owner's clone, to write outside the desk and to reach a
-server on this Mac; and it must be able to use the desk and to start
-Codex's own program, which Codex does behind the wall to open a picture
-for the job. If any of it goes otherwise, no job starts. Afterwards
-Codex's own record must show the same wall for every turn, or the job
-ends `unsafe-settings`, as it does with no record. The guard still
-answers every command; the check that Codex runs it, which every job
-starts with, happens behind the same wall with the desk only to be read,
-so all that is ever on the desk is a job's.
+job's switches, and those that make the wall must be exactly as the
+bridge gave them: Codex adds what the owner's settings hold, and a
+profile of permissions there by the room's name could open it. Then it
+tries the wall itself, with no model: Codex's own sandbox, given the
+wall's switches, must fail to read a file beside the desk, one in `/tmp`
+and one in `/var/tmp`, Codex's settings and the owner's clone, to write
+outside the desk and to reach a server on this Mac; and it must be able
+to use the desk and to start Codex's own program, which Codex does
+behind the wall to open a picture for the job. If any of it goes
+otherwise, no job starts. Afterwards Codex's own record must show the
+same wall for every turn, or the job ends `unsafe-settings`, as it does
+with no record. The guard still answers every command. The check that
+Codex runs it (kept while the settings stay the same, like any job's)
+happens behind the same wall with the desk only to be read, so what a
+check left there never passes for a job's work.
 
-Two things reach a room from outside. The owner's own instructions to
+What still reaches a room from outside: the owner's own instructions to
 Codex (`~/.codex/AGENTS.md`, and any in its settings), if there are any,
-go to the model in every Codex session; and the model knows what it was
-trained on. The job also sees the Mac's account name in the folders'
-paths, and the room's name, so give the room one that says nothing.
+which go to the model in every Codex session; what the guard says when
+it refuses a command, which can name a rule of this project; and what
+the model knows from its training. The job also sees the Mac's account
+name in the folders' paths, and the room's name, so give the room one
+that says nothing.
 
 What works in a room and what does not (codex-cli 0.180.0): drawing with
 SwiftUI works, with the module cache on the desk (`xcrun swiftc
