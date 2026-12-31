@@ -50,7 +50,7 @@ private struct LibraryContent: View {
         // (`LibraryModel.load`), so its rows are in place from the first
         // frame, and every change made here answers with the library as
         // stored after it, so nothing is read again as it shows.
-        LibraryResultLine(text: library.libraryResult, alternatives: deletedLines)
+        LibraryResultLine(answer: library.answer(at: .library), alternatives: deletedLines)
         warnings
 
         ForEach(categoryRows, id: \.category.id) { row in
@@ -81,7 +81,7 @@ private struct LibraryContent: View {
         .settingsRowStyle()
         .disabled(exportRefusal != nil)
         .accessibilityIdentifier("libraryExport")
-        LibraryResultLine(text: exportRefusal, alternatives: [exportRefusal].compactMap { $0 }, identifier: "libraryExportReason")
+        LibraryResultLine(standing: exportRefusal, identifier: "libraryExportReason")
 
         // What Restore did, or why it could not open a file, just above it
         // with its words at the foot of the room kept, beside Restore.
@@ -90,7 +90,7 @@ private struct LibraryContent: View {
         // than above a line's worth of empty room, and the question it
         // opens takes its place there.
         LibraryResultLine(
-            text: library.backupResult,
+            answer: library.answer(at: .backup),
             alternatives: LibraryBackupLines.every,
             identifier: "libraryBackupResult",
             wordsAtFoot: true
@@ -209,7 +209,7 @@ private struct LibraryContent: View {
         case .failure:
             restoreRequestID = nil
             isReading = false
-            library.backupResult = LibraryBackupLines.couldNotOpen
+            library.say(LibraryBackupLines.couldNotOpen, at: .backup)
         }
     }
 
@@ -245,7 +245,7 @@ private struct LibraryContent: View {
             guard restoreRequestID == requestID else { return }
             guard let current = library.snapshot else {
                 isReading = false
-                library.backupResult = library.readFailure
+                library.say(library.readFailure ?? LibraryEditError.libraryUnreadable.message, at: .backup)
                 return
             }
             library.backupResult = LibraryBackupLines.checking
@@ -273,7 +273,7 @@ private struct LibraryContent: View {
             }
             guard library.snapshot == current else {
                 isReading = false
-                library.backupResult = LibraryEditError.libraryChanged.message
+                library.say(LibraryEditError.libraryChanged.message, at: .backup)
                 return
             }
             library.restore = choices
@@ -286,7 +286,7 @@ private struct LibraryContent: View {
             path.append(.restoreBackup)
         case .failure(let error):
             isReading = false
-            library.backupResult = error.message
+            library.say(error.message, at: .backup)
         }
     }
 }

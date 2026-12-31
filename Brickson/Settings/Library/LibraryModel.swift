@@ -66,6 +66,9 @@ final class LibraryModel {
             }
         }
     }
+    /// How many times a line has been said at each place (`say`), so one
+    /// said again in the words it had is a new answer (`answer(at:)`).
+    private var timesSaid: [LinePlace: Int] = [:]
     /// The backup chosen for the Restore question, with what each choice
     /// would do.
     var restore: RestoreChoices?
@@ -289,7 +292,31 @@ final class LibraryModel {
             // this change.
             stamp(place)
         }
+        timesSaid[place, default: 0] += 1
         return true
+    }
+
+    /// Says a screen's own line at `place`, one no change made, such as
+    /// why a chosen backup cannot be opened: the newest line there, in a
+    /// turn of its own. Words shown while something is under way, such as
+    /// "Checking the backup…", and a line a question has said in full on
+    /// its own screen are set instead (`backupResult`), which VoiceOver
+    /// hears only as the words change.
+    func say(_ line: String, at place: LinePlace) {
+        say(line, at: place, in: nextTurn())
+    }
+
+    /// The line at `place` as its screen shows it (`LibraryResultLine`):
+    /// its words, and how many were said there, so VoiceOver hears a line
+    /// said again in the words it had, even one a change cleared and said
+    /// anew before the screen drew it empty.
+    func answer(at place: LinePlace) -> LibraryAnswer {
+        let words = switch place {
+        case .library: libraryResult
+        case .backup: backupResult
+        case .category(let id): categoryResults[id]
+        }
+        return LibraryAnswer(words: words, count: timesSaid[place] ?? 0)
     }
 
     /// How new the line at `place` is: the turn it was said or cleared in,

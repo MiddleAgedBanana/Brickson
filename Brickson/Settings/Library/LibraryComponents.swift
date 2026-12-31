@@ -68,28 +68,35 @@ enum LibraryBackupLines {
 /// and go never move a control below them (AGENTS.md, "Controls keep
 /// their frames across every state of a screen"). A person's own words in
 /// it are never translated. A line just above the control it speaks of
-/// keeps its words at its foot, beside that control. VoiceOver hears the
-/// words once as they appear; a question whose answers can read alike, as
-/// two moves in a row do, counts its answers (`LibraryAnswer`), so the
-/// line says each one.
+/// keeps its words at its foot, beside that control. VoiceOver hears each
+/// answer once as it comes, even one that reads as the last, because a
+/// screen counts its answers (`LibraryAnswer`); a reason that stands beside
+/// a dimmed control is no answer, and is heard only as it changes.
 struct LibraryResultLine: View {
     let answer: LibraryAnswer
     let alternatives: [String]
     let identifier: String
     let wordsAtFoot: Bool
 
-    /// Words that change with each answer: said as they change.
-    init(text: String?, alternatives: [String], identifier: String = "libraryResult", wordsAtFoot: Bool = false) {
-        self.init(answer: LibraryAnswer(words: text), alternatives: alternatives, identifier: identifier, wordsAtFoot: wordsAtFoot)
-    }
-
-    /// Answers counted as they come: each one said, even one that reads
-    /// as the last.
+    /// What a choice came to: each answer said as it comes, even one that
+    /// reads as the last.
     init(answer: LibraryAnswer, alternatives: [String], identifier: String = "libraryResult", wordsAtFoot: Bool = false) {
         self.answer = answer
         self.alternatives = alternatives
         self.identifier = identifier
         self.wordsAtFoot = wordsAtFoot
+    }
+
+    /// Why the control beside the line is dimmed, or nil where it is not:
+    /// it answers no choice, so it is said only as its words change. What a
+    /// choice came to is never passed here, or its second time would go
+    /// unheard.
+    init(standing reason: String?, identifier: String) {
+        self.init(
+            answer: LibraryAnswer(words: reason),
+            alternatives: [reason].compactMap { $0 },
+            identifier: identifier
+        )
     }
 
     var body: some View {

@@ -49,7 +49,8 @@ private struct LibraryPhraseEditorContent: View {
     @Environment(\.modelContext) private var modelContext
     @State private var words = LibraryEditorWords()
     @State private var text = ""
-    @State private var result: String?
+    /// What typing and Save last came to (`LibraryAnswer`).
+    @State private var answer = LibraryAnswer()
     @State private var hasLoaded = false
     @FocusState private var isFocused: Bool
 
@@ -77,7 +78,7 @@ private struct LibraryPhraseEditorContent: View {
         .holdsSettingsIdleReset(canSave || words.isSaving)
         .accessibilityIdentifier("librarySave")
 
-        LibraryResultLine(text: result, alternatives: resultLines, identifier: "libraryEditorResult")
+        LibraryResultLine(answer: answer, alternatives: resultLines, identifier: "libraryEditorResult")
 
         if let phraseID {
             let deleteRefusal = deleteRefusal(of: phraseID)
@@ -86,7 +87,7 @@ private struct LibraryPhraseEditorContent: View {
             LibraryAskingRow(title: "Delete Phrase", systemImage: "trash.fill", route: .deletePhrase(phraseID), isLast: true, path: $path)
                 .disabled(deleteRefusal != nil)
                 .accessibilityIdentifier("libraryDeletePhrase")
-            LibraryResultLine(text: deleteRefusal, alternatives: [deleteRefusal].compactMap { $0 }, identifier: "libraryDeleteReason")
+            LibraryResultLine(standing: deleteRefusal, identifier: "libraryDeleteReason")
         }
     }
 
@@ -104,7 +105,7 @@ private struct LibraryPhraseEditorContent: View {
         LibraryRules.savedPhraseLines + [String(localized: "That's as long as a phrase can be."), Self.characterNotAdded]
             + [LibraryEditRejection.emptyText, .duplicatePhrase, .phraseNamedLikeASafetyControl, .characterTooLarge, .categoryFull]
                 .map(\.message)
-            + (result.map { [$0] } ?? []) + LibraryMessages.anyChange
+            + (answer.words.map { [$0] } ?? []) + LibraryMessages.anyChange
     }
 
     /// Typing or pasting a character of more parts than a phrase allows
@@ -125,15 +126,7 @@ private struct LibraryPhraseEditorContent: View {
     private func edit(_ proposed: String) {
         activity?.recordActivity()
         let outcome = words.composer.apply(.propose(proposed))
-        if outcome.draftChanged {
-            result = nil
-        }
-        if outcome.reachedLimit {
-            result = String(localized: "That's as long as a phrase can be.")
-        }
-        if outcome.refusedCharacter {
-            result = Self.characterNotAdded
-        }
+        answer.typed(outcome, atLimit: String(localized: "That's as long as a phrase can be."), refusingCharacter: Self.characterNotAdded)
         if outcome.fieldNeedsUpdate {
             text = words.composer.text
         }
@@ -182,13 +175,13 @@ private struct LibraryPhraseEditorContent: View {
                 let typedSince = words.composer.text != typed
                 if phraseID == nil {
                     let name = categoryID.flatMap { library.category($0)?.name } ?? ""
-                    result = LibraryRules.savedLine(String(localized: "Added “\(stored)” to \(name)."), isWide: isWide, sharesAName: sharesAName)
+                    answer.answer(LibraryRules.savedLine(String(localized: "Added “\(stored)” to \(name)."), isWide: isWide, sharesAName: sharesAName))
                     if !typedSince {
                         words = LibraryEditorWords()
                         text = ""
                     }
                 } else {
-                    result = LibraryRules.savedLine(String(localized: "Saved."), isWide: isWide, sharesAName: sharesAName)
+                    answer.answer(LibraryRules.savedLine(String(localized: "Saved."), isWide: isWide, sharesAName: sharesAName))
                     // Save compares the field with the words now saved.
                     var saved = LibraryEditorWords(restoring: stored)
                     if typedSince {
@@ -201,7 +194,7 @@ private struct LibraryPhraseEditorContent: View {
                 words.isSaving = false
                 // The reason is there to be read too.
                 isFocused = false
-                result = reason
+                answer.answer(reason)
             }
         }
     }
@@ -245,7 +238,8 @@ private struct LibraryNameEditorContent: View {
     @Environment(\.modelContext) private var modelContext
     @State private var words = LibraryEditorWords.categoryName()
     @State private var text = ""
-    @State private var result: String?
+    /// What typing and Save last came to (`LibraryAnswer`).
+    @State private var answer = LibraryAnswer()
     @State private var hasLoaded = false
     /// Names this screen, so a new category's save opens the category
     /// only while this same screen shows (`LibraryModel.opensAddedCategory`).
@@ -284,7 +278,7 @@ private struct LibraryNameEditorContent: View {
         .holdsSettingsIdleReset(canSave || words.isSaving)
         .accessibilityIdentifier("librarySave")
 
-        LibraryResultLine(text: result, alternatives: resultLines, identifier: "libraryEditorResult")
+        LibraryResultLine(answer: answer, alternatives: resultLines, identifier: "libraryEditorResult")
     }
 
     private var canSave: Bool { words.canSave }
@@ -296,7 +290,7 @@ private struct LibraryNameEditorContent: View {
             String(localized: "That's as long as a name can be."),
         ]
             + [LibraryEditRejection.emptyName, .duplicateCategoryName, .reservedCategoryName, .homeHasRoomForFour].map(\.message)
-            + (result.map { [$0] } ?? []) + LibraryMessages.anyChange
+            + (answer.words.map { [$0] } ?? []) + LibraryMessages.anyChange
     }
 
     private func load() {
@@ -310,12 +304,7 @@ private struct LibraryNameEditorContent: View {
     private func edit(_ proposed: String) {
         activity?.recordActivity()
         let outcome = words.composer.apply(.propose(proposed))
-        if outcome.draftChanged {
-            result = nil
-        }
-        if outcome.reachedLimit {
-            result = String(localized: "That's as long as a name can be.")
-        }
+        answer.typed(outcome, atLimit: String(localized: "That's as long as a name can be."))
         if outcome.fieldNeedsUpdate {
             text = words.composer.text
         }
@@ -331,12 +320,12 @@ private struct LibraryNameEditorContent: View {
         let name = LibraryText.trimmed(typed)
         guard LibraryRules.categoryNameFits(name) else {
             isFocused = false
-            result = LibraryEditRejection.categoryNameTooLong.message
+            answer.answer(LibraryEditRejection.categoryNameTooLong.message)
             return
         }
         if let word = HomeWordRoom.wordsTooWide(inCategoryName: name).first {
             isFocused = false
-            result = String(localized: "“\(word)” is too wide for Home's category buttons. Choose a shorter word.")
+            answer.answer(String(localized: "“\(word)” is too wide for Home's category buttons. Choose a shorter word."))
             return
         }
         let change: LibraryEdit = categoryID.map { LibraryEdit.renameCategory($0, name: name) }
@@ -377,7 +366,7 @@ private struct LibraryNameEditorContent: View {
                     if sharesAName {
                         isFocused = false
                     }
-                    result = LibraryRules.savedLine(String(localized: "Saved."), sharesAName: sharesAName)
+                    answer.answer(LibraryRules.savedLine(String(localized: "Saved."), sharesAName: sharesAName))
                     // Words typed while it saved stay in the field, unsaved,
                     // and Save compares them with the name now saved.
                     var saved = LibraryEditorWords.categoryName(restoring: name)
@@ -390,7 +379,7 @@ private struct LibraryNameEditorContent: View {
             case .refused(let reason):
                 words.isSaving = false
                 isFocused = false
-                result = reason
+                answer.answer(reason)
             }
         }
     }

@@ -1861,6 +1861,30 @@ Home (invariant 2; "Editing the library").
   unfilled with primary-ink words and edge (`SettingsRowButtonStyle`):
   the system's own dimmed look measured under 4.5:1 in Apple's audit on
   CI (invariant 6).
+- **VoiceOver says every answer, even one that reads as the last.**
+  *2026-12-31, by default: reversible.* The line's words are announced
+  (`AccessibilityNotification.Announcement`) when SwiftUI sees them
+  change, so the second of two equal answers was silent: a second picture
+  chosen (Saved., Saved.), a save or a delete refused again for the same
+  reason, typing refused again at the length limit, two parts of a large
+  backup refused alike, a second file that could not be opened. Someone
+  who cannot see the screen was left not knowing whether the second try
+  did anything. Each line that answers a choice now holds a counted
+  `LibraryAnswer`, as the Move question's has since pull request #144;
+  the Library's own three lines count in `LibraryModel.say`. Three things
+  do not count. A reason standing beside a dimmed control answers no
+  choice (`LibraryResultLine.init(standing:)`), and has an initializer of
+  its own so that plain words cannot be passed for an answer by accident.
+  Words such as "Checking the backup…" are always followed by an answer
+  that counts. And where a question refuses, its own screen says why in
+  full, so the short line it leaves on the Library underneath is set
+  without counting, or VoiceOver could cut the reason short with it.
+  Chosen *over clearing the line before each answer*, which SwiftUI does
+  not see when both happen before it draws again, *over posting the
+  announcement from each place that saves*, which would let a line show
+  words nobody hears, and *over silencing the line of a covered screen*,
+  which nothing here can check and which would make a line silent if the
+  guess were wrong.
 - **A person's words** (phrases, category names, titles) are shown with
   `Text(verbatim:)` and never translated; `SettingsScreen` gained a
   verbatim title for a category's screen.
@@ -1979,8 +2003,9 @@ was, so each question is placed from it (`LibraryQuestionPlace`,
   (`LibraryMovePlaceRow`, `LibraryMovePlaceRowTests`). The result
   line now counts its answers (`LibraryAnswer`): compared by its words
   alone, a second Moved. changed nothing SwiftUI could see, and
-  VoiceOver heard nothing of it. Chosen *over going back to the editor
-  after a move*, which would leave Delete Phrase or another control
+  VoiceOver heard nothing of it (since 2026-12-31 every result line
+  counts them: "The Library in Settings"). Chosen *over going back to
+  the editor after a move*, which would leave Delete Phrase or another control
   nearest the look that chose the place (invariant 10), and *over
   scrolling to the result*, which moves the list under a resting look or
   pointer.
@@ -4154,7 +4179,16 @@ ROADMAP R0 item 4 ([`work/get-attention-on-home.md`](work/get-attention-on-home.
     alarm when the services are lost, the phrase when they come back.
   - Not covered: a message that cannot be saved ("Message not saved")
     still waits behind the alarm's warning, as behind every sound
-    problem and "Sounding" (docs/HANDOFF.md, *Known gaps*).
+    problem and "Sounding" (docs/HANDOFF.md, *Known gaps*). Looked at
+    again on 2026-12-31 and left: VoiceOver says it at once, but a person
+    who reads the line may not learn of it. Letting a newer message
+    problem take the line, as a newer sound problem does, was turned down
+    because it does not pass: "Message not saved" stands for as long as
+    saving fails, which on a full device is days, and all that time the
+    line would not say that the call for help went silent. The words
+    themselves are still in the message and can be spoken. It needs a
+    place of its own beside the message, which moves things on Home, so
+    it belongs to the new design ("Design comes first").
 - **Open: typing needs C in one row.** *2026-10-24: built* (*Typing on
   Home*): C is one row on regular widths, and what still meets the
   keyboard's room is listed there. Only one row of 88pt controls fits

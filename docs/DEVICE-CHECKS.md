@@ -1549,7 +1549,13 @@ Library's question screens" and "Four phrases in every category".*
    cut the result off nor sound like a second result; otherwise write
    down what was heard, in order, and it goes to a thread
    (docs/DECISIONS.md, "The Library's question screens": a move shows
-   where it went).
+   where it went). Then, in Change Picture, choose one picture and then
+   another: *passes* when Saved. is heard both times. Then delete a
+   spare phrase: *passes* when what was deleted is heard once. The
+   category's screen underneath keeps the same words for the way back;
+   if VoiceOver says them twice, write that down and it goes to a thread
+   (docs/DECISIONS.md, "The Library in Settings": VoiceOver says every
+   answer).
 5. **Owner:** with Switch Control, then VoiceOver: open New Phrase, add
    a phrase, and once "Added" shows go Back with the keyboard still up,
    then activate the next control at once. Ten times with each, a

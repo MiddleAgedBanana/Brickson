@@ -709,9 +709,13 @@ release in docs/ROADMAP.md when no thread has it yet.
   (2026-12-24; docs/DECISIONS.md, "Get Attention and Stop on Home"), but
   not to a message problem: "Message not saved", "Message not restored",
   "Message full" or "Character not added" waits until Get Attention has
-  sounded again and been stopped. *(the next typing thread)* Nor to the
-  cut-off of a phrase that was already being spoken when the alarm went
-  wrong, which is open there. *(owner)* VoiceOver still hears each.
+  sounded again and been stopped. Left on purpose (2026-12-31, same
+  decision): "Message not saved" lasts as long as saving fails, so
+  letting it lead would hide a call for help that went silent for as
+  long. The cure is a place of its own beside the message. *(the new
+  design's build)* Nor to the cut-off of a phrase that was already being
+  spoken when the alarm went wrong, which is open there. *(owner)*
+  VoiceOver still hears each.
 - The rendered-label UI test reads only the quick controls back from
   screenshots, not the categories, whose words now keep 6pt from their
   sides like Emergency's, out of the selection ring's reach
@@ -901,15 +905,13 @@ release in docs/ROADMAP.md when no thread has it yet.
   expected to fail today. The work is R0 item 14 in docs/ROADMAP.md;
   the Move question's opening is the large-library pull request's to
   fix, so that it no longer grows with the category. *(R0 item 14)*
-- VoiceOver hears a Library result only when its words change
-  (`LibraryResultLine`). A picture chosen in Change Picture says Saved.
-  each time, an editor saved twice says Saved. or Added … twice, and a
-  refusal met again reads as before, so the second answer is announced
-  to no one, as a second Moved. was before the large-library pull
-  request. That pull request counts the Move question's answers
-  (`LibraryAnswer`); every other result line takes the same type next
-  (*Next steps, in order*). *(next after the large-library pull
-  request)*
+- Every Library result line now has VoiceOver say each answer, even one
+  that reads as the last (2026-12-31; docs/DECISIONS.md, "The Library in
+  Settings"). Whether VoiceOver also says the line of a screen the
+  question covers is not known: a delete and a restore leave their
+  outcome there too, for the way back, so the same words may be heard
+  twice. No test here can hear it; docs/DEVICE-CHECKS.md, B2, step 4,
+  listens for it. *(owner, on a device)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
@@ -2077,12 +2079,10 @@ which a Codex job sees nothing of the project; agy has none yet. The other
 half of stage 1, an agent asking for a tool in the middle of a
 job, is still to build.
 
-Next after the large-library pull request (#144), ahead of tooling:
-**every result line says each answer once.** Every `LibraryResultLine`
-takes its words as a counted `LibraryAnswer`, as the Move question's
-does, so Change Picture's Saved., an editor's second save and a
-refusal met again are each announced, with a unit test of each line's
-answers and the UI checks that already read the words (*Known gaps*).
+**Every result line in the Library says each answer** (2026-12-31,
+[`log/2026-12-31-library-answers-heard-again.md`](log/2026-12-31-library-answers-heard-again.md)),
+which followed the large-library pull request (#144): done, but for what
+only a device can tell (*Known gaps*).
 
 ## Checks that need a real device
 

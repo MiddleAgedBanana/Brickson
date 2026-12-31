@@ -362,6 +362,84 @@ struct LibraryModelTests {
         }
     }
 
+    /// A line said again in the words it had is a new answer to its screen
+    /// (`LibraryAnswer`), so VoiceOver hears it: two phrases deleted one
+    /// after the other both read "Deleted the phrase.", and a backup's file
+    /// that cannot be opened fails in the same words each time. A change
+    /// clears its place's line as it saves and says the new one before the
+    /// screen draws again, so the empty line between them is never seen.
+    /// Fails if a place's answer is its words alone, as it was, or if a
+    /// line said at one place makes another's say its own again.
+    @Test func aLineSaidAgainIsANewAnswer() throws {
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let places = [LibraryModel.LinePlace.library, .backup, .category(LibraryFixtures.needsID)]
+        for place in places {
+            let model = LibraryModel()
+            #expect(model.answer(at: place) == LibraryAnswer())
+            for other in places where other != place {
+                model.say("Another place's line.", at: other)
+            }
+            let others = places.filter { $0 != place }.map { model.answer(at: $0) }
+
+            let first = model.nextTurn()
+            _ = model.finish(.init(stored: .init(plan.after, step: 1), outcome: .refused("Refused.")), turn: first)
+            #expect(model.say("Deleted the phrase.", at: place, in: first))
+            let heard = model.answer(at: place)
+            #expect(heard.words == "Deleted the phrase.", "at \(place)")
+
+            let second = model.nextTurn()
+            _ = model.finish(.init(stored: .init(plan.after, step: 2), outcome: .refused("Refused.")), turn: second)
+            #expect(model.answer(at: place) == heard, "at \(place)")
+            #expect(model.say("Deleted the phrase.", at: place, in: second))
+            #expect(model.answer(at: place).words == "Deleted the phrase.", "at \(place)")
+            #expect(model.answer(at: place) != heard, "at \(place)")
+            #expect(places.filter { $0 != place }.map { model.answer(at: $0) } == others, "at \(place)")
+
+            // The same after a change that saved, which clears the line.
+            let last = model.answer(at: place)
+            let saved = model.nextTurn()
+            _ = model.finish(.init(stored: .init(plan.after, step: 3), outcome: .saved(plan)), turn: saved)
+            #expect(model.say("Deleted the phrase.", at: place, in: saved))
+            #expect(model.answer(at: place).words == "Deleted the phrase.", "at \(place)")
+            #expect(model.answer(at: place) != last, "at \(place)")
+        }
+    }
+
+    /// The Library's own line, such as a file that cannot be opened, is
+    /// said again in the same words, and is the newest line there: a change
+    /// asked before it neither clears it nor speaks over it. Fails if the
+    /// second is not a new answer, or if the line takes no turn of its own.
+    @Test func aScreensOwnLineSaidAgainIsHeardAndIsTheNewest() throws {
+        let model = LibraryModel()
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let asked = model.nextTurn()
+        model.say(LibraryBackupLines.couldNotOpen, at: .backup)
+        let first = model.answer(at: .backup)
+        model.say(LibraryBackupLines.couldNotOpen, at: .backup)
+        let second = model.answer(at: .backup)
+        #expect(second.words == LibraryBackupLines.couldNotOpen)
+        #expect(second != first)
+
+        _ = model.finish(.init(stored: .init(plan.after, step: 1), outcome: .saved(plan)), turn: asked)
+        #expect(!model.say("Added 3 phrases.", at: .backup, in: asked))
+        #expect(model.answer(at: .backup) == second)
+    }
+
+    /// "Checking the backup…" is progress, not an answer, and a refusal the
+    /// Restore question said in full is only shown on the Library behind
+    /// it: both are set, not said, so the same words set again are not said
+    /// over the question. Fails if setting a line counts as saying it.
+    @Test func aLineSetAgainIsNoNewAnswer() {
+        let model = LibraryModel()
+        model.backupResult = LibraryBackupLines.partNotAdded
+        let shown = model.answer(at: .backup)
+        #expect(shown.words == LibraryBackupLines.partNotAdded)
+        model.backupResult = LibraryBackupLines.partNotAdded
+        #expect(model.answer(at: .backup) == shown)
+    }
+
     /// A change takes its turn as it is asked, not as it answers: a line
     /// said while it waits in the store's queue outlives it. The save is
     /// held inside its read, so the line is said while it waits. Fails if

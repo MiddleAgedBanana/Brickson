@@ -45,7 +45,7 @@ private struct LibraryCategoryContent: View {
 
     var body: some View {
         let category = library.category(categoryID)
-        LibraryResultLine(text: library.categoryResults[categoryID], alternatives: resultLines(category))
+        LibraryResultLine(answer: library.answer(at: .category(categoryID)), alternatives: resultLines(category))
 
         if let category {
             NavigationLink(value: SettingsRoute.newPhrase(category: categoryID)) {
@@ -140,7 +140,7 @@ private struct LibraryCategoryContent: View {
             }
             .settingsRowStyle()
             .accessibilityIdentifier("libraryRename")
-            LibraryResultLine(text: deleteRefusal, alternatives: [deleteRefusal].compactMap { $0 }, identifier: "libraryDeleteReason")
+            LibraryResultLine(standing: deleteRefusal, identifier: "libraryDeleteReason")
         }
     }
 
