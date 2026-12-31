@@ -2073,8 +2073,11 @@ before all of this
 a brief names the plugins, MCP servers and tools its job needs, in Codex
 and in agy. Then came rooms
 ([`log/2026-12-30-bridge-rooms.md`](log/2026-12-30-bridge-rooms.md)), in
-which a Codex job sees nothing of the project; agy has none yet. The other
-half of stage 1, an agent asking for a tool in the middle of a
+which a Codex job sees nothing of the project; agy has none yet. Then a
+brief could name the websites its job may read, and a job that left
+something undone, or does not say, no longer ends `finished`
+([`log/2026-12-30-bridge-sites.md`](log/2026-12-30-bridge-sites.md)). The
+other half of stage 1, an agent asking for a tool in the middle of a
 job, is still to build.
 
 Next after the large-library pull request (#144), ahead of tooling:

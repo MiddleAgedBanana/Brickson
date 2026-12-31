@@ -10198,6 +10198,43 @@ it.
     plugin that never arrived (`plugin-missing`) or a picture that was
     not kept (`picture-missing`), because an agent that lacks a tool
     writes an answer anyway.
+- **A brief names the websites its job may read** (`sites`, 2026-12-30,
+  [`log/2026-12-30-bridge-sites.md`](log/2026-12-30-bridge-sites.md)), the
+  same way for both agents, over one list kept in the bridge and over the
+  whole web. An agy job could read Apple's documentation alone, so on
+  2026-12-22 one that was to check 31 of Apple's support pages read none.
+  Reading a public page installs nothing and signs in to nothing, so the
+  job-giver names them ("What the job-giver may grant without asking").
+  Whole websites, never `*`: agy opens what its web tools may read to its
+  commands too. For the same reason an agy job is never given GitHub,
+  where a command could push or write.
+  - **That an agy job's commands only read there is asked of it, not
+    held** (2026-12-31). agy has no switch that takes the network from its
+    commands and leaves it a way to read: in a job it has no other way than
+    a command (agy 1.6.7). Chose to name websites and say so over giving
+    agy none, and over a go-between of the bridge's own that lets only
+    reading through (`sandboxProxy`), which would have to open every
+    page's encryption: a job's sandbox can read no sign-in, so what a
+    command could send to a website is what any stranger could. This is
+    the owner's to accept, and stands from the merge of the pull request
+    that brings it.
+  - **A page of another website ends a Codex job `other-website`**
+    (2026-12-31), over saying in the guide alone that the list holds. The
+    list holds Codex's search; its web tool still opened a page the brief
+    did not name, at OpenAI, where no setting or hook of ours is asked.
+    So the job is told not to, and Codex's own record is read for the
+    websites it got pages from. A write job's work is still committed:
+    without `sites` the same job may read any page.
+- **A job says what it left undone, and silence is not "done"**
+  (2026-12-30, the same log). That job answered "not found" 31 times and
+  ended `finished`. Every job is now asked to end on a line that begins
+  `Not done:`, and one that names something there, or has no such line,
+  ends `not-done`. Chose a line in the final message over a form the
+  agent must fill in, because every agent and version can write one and a
+  person reads it as it stands; and chose to fail a job that forgot the
+  line over trusting it, because reading one answer costs less than
+  believing a job that did nothing. A write job's work is committed all
+  the same, with those words in its message.
 - **A room, for a job that must not see the project** (2026-12-30,
   [`log/2026-12-30-bridge-rooms.md`](log/2026-12-30-bridge-rooms.md)).
   `codex --room NAME` runs a job in a folder of its own whose commands
@@ -10243,8 +10280,11 @@ it.
   - **The desk is listed by the bridge itself**, over git, which leaves
     out what a job's own `.gitignore` names and stops at a file it cannot
     read.
-  - **Web search answers from developer.apple.com alone**, over the open
-    web, because this repository is public.
+  - **Web search answers from developer.apple.com and the websites its
+    brief names alone**, over the open web, because this repository is
+    public. GitHub is never one of them. A page Codex opened elsewhere
+    ends the job `other-website` ("A brief names the websites its job may
+    read").
   - **The job is not given this repository's rules**, over naming the few
     that matter, because they describe the app. The brief carries what the
     job must know, and what comes out is judged against the rules by a

@@ -828,7 +828,8 @@ if entry['tool'] == 'codex':
                     if before in ('--enable', '--disable') and 'deaffeatures' not in every_mode:
                         config.setdefault('features', {})[part] = before == '--enable'
                     if before != '-c' or 'deafapprovals' in every_mode or (
-                            'deafservers' in every_mode and part.startswith('mcp_servers.')):
+                            'deafservers' in every_mode and part.startswith('mcp_servers.')) or (
+                            'deafsites' in every_mode and part.startswith('tools.web_search.')):
                         continue
                     path, value = part.split('=', 1)
                     table = {}
@@ -986,7 +987,7 @@ if entry['tool'] == 'codex':
         review = args[:2] == ['exec', 'review']
         with open(opt('-o'), 'w') as out:
             out.write('' if 'empty' in mode else os.environ['STUB_ANSWER'] if 'STUB_ANSWER' in os.environ
-                      else 'No P0 or P1 findings.\n' if review else 'codex final answer\n')
+                      else 'No P0 or P1 findings.\n' if review else 'codex final answer\nNot done: nothing\n')
     if 'norecord' not in mode:  # Codex's own record of the session
         folder = os.path.join(codex_home, 'sessions', '2026', '12', '07')
         os.makedirs(folder, exist_ok=True)
@@ -1138,7 +1139,13 @@ if entry['tool'] == 'codex':
                    {'refused': 'MCP tool call requires approval, but approval policy is never',
                     'barred': 'this page requires approval from its owner'}.get(
                        ended, 'the tool ended with an error')}})}}})
-        whose = {}
+        # One line for each call of the web tool, whatever it did in it: `action`
+        # names the first page or a search, `results` every page.
+        whose = {}  # the lines that are the subagent's alone
+        for call in json.loads(os.environ.get('STUB_WEB') or '[]'):
+            whose[len(lines)] = call.pop('helper', False)
+            lines.append({'type': 'response_item', 'payload': call} if 'type' in call else {'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
+                'type': 'Extension', 'kind': 'web.search', 'id': 'exec-w', **call}}})
         for number, made in enumerate(filter(None, os.environ.get(
                 'STUB_PICTURES', '').split(','))):  # a path or `failed`, or time@ or time+@ (a
             # subagent's) before it
@@ -1280,7 +1287,8 @@ if os.environ.get('STUB_PICTURES') and job or 'helper' in mode:
     events.append({'event': 'step_update', 'step_update': {
         'step_index': 30, 'step_type': 'subagent', 'state': 'DONE', 'subagent_info': {
             'subagents': [{'type_name': 'image-generator', 'conversation_id': helper}]}}})
-result = {'conversation_id': conversation, 'status': 'SUCCESS', 'response': 'agy final answer',
+result = {'conversation_id': conversation, 'status': 'SUCCESS', 'response': os.environ.get(
+              'STUB_ANSWER', 'agy final answer\nNot done: nothing'),
           'usage': {'thinking_tokens': 0 if 'nothink' in mode else 40}}
 if 'denied' in mode:  # an ask nobody can answer ends the run, with exit 0
     result.update(response='', denied_actions=[{'action': 'command'}])
@@ -1914,7 +1922,7 @@ class BridgeTests(BridgeFixture):
         self.assertIn('List the files in docs/log/.', prompt)
         out = self.job_folder(result)
         self.assertEqual(out.parent, self.worktree / 'build' / 'agent-bridge')
-        self.assertEqual((out / 'result.md').read_text(), 'codex final answer\n')
+        self.assertEqual((out / 'result.md').read_text(), 'codex final answer\nNot done: nothing\n')
         self.assertEqual((out / 'brief.md').read_text(), prompt)
         summary = json.loads((out / 'summary.json').read_text())
         self.assertEqual(summary['status'], 'finished')
@@ -1964,6 +1972,7 @@ class BridgeTests(BridgeFixture):
         self.assertIn('Do not push', call['argv'][-1])
         # Codex's sandbox keeps git's folder read-only: the bridge commits.
         self.assertIn('Do not stage or commit', call['argv'][-1])
+        self.assertIn('leave `git fetch` out', call['argv'][-1])
         self.assertIn('the bridge commits every changed file outside build/', call['argv'][-1])
         self.assertIn('at most 72 characters', call['argv'][-1])
         self.assertNotIn('Commit your', call['argv'][-1])
@@ -2160,7 +2169,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(summary['tool_steps'], 2)
         self.assertEqual(len(summary['refusals']), 1)
         self.assertIn('denied by pre-tool hook', summary['refusals'][0])
-        self.assertEqual((out / 'result.md').read_text(), 'agy final answer')
+        self.assertEqual((out / 'result.md').read_text(), 'agy final answer\nNot done: nothing')
 
     def test_agy_in_the_wrong_folder_is_reported(self):
         self.point_agy_at(self.agy_folder)
@@ -5003,7 +5012,7 @@ class BridgeTests(BridgeFixture):
         out = self.job_folder(result)
         for name in ('result.md', 'summary.json', 'done'):
             self.assertFalse((out / name).is_symlink(), name)
-        self.assertEqual((out / 'result.md').read_text(), 'agy final answer')
+        self.assertEqual((out / 'result.md').read_text(), 'agy final answer\nNot done: nothing')
         self.assertEqual(json.loads((out / 'summary.json').read_text())['agent'], 'agy')
         self.assertTrue((out / 'done').read_text())
 
@@ -5093,7 +5102,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(sorted(p.name for p in outside.iterdir()), [])
         out = self.job_folder(result)
         self.assertFalse((out / 'result.md').is_symlink())
-        self.assertEqual((out / 'result.md').read_text(), 'codex final answer\n')
+        self.assertEqual((out / 'result.md').read_text(), 'codex final answer\nNot done: nothing\n')
         git_dir = subprocess.run(['git', '-C', str(self.worktree), 'rev-parse', '--absolute-git-dir'],
                                  capture_output=True, text=True, check=True).stdout.strip()
         self.assertEqual([p.name for p in Path(git_dir).iterdir() if 'answer' in p.name], [])
@@ -5198,6 +5207,7 @@ class BridgeTests(BridgeFixture):
                          self.git_out(folder, 'rev-parse', 'origin/main'))
         message = self.git_out(folder, 'log', '-1', '--format=%B').decode().strip().splitlines()
         self.assertEqual(message[0], 'codex final answer')
+        self.assertNotIn('Not done: nothing', message)
         self.assertIn(out.name, message[-1])
         self.assertTrue((out / 'privacy-check.txt').read_text())
 
@@ -5220,7 +5230,8 @@ class BridgeTests(BridgeFixture):
         for number, (case, answer, subject, body) in enumerate(cases):
             with self.subTest(case):
                 result, folder, out, summary = self.codex_write(f'message-{number}',
-                                                                STUB_ANSWER=answer)
+                                                                STUB_ANSWER=answer
+                                                                + '\n**Not done: nothing.**\n')
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertEqual(summary['outcome'], 'finished')
                 self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
@@ -5233,6 +5244,7 @@ class BridgeTests(BridgeFixture):
                     self.assertIn(f'codex/message-{number}', lines[0])
                 if body:
                     self.assertIn(body, message)
+                self.assertNotIn('Not done', message)
                 self.assertIn(out.name, lines[-1])
 
     def test_hooks_left_in_the_checkout_never_run_when_the_bridge_commits(self):
@@ -5376,7 +5388,9 @@ class BridgeTests(BridgeFixture):
 
     def test_nothing_is_committed_when_the_privacy_check_finds_a_private_word(self):
         cases = [('in a file', {'STUB_WORDS': 'Zorblatt'}),
-                 ('in the message', {'STUB_ANSWER': 'Fix the list for Quennick Vashti\n'})]
+                 ('in the message', {'STUB_ANSWER': 'Fix the list for Quennick Vashti\n'}),
+                 ('in what is left', {'STUB_ANSWER': 'Fix the list\n\n'
+                                                     'Not done: the page for Quennick Vashti\n'})]
         for number, (case, env) in enumerate(cases):
             with self.subTest(case):
                 result, folder, out, summary = self.codex_write(f'private-{number}', **env)
@@ -5393,6 +5407,43 @@ class BridgeTests(BridgeFixture):
                              result.stdout, result.stderr):
                     for word in ('Zorblatt', 'Quennick', 'Vashti'):
                         self.assertNotIn(word, text)
+        # The last one's words are where every job's are.
+        self.assertIn('Vashti', (out / 'result.md').read_text())
+        self.assertIn('result.md alone says what it left undone', summary['status'])
+        self.assertIn('result.md alone', summary['not_done'])
+        with self.subTest('nor by a job whose work was never put to it'):
+            self.brief.write_text('---\nmcp: xcode\ntools: xcode/look\n---\nBuild it.\n')
+            result, _folder, out, summary = self.codex_write(
+                'private-held', STUB_GROUPS='mcp__xcode', STUB_TOOL_CALLS='xcode/build=refused',
+                STUB_ANSWER='Half.\n\nNot done: the page of Quennick Vashti')
+            self.assertEqual(summary['outcome'], 'tool-refused', summary['status'])
+            self.assertTrue(summary['bridge_commit'].startswith('not committed'), summary)
+            self.assertFalse((out / 'privacy-check.txt').exists())
+            self.assertEqual(summary['not_done'], 'result.md alone says what it left undone')
+            self.assertNotIn('Vashti', result.stdout + (out / 'done').read_text())
+        self.brief.write_text('Look.\n')
+        with self.subTest('nor by one that changed nothing, so nothing was put to it'):
+            result, _folder, out, summary = self.codex_write(
+                'private-none', STUB_MODE='', STUB_ANSWER='Half.\n\nNot done: the page of '
+                                                          'Quennick Vashti')
+            self.assertEqual((summary['outcome'], summary['bridge_commit'], summary['not_done']),
+                             ('not-done', 'nothing to commit',
+                              'result.md alone says what it left undone'))
+            self.assertNotIn('Vashti', result.stdout + (out / 'summary.json').read_text()
+                             + (out / 'done').read_text())
+        with self.subTest('and what is repeated is what the check read, word for word'):
+            # The commit's message can lack some of these words: its first
+            # line is cut short.
+            result, _folder, out, summary = self.codex_write('private-cut', STUB_ANSWER=(
+                'Not done: the last of the pages about the settings of the app, with those '
+                'for Quennick Vashti'))
+            self.assertTrue(summary['bridge_commit'].startswith('not committed'), summary)
+            self.assertNotIn('Vashti', result.stdout + (out / 'summary.json').read_text())
+            result, _folder, out, summary = self.codex_write(
+                'private-home', STUB_ANSWER=f'Half.\n\nNot done: {self.home}/Desktop/list.txt')
+            self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
+            self.assertEqual(summary['not_done'], '~/Desktop/list.txt')
+            self.assertNotIn(f'{self.home}/Desktop', result.stdout + summary['status'])
 
     def test_nothing_is_committed_when_the_commits_identity_holds_a_private_word(self):
         # The author and committer the commit would record are read before
@@ -7191,6 +7242,7 @@ class BridgeTests(BridgeFixture):
         self.assertIn('approval_policy="never"', argv)
         for name in ('apps', 'plugins', 'memories'):
             self.assertIn(name, argv[argv.index('--disable') + 1:])
+        self.assertIn('web_search="disabled"', argv)
         self.assertIn('git add -A --dry-run', argv[-1])
         self.assertEqual(len(self.calls()), 1)  # the job's own call
         with self.subTest('checked once while nothing changes'):
@@ -8343,6 +8395,199 @@ class BridgeTests(BridgeFixture):
             self.assertIn('is not a server name', result.stderr)
             self.assertEqual(self.calls(), [])
 
+    def test_a_job_reads_the_websites_its_brief_names_and_no_other(self):
+        def searched(call):
+            return [part.split('=', 1)[1] for part in call['argv']
+                    if part.startswith(('web_search=', 'tools.web_search.allowed_domains='))]
+        with self.subTest('Codex, with none named: its own search, as it is'):
+            result = self.bridge('codex', '--brief', str(self.brief))
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual(searched(self.calls()[-1]), [])
+            self.assertIsNone(self.summary(result)['sites'])
+        self.brief.write_text('---\nsites: support.apple.com, w3.org, support.apple.com\n---\n'
+                              'Look.\n')
+        sites = ['developer.apple.com', 'support.apple.com', 'w3.org']
+        with self.subTest('Codex'):
+            result = self.bridge('codex', '--brief', str(self.brief))
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual(searched(self.calls()[-1]), ['"live"', json.dumps(sites)])
+            self.assertEqual(self.summary(result)['sites'], sites)
+            self.assertIn('answers from developer.apple.com, support.apple.com, w3.org alone',
+                          ' '.join(self.calls()[-1]['argv'][-1].split()))
+            # Asked what its search is held to, never for its tools, which
+            # would start every server the owner's settings hold.
+            asked = Path(f'{self.log}-asked').read_text()
+            self.assertIn('config/read', asked)
+            self.assertNotIn('mcpServerStatus/list', asked)
+        for case, mode in (('any of the switches', 'deafapprovals'),
+                           ('the one that names the websites', 'deafsites')):
+            with self.subTest(f'a Codex that does not take {case}'):
+                self.log.unlink(missing_ok=True)
+                result = self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': mode})
+                self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+                self.assertIn('might answer from the whole web', result.stderr)
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        with self.subTest('agy'):
+            result = self.bridge('agy', '--brief', str(self.brief))
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            argv = self.calls()[-1]['argv']
+            self.assertEqual(json.loads(argv[argv.index('--settings') + 1])['permissions']['allow'],
+                             [f'read_url({site})' for site in sites])
+            self.assertEqual(self.summary(result)['sites'], sites)
+            self.assertIn('and no other website: developer.apple.com, support.apple.com, w3.org. '
+                          'Only read there: send,',
+                          ' '.join(argv[1].split()))
+
+    def test_a_page_codex_read_of_another_website_is_said(self):
+        # Its search keeps to the websites the brief names. Its web tool still
+        # opens any address it is given (codex-cli 0.180.0, on the Mac).
+        def call(kind, url, *pages):
+            return {'action': {'type': kind, 'url': url}, 'results': [
+                {'type': 'text_result', 'ref_id': f'turn0view{number}', 'url': page}
+                for number, page in enumerate(pages)]}
+        named, other = 'https://support.apple.com/x', 'https://www.w3.org/WAI/?q=x'
+        found = {'action': {'type': 'search', 'query': None, 'queries': ['x']}, 'results': [
+            {'type': 'text_result', 'ref_id': 'turn0search0', 'url': named}]}
+        clicked = {**found, 'results': [*found['results'], {'ref_id': 'turn1view0', 'url': other}]}
+        unsaid = 'a page whose website its record does not say'
+        brief = ('--brief', str(self.brief))
+        for case, calls, websites in (
+                ('only what it names', [call('openPage', named, named), found,
+                                        call('openPage', 'https://developer.apple.com/a.md')], []),
+                ('one under it', [call('openPage', 'https://help.support.apple.com/')], []),
+                ('opened', [call('openPage', other, other)], ['www.w3.org']),
+                ('opened after one it names', [call('openPage', named, named, other)],
+                 ['www.w3.org']),
+                ('a link followed from a search', [clicked], ['www.w3.org']),
+                ('as OpenAI\'s own service records it', [{
+                    'type': 'web_search_call', 'action': {'type': 'open_page', 'url': other}}],
+                 ['www.w3.org']),
+                ('looked in, with no answer', [call('findInPage', other)], ['www.w3.org']),
+                ('a name that only ends the same', [
+                    call('openPage', 'https://notsupport.apple.com.example/'),
+                    call('openPage', 'https://notsupport.apple.com/'), {'action': None},
+                    {'action': {'type': 'findInPage', 'url': None}, 'results': None},
+                    call('openPage', 'https://[x')],
+                 ['notsupport.apple.com', 'notsupport.apple.com.example', unsaid]),
+                # What it was given names no page; a page it only looked in
+                # by its number stood in an earlier call.
+                ('opened, and no address in its record', [
+                    {'action': {'type': 'openPage', 'url': None}, 'results': [
+                        {'type': 'text_result', 'ref_id': 'turn0view0'}]}], [unsaid]),
+                ('the same, as OpenAI\'s own service records it', [{
+                    'type': 'web_search_call', 'action': {'type': 'open_page'}}], [unsaid]),
+                ('looked in, and no address in its record', [
+                    {'action': {'type': 'findInPage', 'url': None}, 'results': [
+                        {'type': 'text_result', 'ref_id': 'turn0view0'}]}], [unsaid]),
+                ('looked in by its number, and nothing found', [
+                    {'action': {'type': 'findInPage', 'url': None}, 'results': None}], []),
+                ('two pages at once, and one with no address in its record', [
+                    {**call('openPage', named, named), 'results': [
+                        {'type': 'text_result', 'ref_id': 'turn0view0', 'url': named},
+                        {'type': 'text_result', 'ref_id': 'turn0view1'}]}], [unsaid]),
+                ('a search, and with it a page with no address in its record', [
+                    {**found, 'results': [*found['results'], {
+                        'type': 'text_result', 'ref_id': 'turn1view0', 'url': None}]}], [unsaid]),
+                ('an answer that is no page', [
+                    {**found, 'results': [*found['results'], {'type': 'other_result'}]}], []),
+                ('opened, and it got nothing', [
+                    {'action': {'type': 'openPage', 'url': None}, 'results': []}], []),
+                ('opened by a helper', [{**call('openPage', other, other), 'helper': True}],
+                 ['www.w3.org'])):
+            with self.subTest(case):
+                self.brief.write_text('---\nsites: support.apple.com\n---\nLook.\n')
+                result = self.bridge('codex', *brief, env={
+                    'STUB_WEB': json.dumps(calls), 'STUB_MODE': 'subagent' * ('helper' in case)})
+                summary = self.summary(result)
+                self.assertEqual(summary['other_websites'], sorted(websites), result.stderr)
+                self.assertEqual(summary['outcome'], 'other-website' if websites else 'finished',
+                                 summary['status'])
+                for website in websites:
+                    self.assertIn(website, summary['status'])
+        with self.subTest('a write job, whose commands reach no network'):
+            result = self.bridge('codex', *brief, '--write', '--branch', 'w', env={
+                'STUB_MODE': 'work', 'STUB_WEB': json.dumps([call('openPage', other, other)])})
+            summary = self.summary(result)
+            self.assertEqual((summary['outcome'], len(summary['commits'])), ('other-website', 1))
+        with self.subTest('no website named: its search is its own, over the whole web'):
+            self.brief.write_text('Look.\n')
+            result = self.bridge('codex', *brief, env={'STUB_WEB': json.dumps([
+                call('openPage', other, other)])})
+            summary = self.summary(result)
+            self.assertEqual((summary['outcome'], summary['other_websites']), ('finished', []))
+
+    def test_a_website_the_bridge_cannot_hold_a_job_to_is_refused(self):
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        for agent, named, words in (
+                ('codex', '', '"sites:" names no website'),
+                ('codex', ',', '"sites:" names no website'),
+                ('agy', ' , ', '"sites:" names no website'),
+                ('codex', 'https://support.apple.com/guide', 'only its name: support.apple.com'),
+                ('codex', '*', 'names *, which is not a website'),
+                ('codex', '*.apple.com', 'names *.apple.com, which is not a website'),
+                ('codex', 'com', 'names com, which is not a website'),
+                ('codex', 'localhost', 'names localhost, which is not a website'),
+                ('codex', '127.0.0.1', 'names 127.0.0.1, which is not a website'),
+                ('agy', 'w3.org)', 'names w3.org), which is not a website'),
+                # agy's commands reach what its web tools may read.
+                ('agy', 'api.github.com', 'api.github.com is GitHub'),
+                ('agy', 'GitHub.com', 'github.com is GitHub')):
+            with self.subTest(agent=agent, named=named):
+                self.brief.write_text(f'---\nsites: {named}\n---\nLook.\n')
+                self.refused_before_anything(
+                    self.bridge(agent, '--brief', str(self.brief)), words)
+        with self.subTest('Codex may search GitHub: its commands reach no network'):
+            self.brief.write_text('---\nsites: github.com\n---\nLook.\n')
+            self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+
+    def test_a_job_that_left_something_undone_never_ends_as_if_it_were_done(self):
+        # An agy job answered 31 questions with "not found", because its
+        # sandbox refused the website, and ended finished, ok (2026-12-22).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        silent = 'the agent did not say what it left undone'
+        for answer, outcome, said, words in (
+                ('All read.\n\nNot done: nothing', 'finished', '', 'finished'),
+                ('All read.\n\n**Not done:** Nothing.\n', 'finished', '', 'finished'),
+                ('Read 1 of 31.\nNot done: 30 pages; support.apple.com was refused.', 'not-done',
+                 '30 pages; support.apple.com was refused.', 'the agent says it left undone: 30 pa'),
+                ('Read 1 of 31.\n\n**Not done:**\n- 30 pages\n- the count', 'not-done',
+                 '- 30 pages - the count', 'left undone: - 30 pages - the count'),
+                ('All read.\n\nNot done: `nothing`', 'finished', '', 'finished'),
+                ('Half.\n\nNot done: `git fetch origin` failed.', 'not-done',
+                 '`git fetch origin` failed.', 'left undone: `git fetch origin` failed.'),
+                ('Not done: nothing could be read.', 'not-done', 'nothing could be read.',
+                 'left undone: nothing could be read.'),
+                ('Not done: nothing\nNot done: the last page', 'not-done', 'the last page',
+                 'left undone: the last page'),
+                ('All read.\n\nNot done:', 'not-done', None, silent),
+                ('All read.\n\n**Not done:** -\n', 'not-done', None, silent),
+                ('All 31: not found.', 'not-done', None, silent)):
+            for agent in ('codex', 'agy'):
+                with self.subTest(agent=agent, answer=answer):
+                    result = self.bridge(agent, '--brief', str(self.brief),
+                                         env={'STUB_ANSWER': answer})
+                    self.assertEqual(result.returncode, 0 if outcome == 'finished' else 1)
+                    summary = self.summary(result)
+                    self.assertEqual((summary['outcome'], summary['not_done']), (outcome, said))
+                    self.assertIn(words, summary['status'])
+                    self.assertIn('last line begins "Not done:"',
+                                  ' '.join((self.job_folder(result) / 'brief.md').read_text().split()))
+        with self.subTest('a job that did not end well says that alone'):
+            summary = self.summary(self.bridge('codex', '--brief', str(self.brief),
+                                               env={'STUB_MODE': 'fail', 'STUB_ANSWER': 'Half.'}))
+            self.assertEqual((summary['outcome'], summary['not_done']), ('failed', None))
+            self.assertNotIn(silent, summary['status'])
+        with self.subTest('a write job that left something is committed, and says so'):
+            result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'part',
+                                 env={'STUB_MODE': 'work',
+                                      'STUB_ANSWER': 'Add a page\n\nNot done: its test'})
+            summary = self.summary(result)
+            self.assertEqual(summary['outcome'], 'not-done')
+            self.assertTrue(summary['bridge_commit'].startswith('committed '), summary)
+
     def test_agy_takes_its_effort_in_the_models_name(self):
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook()
@@ -9412,10 +9657,12 @@ class BridgeTests(BridgeFixture):
                          f'python3 -I scripts/agent-bridge.py review {self.job_folder(result).name}')
         self.assertEqual(len(summary['commits']), 1)
         result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'private',
-                             env={'STUB_MODE': 'selfcommit', 'STUB_WORDS': 'Zorblatt'})
+                             env={'STUB_MODE': 'selfcommit', 'STUB_WORDS': 'Zorblatt',
+                                  'STUB_ANSWER': 'Half.\n\nNot done: the page for Zorblatt'})
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         summary = self.summary(result)
         self.assertEqual((summary['outcome'], summary['privacy_check']), ('privacy-check', 'failed'))
+        self.assertNotIn('Zorblatt', json.dumps(summary) + result.stdout)
         self.assertIn('never push them as they are', summary['status'])
         report = (self.job_folder(result) / 'privacy-check-branch.txt').read_text()
         self.assertNotIn('Zorblatt', report)  # it says where and what kind, never the words
@@ -9743,11 +9990,29 @@ class RoomTests(BridgeFixture):
         # The bridge's own files are out of its reach.
         folder, summary = self.job_folder(result), self.summary(result)
         self.assertEqual(folder.parent, self.top / 'build' / 'agent-bridge')
-        self.assertEqual((folder / 'result.md').read_text(), 'codex final answer\n')
+        self.assertEqual((folder / 'result.md').read_text(), 'codex final answer\nNot done: nothing\n')
         self.assertEqual((summary['kind'], summary['room'], summary['changed_files']),
                          ('room', '~/code/agent-rooms/look/desk', []))
         self.assertEqual(summary['guard_registration'], 'removed')
         self.assertEqual([name for name in summary if name in ('guard_code', 'guard_cache')], [])
+
+    def test_a_room_can_look_at_more_websites_but_never_at_the_project(self):
+        self.brief.write_text('---\nsites: w3.org\n---\nDraw a lamp.\n')
+        result = self.room(env={'STUB_SKILLS': ''})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(self.switches(self.calls()[-1])['tools.web_search.allowed_domains'],
+                         '["developer.apple.com", "w3.org"]')
+        # Nothing keeps its web tool from an address it knows, so one it
+        # opened is told of, and the job is not called finished.
+        summary = self.summary(self.room(env={'STUB_SKILLS': '', 'STUB_WEB': json.dumps([
+            {'action': {'type': 'openPage', 'url': 'https://github.com/x'}, 'results': []}])}))
+        self.assertEqual((summary['outcome'], summary['other_websites']),
+                         ('other-website', ['github.com']))
+        self.log.unlink()
+        self.brief.write_text('---\nsites: raw.githubusercontent.com\n---\nDraw a lamp.\n')
+        result = self.room()
+        self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+        self.assertIn('raw.githubusercontent.com is GitHub', result.stderr)
 
     def test_codexs_own_programs_come_first_with_their_libraries(self):
         kept = self.home / '.cache/codex-runtimes/codex-primary-runtime/dependencies'
@@ -10065,7 +10330,7 @@ class RoomTests(BridgeFixture):
         self.assertFalse(summary['ok'])
         self.assertIn('the bridge could not tidy the room after the job', summary['status'])
         self.assertTrue((folder / 'done').exists())
-        self.assertEqual((folder / 'result.md').read_text(), 'codex final answer\n')
+        self.assertEqual((folder / 'result.md').read_text(), 'codex final answer\nNot done: nothing\n')
 
     def test_no_job_starts_in_a_room_whose_wall_does_not_hold(self):
         for number, (leak, words) in enumerate((
@@ -10200,9 +10465,7 @@ class RoomTests(BridgeFixture):
                 ('deafskills', 'about-the-app, imagegen, openai-docs would be on or off when it '
                                'should not'),
                 ('oddskills', 'answered skills/list in a form the bridge does not know'),
-                ('deafapprovals', 'would have other settings than the bridge gave it '
-                                  '(default_permissions, permissions.bridge-room.filesystem, '
-                                  'permissions.bridge-room.network.enabled, ')):
+                ('deafapprovals', 'might answer from the whole web')):
             with self.subTest(mode):
                 self.refused(self.room(env={'STUB_MODE': mode}), words)
         room = 'permissions.bridge-room'
@@ -10296,6 +10559,7 @@ class RoomTests(BridgeFixture):
         [check] = checks()
         self.assertEqual(check['cwd'], str(self.desk))
         self.assertNotIn('--sandbox', check['argv'])
+        self.assertIn('web_search="disabled"', check['argv'])  # whatever the owner's own is
         job, seen = self.switches(self.calls()[0]), self.switches(check)
         for name in ('default_permissions', 'skills.config', 'shell_environment_policy.set',
                      'permissions.bridge-room.network.enabled'):

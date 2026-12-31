@@ -164,6 +164,8 @@ list. Quote its first line. Change nothing.
 - **`plugins`**, **`mcp`** and **`tools`** name what the job has beyond
   the agent's own commands and its reading of the web (*Giving a job its
   tools*). Without them it has none.
+- **`sites`** names the websites it may read beside Apple's documentation
+  (*Which websites a job may read*).
 - A flag and the brief must agree (for `mcp`, the same servers); a brief
   the bridge cannot follow exactly is refused, never half followed.
 - **At most 64 KiB.** A longer brief is refused, never cut. Put long
@@ -173,7 +175,8 @@ The bridge puts its own text before your brief, so do not repeat it: read
 all of `AGENTS.md` first; work only in this folder; read-only or write
 rules; what the agent can reach; never push, merge or approve; no
 personal details; never report a check that did not run; end with what
-was done, how it was checked and what was not. `brief.md` in the job
+was done, how it was checked and, on a last line that begins `Not done:`,
+what was not. `brief.md` in the job
 folder is the whole prompt as sent.
 
 ### Giving a job its tools
@@ -262,6 +265,41 @@ own settings are never changed:
   lists a server's tools only after it has connected to it once, so for a
   plugin just added, open agy once first.
 
+### Which websites a job may read
+
+```markdown
+---
+model: gemini-4-neon-high
+sites: support.apple.com, w3.org
+---
+```
+
+`sites` names whole websites, separated by commas: a name alone, never an
+address or a `*`. It covers the names under it (`w3.org` covers
+`www.w3.org`). developer.apple.com is always readable and needs no
+naming. A `sites` line with no name in it is refused, never read as no
+limit.
+
+- **agy** opens pages of the named websites, and without `sites` only of
+  developer.apple.com. It reads them with commands, and nothing but the
+  job's own words tells those not to send anything, so never name a website
+  where a command could change something without signing in. GitHub is
+  always refused: read it yourself, or give the job to Codex. Its own web
+  search is apart from this: it answers in words from the whole web.
+- **Codex** without `sites` keeps its own web search, over the whole web.
+  With it, the search answers from the named websites alone, and the
+  bridge asks Codex whether it took that. Codex can still open a page
+  elsewhere when it knows the address: OpenAI fetches it, and no setting
+  of Codex's stops that. So the job is told not to, and the bridge reads
+  in Codex's record which pages it got: one of another website ends the
+  job `other-website`. Its commands reach no network either way.
+- **In a room** the same holds, and GitHub is refused, because this
+  project is public there.
+
+A research job needs every website its answers come from. One that finds
+it needs another says so on its `Not done:` line; add it and hand the job
+off again.
+
 What makes a good brief: the goal in a sentence, the files to read or
 change, what done looks like, which checks to run and how, and what not to
 touch. Name rules from `AGENTS.md` that the job is likely to meet. A job
@@ -277,7 +315,7 @@ and make it yourself after reading it.
 | Works in | read-only: your worktree; write: a new worktree `~/code/brickson-codex-<topic>` on `codex/<topic>` | its own clone, `~/code/brickson-agy`, detached at the latest `origin/main`, or on `antigravity/<topic>` for a write job |
 | Read-only | its sandbox refuses every write, temporary files too, so checks that make a temporary folder (many of `scripts/test-*.py`) fail there: ask for those in a write job, or run them yourself | its sandbox refuses writes in the folder; `scripts/test-docs.py` runs |
 | Commits | never: the sandbox keeps git's folder read-only, so the bridge commits its work once it ends | the same, since 2026-12-07 |
-| Network | its web search, which the rules send to developer.apple.com; its commands never reach the network, in a write job too (`sandbox_workspace_write.network_access=false`, which its record must show) | its web tools read developer.apple.com and no other site; its commands were seen to reach that site and be refused another (agy 1.6.1), but the bridge neither sets nor checks that, so never count on it to keep something in |
+| Network | its web search, which the rules send to developer.apple.com and a brief's `sites` hold to the websites it names; its commands never reach the network, in a write job too (`sandbox_workspace_write.network_access=false`, which its record must show) | its web tools read developer.apple.com and the brief's `sites`, and no other, beside a web search of its own over the whole web; its commands go out through agy, which opens them the same ones and answers 403 for any other (agy 1.6.6), but the bridge does not check that, and a program that goes round agy was not tried, so never count on it to keep something in |
 | Plugins, connected apps, MCP servers | only those the brief names; its tools that only read run, the others only when named | only those the brief names, and of their tools only the ones named |
 | Outside its sandbox | never | asking for it ends the job (`ended-by-permission`); a command that ran there anyway ends it as `unsafe-settings` |
 
@@ -323,9 +361,12 @@ away spoils the job.
   what the job said. Codex's settings stay as they are, and other
   sessions keep all of it. If Codex says one would still run, no job
   starts.
-- **Web search** answers from developer.apple.com alone, because this
-  repository is public and the open web would show it. A connected app
-  is a service of its own and shows what it shows.
+- **Web search** answers from developer.apple.com and the brief's `sites`
+  alone, because this repository is public and the open web would show it.
+  A page Codex opened elsewhere ends the job `other-website` (*Which
+  websites a job may read*, above): read which one before you trust that
+  the job saw nothing of this project.
+  A connected app is a service of its own and shows what it shows.
 - **Pictures** the picture maker makes come to `pictures/` on the desk
   while the job runs, each once it is whole, a helper's too, so the job
   can look at them, draw over them and do them again; one that never was
@@ -540,10 +581,13 @@ and show what they checked. Read `summary.json` first:
 - **Where**: `kind` and, for a room, `room` (its desk).
 - **What it had**: `plugins`, `mcp_servers`, `connectors` (Codex's
   connected apps) and `tools_allowed` (what the brief gave it),
+  `sites` (the websites it could read; null for Codex's own search),
   `tool_groups` and `skill_plugins` (what Codex's record says it was
   offered) and `tools_used` (each tool it called, and how many calls ran,
   were refused or failed; for agy its helper agents' calls count too).
 - **What it made**: `pictures`, the ones kept in the job's folder.
+- **What is left**: `not_done`, the agent's own words for what it did not
+  do: empty for nothing, null when it did not say.
 - **What it did**: `commits` and `changed_files` from git, `refusals`
   (steps the guard refused), `denied_actions`, `unsandboxed_commands`,
   `left_running` (commands the agent left running when it ended: those
@@ -583,6 +627,7 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `failed` | The agent exited with an error. | Read `stderr.txt` and the summary's error. |
 | `unreadable` | git could not read the checkout after the job. | Read the folder by hand before trusting anything. |
 | `connectors-on` | The agent was offered, or used, tools the job turned off. | Treat the answer with care; check the agent's settings. |
+| `other-website` | The brief named `sites`, and Codex got a page of another website, or one whose website its record does not say: `other_websites` names it. In a room, the job may have seen what the room keeps out. A write job's work is committed all the same. | Read in Codex's record (`record`) what it opened. Name the website in `sites` if the job needs it, or treat the answer with care. |
 | `ended-by-permission` | agy asked for an approval nobody can give in a job, and stopped there; `denied_actions` names it. | Rewrite the brief to stay in its folder, name the MCP tool in `tools:` where it was one, or do that step yourself. |
 | `plugin-missing` | A plugin the brief named never reached Codex: none of its skills or tools were offered, so the job ran without it. | Run it again; if it stays, look at the plugin in the Codex app. |
 | `tool-refused` | The agent's own permissions refused it tools the brief does not let the job use (`tools_used` counts the calls). A service's own refusal of a tool the brief names is counted there as `failed`, and does not change the outcome. | Name the ones it needs in `tools:` and hand the job off again, or do that step yourself. |
@@ -592,6 +637,7 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `empty-answer` | No final message. | Read `output.txt`. |
 | `model-not-confirmed` | The agent's records do not show the model asked for, or the record of a helper agy started was not found, so what ran there is not known (no command of that helper's is in `unsandboxed_commands`, which then says nothing of whether one left the sandbox). | Treat the result as from an unknown model; the status says which it was. |
 | `no-thinking` | A Gemini model used no thinking. | Run it again; a mid-November fault looked like this. |
+| `not-done` | The agent says it left part of the job undone, or did not say (its last line should begin `Not done:`). A write job's work is committed all the same; where the bridge commits nothing, `not_done` says only that `result.md` alone holds the words, since no privacy check passed them. | Read `not_done` and `result.md`. Give the job what it lacked (`sites`, `tools`, an answer in the brief) and hand off what is left, or do it yourself. |
 | `refused` | The guard refused some of the agent's steps. | Read `refusals`: the agent tried something the rules forbid. |
 
 ### After a write job
@@ -599,9 +645,9 @@ job was refused before it started (nothing ran), and 3 from `result` or
 The bridge commits a write job's work only when the agent's own record
 was read (Codex's session record, agy's transcript, which must name the
 model of at least one step) and the job ended
-`finished`, `refused`, `model-not-confirmed`, `no-thinking` or
-`server-missing`: the job ran confined and to its end, and the outcome
-says what was less than asked. After any other outcome, the work is left
+`finished`, `refused`, `model-not-confirmed`, `no-thinking`,
+`server-missing` or `not-done`: the job ran confined and to its end, and
+the outcome says what was less than asked. After any other outcome, the work is left
 uncommitted for a thread to read, and `bridge_commit` says why.
 
 Codex's work is in its worktree. agy's is in its folder and is untrusted

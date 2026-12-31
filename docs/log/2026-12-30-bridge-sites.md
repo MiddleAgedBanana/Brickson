@@ -1,0 +1,116 @@
+# A bridge job reads the websites it needs, and says what it left undone
+
+*2026-12-30. Pull request #NNN (`claude/project-thread-immkqx`). A Claude
+project thread in the cloud, which cannot run the bridge's real jobs; a Claude
+session on the owner's Mac ran those.*
+
+## What changed and why
+
+Nothing in the app. On 2026-12-22 an Antigravity (agy) job was to check 31
+of Apple's support pages. Its sandbox lets it read developer.apple.com
+alone, so it read none, answered "not found" 31 times, and the bridge
+said `finished`. Two changes, one for each half of that:
+
+- **`sites:` in a brief** names the websites the job may read beside
+  Apple's documentation, for Codex and agy alike (docs/AGENT-BRIDGE.md,
+  *Which websites a job may read*).
+- **`Not done:`**, the line every job is asked to end on. The bridge
+  reads it, and a job that left something undone, or does not say, ends
+  `not-done` and never `finished`.
+
+The choices, with what each was chosen over, are in docs/DECISIONS.md,
+"The agent bridge".
+
+What agy opens to a command was measured on the owner's Mac with agy
+1.6.6: its commands go out through agy itself, which follows the same
+list of websites, so an allowed one answers and any other gets 403. The
+bridge does not look for those answers in the job's output, because a
+website can answer 403 for reasons of its own: the `Not done:` line is
+what says it. agy's own web search is apart from the list and answers
+from the whole web.
+
+One mistake was found when this met the rooms' last changes, and fixed
+here: a job whose brief named only websites had Codex list its servers'
+tools before the job, which starts every server the owner's settings
+hold. It is now asked for its settings alone.
+
+Codex reviewed the change, together with the emptying of a room's
+temporary folder, before the pull request opened. It found five faults,
+none of them P1, and all five are fixed here, each with a test that
+failed first:
+
+- The check that Codex runs its guard hook had web search on, by the
+  owner's own settings, in a room too. It is now off there.
+- What an agent said it left undone was repeated in the job's summary
+  also when the privacy check had refused the work.
+- `Not done:` with no word after it counted as "nothing left".
+- `sites: ,` was read as if the line were not there, so as no limit.
+- An empty folder in a room's `tmp/` that nobody may look into was no
+  longer removed.
+
+The first real jobs with `sites`, on 2026-12-31, showed that one sentence
+here was not true. The guide said Codex's search answers from the named
+websites alone. It does; but Codex's web tool also opens pages, and it
+opened `www.w3.org`, which its brief did not name. OpenAI fetches those
+pages, so no setting, wall or hook on the Mac is asked. The job is now told
+not to, the bridge reads in Codex's record which websites it got pages
+from, and one the brief does not name ends the job `other-website`. The
+same gap was in a room, which this closes there too: before, a job in one
+could have opened this public repository and still ended `finished`.
+
+Codex reviewed the change again with that in it, and found three smaller
+faults. Two are fixed here: the words of `Not done:` were still repeated in
+the summary where the work of a job was not committed for another reason
+than the privacy check, so had never been put to it; and a page Codex got
+whose address its record leaves out counted as no page at all. The third
+stays, and is written down with its reason in docs/DECISIONS.md: agy reads
+a website with a command, and nothing in agy keeps that command from sending
+something there too. The job is now told only to read, and it has no sign-in
+to send with.
+
+A third review named that gap again, as the one thing that needs the owner's
+word: docs/DECISIONS.md says so now, and the pull request asks. Its two other
+points are fixed. A write job that changed nothing repeated the words of
+`Not done:` though no check had read them, and the check now reads those words
+exactly as the summary repeats them. A page without an address in Codex's
+record counted for nothing where another page of the same call had one. And a
+real job showed two more: the words lost a backtick at their start, and a job
+said that it could not run `git fetch`, which no job can; it is told so now.
+
+One fix to the bridge's own tests goes with this, since it touches the same
+part: a run that is told to stop twice also ends the tests it started where
+`ps` cannot be run, and says what it could not look for. Before, it stopped
+with an error and left them running.
+
+## Commits
+
+- The pull request's own.
+
+## Verified
+
+- Each new test failed before the code it covers.
+- The code that names another website was broken on purpose in 13 ways, one
+  at a time. A test failed for 12; the last, a page of a website under a
+  named one, had no test and has one now.
+- The tests for websites, for `Not done:` and for rooms pass in the cloud,
+  on Linux, against stand-ins for both agents.
+- Two real jobs on the owner's Mac on 2026-12-31, one of each agent, with
+  the same brief: five claims about Apple's settings, to check against
+  pages of `support.apple.com`, on two versions and two devices. Both ended
+  `finished`, agreed on all five claims, and ended on `Not done: nothing`.
+  They ran from a later state of the bridge that holds this change.
+- Asked for a page of a website the brief did not name, agy was refused it
+  (403) and Codex got it, as said above. A later Codex job on the owner's
+  Mac, told to open one on purpose, ended `other-website` and named it.
+
+## Not verified
+
+- agy's first plain `curl` to `support.apple.com` got 429, so it went on
+  under the name of a Safari browser, which its brief had not asked for.
+  The bridge says nothing of that.
+- A program that goes round agy instead of through it.
+
+## Follow-ups
+
+- docs/HANDOFF.md, *Next steps, in order*: an agent asking for a tool, or a website,
+  in the middle of a job.
