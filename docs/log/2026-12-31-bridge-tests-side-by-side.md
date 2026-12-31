@@ -37,10 +37,12 @@ at the moment a process started could miss that process.
 - `009af3f` Stop the commands a side-by-side test waits for, too: a stop
   reaches the commands a test is waiting for (cubic's review of the pull
   request).
-- The commit that adds this line: the forced end takes all that the tests
-  started (Greptile's review), a process that cannot start stops the run, and
-  a stop works while nobody reads the output (CodeRabbit's review). Its third
-  finding is accepted in docs/DECISIONS.md, "Tests" (2026-12-31).
+- `2a19188` End everything a side-by-side test run started, however it is
+  stopped: the forced end takes all that the tests started (Greptile's
+  review), a process that cannot start stops the run, and a stop works while
+  nobody reads the output (CodeRabbit's review). Its third finding is accepted
+  in docs/DECISIONS.md, "Tests" (2026-12-31).
+- The commit that adds this line: what the first run on GitHub measured.
 
 ## Verified
 
@@ -50,14 +52,17 @@ at the moment a process started could miss that process.
   ran fewer tests than it was given fails it, a named test runs alone, and a
   stop does as above, once, twice, as a process starts, when one cannot start
   and when nobody reads the output. An eleventh fails when a test that times
-  something has no mark. Nineteen deliberate breaks of the
-  code, one at a time, each fail one of them.
+  something has no mark. Nineteen deliberate breaks of the code, one at a
+  time, each fail one of them.
+- The whole suite, run this way, on GitHub's Mac with three processors
+  (`2f61f26`): 324 tests in three processes and 20 by the clock, all passed,
+  in 13.9 minutes, where the last three runs took 25.3 to 30.8. "Script
+  checks" as a whole took 23.2 minutes.
 
 ## Not verified
 
-- The whole suite, run this way, before the pull request opened: its first
-  run is GitHub's "Script checks", which is also what shows how much
-  time this saves.
+- How long it takes on GitHub's slowest machines: one run is measured, and
+  the machines differ.
 
 ## Follow-ups
 
