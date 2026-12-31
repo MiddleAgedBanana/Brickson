@@ -1,6 +1,6 @@
 # A bridge job reads the websites it needs, and says what it left undone
 
-*2026-12-30. Pull request #NNN (`claude/project-thread-immkqx`). A Claude
+*2026-12-30. Pull request #175 (`claude/project-thread-immkqx`). A Claude
 project thread in the cloud, which cannot run the bridge's real jobs; a Claude
 session on the owner's Mac ran those.*
 
@@ -77,14 +77,23 @@ record counted for nothing where another page of the same call had one. And a
 real job showed two more: the words lost a backtick at their start, and a job
 said that it could not run `git fetch`, which no job can; it is told so now.
 
-One fix to the bridge's own tests goes with this, since it touches the same
-part: a run that is told to stop twice also ends the tests it started where
+Before it comes a smaller change to rooms, in its own commit. A room's
+temporary folder is emptied after each job. A job that left folders nested
+deeper than Python follows ended the bridge there, before it had a summary;
+it is now emptied however deep it goes, and through no link that leads out
+of it. A folder whose permissions a job changed is named in the summary
+even when it is empty.
+
+One fix to the bridge's own tests goes with that: a run that is told to stop twice also ends the tests it started where
 `ps` cannot be run, and says what it could not look for. Before, it stopped
 with an error and left them running.
 
 ## Commits
 
-- The pull request's own.
+- cec7d47: a room's temporary folder is emptied however deep it goes, and
+  the fix to the bridge's own tests.
+- 8b7e529: `sites:` and `Not done:`.
+- One more records the pull request and these commits.
 
 ## Verified
 
