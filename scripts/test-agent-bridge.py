@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Check scripts/agent-bridge.py with stand-ins for `codex` and `agy`.
 
-Run with python3 scripts/test-agent-bridge.py; standard library only.
+Run with python3 scripts/test-agent-bridge.py; standard library only. It
+runs them in as many processes as the machine has processors; with the
+name of a test, or of a few, only those, in one.
 scripts/test.sh checks runs it with the other Python checks, and CI runs that.
 The stand-ins record how they were called (arguments, folder, whether
 stdin was closed) and answer the way the real tools did on 2026-11-08 and
@@ -12,6 +14,7 @@ throwaway repositories, never the machine's own settings.
 import contextlib
 import hashlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -23,6 +26,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 import unittest.mock
@@ -1361,6 +1365,64 @@ sys.exit(1 if 'agyerror' in mode else 3 if 'fail' in mode else 0)
 '''
 
 
+def by_the_clock(test):
+    """Mark a test that fails when something took too long. It runs once the
+    others have ended (side_by_side), so their load never makes it fail."""
+    test.by_the_clock = True
+    return test
+
+
+def side_by_side(file, processes):
+    """Run the tests of file, the program that runs, in that many processes
+    at once, then those by_the_clock in one more, and return its exit code.
+    What each process says is shown whole once it has ended, so the failures
+    of two never mix."""
+    def every(tests):
+        for test in tests:
+            yield from every(test) if isinstance(test, unittest.TestSuite) else [test]
+
+    began, alone, together, failed = time.monotonic(), [], [], False
+    for test in every(unittest.defaultTestLoader.loadTestsFromModule(sys.modules['__main__'])):
+        by_clock = getattr(getattr(test, test._testMethodName), 'by_the_clock', False)
+        (alone if by_clock else together).append(test.id().replace('__main__.', '', 1))
+    for parts in ([together[number::processes] for number in range(processes)], [alone]):
+        running = []
+        try:
+            for names in filter(None, parts):
+                said = tempfile.TemporaryFile()
+                running.append((names, said, subprocess.Popen(
+                    [sys.executable, file, *names], stdout=said, stderr=subprocess.STDOUT)))
+            for _names, _said, process in running:
+                process.wait()
+        finally:  # a stop too shows what they said so far
+            for names, said, process in running:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait()
+                said.seek(0)
+                text = said.read().decode(errors='replace')
+                said.close()
+                sys.stderr.write(text)
+                if not re.search(r'^Ran \d+ test', text, re.MULTILINE):
+                    failed = True
+                    print(f'A process ended before its tests did: {" ".join(names)}',
+                          file=sys.stderr)
+                failed = failed or process.returncode != 0
+    print(f'{len(together)} tests in {processes} processes, then {len(alone)} by the clock: '
+          f'{time.monotonic() - began:.0f} s, {"FAILED" if failed else "all passed"}',
+          file=sys.stderr, flush=True)
+    return 1 if failed else 0
+
+
+def main(processes=os.cpu_count() or 1):
+    """This file as a program: the tests it is given by name (or unittest's
+    other options) in this process, or all of them side by side."""
+    if sys.argv[1:]:
+        unittest.main()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    sys.exit(side_by_side(sys.argv[0], processes))
+
+
 def fixture_parent():
     """Where a test's made-up home goes: the runner's temporary folder,
     unless that is /tmp or inside it (as on Linux, or with TMPDIR=/tmp).
@@ -2590,6 +2652,7 @@ class BridgeTests(BridgeFixture):
 
     # Both ----------------------------------------------------------------------
 
+    @by_the_clock
     def test_a_job_past_its_time_is_stopped_and_reported(self):
         started = time.time()
         result = self.bridge('codex', '--brief', str(self.brief), '--timeout', '0.02',
@@ -2743,6 +2806,7 @@ class BridgeTests(BridgeFixture):
             with self.subTest(case):
                 self.assertEqual(bridge.due(*given), expected)
 
+    @by_the_clock
     def test_the_wait_for_an_agent_does_what_due_says_and_bounds_its_looks(self):
         # run() itself asks due() after each wait on the agent and acts on
         # its answer, and gives each look the time left before the limit,
@@ -2797,6 +2861,7 @@ class BridgeTests(BridgeFixture):
         self.assertIsNotNone(processes.look())  # a reading with its full 10 seconds
         self.assertEqual(processes.readings, 1)
 
+    @by_the_clock
     def test_a_question_with_a_time_limit_ends_with_all_it_started(self):
         # A question with a time limit (to an agent, or to the guard) ends at
         # the limit together with what its command started, even a helper
@@ -2953,6 +3018,7 @@ class BridgeTests(BridgeFixture):
         finally:
             bridge.os.killpg = killpg
 
+    @by_the_clock
     def test_a_group_seen_gone_during_the_grace_is_sent_nothing_more(self):
         # Once a group is seen gone, its number may be given to another
         # group at once: end_group never asks about it again, let alone
@@ -3756,6 +3822,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(listed, [''])
         self.assertEqual(printed.getvalue(), f'Job folder: {folder}\n')
 
+    @by_the_clock
     def test_background_returns_at_once_and_finishes_later(self):
         started = time.time()
         result = self.bridge('codex', '--brief', str(self.brief), '--background')
@@ -4609,6 +4676,7 @@ class BridgeTests(BridgeFixture):
             self.assertIn(f'{line}{newer[:12]}, fetched just now', result.stdout)
             self.assertEqual(record.read_text(), newer + '\n')
 
+    @by_the_clock
     def test_a_fetch_that_hangs_never_holds_status_up(self):
         # The command a refused Codex session names must end however the
         # network behaves: status's fetch is cut short after its time
@@ -5408,6 +5476,7 @@ class BridgeTests(BridgeFixture):
             self.assertIn('sub/', text)
         self.assertIn('?? docs/new.md', summary['changed_files'])
 
+    @by_the_clock
     def test_a_stop_during_the_privacy_check_commits_nothing_and_still_ends_with_done(self):
         # The check is ended with all it started, never waiting on its
         # output, which a helper it started can hold open (the stand-in's
@@ -6005,6 +6074,7 @@ class BridgeTests(BridgeFixture):
                              env={'STUB_MODE': 'work'})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    @by_the_clock
     def test_a_stop_while_git_fetches_ends_the_fetch_and_the_job(self):
         # A fetch can wait on the network for a long time. A stop noted
         # meanwhile ends the fetch at once, not when the fetch ends, and the
@@ -6064,6 +6134,7 @@ class BridgeTests(BridgeFixture):
                     except (OSError, ValueError):  # never started, or already gone
                         pass
 
+    @by_the_clock
     def test_a_stop_while_the_guard_is_asked_ends_the_job_at_once(self):
         # Asking the guard may take up to 25 s each time; a stop noted
         # meanwhile ends the question and the job at once. A terminal's
@@ -6099,6 +6170,7 @@ class BridgeTests(BridgeFixture):
                 self.assertNotIn('Traceback', stderr)
                 self.assertEqual(self.calls(), [])
 
+    @by_the_clock
     def test_a_stop_as_the_agent_starts_ends_the_job_stopped_with_done(self):
         # Once a job is announced it ends with done, whenever a stop comes.
         # One noted before the agent starts means it never starts; one
@@ -6584,6 +6656,7 @@ class BridgeTests(BridgeFixture):
                 self.taken_back(agent, topic)
                 self.assertEqual(self.calls(), [])
 
+    @by_the_clock
     def test_a_stop_while_the_bridge_looks_at_what_the_agent_runs_reaches_it_at_once(self):
         # The bridge looks at what the agent runs with ps, which can be slow.
         # A stop that comes during a look ends that look and reaches the
@@ -9302,6 +9375,7 @@ class BridgeTests(BridgeFixture):
         out = self.job_folder(result)
         self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
 
+    @by_the_clock
     def test_jobs_result_and_wait_read_a_jobs_folder(self):
         finished = self.bridge('codex', '--brief', str(self.brief))
         failed = self.bridge('codex', '--brief', str(self.brief), env={'STUB_MODE': 'empty'})
@@ -10117,6 +10191,128 @@ class RoomTests(BridgeFixture):
             # The owner's own, which reaches no command here.
             {'shell_environment_policy': {'set': {'EDITOR': 'vi'}}})}).returncode, 0)
         self.assertEqual(len(checks()), 4)
+
+
+class SideBySideTests(unittest.TestCase):
+    """This file run with no test named: its tests in several processes at
+    once, and nothing lost or hidden by that."""
+
+    def run_file(self, body, *names, stop=None):
+        """A test file with these tests that runs as this one does, in two
+        processes. Each test can note a word (note) and wait for another's
+        (seen)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.notes = Path(folder.name)
+        file = self.notes / 'test-it.py'
+        file.write_text(f'''\
+import importlib.util, os, sys, time, unittest
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('suite', {str(Path(__file__).resolve())!r})
+suite = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(suite)
+def note(word):
+    with open(Path({folder.name!r}) / word, 'a') as notes:
+        notes.write(f'{{os.getpid()}}\\n')
+def seen(word):
+    end = time.monotonic() + 20
+    while time.monotonic() < end:
+        if (Path({folder.name!r}) / word).exists():
+            return True
+        time.sleep(0.02)
+class It(unittest.TestCase):
+{textwrap.indent(textwrap.dedent(body), '    ')}
+if __name__ == '__main__':
+    suite.main(processes=2)
+''')
+        process = subprocess.Popen([sys.executable, str(file), *names], stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True)
+        if stop:
+            stop(process)
+        said = process.communicate(timeout=60)[0]
+        return process.returncode, said
+
+    def noted(self, word):
+        """The process of each time a test noted word."""
+        path = self.notes / word
+        return path.read_text().split() if path.exists() else []
+
+    def test_every_test_runs_once_and_two_at_a_time(self):
+        code, said = self.run_file('''
+            def test_a(self):
+                note('a')
+                self.assertTrue(seen('b'))
+            def test_b(self):
+                note('b')
+                self.assertTrue(seen('a'))
+            def test_c(self):
+                note('c')
+            ''')
+        self.assertEqual(code, 0, said)
+        a, b, c = (self.noted(word) for word in 'abc')
+        self.assertEqual((len(a), len(b), len(c)), (1, 1, 1))
+        self.assertNotEqual(a, b)
+        self.assertIn('3 tests', said)
+
+    def test_a_test_by_the_clock_runs_when_the_others_have_ended(self):
+        code, said = self.run_file('''
+            @suite.by_the_clock
+            def test_a(self):
+                note('early' if not os.path.exists(os.path.join(os.path.dirname(__file__), 'b'))
+                     else 'after')
+            def test_b(self):
+                time.sleep(1)
+                note('b')
+            ''')
+        self.assertEqual((code, len(self.noted('after')), self.noted('early')), (0, 1, []), said)
+
+    def test_a_failure_in_any_process_is_shown_and_fails_the_run(self):
+        for body in ("def test_a(self): self.fail('of a')\ndef test_b(self): pass",
+                     "def test_b(self): pass\ndef test_c(self): self.fail('of a')",
+                     "def test_b(self): pass\n"
+                     "@suite.by_the_clock\ndef test_c(self): self.fail('of a')"):
+            with self.subTest(body):
+                code, said = self.run_file(body)
+                self.assertEqual(code, 1, said)
+                self.assertIn('AssertionError: of a', said)
+
+    def test_a_process_that_ends_before_its_tests_do_fails_the_run(self):
+        code, said = self.run_file('def test_a(self): os._exit(0)\ndef test_b(self): pass')
+        self.assertEqual(code, 1, said)
+        self.assertIn('ended before its tests did: It.test_a', said)
+
+    def test_a_named_test_runs_alone_in_this_process(self):
+        code, said = self.run_file("def test_a(self): note('a')\ndef test_b(self): note('b')",
+                                   'It.test_b')
+        self.assertEqual((code, self.noted('a'), len(self.noted('b'))), (0, [], 1), said)
+
+    def test_a_stopped_run_stops_its_processes_and_shows_what_they_said(self):
+        def stop(process):
+            end = time.monotonic() + 20
+            while not self.noted('a') and time.monotonic() < end:
+                time.sleep(0.02)
+            process.terminate()
+
+        code, said = self.run_file('''
+            def test_a(self):
+                print('halfway', flush=True)
+                note('a')
+                time.sleep(30)
+            def test_b(self): pass
+            ''', stop=stop)
+        self.assertNotEqual(code, 0)
+        self.assertIn('halfway', said)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(self.noted('a')[0]), 0)
+
+    def test_every_test_that_times_something_runs_by_the_clock(self):
+        module = sys.modules[type(self).__module__]
+        for name, test in ((f'{case.__name__}.{name}', test) for case in vars(module).values()
+                           if isinstance(case, type) and issubclass(case, unittest.TestCase)
+                           for name, test in vars(case).items() if name.startswith('test_')):
+            if re.search(r'assertLess\((took|.*(time|monotonic)\(\))', inspect.getsource(test)):
+                with self.subTest(name):
+                    self.assertTrue(getattr(test, 'by_the_clock', False))
 
 
 class StandardLibraryTests(unittest.TestCase):
@@ -11825,4 +12021,4 @@ class GuardStoreTests(unittest.TestCase):
                 self.assertEqual(self.bridge.reaches(where, store, identity=identity), reaches)
 
 if __name__ == '__main__':
-    unittest.main()
+    main()
