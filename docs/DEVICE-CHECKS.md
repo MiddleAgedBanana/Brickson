@@ -1549,9 +1549,18 @@ Library's question screens" and "Four phrases in every category".*
    cut the result off nor sound like a second result; otherwise write
    down what was heard, in order, and it goes to a thread
    (docs/DECISIONS.md, "The Library's question screens": a move shows
-   where it went). Then, in Change Picture, choose one picture and then
-   another: *passes* when Saved. is heard both times. Then delete a
-   spare phrase: *passes* when what was deleted is heard once. The
+   where it went). Then four choices whose second answer reads as the
+   first; each *passes* when the answer is heard both times: in Change
+   Picture, choose one picture and then another (Saved.); in New Phrase,
+   type a phrase the category already has and activate Save twice (This
+   category already has this phrase.); in the same field, type past the
+   longest phrase it takes and then one letter more (That's as long as a
+   phrase can be.); and in Restore from a Backup, choose a .json file
+   that is not a backup, twice (This file isn't a phrase backup.). Then
+   add a category, deleting a spare one first if there are four besides
+   Emergency: *passes* when Added … is heard once, in full, as its screen
+   opens, and not again on going Back and opening it a second time. Then
+   delete a spare phrase: *passes* when what was deleted is heard once. The
    category's screen underneath keeps the same words for the way back;
    if VoiceOver says them twice, write that down and it goes to a thread
    (docs/DECISIONS.md, "The Library in Settings": VoiceOver says every

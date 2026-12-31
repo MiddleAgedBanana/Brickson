@@ -117,6 +117,16 @@ struct LibraryResultLine: View {
             }
         }
     }
+
+    /// Says a line its screen first shows with, which is no change for the
+    /// line to say (`LibraryModel.lineOnArrival`). VoiceOver is about to
+    /// read the screen that opened, so the words wait until it has finished
+    /// (`.low`) rather than be cut off by it.
+    static func sayOnArrival(_ words: String) {
+        var announcement = AttributedString(words)
+        announcement.accessibilitySpeechAnnouncementPriority = .low
+        AccessibilityNotification.Announcement(announcement).post()
+    }
 }
 
 /// A row that opens one of the Library's question screens. It says where

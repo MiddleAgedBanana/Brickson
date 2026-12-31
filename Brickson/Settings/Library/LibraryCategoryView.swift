@@ -46,6 +46,12 @@ private struct LibraryCategoryContent: View {
     var body: some View {
         let category = library.category(categoryID)
         LibraryResultLine(answer: library.answer(at: .category(categoryID)), alternatives: resultLines(category))
+            .onAppear {
+                // A category just added opens with its line in place.
+                if let line = library.lineOnArrival(at: .category(categoryID)) {
+                    LibraryResultLine.sayOnArrival(line)
+                }
+            }
 
         if let category {
             NavigationLink(value: SettingsRoute.newPhrase(category: categoryID)) {

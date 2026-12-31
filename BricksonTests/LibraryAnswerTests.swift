@@ -96,8 +96,9 @@ struct LibraryAnswerTests {
 
     /// New words empty the line, which spoke of the words before; the field
     /// given back the words it has, as after a refused edit, changes
-    /// nothing. Fails if "Saved." stays over words not saved, or if the
-    /// field's own echo empties a refusal before it is read.
+    /// nothing. Fails if "Saved." stays over words not saved, if the
+    /// field's own echo empties a refusal before it is read, or if emptying
+    /// the line starts its count again.
     @Test func newWordsEmptyTheLineAndTheFieldsEchoDoesNot() {
         var words = LibraryEditorWords(restoring: "Tea")
         var answer = LibraryAnswer()
@@ -106,7 +107,7 @@ struct LibraryAnswerTests {
         answer.typed(words.composer.apply(.propose("Tea")), atLimit: "Full.")
         #expect(answer == saved)
         answer.typed(words.composer.apply(.propose("Tea please")), atLimit: "Full.")
-        #expect(answer.words == nil)
+        #expect(answer == LibraryAnswer(count: 1))
     }
 
     /// The Delete question's line gives the reason Delete for Good is

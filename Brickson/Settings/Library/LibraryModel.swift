@@ -69,6 +69,9 @@ final class LibraryModel {
     /// How many times a line has been said at each place (`say`), so one
     /// said again in the words it had is a new answer (`answer(at:)`).
     private var timesSaid: [LinePlace: Int] = [:]
+    /// The places whose line was said before their screen was there to say
+    /// it (`sayBeforeArrival`).
+    @ObservationIgnored private var waitingForArrival: Set<LinePlace> = []
     /// The backup chosen for the Restore question, with what each choice
     /// would do.
     var restore: RestoreChoices?
@@ -293,7 +296,28 @@ final class LibraryModel {
             stamp(place)
         }
         timesSaid[place, default: 0] += 1
+        waitingForArrival.remove(place)
         return true
+    }
+
+    /// Says `line`, as `say` does, at a place whose screen is not there
+    /// yet: a category just added, whose own screen opens in New
+    /// Category's place, or later from the Library's list where the family
+    /// has gone Back. A screen that first shows with its line in place
+    /// shows SwiftUI no change, so VoiceOver would hear nothing of it; the
+    /// screen says it as it appears instead (`lineOnArrival`).
+    func sayBeforeArrival(_ line: String, at place: LinePlace, in turn: Turn) {
+        if say(line, at: place, in: turn) {
+            waitingForArrival.insert(place)
+        }
+    }
+
+    /// The line the screen at `place` says as it appears: one said before
+    /// it was there, once, and only while it still stands. Nil every other
+    /// time, so coming back to a screen never repeats an old answer.
+    func lineOnArrival(at place: LinePlace) -> String? {
+        guard waitingForArrival.remove(place) != nil else { return nil }
+        return answer(at: place).words
     }
 
     /// Says a screen's own line at `place`, one no change made, such as
@@ -367,6 +391,7 @@ final class LibraryModel {
         // Newer than every change asked for before it, so none of their
         // lines is said after it.
         cleared = nextTurn()
+        waitingForArrival = []
         restore = nil
         recovery = nil
         askedFrom = nil

@@ -906,12 +906,14 @@ release in docs/ROADMAP.md when no thread has it yet.
   the Move question's opening is the large-library pull request's to
   fix, so that it no longer grows with the category. *(R0 item 14)*
 - Every Library result line now has VoiceOver say each answer, even one
-  that reads as the last (2026-12-31; docs/DECISIONS.md, "The Library in
-  Settings"). Whether VoiceOver also says the line of a screen the
-  question covers is not known: a delete and a restore leave their
-  outcome there too, for the way back, so the same words may be heard
-  twice. No test here can hear it; docs/DEVICE-CHECKS.md, B2, step 4,
-  listens for it. *(owner, on a device)*
+  that reads as the last, and a category just added says so as its screen
+  opens (2026-12-31; docs/DECISIONS.md, "The Library in Settings"). Two
+  things no test here can hear: whether that one waits until VoiceOver
+  has read the new screen, as it is asked to; and whether VoiceOver also
+  says the line of a screen the question covers. A delete and a restore
+  leave their outcome there too, for the way back, so the same words may
+  be heard twice. docs/DEVICE-CHECKS.md, B2, step 4, listens for both.
+  *(owner, on a device)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is

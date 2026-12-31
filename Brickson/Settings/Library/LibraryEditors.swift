@@ -349,7 +349,7 @@ private struct LibraryNameEditorContent: View {
                 words.isSaving = false
                 if categoryID == nil {
                     guard let added = savedID else { return }
-                    library.say(
+                    library.sayBeforeArrival(
                         LibraryRules.savedLine(String(localized: "Added “\(name)”. Add its phrases here."), sharesAName: sharesAName),
                         at: .category(added),
                         in: answered.turn

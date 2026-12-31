@@ -1871,10 +1871,17 @@ Home (invariant 2; "Editing the library").
   who cannot see the screen was left not knowing whether the second try
   did anything. Each line that answers a choice now holds a counted
   `LibraryAnswer`, as the Move question's has since pull request #144;
-  the Library's own three lines count in `LibraryModel.say`. Three things
-  do not count. A reason standing beside a dimmed control answers no
-  choice (`LibraryResultLine.init(standing:)`), and has an initializer of
-  its own so that plain words cannot be passed for an answer by accident.
+  the Library's own three lines count in `LibraryModel.say`. A category
+  just added is the one answer said before its screen is there: a screen
+  that first shows with its line in place shows SwiftUI no change, so
+  "Added … Add its phrases here." was never announced at all. The model
+  keeps it for that screen (`sayBeforeArrival`), which says it once as it
+  opens and never on a later visit (`lineOnArrival`), with Apple's low
+  priority, so that it waits for VoiceOver to finish reading the new
+  screen rather than be cut off by it. Three things do not count. A
+  reason standing beside a dimmed control answers no choice
+  (`LibraryResultLine.init(standing:)`), and has an initializer of its
+  own so that plain words cannot be passed for an answer by accident.
   Words such as "Checking the backup…" are always followed by an answer
   that counts. And where a question refuses, its own screen says why in
   full, so the short line it leaves on the Library underneath is set

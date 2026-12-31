@@ -25,6 +25,13 @@ and one more answer is a change even when it reads the same. That covers:
   refused for the same reason;
 - the lines on the Library and on a category's screen.
 
+One answer was never said at all, the first time or the second. A category
+just added opens its own screen with "Added … Add its phrases here."
+already in place, and a line that is there from the start is no change to
+announce. Greptile and cubic found it once the pull request was open; it
+was so on `main` too. The model now keeps that line for the screen, which
+says it once as it opens and never on a later visit.
+
 The announcement is Apple's own, `AccessibilityNotification.Announcement`,
 as before. No word, look, place or size on the screen changed, but for one
 case: if a chosen backup was read and the library itself could then not be
@@ -45,25 +52,30 @@ reason under what it does not cover).
 
 ## Commits
 
-- One commit: the code, its unit tests and the documents.
+- `d57bd4c`: the code, its unit tests and the documents.
+- The commit after it, with this line: what the reviews found. A category
+  just added says so; a test now checks that emptying a line keeps its
+  count; and the device check covers the editors, Restore and a new
+  category.
 
 ## Verified
 
 - On Linux with Swift 6.4.2, the files without a screen (`LibraryAnswer`,
   `LibraryModel`, `LibraryEditorWords`, `MessageComposer` and what they
   use) with stand-ins for SwiftData and the screens' types: they compile
-  with no warnings under Swift 6, and 42 of the 43 tests of
+  with no warnings under Swift 6, and 43 of the 44 tests of
   `LibraryAnswerTests`, `LibraryModelTests` and `LibraryEditorWordsTests`
   pass. The other, `stepsRunAwayFromTheMainThread`, asks whether the main
   actor runs on the main thread. There it does not, and it fails the same
   way on `main`'s code.
-- 16 deliberate mistakes were made there one at a time, and each made at
-  least one of the nine new tests fail: an answer that does not count,
+- 23 deliberate mistakes were made there one at a time, and each made at
+  least one of the ten new tests fail: an answer that does not count,
   words shown that do count, a count started again, a refusal shown and not
   counted or dropped, new words that leave the old answer up, a field's
   echo that empties the line, a dimmed control's reason covering an answer,
-  one count shared by every line, and a late line that counts though it was
-  not shown.
+  one count shared by every line, a late line that counts though it was not
+  shown, and a new category's line that is not kept for its screen, is said
+  on every visit, or is said after a change has cleared it.
 - What would make each new test fail is written beside it.
 
 ## Not verified
@@ -72,6 +84,10 @@ reason under what it does not cover).
   the line's value changes, and that SwiftUI then posts the announcement is
   from a reading of the code. docs/DEVICE-CHECKS.md, B2, step 4, now
   listens for it on a device.
+- Whether a new category's line waits until VoiceOver has read the screen
+  that opens. It is posted with Apple's low priority, which its
+  documentation says is queued until other speech has finished. The same
+  step listens for it.
 - Whether VoiceOver also says the line of the screen a question covers. A
   delete and a restore leave their outcome there, so the same words may be
   heard twice; that could already happen before (docs/HANDOFF.md, *Known

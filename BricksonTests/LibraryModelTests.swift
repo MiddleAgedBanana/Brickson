@@ -427,6 +427,49 @@ struct LibraryModelTests {
         #expect(model.answer(at: .backup) == second)
     }
 
+    /// "Added “Outings”. Add its phrases here." is said before the new
+    /// category's screen is there, and a screen that first shows with its
+    /// line in place shows no change to say. So the screen takes the line
+    /// as it appears: once, only while it still stands, and never one said
+    /// while the screen was there. Fails if the line is not kept for the
+    /// screen, if coming back to the screen says it again, or if a line a
+    /// change or Settings' reset cleared, or would not let in, is said.
+    @Test func aLineSaidBeforeItsScreenOpensIsHeardOnceAsItOpens() throws {
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let place = LibraryModel.LinePlace.category(LibraryFixtures.needsID)
+        let model = LibraryModel()
+
+        #expect(model.lineOnArrival(at: place) == nil)
+        model.sayBeforeArrival("Added.", at: place, in: model.nextTurn())
+        #expect(model.lineOnArrival(at: .library) == nil)
+        #expect(model.lineOnArrival(at: place) == "Added.")
+        #expect(model.lineOnArrival(at: place) == nil)
+        #expect(model.answer(at: place).words == "Added.")
+
+        // A line said while the screen is there is heard as it changes.
+        model.sayBeforeArrival("Added.", at: place, in: model.nextTurn())
+        model.say("Deleted the phrase.", at: place, in: model.nextTurn())
+        #expect(model.lineOnArrival(at: place) == nil)
+
+        // A change that saves before the screen opens clears the line.
+        model.sayBeforeArrival("Added.", at: place, in: model.nextTurn())
+        let early = model.nextTurn()
+        let saved = model.nextTurn()
+        _ = model.finish(.init(stored: .init(plan.after, step: 1), outcome: .saved(plan)), turn: saved)
+        #expect(model.lineOnArrival(at: place) == nil)
+
+        // The line of a change asked before that one comes too late, and
+        // a newer line already heard is not said in its place.
+        model.say("Deleted the phrase.", at: place, in: model.nextTurn())
+        model.sayBeforeArrival("Added.", at: place, in: early)
+        #expect(model.lineOnArrival(at: place) == nil)
+
+        model.sayBeforeArrival("Added.", at: place, in: model.nextTurn())
+        model.reset()
+        #expect(model.lineOnArrival(at: place) == nil)
+    }
+
     /// "Checking the backup…" is progress, not an answer, and a refusal the
     /// Restore question said in full is only shown on the Library behind
     /// it: both are set, not said, so the same words set again are not said
