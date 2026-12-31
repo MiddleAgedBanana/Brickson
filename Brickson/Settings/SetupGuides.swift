@@ -4,9 +4,11 @@ import SwiftUI
 // Passive guides for the family. Steps name Apple's own menus, checked
 // against Apple's iPhone, iPad and Apple Watch User Guides for iOS 26 and
 // iOS 27 and Apple's support articles on 2026-12-22, when iOS 27.3.1 was the
-// newest (docs/log/2026-12-22-settings-paths-recheck.md); re-check them
-// against the current pages when iOS changes (docs/DECISIONS.md, "Setup
-// answers are kept as offered, never as completed").
+// newest (docs/log/2026-12-22-settings-paths-recheck.md). What they say a
+// setting does was compared with those pages again on 2026-12-31
+// (docs/log/2026-12-31-touch-guide-lift-in-time.md). Re-check both against
+// the current pages when iOS changes (docs/DECISIONS.md, "Setup answers are
+// kept as offered, never as completed").
 
 /// How each of Apple's input methods is turned on.
 struct ReachingTheScreenView: View {
@@ -83,16 +85,17 @@ struct ReachingTheScreenContent: View {
         switch method {
         case .touch:
             SettingsHeading("Touch")
-            SettingsParagraph("Nothing to turn on. If tapping is hard, Touch Accommodations can help: Hold Duration ignores touches shorter than a set time, Ignore Repeat treats several quick touches as one, and Tap Assistance uses the first or last place touched.")
+            SettingsParagraph("Nothing to turn on. If tapping is hard, Touch Accommodations can help: Hold Duration ignores touches shorter than a set time, Ignore Repeat treats several quick touches as one, and Tap Assistance uses the first or last place touched, if the finger lifts in time.")
             SettingsSteps(steps: [
                 "First, open Settings > Accessibility > Accessibility Shortcut, and select Touch Accommodations if it is listed there.",
-                "Know how to turn it off before turning it on: if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it.",
+                "Know how to turn it off before turning it on: if touches stop working as expected, triple-click the side or top button (the Home button, on a model that has one), and choose Touch Accommodations if a list appears. If a quick tap does nothing, hold the finger there a little longer, then lift it. If that does nothing either, lift it a little sooner: with Tap Assistance on, a touch held too long may not count as a tap.",
                 "Open Settings > Accessibility > Touch > Touch Accommodations.",
                 "Where the screen offers Set Up Touch Accommodations, choose it, follow the steps it shows, and turn on what helps. Settings, on the same screen, changes each one later.",
                 "Where it does not, choose the settings that help first, and turn on Touch Accommodations last.",
                 "Open Accessibility Shortcut again and make sure Touch Accommodations is selected there, so that a triple-click turns it off.",
             ])
             SettingsParagraph("With it on, quick taps and swipes can seem to do nothing. AssistiveTouch, in Settings > Accessibility > Touch > AssistiveTouch, puts a menu on the screen for gestures that are hard to make.")
+            SettingsParagraph("With Tap Assistance on, lift the finger soon: a touch held too long may not count as a tap. If lifting soon is hard, the + button under Tap Assistance Gesture Delay gives more time to lift. With Hold Duration on too, hold until its time is up, then lift soon. When that time is longer than 0.3 seconds, a circular timer shows the wait.")
         case .voiceControl:
             SettingsHeading("Voice Control")
             SettingsSteps(steps: [
