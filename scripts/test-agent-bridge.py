@@ -10,6 +10,7 @@ Google. Each test uses a made-up home folder and
 throwaway repositories, never the machine's own settings.
 """
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -668,6 +669,26 @@ if entry['tool'] == 'codex':
                    and 'deafservers' not in every_mode)]
     brought = {name: [server for server in plugins[name] if setting(
         f'plugins.{name}.mcp_servers.{server}.enabled') != 'false'] for name in on}
+    if args[:1] == ['sandbox']:
+        # Codex's own sandbox with no model, in a room: the bridge's check
+        # is run as it is, with what a wall keeps out put out of its reach,
+        # but for what STUB_LEAK names.
+        import subprocess
+        if 'nosandbox' in every_mode:
+            print('error: no sandbox here', file=sys.stderr)
+            sys.exit(1)
+        command, leaks = args[args.index('--') + 1:], os.environ.get('STUB_LEAK', '').split(',')
+        tries = command.index('wall') + 1
+        with open(os.environ['STUB_LOG'] + '-wall', 'a') as tried:
+            tried.writelines(f'{probe}\n' for probe in command[tries:])
+        for number, probe in enumerate(command[tries:], tries):
+            kind, place = probe.split('=', 1)
+            walled = f'{kind}=' in leaks if kind in ('desk', 'start') else not any(
+                leak and leak in probe for leak in leaks)
+            if walled:
+                command[number] = f'{kind}=' + ('http://127.0.0.1:1/' if kind == 'net'
+                                                else '/walled' + place)
+        sys.exit(subprocess.run(command).returncode)
     if args[:1] == ['app-server']:
         # Codex's own server: one JSON question a line, each answered in
         # turn while stdin is open, with news of its own in between.
@@ -680,6 +701,8 @@ if entry['tool'] == 'codex':
             print(json.dumps({'method': 'configWarning', 'params': {'id': 7}}), flush=True)
             if 'id' not in asked:
                 continue
+            with open(os.environ['STUB_LOG'] + '-asked', 'a') as said:
+                said.write(asked['method'] + '\n')
             if 'muteserver' in every_mode:
                 time.sleep(60)
             if 'brokenserver' in every_mode and asked['method'] != 'initialize':
@@ -703,7 +726,7 @@ if entry['tool'] == 'codex':
                 [name] = [name for name in plugins if wanted == {
                     'remoteMarketplaceName': 'curated',
                     'pluginName': 'remote-' + name.split('@')[0]}] or [None]
-                answer = {'result': {'plugin': {'apps': [
+                answer = {'result': {'plugin': {'mcpServers': plugins.get(name), 'apps': [
                     {'id': app, 'name': shown} for app, (shown, brought) in apps.items()
                     if brought == name] or [{'id': 'asdk_app_1', 'name': 'Mobbin'}]
                     * ('lostapp' in every_mode)}}} if name else {'error': {'message': 'no such plugin'}}
@@ -737,13 +760,51 @@ if entry['tool'] == 'codex':
                                     'annotations': {'readOnlyHint': tool == 'search'}}
                                 for app, (shown, _plugin) in apps.items()
                                 for tool in ('search', 'save')}})
+            if asked['method'] == 'skills/list':
+                # One skill of each plugin that is on, the owner's own, and
+                # Codex's, each on unless its path is switched off.
+                off = setting('skills.config') or '' if 'deafskills' not in every_mode else ''
+                kept = os.path.join(codex_home, 'plugins', 'cache', 'curated')
+                skills = [(f'{name.split("@")[0]}:use', name, 'user', os.path.join(
+                    kept, name.split('@')[0], '1.0', 'skills', 'use', 'SKILL.md')) for name in on]
+                skills += [('about-the-app', None, 'user', os.path.join(
+                    home, '.agents', 'skills', 'about-the-app', 'SKILL.md'))]
+                skills += [(name, None, 'system', os.path.join(
+                    codex_home, 'skills', '.system', name, 'SKILL.md'))
+                    for name in ('imagegen', 'openai-docs')]
+                answer = {'result': {'data': [{'cwd': os.getcwd(), 'errors': [], 'skills': [
+                    {'name': name, 'pluginId': plugin, 'scope': scope, 'path': path,
+                     'description': 'How to.', 'enabled': json.dumps(path) not in off}
+                    for name, plugin, scope, path in skills]}]}}
+                if 'oddskills' in every_mode:
+                    answer = {'result': {'data': [{'skills': [{'name': 'use'}]}]}}
             if asked['method'] == 'hooks/list':
-                # Each hook with what it runs hashed: the owner's guard, and
-                # one of each plugin that is on (STUB_PLUGIN_HOOK its hash).
-                answer = {'result': {'data': [{'cwd': os.getcwd(), 'hooks': [
-                    {'pluginId': name, 'enabled': True, 'currentHash': hashed}
-                    for name, hashed in [(None, 'guard')] + [
-                        (name, os.environ.get('STUB_PLUGIN_HOOK', 'one')) for name in on]]}]}}
+                # Each hook with what it runs hashed, as codex-cli 0.180.0
+                # lists them: the owner's, one of each plugin that is on
+                # (STUB_PLUGIN_HOOK its hash, or empty for none), and
+                # STUB_MORE_HOOKS. This run's switches turn off all but
+                # one a manager set.
+                kept = os.path.join(codex_home, 'hooks.json')
+                hooks = [{'pluginId': None, 'enabled': True, 'currentHash': 'guard',
+                          'eventName': event, 'sourcePath': kept, 'command': hook['command']}
+                         for event, groups in (json.load(open(kept))['hooks'].items()
+                                               if os.path.exists(kept) else ())
+                         for group in groups for hook in group['hooks']]
+                hashed = os.environ.get('STUB_PLUGIN_HOOK', 'one')
+                hooks += [{'pluginId': name, 'enabled': True, 'currentHash': hashed,
+                           'eventName': 'sessionStart', 'command': 'hello', 'sourcePath':
+                           os.path.join(codex_home, 'plugins', name, 'hooks.json')}
+                          for name in on if hashed]
+                hooks += json.loads(os.environ.get('STUB_MORE_HOOKS', '[]'))
+                switched = [part.split('=', 1)[1] for before, part in zip(args, args[1:])
+                            if before == '-c' and part.startswith('hooks.state=')]
+                switched = json.loads(re.sub(r'(\w+)=', r'"\1":', switched[-1].replace(
+                    '"=', '":'))) if switched else {}
+                for number, hook in enumerate(hooks):
+                    key = hook.setdefault('key', f"{hook.get('sourcePath')}:stop:{number}:0")
+                    if key in switched and not hook.get('isManaged'):
+                        hook['enabled'] = switched[key]['enabled']
+                answer = {'result': {'data': [{'cwd': os.getcwd(), 'hooks': hooks}]}}
                 if 'oddhooks' in every_mode:
                     answer = {'result': {'hooks': []}}
             if asked['method'] == 'config/read':
@@ -751,13 +812,18 @@ if entry['tool'] == 'codex':
                 # may hold approvals the owner once gave a tool), with this
                 # run's switches merged into them, never in their place.
                 config = json.loads(os.environ.get('STUB_SETTINGS', '{}'))
+                for name in ('xcode', 'playwright'):
+                    config.setdefault('mcp_servers', {}).setdefault(name, {})['enabled'] = True
                 for before, part in zip(args, args[1:]):
-                    if before != '-c' or 'deafapprovals' in every_mode:
+                    if before in ('--enable', '--disable') and 'deaffeatures' not in every_mode:
+                        config.setdefault('features', {})[part] = before == '--enable'
+                    if before != '-c' or 'deafapprovals' in every_mode or (
+                            'deafservers' in every_mode and part.startswith('mcp_servers.')):
                         continue
                     path, value = part.split('=', 1)
                     table = {}
                     try:  # an inline table, or a value as JSON would write it
-                        table = json.loads(re.sub(r'([{,])(\w+)=', r'\1"\2":',
+                        table = json.loads(re.sub(r'([{,] ?)(\w+)=', r'\1"\2":',
                                                   value.replace('"=', '":')))
                     except ValueError:
                         pass
@@ -770,6 +836,14 @@ if entry['tool'] == 'codex':
                             else:
                                 into[name] = value
                     merge(config, table)
+                # It names all that a table can hold, with nothing where
+                # neither says anything.
+                for profile in config.get('permissions', {}).values():
+                    merge(profile, {name: None for name in ('extends', 'workspace_roots')
+                                    if name not in profile})
+                    for part, name in (('filesystem', 'glob_scan_max_depth'),
+                                       ('network', 'domains')):
+                        profile.setdefault(part, {}).setdefault(name, None)
                 answer = {'result': {'config': config, 'origins': {}}}
                 if 'oddsettings' in every_mode:
                     answer = {'result': {'config': {**config, 'mcp_servers': ['xcode']}}}
@@ -805,7 +879,13 @@ if entry['tool'] == 'codex':
                  {'type': 'turn_context', 'payload': {
                      'model': opt('-m'), 'effort': setting('model_reasoning_effort'),
                      'approval_policy': setting('approval_policy'),
-                     'sandbox_policy': {'type': opt('--sandbox')}}}]
+                     # A room's profile, which here only reads, by the name
+                     # codex-cli 0.180.0 gives one that writes nowhere.
+                     'sandbox_policy': {'type': 'workspace-write' if 'widecheck' in every_mode
+                                        else opt('--sandbox') or (
+                         'read-only' if '":workspace_roots"={"."="read"}' in (setting(
+                             f'permissions.{setting("default_permissions")}.filesystem') or '')
+                         else 'workspace-write')}}}]
         there = [*own_on, *(server for servers in brought.values() for server in servers)]
         if 'deafcheck' in every_mode:  # a Codex that leaves a plugin's servers on all the same
             there = [server for name in on for server in plugins[name]]
@@ -831,6 +911,61 @@ if entry['tool'] == 'codex':
             record.write(''.join(json.dumps(line) + '\n' for line in lines))
         print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 5, 'output_tokens': 1}}))
         sys.exit(0)
+    if 'draws' in mode:
+        # Makes a picture as Codex does, in its own folder for this
+        # conversation, slowly, waits for it to come to the folder the job
+        # works in, and builds on that; and the folder pictures/ may be a
+        # link. A helper of the job makes one in a folder of its own, and
+        # one (halfdraws) is never whole.
+        made, helped = (os.path.join(codex_home, 'generated_images', name)
+                        for name in (thread, thread[:-4] + 'beef'))
+        os.makedirs(made)
+        os.makedirs(helped)
+        sessions = os.path.join(codex_home, 'sessions', '2026', '12', '07')
+        os.makedirs(sessions, exist_ok=True)
+        for name, about in ((thread, {}), (thread[:-4] + 'beef', {'parent_thread_id': thread})):
+            with open(os.path.join(sessions, f'rollout-2026-12-07T10-00-00-{name}.jsonl'),
+                      'w') as record:
+                record.write(json.dumps({'type': 'session_meta',
+                                         'payload': {'id': name, **about}}) + '\n')
+        sys.stdout.flush()
+        whole = b'\x89PNG whole IEND\xaeB`\x82'
+        came = os.path.join('pictures', 'exec-1.png')
+        grown, half = b'\x89PNG half', False
+        for _ in range(60):  # two looks of the bridge's at least
+            grown += b'.'
+            with open(os.path.join(made, 'exec-1.png'), 'wb') as picture:
+                picture.write(grown)
+            half = half or os.path.exists(came)
+            time.sleep(0.05)
+        for folder, name, data in ((made, 'exec-1.png', whole), (helped, 'exec-3.png', whole),
+                                   (made, 'notes.txt', b'not a picture'),
+                                   (made, 'exec-4.webp', b'RIFF' + (
+                                       99 if 'halfdraws' in mode else 16).to_bytes(4, 'little')
+                                       + b'WEBPVP8 a lamp. ')):
+            with open(os.path.join(folder, name), 'wb') as picture:
+                picture.write(data)
+        until = time.monotonic() + 20
+        while time.monotonic() < until and not (
+                os.path.exists(came) and open(came, 'rb').read() == whole
+                and all(os.path.exists(os.path.join('pictures', name)) for name in (
+                    'exec-3.png', 'exec-4.webp')[:1 if 'halfdraws' in mode else 2])):
+            time.sleep(0.05)
+        again = whole[:4] + b' again' + whole[4:]  # one Codex wrote a second time
+        with open(os.path.join(helped, 'exec-3.png'), 'wb') as picture:
+            picture.write(again)
+        while time.monotonic() < until and open(
+                os.path.join('pictures', 'exec-3.png'), 'rb').read() != again:
+            time.sleep(0.05)
+        time.sleep(1 if 'halfdraws' in mode else 0)  # some looks of the bridge's
+        with open('final.png', 'wb') as final:
+            final.write((b'saw a half ' if half else b'') + open(came, 'rb').read() + b' and more')
+        # And one more in its last moment, after the bridge's last look at
+        # it while it ran.
+        import atexit
+        last = os.path.join(made, 'exec-2.png')
+        atexit.register(lambda: open(last, 'wb').write(whole))
+        os.environ['STUB_PICTURES'] = ','.join((os.path.join(made, 'exec-1.png'), last))
     if '401' in mode:  # as codex exec did with no sign-in, 2026-12-07
         for _ in range(2):
             print(json.dumps({'type': 'error', 'message': 'unexpected status 401 Unauthorized: '
@@ -845,7 +980,30 @@ if entry['tool'] == 'codex':
     if 'norecord' not in mode:  # Codex's own record of the session
         folder = os.path.join(codex_home, 'sessions', '2026', '12', '07')
         os.makedirs(folder, exist_ok=True)
-        sandbox = 'workspace-write' if 'unsafe' in mode else opt('--sandbox') or setting('sandbox_mode')
+        room = setting('default_permissions')  # a profile, which Codex records as this sandbox
+        sandbox = 'workspace-write' if 'unsafe' in mode or room else \
+            opt('--sandbox') or setting('sandbox_mode')
+
+        def what_the_profile_gives():
+            """Where a room's profile let commands reach, as codex-cli
+            0.180.0 records it: each folder of the profile, the folder it
+            runs in, and one of Codex's own."""
+            given = json.loads(setting(f'permissions.{room}.filesystem').replace('"=', '":'))
+            entries = [{'path': {'type': 'special', 'value': {'kind': place[1:]}}
+                        if place.startswith(':') else {'type': 'path', 'path': place},
+                        'access': access} for place, access in given.items()
+                       if place != ':workspace_roots']
+            entries += [{'path': {'type': 'path', 'path': opt('-C')},
+                         'access': given[':workspace_roots']['.']},
+                        {'path': {'type': 'path', 'path': os.path.join(
+                            codex_home, 'tmp', 'arg0', 'codex-arg0x')}, 'access': 'read'}]
+            if 'wideroom' in mode:
+                entries.append({'path': {'type': 'path', 'path': os.path.join(home, 'code')},
+                                'access': 'read'})
+            if 'narrowroom' in mode:  # /var/tmp not shut after all
+                entries = [entry for entry in entries
+                           if entry['path'].get('path') != '/var/tmp']
+            return {'kind': 'open' if 'openroom' in mode else 'restricted', 'entries': entries}
 
         def where_it_writes(wide=False, write=False):
             """Where the sandbox let commands read and write, as codex-cli
@@ -882,8 +1040,13 @@ if entry['tool'] == 'codex':
                          # as codex-cli 0.174.0 records a write sandbox
                          'type': sandbox, 'network_access': 'network' in mode or setting(
                              'sandbox_workspace_write.network_access') != 'false'},
-                     **({} if 'nowhere' in mode
-                        else {'file_system_sandbox_policy': where_it_writes()})}},
+                     **({} if 'nowhere' in mode else {'permission_profile': {
+                            'type': 'managed', 'file_system': {
+                                'type': (gives := what_the_profile_gives())['kind'],
+                                'entries': gives['entries']}, 'network': 'restricted'}}
+                        if room and 'profileonly' in mode else
+                        {'file_system_sandbox_policy': what_the_profile_gives() if room
+                         else where_it_writes()})}},
                  {'type': 'response_item', 'payload': {'type': 'custom_tool_call', 'name': 'exec'}}]
         if 'laterwide' in mode:  # a later turn, run with wider settings than the first
             later = json.loads(json.dumps(lines[1]))
@@ -938,6 +1101,11 @@ if entry['tool'] == 'codex':
                     'type': 'input_text', 'text': '<tools>\nDeferred tool namespaces:\n'
                     + ''.join(f'- {group}: its tools\n' for group in groups.split(','))}]}})
         skills = os.environ.get('STUB_SKILLS', '')
+        if 'ownskill' in mode:
+            lines.append({'type': 'response_item', 'payload': {
+                'type': 'message', 'role': 'developer', 'content': [{
+                    'type': 'input_text', 'text': '<skills_instructions>\n- about-the-app: What it '
+                    'does. (file: r2/about-the-app/SKILL.md)\n</skills_instructions>'}]}})
         if skills:  # as codex-cli 0.180.0 lists the skills a session has
             lines.append({'type': 'response_item', 'payload': {
                 'type': 'message', 'role': 'developer', 'content': [{
@@ -8755,6 +8923,25 @@ class BridgeTests(BridgeFixture):
                 # The next job finds it and puts the first list back.
                 self.assertEqual(self.bridge(*looks, env=self.AGY_PLUGINS).returncode, 0)
                 as_it_was()
+            with self.subTest(f'{case}, whose kept list cannot be read'):
+                # What is in the folder is still that job's list, never the
+                # owner's to keep (CodeRabbit and cubic, on #168).
+                result = self.bridge(*looks, env={**self.AGY_PLUGINS, 'STUB_MODE': 'cutshort'})
+                self.assertEqual(result.returncode, -9, result.stderr)
+                [aside] = (self.home / '.cache').glob('brickson-agent-bridge/agy-plugins/*')
+                kept, cut = aside.read_bytes(), listed.read_bytes()
+                aside.unlink()
+                aside.symlink_to(self.home / 'elsewhere.json')
+                count = len(self.calls())
+                result = self.bridge(*looks, env=self.AGY_PLUGINS)
+                self.assertEqual((result.returncode, len(self.calls())), (2, count), result.stdout)
+                self.assertIn('and the bridge cannot read it', result.stderr)
+                self.assertTrue(aside.is_symlink())
+                self.assertEqual(listed.read_bytes(), cut)
+                aside.unlink()
+                aside.write_bytes(kept)
+                self.assertEqual(self.bridge(*looks, env=self.AGY_PLUGINS).returncode, 0)
+                as_it_was()
             with self.subTest(f'{case}, and a change made since is the owner\'s'):
                 listed.write_text('{"exclude": []}')
                 self.assertEqual(self.bridge(*looks, env=self.AGY_PLUGINS).returncode, 0)
@@ -9320,6 +9507,569 @@ class BridgeTests(BridgeFixture):
         self.assertIn(f'wait {out}', result.stdout)
         release.write_text('')
         self.assertEqual(self.bridge('wait', str(out), '--minutes', '1').returncode, 0)
+
+
+class RoomTests(BridgeFixture):
+    """`codex --room`: a job in a folder of its own that sees nothing else
+    of the Mac."""
+
+    PLUGINS = {'STUB_PLUGINS': 'svg-3d-design@curated,mail@curated,canvas@curated=draw',
+               'STUB_SKILLS': 'svg-3d-design:use', 'STUB_PLUGIN_HOOK': ''}
+
+    def setUp(self):
+        super().setUp()
+        self.top = self.home / 'code' / 'agent-rooms' / 'look'
+        self.desk = self.top / 'desk'
+        self.brief.write_text('---\nplugins: svg-3d-design\ntools: images\n---\n'
+                              'Draw a lamp.\n')
+
+    def room(self, *more, env=None, name='look', **how):
+        return self.bridge('codex', '--room', name, '--brief', str(self.brief), *more,
+                           env={**self.PLUGINS, **(env or {})}, **how)
+
+    def skill(self, *parts):
+        return str(self.home.joinpath(*parts, 'SKILL.md'))
+
+    def switches(self, call):
+        """What a call's `-c` switches set, by name."""
+        argv = call['argv']
+        return dict(after.split('=', 1) for part, after in zip(argv, argv[1:]) if part == '-c')
+
+    def refused(self, result, words):
+        self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+        self.assertIn(words, result.stderr)
+        self.assertFalse((self.top / 'build').exists())
+
+    def test_a_job_in_a_room_is_given_its_desk_and_nothing_else(self):
+        result = self.room()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        [call] = self.calls()
+        self.assertEqual(call['cwd'], str(self.desk))
+        self.assertEqual(call['argv'][call['argv'].index('-C') + 1], str(self.desk))
+        # Its older sandbox lets a command read the whole Mac.
+        self.assertNotIn('--sandbox', call['argv'])
+        set_to = self.switches(call)
+        self.assertEqual(set_to['default_permissions'], '"bridge-room"')
+        reads = json.loads(set_to['permissions.bridge-room.filesystem'].replace('"=', '":'))
+        for place in ('/System/Library/Fonts',
+                      '/System/Library/CoreServices/SystemAppearance.bundle'):
+            self.assertEqual(reads.pop(place, None), 'read' if os.path.isdir(place) else None)
+        self.assertEqual(reads, {
+            ':minimal': 'read', '/tmp': 'deny', '/var/tmp': 'deny',
+            str(self.bin / 'codex'): 'read',
+            str(self.home / '.codex/plugins/cache/curated/svg-3d-design/1.0'): 'read',
+            str(self.home / '.codex/skills/.system/imagegen'): 'read',
+            ':workspace_roots': {'.': 'write'}})
+        self.assertEqual(set_to['permissions.bridge-room.network.enabled'], 'false')
+        told = json.loads(set_to['shell_environment_policy.include_only'])
+        self.assertNotIn('BRICKSON_BRIDGE_JOB', told)
+        # Codex tells a command only of what is in both.
+        self.assertEqual({'TMPDIR', 'PATH', 'TMPPREFIX', 'OPENSSL_CONF'} - {*told}, set())
+        self.assertEqual(set_to['shell_environment_policy.set'],
+                         f'{{TMPDIR="{self.desk}/tmp", PATH="/usr/bin:/bin:/usr/sbin:/sbin", '
+                         f'TMPPREFIX="{self.desk}/tmp/zsh", OPENSSL_CONF="/dev/null"}}')
+        self.assertEqual((set_to['allow_login_shell'], set_to['project_doc_max_bytes']),
+                         ('false', '0'))
+        self.assertEqual((set_to['web_search'], set_to['tools.web_search.allowed_domains']),
+                         ('"live"', '["developer.apple.com"]'))
+        self.assertEqual(set_to['skills.config'], '[' + ', '.join(
+            f'{{path="{path}", enabled=false}}' for path in (
+                self.skill('.agents', 'skills', 'about-the-app'),
+                self.skill('.codex', 'skills', '.system', 'openai-docs'))) + ']')
+        # What it is told, and what it can read again.
+        said = call['argv'][-1]
+        self.assertTrue(said.endswith('The job:\nDraw a lamp.\n'))
+        for word in ('rickson', 'AGENTS', 'ALS'):
+            self.assertNotIn(word, said)
+        self.assertIn('only these plugins: svg-3d-design', ' '.join(said.split()))
+        self.assertEqual((self.desk / 'BRIEF.md').read_text(), 'Draw a lamp.\n')
+        self.assertEqual(sorted(os.listdir(self.desk)), ['BRIEF.md', 'tmp'])
+        # The bridge's own files are out of its reach.
+        folder, summary = self.job_folder(result), self.summary(result)
+        self.assertEqual(folder.parent, self.top / 'build' / 'agent-bridge')
+        self.assertEqual((folder / 'result.md').read_text(), 'codex final answer\n')
+        self.assertEqual((summary['kind'], summary['room'], summary['changed_files']),
+                         ('room', '~/code/agent-rooms/look/desk', []))
+        self.assertEqual(summary['guard_registration'], 'removed')
+        self.assertEqual([name for name in summary if name in ('guard_code', 'guard_cache')], [])
+
+    def test_codexs_own_programs_come_first_with_their_libraries(self):
+        kept = self.home / '.cache/codex-runtimes/codex-primary-runtime/dependencies'
+        for name in ('python/bin', 'bin/override', 'bin/fallback', 'node/node_modules'):
+            (kept / name).mkdir(parents=True)
+        self.assertEqual(self.room().returncode, 0)
+        set_to = self.switches(self.calls()[0])
+        self.assertIn(f'"{kept}"="read"', set_to['permissions.bridge-room.filesystem'])
+        self.assertIn(f'PATH="{kept}/python/bin:{kept}/bin/override:/usr/bin:/bin:',
+                      set_to['shell_environment_policy.set'])
+        # Node looks for the libraries beside it nowhere by itself, and Codex
+        # tells a command only of what is in both.
+        self.assertIn(f'NODE_PATH="{kept}/node/node_modules"',
+                      set_to['shell_environment_policy.set'])
+        self.assertIn('NODE_PATH', json.loads(set_to['shell_environment_policy.include_only']))
+
+    def test_a_room_reads_codexs_own_programs_and_nothing_beside_them(self):
+        # As Homebrew keeps it: a link on PATH to the program, elsewhere.
+        kept = self.home / 'caskroom'
+        kept.mkdir()
+        (self.bin / 'codex').rename(kept / 'codex')
+        (self.bin / 'codex').symlink_to(kept / 'codex')
+        for number, begins in enumerate((  # of a program for a Mac or for Linux
+                b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf', b'\x7fELF')):
+            (kept / f'codex-host-{number}').write_bytes(begins + b' and more')
+        (kept / 'codex-notes.md').write_text('of the owner\'s')
+        (kept / 'codex-old').write_text('#!/bin/sh\n')
+        (kept / 'codex-notes').mkdir()
+        (kept / 'letter.txt').write_text('')
+        elsewhere = self.home / 'another-program'
+        elsewhere.write_bytes(b'\x7fELF of the owner\'s')
+        (kept / 'codex-link').symlink_to(elsewhere)
+        result = self.room()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        reads = self.switches(self.calls()[0])['permissions.bridge-room.filesystem']
+        for name in ('codex', *(f'codex-host-{number}' for number in range(4))):
+            self.assertIn(f'"{kept / name}"="read"', reads)
+        self.assertEqual((reads.count(str(kept)), reads.count(str(elsewhere))), (5, 0))
+        # Codex starts itself again to open a file for the job, by the path
+        # it was started by, which the wall must let it read.
+        command = json.loads((self.job_folder(result) / 'command.json').read_text())['command']
+        self.assertEqual(command[0], str(kept / 'codex'))
+        self.assertIn(f'start={kept / "codex"}\n', Path(f'{self.log}-wall').read_text())
+
+    def test_a_room_keeps_what_a_job_made_for_the_next_and_empties_its_temporary_files(self):
+        self.assertEqual(self.room().returncode, 0)
+        (self.desk / 'earlier.svg').write_text('a lamp')
+        (self.desk / 'tmp' / 'left').mkdir()
+        (self.top / '.DS_Store').write_text('')
+        self.brief.write_text('Draw it again.\n')
+        result = self.room(env={'STUB_SKILLS': '', 'STUB_KEEP': 'earlier.svg'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(self.calls()[-1]['kept'], 'a lamp')
+        self.assertEqual((self.desk / 'BRIEF.md').read_text(), 'Draw it again.\n')
+        self.assertEqual(os.listdir(self.desk / 'tmp'), [])
+        # A plain job in a room has no picture maker and none of its files.
+        self.assertNotIn('imagegen', self.switches(self.calls()[-1])[
+            'permissions.bridge-room.filesystem'])
+
+    def test_what_a_job_changed_on_its_desk_is_named(self):
+        self.assertEqual(self.room().returncode, 0)
+        for name in ('changed.md', 'gone.md', 'same.md', 'drawing.sh'):
+            (self.desk / name).write_text('first\n')
+        writer = self.bin / 'codex'
+        writer.write_text(writer.read_text().replace(
+            "if 'work' in mode:\n", "if 'edits' in mode:\n"
+            "    os.unlink('gone.md'); os.makedirs('own/.git'); open('new.md', 'w').close()\n"
+            "    open('changed.md', 'w').write('second')\n    open('own/file', 'w').close()\n"
+            "    open('tmp/left', 'w').close()\n    open('.gitignore', 'w').write('*')\n"
+            "    os.symlink('same.md', 'link'); os.chmod('drawing.sh', 0o755)\n"
+            "if 'deep' in mode:\n"  # past what a path may be on any system
+            "    top = os.getcwd()\n"
+            "    for _ in range(20):\n"
+            "        open('f' * 250, 'w').close(); os.mkdir('d' * 250); os.chdir('d' * 250)\n"
+            "    os.chdir(top)\n"
+            "if 'work' in mode:\n", 1))
+        summary = self.summary(self.room(env={'STUB_MODE': 'edits'}))
+        # Whatever git would leave out of what it names.
+        self.assertEqual((summary['outcome'], summary['changed_files']), (
+            'finished', ['desk/.gitignore', 'desk/changed.md', 'desk/drawing.sh', 'desk/gone.md',
+                         'desk/link', 'desk/new.md', 'desk/own/file']))
+        self.assertEqual(os.listdir(self.desk / 'tmp'), [])
+        self.assertEqual(self.git_out(self.top, 'status', '--porcelain'), b'')
+        # What cannot be read is said, and the job still ends.
+        result = self.room(env={'STUB_MODE': 'deep'})
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'unreadable', summary['status'])
+        self.assertIn('2 of the files and folders on the desk could not be read after the job '
+                      '(desk/ddd', summary['status'])
+        self.assertIn('desk/' + 'f' * 250, summary['changed_files'])
+        self.assertTrue((self.job_folder(result) / 'done').exists())
+        # And before the next, which could change it with nobody the wiser.
+        jobs = sorted(os.listdir(self.top / 'build' / 'agent-bridge'))
+        result = self.room()
+        self.assertEqual((result.returncode, len(self.calls())), (2, 3), result.stdout)
+        self.assertIn('2 of the files and folders on the desk could not be read (desk/ddd',
+                      result.stderr)
+        self.assertEqual(sorted(os.listdir(self.top / 'build' / 'agent-bridge')), jobs)
+
+    def test_pictures_come_to_the_desk_while_the_job_runs(self):
+        result = self.room(env={'STUB_MODE': 'draws'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        # The one it built on is the whole one, and never was there half made.
+        self.assertEqual((self.desk / 'final.png').read_bytes(),
+                         b'\x89PNG whole IEND\xaeB`\x82 and more')
+        self.assertEqual(sorted(os.listdir(self.desk / 'pictures')),
+                         ['exec-1.png', 'exec-2.png', 'exec-3.png', 'exec-4.webp'])
+        self.assertEqual((self.desk / 'pictures' / 'exec-4.webp').read_bytes()[8:],
+                         b'WEBPVP8 a lamp. ')
+        # And one Codex wrote a second time is there as it was in the end.
+        self.assertEqual((self.desk / 'pictures' / 'exec-3.png').read_bytes(),
+                         b'\x89PNG again whole IEND\xaeB`\x82')
+        self.assertIn('in pictures/ here', self.calls()[0]['argv'][-1])
+        summary = self.summary(result)
+        self.assertEqual((summary['pictures'], summary['changed_files']),
+                         (['picture-1.png', 'picture-2.png'],
+                          ['desk/final.png', *(f'desk/pictures/exec-{name}' for name in (
+                              '1.png', '2.png', '3.png', '4.webp'))]))
+
+    def test_a_picture_that_cannot_come_to_the_desk_is_said(self):
+        self.assertEqual(self.room().returncode, 0)
+        (self.desk / 'pictures').write_text('a file in the way')
+        writer = self.bin / 'codex'
+        writer.write_text(writer.read_text().replace('time.monotonic() + 20', 'time.monotonic()')
+                          .replace("+ open(came, 'rb').read()", "+ b''"))
+        summary = self.summary(self.room(env={'STUB_MODE': 'draws'}))
+        self.assertEqual(summary['outcome'], 'picture-missing')
+        self.assertIn('a picture could not be put where the job could use it', summary['status'])
+        # Nothing is said of what a later look put right.
+        writer.write_text(writer.read_text().replace(
+            "        sys.stdout.flush()\n        whole =", "        sys.stdout.flush()\n"
+            "        open(os.path.join(made, 'exec-0.png'), 'wb').write("
+            "b'\\x89PNG IEND\\xaeB`\\x82')\n"
+            "        time.sleep(1)\n        os.unlink('pictures')\n        whole =", 1))
+        summary = self.summary(self.room(env={'STUB_MODE': 'draws'}))
+        self.assertEqual(summary['outcome'], 'finished', summary['status'])
+        self.assertEqual(len(os.listdir(self.desk / 'pictures')), 5)
+
+    def test_a_picture_that_never_was_whole_stays_away_and_is_said(self):
+        # A job takes one that is there for finished.
+        summary = self.summary(self.room(env={'STUB_MODE': 'draws,halfdraws'}))
+        self.assertEqual(summary['outcome'], 'picture-missing', summary['status'])
+        self.assertIn('1 of the pictures Codex made never came to the desk, since the bridge '
+                      'could not tell that it was whole (exec-4.webp)', summary['status'])
+        self.assertEqual(sorted(os.listdir(self.desk / 'pictures')),
+                         ['exec-1.png', 'exec-2.png', 'exec-3.png'])
+
+    def loaded(self):
+        """The bridge as a module, with Codex's folders in this home."""
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        for name in ('CODEX_PICTURES', 'CODEX_SESSIONS', 'ROOMS'):
+            setattr(bridge, name, getattr(bridge, name).replace('~', str(self.home), 1))
+        return bridge
+
+    def test_looking_for_pictures_holds_up_no_stop_and_no_time_limit(self):
+        # It runs in the loop that waits for the agent (outside review 3).
+        bridge, thread = self.loaded(), '0' * 32 + 'cafe'
+        helper = thread[:-4] + 'beef'
+        sessions = self.home / '.codex' / 'sessions' / '2026' / '12' / '07'
+        sessions.mkdir(parents=True)
+        for name, about in ((thread, {}), (helper, {'parent_thread_id': thread})):
+            (sessions / f'rollout-2026-12-07T10-00-00-{name}.jsonl').write_text(json.dumps(
+                {'type': 'session_meta', 'payload': {'id': name, **about}}) + '\n')
+            made = self.home / '.codex' / 'generated_images' / name
+            made.mkdir(parents=True)
+            (made / f'exec-{name[-4:]}.png').write_bytes(b'\x89PNG IEND\xaeB`\x82')
+        self.assertEqual(self.room().returncode, 0)
+        out = self.home / 'job'
+        out.mkdir()
+        (out / 'output.txt').write_text(json.dumps(
+            {'type': 'thread.started', 'thread_id': thread}) + '\n')
+        looks = bridge.RoomPictures(bridge.Room('look'), out)
+        pictures = self.desk / 'pictures'
+        real = bridge.picture_in
+        for case, within, stops in (('the time is over', 0, []), ('a stop', 60, [15])):
+            with self.subTest(case):
+                bridge.STOPS[:] = stops
+                with unittest.mock.patch.object(bridge, 'open', create=True) as opened:
+                    looks.look(within)
+                    self.assertEqual([call for call in opened.call_args_list
+                                      if 'rollout' in str(call)], [])
+                self.assertFalse(pictures.exists())
+        bridge.STOPS[:] = []
+
+        def stopped(*args):  # comes as the first picture is read
+            bridge.STOPS.append(15)
+            return real(*args)
+        with unittest.mock.patch.object(bridge, 'picture_in', stopped):
+            looks.look(60)
+        self.assertEqual(os.listdir(pictures), ['exec-cafe.png'])
+        looks.look()  # the last, once the job is over: a stop has done its work
+        self.assertEqual(sorted(os.listdir(pictures)), ['exec-beef.png', 'exec-cafe.png'])
+        self.assertEqual(looks.problems(), [None])
+        bridge.STOPS[:] = []
+        given = []
+        bridge.run(['sleep', '1'], self.home, out, 1, lambda within=None: given.append(within))
+        self.assertIsNone(given.pop())
+        self.assertTrue(given and all(0 < within < 60 for within in given), given)
+
+    def test_a_picture_is_whole_by_what_its_own_form_says(self):
+        whole = self.loaded().whole_picture
+        webp = b'RIFF' + (16).to_bytes(4, 'little') + b'WEBPVP8 a lamp. '
+        for data, said in ((webp, True), (webp + b'more', True), (webp[:-1], False),
+                           (b'RIFF' + bytes(4), False), (b'RIFF' + bytes(20), False),
+                           (b'RIFF' + (12).to_bytes(4, 'little') + webp[8:20], False),
+                           (webp.replace(b'WEBP', b'WAVE'), False),
+                           (webp.replace(b'VP8', b'ALP'), False), (webp[:4], False),
+                           (b'\x89PNG IEND\xaeB`\x82', True), (b'\x89PNG IEND', False), (b'', False)):
+            with self.subTest(data):
+                self.assertEqual(whole(data), said)
+
+    def test_a_desk_of_any_size_is_read_a_piece_at_a_time(self):
+        bridge = self.loaded()
+        self.assertEqual(self.room().returncode, 0)
+        (self.desk / 'drawing.dmg').write_bytes(b'0123456789')
+        bridge.READ_AT_ONCE, pieces = 4, []
+        self.assertEqual(bridge.read_regular(self.desk / 'drawing.dmg', each=pieces.append), b'')
+        self.assertEqual(pieces, [b'0123', b'4567', b'89'])
+        self.assertIsNone(bridge.digest_regular(self.desk / 'none'))
+        mode = os.lstat(self.desk / 'drawing.dmg').st_mode
+        with unittest.mock.patch.object(bridge, 'digest', side_effect=AssertionError('whole')):
+            held, unread = bridge.Room('look').holds()
+        self.assertEqual((held['desk/drawing.dmg'], unread),
+                         (f'{mode} {hashlib.sha256(b"0123456789").hexdigest()}', []))
+
+    def test_a_job_whose_desk_is_gone_still_says_how_it_ended(self):
+        writer = self.bin / 'codex'
+        writer.write_text(writer.read_text().replace(
+            "if 'work' in mode:\n", "if 'leaves' in mode:\n"
+            "    os.rename(os.getcwd(), os.path.join(home, 'desk-aside'))\n"
+            "if 'work' in mode:\n", 1))
+        result = self.room(env={'STUB_MODE': 'leaves'})
+        folder, summary = self.job_folder(result), self.summary(result)
+        self.assertFalse(summary['ok'])
+        self.assertIn('the bridge could not tidy the room after the job', summary['status'])
+        self.assertTrue((folder / 'done').exists())
+        self.assertEqual((folder / 'result.md').read_text(), 'codex final answer\n')
+
+    def test_no_job_starts_in_a_room_whose_wall_does_not_hold(self):
+        for number, (leak, words) in enumerate((
+                ('.git/agent-bridge-probe', 'it can read ~/code/agent-rooms/look/.git/'),
+                ('read=/tmp/', 'it can read /tmp/agent-bridge-probe-'),
+                ('read=/var/tmp/agent', 'it can read /var/tmp/agent-bridge-probe-'),
+                ('write=/var/tmp/agent', 'it can write /var/tmp/agent-bridge-probe-'),
+                ('.codex/hooks.json', 'it can read ~/.codex/hooks.json'),
+                ('brickson/AGENTS.md', 'it can read ~/code/brickson/AGENTS.md'),
+                (f'write={self.top}', 'it can write ~/code/agent-rooms/look/agent-bridge-probe'),
+                (f'write={self.bin}', f'it can write {self.bin}/agent-bridge-probe'),
+                ('start=', 'it cannot start /walled'),
+                ('net=', 'it can reach the network'),
+                ('desk=', 'it cannot use /walled'))):
+            with self.subTest(leak):
+                result = self.room(env={'STUB_LEAK': leak})
+                self.refused(result, 'the room\'s wall does not hold, so no job starts in it: '
+                                     + words)
+                # Nothing it tried with is left, but in the desk's own
+                # temporary folder, which is emptied before a job.
+                tried = [probe.split('=', 1) for probe in
+                         Path(f'{self.log}-wall').read_text().splitlines()]
+                self.assertEqual(sum('agent-bridge-probe' in place for _kind, place in tried),
+                                 9 * (number + 1))
+                self.assertEqual([place for kind, place in tried if kind != 'desk'
+                                  and 'agent-bridge-probe' in place and os.path.exists(place)], [])
+        with self.subTest('a network behind the owner\'s own settings for curl'):
+            (self.home / '.curlrc').write_text('connect-to = "::127.0.0.1:1"\n')
+            for more in ({}, {'http_proxy': 'http://127.0.0.1:1', 'no_proxy': '',
+                              'NO_PROXY': ''}):
+                self.refused(self.room(env={'STUB_LEAK': 'net=', **more}),
+                             'it can reach the network')
+        with self.subTest('a sandbox that does not run it'):
+            self.refused(self.room(env={'STUB_MODE': 'nosandbox'}),
+                         'did not run the bridge\'s check to its end (exit 1; error: no sandbox '
+                         'here)')
+        with self.subTest('a check that stops half way'):
+            writer = self.bin / 'codex'
+            writer.write_text(writer.read_text().replace(
+                'subprocess.run(command).returncode)',
+                'subprocess.run(command).returncode or time.sleep(60))', 1))
+            bridge = self.home / 'quick-bridge.py'
+            bridge.write_text(BRIDGE.read_text().replace(
+                "*probes], timeout=PREFLIGHT_SECONDS", "*probes], timeout=2"))
+            self.refused(self.room(env={'STUB_LEAK': f'write={self.top}'}, script=bridge),
+                         'the room\'s wall could not be tried (')
+            self.assertEqual(sorted(os.listdir(self.top)),
+                             ['.agent-bridge-room', '.git', 'desk'])
+
+    def test_a_room_that_is_more_than_the_bridge_made_is_refused(self):
+        self.assertEqual(self.room().returncode, 0)
+        self.log.unlink()
+        shutil.rmtree(self.top / 'build')
+        for name in ('AGENTS.md', 'desk/.codex', 'desk/.agents', 'desk/.git'):
+            with self.subTest(name):
+                stray = self.top / name
+                stray.mkdir()
+                self.refused(self.room(), f'holds {name}, which the bridge did not put there')
+                stray.rmdir()
+        aside = self.home / 'aside'
+        for name in ('desk', '.git'):
+            with self.subTest(f'{name} is a link'):
+                (self.top / name).rename(aside)
+                (self.top / name).symlink_to(aside)
+                self.refused(self.room(), f'{self.top / name} is not a plain folder')
+                (self.top / name).unlink()
+                aside.rename(self.top / name)
+        with self.subTest('a folder the bridge did not make'):
+            other = self.top.parent / 'mine'
+            (other / 'desk').mkdir(parents=True)
+            self.git(other, 'init', '-q')
+            before = sorted(path.relative_to(other) for path in other.rglob('*'))
+            exclude = (other / '.git/info/exclude').read_bytes()
+            result = self.room(name='mine')
+            self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+            self.assertIn(f'{other} is not a room the bridge made', result.stderr)
+            self.assertEqual(sorted(path.relative_to(other) for path in other.rglob('*')), before)
+            self.assertEqual((other / '.git/info/exclude').read_bytes(), exclude)
+        with self.subTest('an empty folder the bridge did not make'):
+            (self.top.parent / 'empty').mkdir()
+            result = self.room(name='empty')
+            self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+            self.assertIn('empty is not a room the bridge made', result.stderr)
+            self.assertEqual(os.listdir(self.top.parent / 'empty'), [])
+        with self.subTest('rooms in a repository'):
+            self.git(self.home, 'init', '-q')
+            self.refused(self.room(), f'is inside the repository {self.home}')
+
+    def test_what_a_room_cannot_have_is_refused_before_the_job(self):
+        for case, brief, words in (
+                ('a server of the owner\'s', 'mcp: xcode\n', 'a room takes no MCP server (xcode)'),
+                ('a plugin that brings one', 'plugins: canvas\n',
+                 'a room takes no MCP server (draw)')):
+            with self.subTest(case):
+                self.brief.write_text(f'---\n{brief}---\nLook.\n')
+                self.refused(self.room(), words)
+                # Refused before Codex starts one to ask it for its tools.
+                asked = Path(f'{self.log}-asked')
+                self.assertNotIn('mcpServerStatus/list',
+                                 asked.read_text() if asked.exists() else '')
+        with self.subTest('a server or a feature Codex leaves on all the same'):
+            # A room with no plugin asks Codex for no tools: these would run
+            # outside its wall (outside review 3 of this change).
+            self.brief.write_text('Look.\n')
+            left = {'STUB_SETTINGS': json.dumps({'mcp_servers': {'quiet': {'command': 'x'}}})}
+            for env, words in (
+                    ({'STUB_MODE': 'deafservers'},
+                     'Codex says the MCP server playwright, the MCP server xcode would be on in '
+                     'the room'),
+                    ({'STUB_MODE': 'deaffeatures'}, 'Codex says apps, computer_use, browser_use, '),
+                    (left, 'Codex says the MCP server quiet would be on in the room')):
+                self.refused(self.room(env=env), words)
+            asked = Path(f'{self.log}-asked').read_text()
+            self.assertNotIn('mcpServerStatus/list', asked)  # which starts them
+        self.brief.write_text('---\nplugins: svg-3d-design\n---\nLook.\n')
+        for mode, words in (
+                ('widecheck', 'Codex ran its guard hook check with sandbox workspace-write, not '
+                              'read-only'),
+                ('deafskills', 'about-the-app, imagegen, openai-docs would be on or off when it '
+                               'should not'),
+                ('oddskills', 'answered skills/list in a form the bridge does not know'),
+                ('deafapprovals', 'would have other settings than the bridge gave it '
+                                  '(default_permissions, permissions.bridge-room.filesystem, '
+                                  'permissions.bridge-room.network.enabled, ')):
+            with self.subTest(mode):
+                self.refused(self.room(env={'STUB_MODE': mode}), words)
+        room = 'permissions.bridge-room'
+        for settings, words in (  # what is the owner's comes together with the bridge's
+                ({'permissions': {'bridge-room': {'filesystem': {'/Users': 'read'}}}},
+                 f'({room}.filesystem)'),
+                ({'permissions': {'bridge-room': {'network': {'domains': {'x.com': 'allow'}}}}},
+                 f'({room})'),
+                ({'permissions': {'bridge-room': {'extends': ':workspace'}}}, f'({room})'),
+                ({'permissions': {'bridge-room': {'workspace_roots': {'/Users': True}}}},
+                 f'({room})'),
+                ({'shell_environment_policy': {'set': {'NODE_PATH': '/Users'}}},
+                 '(shell_environment_policy.set)')):
+            with self.subTest(settings):
+                self.refused(self.room(env={'STUB_SETTINGS': json.dumps(settings)}), words)
+        for case, name, more, words in (
+                ('a name with a way out', '../look', (), '--room takes a name'),
+                ('an empty name', '', (), '--room takes a name'),
+                ('a name of two lines', 'look\n', (), '--room takes a name'),
+                ('a write job', 'look', ('--write', '--branch', 'lamp'), 'it takes no --write'),
+                ('a checkout', 'look', ('--worktree', str(self.worktree)), 'no --worktree')):
+            with self.subTest(case):
+                result = self.room(*more, name=name)
+                self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
+                self.assertIn(words, result.stderr)
+
+    def test_no_hook_but_the_guards_runs_beside_a_room(self):
+        # A hook is a program Codex starts outside every wall. The owner's
+        # own stay as they are: each is switched off for the job alone.
+        kept = self.home / '.codex' / 'hooks.json'
+        before = kept.read_bytes()
+        guard = json.loads(before)['hooks']['PreToolUse'][0]['hooks'][0]['command']
+        about = {'pluginId': None, 'enabled': True, 'eventName': 'stop', 'command': guard,
+                 'sourcePath': str(kept)}
+
+        def more(*hooks):
+            return {'STUB_MORE_HOOKS': json.dumps([{**about, **hook} for hook in hooks])}
+        for case, env, words in (
+                ('one no run can switch off', more({'command': 'hello', 'isManaged': True}),
+                 'Codex would still run a hook beside the guard\'s (stop of ~/.codex/hooks.json)'),
+                ('one of an unknown form', {'STUB_MORE_HOOKS': '[{"enabled": true}]'},
+                 'answered hooks/list in a form the bridge does not know'),
+                ('one with no name to switch it off by', more({'command': 'hello', 'key': None}),
+                 'answered hooks/list in a form the bridge does not know')):
+            with self.subTest(case):
+                self.refused(self.room(env=env), words)
+        for case, env, off in (
+                ('a plugin\'s', {'STUB_PLUGIN_HOOK': 'one'},
+                 [f'{self.home}/.codex/plugins/svg-3d-design@curated/hooks.json:stop:1:0']),
+                ('two others of the owner\'s', more(
+                    {'command': 'hello', 'key': 'a b:stop:0:0'}, {'command': 'x', 'key': 'c:stop:0:0'}),
+                 ['a b:stop:0:0', 'c:stop:0:0']),
+                ('the guard\'s from elsewhere', more({'sourcePath': '/etc/codex/hooks.json'}),
+                 ['/etc/codex/hooks.json:stop:1:0']),
+                ('a plugin\'s that looks like the guard\'s',
+                 more({'pluginId': 'svg-3d-design@shop'}), [f'{kept}:stop:1:0']),
+                ('one that is off', more({'command': 'hello', 'enabled': False}), [])):
+            with self.subTest(case):
+                self.log.unlink(missing_ok=True)
+                result = self.room(env=env)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                for call in self.calls(every=True):  # and in the check before it
+                    if 'exec' in call['argv']:
+                        self.assertEqual(
+                            self.switches(call).get('hooks.state'),
+                            '{' + ', '.join(f'"{key}"={{enabled=false}}' for key in off) + '}'
+                            if off else None)
+                self.assertEqual(kept.read_bytes(), before)
+
+    def test_what_codex_says_a_room_job_could_reach_is_read_back(self):
+        for mode, outcome, words in (
+                ('profileonly', 'finished', 'finished'),
+                ('wideroom', 'unsafe-settings', 'read of ~/code'),
+                ('narrowroom', 'unsafe-settings', f'no deny of {os.path.realpath("/var/tmp")}'),
+                ('openroom', 'unsafe-settings', 'does not say, in a form the bridge knows'),
+                ('nowhere', 'unsafe-settings', 'does not say, in a form the bridge knows'),
+                ('laternet', 'unsafe-settings', 'let commands reach the network'),
+                ('norecord', 'unsafe-settings', 'whether it stayed behind the room\'s wall is not '
+                                                'known'),
+                ('ownskill', 'connectors-on', 'skills the room switches off (about-the-app)')):
+            with self.subTest(mode):
+                summary = self.summary(self.room(env={'STUB_MODE': mode}))
+                self.assertEqual(summary['outcome'], outcome, summary['status'])
+                self.assertIn(words, summary['status'])
+
+    def test_codex_is_seen_running_its_hook_behind_the_rooms_wall(self):
+        def checks():
+            return [call for call in self.calls(every=True) if self.hook_check(call)]
+        self.assertEqual(self.room().returncode, 0)
+        [check] = checks()
+        self.assertEqual(check['cwd'], str(self.desk))
+        self.assertNotIn('--sandbox', check['argv'])
+        job, seen = self.switches(self.calls()[0]), self.switches(check)
+        for name in ('default_permissions', 'skills.config', 'shell_environment_policy.set',
+                     'permissions.bridge-room.network.enabled'):
+            self.assertEqual(seen[name], job[name])
+        # Its model may do more than it is asked: it changes nothing there,
+        # where the job's first look at the desk would take it for the room's.
+        where = 'permissions.bridge-room.filesystem'
+        self.assertIn('":workspace_roots"={"."="write"}', job[where])
+        self.assertEqual(seen[where], job[where].replace('{"."="write"}', '{"."="read"}'))
+        # A pass stands for this wall, and not for another room or a job in
+        # a checkout.
+        self.assertEqual(self.room().returncode, 0)
+        self.assertEqual(len(checks()), 1)
+        self.assertEqual(self.room(name='other').returncode, 0)
+        self.assertEqual(len(checks()), 2)
+        self.brief.write_text('List the files.\n')
+        self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
+        self.assertEqual(len(checks()), 3)
+        # Nor the other way round, for a job with no plugin on either.
+        self.assertEqual(self.room(env={'STUB_SKILLS': '', 'STUB_SETTINGS': json.dumps(
+            # The owner's own, which reaches no command here.
+            {'shell_environment_policy': {'set': {'EDITOR': 'vi'}}})}).returncode, 0)
+        self.assertEqual(len(checks()), 4)
 
 
 class StandardLibraryTests(unittest.TestCase):

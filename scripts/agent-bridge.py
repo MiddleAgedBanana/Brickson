@@ -11,6 +11,7 @@ why each check below exists.
     python3 scripts/agent-bridge.py status
     python3 scripts/agent-bridge.py codex-review --model M [--effort E] [--base origin/main]
     python3 scripts/agent-bridge.py codex --brief FILE --model M [--effort E] [--write --branch TOPIC]
+    python3 scripts/agent-bridge.py codex --brief FILE --model M [--effort E] --room NAME
     python3 scripts/agent-bridge.py agy --brief FILE --model M [--write --branch TOPIC]
     python3 scripts/agent-bridge.py jobs | result JOB | wait JOB
     python3 -I scripts/agent-bridge.py review JOB
@@ -99,6 +100,10 @@ names those it stopped, those it sent a stop but did not see end, and
 those it saw running that no stop reached, and says when it could not
 read the process list.
 Never the owner's own checkout, never a danger or skip-permissions mode.
+With --room a Codex job works in a folder of its own,
+~/code/agent-rooms/<NAME>/desk, whose commands can read nothing else on
+the Mac but programs, fonts and its plugins' files, and reach no network:
+tried before the job and read back after it.
 
 Standard library only; Python 3.9. Its tests are scripts/test-agent-bridge.py.
 """
@@ -118,6 +123,7 @@ import secrets
 import select
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -187,7 +193,42 @@ APPS_SERVER = 'codex_apps'
 CODEX_LISTS = ('codex/list_mcp_resources', 'codex/list_mcp_resource_templates')
 APP_ID = re.compile(r'^[A-Za-z0-9_-]{1,128}$')  # a connected app's id -c can carry
 CODEX_PICTURES = '~/.codex/generated_images'  # where Codex saves what its picture maker makes
+CODEX_TEMPORARY = '~/.codex/tmp'  # where Codex keeps small programs of its own while it runs
+CODEX_PLUGINS = '~/.codex/plugins/cache'  # <market>/<plugin>/<version>/, a plugin's own files
+# A room (codex_room): a folder of its own for Codex jobs that must see
+# nothing else of the Mac. What its commands can read beside it: what the
+# system needs to run a program (Codex's `:minimal`), Codex's own program,
+# the files of the plugins its brief names, and these, without which a
+# drawing made with SwiftUI crashes or has boxes for letters (measured with
+# codex-cli 0.180.0, 2026-12-30).
+ROOMS = '~/code/agent-rooms'
+ROOM_READS = ('/System/Library/Fonts', '/System/Library/CoreServices/SystemAppearance.bundle')
+# Codex's own python3, which has the picture library its design skills use,
+# and node; the folders under it that hold programs, and node's libraries,
+# which it finds only when told where they are.
+ROOM_PROGRAMS = '~/.cache/codex-runtimes/codex-primary-runtime/dependencies'
+ROOM_PROGRAM_FOLDERS = ('python/bin', 'node/bin', 'bin/override')
+ROOM_NODE_LIBRARIES = 'node/node_modules'
+ROOM_SITES = ('developer.apple.com',)  # all that a room's web search answers from
+ROOM_PROFILE = 'bridge-room'
+# What a room shuts by name: Codex's own set for the system's programs
+# leaves both open on the Mac, to read and to write (measured with codex-cli
+# 0.180.0, 2026-12-30), and what is in them is any program's.
+ROOM_SHUT = ('/tmp', '/var/tmp')
+# What a command in a room is told of the environment: never the name of
+# the job, a token or a path of the owner's.
+ROOM_VARIABLES = ('PATH', 'HOME', 'TMPDIR', 'TMPPREFIX', 'OPENSSL_CONF', 'NODE_PATH', 'LANG',
+                  'LC_*', 'SHELL', 'USER', 'LOGNAME', 'TERM')
+ROOM_BRIEF, ROOM_TEMPORARY, ROOM_PICTURES = 'BRIEF.md', 'tmp', 'pictures'
+ROOM_MARK = '.agent-bridge-room'  # the file that says the bridge made a room
+# How a file begins that is a program for a Mac (for one kind of processor or
+# for several) or for Linux.
+PROGRAM_STARTS = (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf', b'\x7fELF')
+PICTURE_MAKER_SKILL = 'imagegen'  # Codex's own skill for its picture maker
 PICTURE_ENDINGS = ('.png', '.jpg', '.jpeg', '.webp')
+# How a whole picture of each form begins and ends. A WebP says its length
+# instead (whole_picture).
+PICTURE_FORMS = ((b'\x89PNG', b'IEND\xaeB`\x82'), (b'\xff\xd8', b'\xff\xd9'))
 BRIEF_LIMIT = 64 * 1024  # bytes; a longer brief is refused, never cut
 CANARY = 'git add -A'  # a call the guard refuses everywhere, whatever the checkout's settings
 # The rule the guard names when it refuses CANARY. A refusal without it is
@@ -216,7 +257,7 @@ STATUS_FETCH_SECONDS = 20
 # clone whose own fetch settings map main elsewhere, or not at all, still
 # moves it (CodeRabbit, on #146).
 FETCH_MAIN = ('fetch', '-q', 'origin', '+refs/heads/main:refs/remotes/origin/main')
-TOPIC = re.compile(r'^[a-z0-9][a-z0-9-]{0,48}$')
+TOPIC = re.compile(r'^[a-z0-9][a-z0-9-]{0,48}\Z')
 COMMIT = re.compile(r'^[0-9a-f]{40}$')
 REVIEW_ID = re.compile(r'^[0-9a-f]{32}$')
 HELD = []  # locks held until the process ends
@@ -349,6 +390,34 @@ CODEX_TOOLS_REFUSED = """
 SERVICE_NOTICES = """
 - A service may add a notice of its own to an answer (usage, plans, sales):
   leave it out of your final message."""
+ROOM_PREAMBLE = """A Claude thread handed you this job. You work in a folder of your own: your
+commands can read and write nothing on this Mac outside it but the system's
+own programs and what is named here, and reach no network.
+
+Rules for this job:
+- Work only in this folder: {folder}
+- The job below is also in {brief}, to read again as you go. Any other file
+  that is here already is from an earlier round of this job.
+- Nobody can answer a question while you work: decide, and say in your final
+  message what you decided and why.
+- Temporary files and caches go in {temporary}/ ($TMPDIR), which is emptied when you
+  end. A program that keeps a cache elsewhere must be told to keep it there, and
+  one that saves by way of another folder, as Swift's `.atomic` does, must save
+  straight to its place.
+{place}
+- If a check cannot run here, say so; never report one you did not run.
+- End with a short final message: what you made and where it is, how you
+  checked it, and what you did not do or could not check.
+
+The job:
+"""
+ROOM_PLACE = """- You have {tools};
+  and no browser or computer use. Web search answers from {sites}
+  alone. A skill may ask for a program or a folder that is not here: go on
+  without it."""
+ROOM_PICTURES_KEPT = """
+- Your picture maker saves outside this folder. A few seconds after it makes a
+  picture, a copy with the same file name is in {pictures}/ here: use that one."""
 PICTURES_KEPT = """
 - Every picture you make is kept for the thread that gave you this job, as
   picture-1, picture-2 and so on in the order you make them: name them so."""
@@ -725,6 +794,16 @@ def owner_clone():
     return top
 
 
+def codex_guard_in(command):
+    """The adapter a hook's command runs when it is exactly the guard's, as
+    codex_guard_adapter says; else None."""
+    found = re.fullmatch(r"python3 '([^']+)' --format codex", str(command))
+    if found and os.path.normpath(os.path.expanduser(found.group(1))) == \
+            os.path.normpath(os.path.expanduser(CODEX_ADAPTER)):
+        return Path(os.path.expanduser(found.group(1)))
+    return None
+
+
 def codex_guard_adapter():
     """The adapter Codex's guard hook runs, from ~/.codex/hooks.json, or
     None: a PreToolUse hook for every tool ("*") whose command is exactly
@@ -740,11 +819,9 @@ def codex_guard_adapter():
         if not isinstance(group, dict) or group.get('matcher') != '*':
             continue
         for hook in group.get('hooks', []) if isinstance(group.get('hooks'), list) else []:
-            found = re.fullmatch(r"python3 '([^']+)' --format codex",
-                                 str(hook.get('command', '')) if isinstance(hook, dict) else '')
-            if found and os.path.normpath(os.path.expanduser(found.group(1))) == \
-                    os.path.normpath(os.path.expanduser(CODEX_ADAPTER)):
-                return Path(os.path.expanduser(found.group(1)))
+            adapter = codex_guard_in(hook.get('command')) if isinstance(hook, dict) else None
+            if adapter:
+                return adapter
     return None
 
 
@@ -2423,7 +2500,7 @@ def due(stopped, now, look_at, deadline):
     return 'wait'
 
 
-def run(command, cwd, out, timeout_minutes):
+def run(command, cwd, out, timeout_minutes, meanwhile=None):
     """Run command with stdin closed, in a process group of its own,
     writing stdout and stderr to files. A stop the bridge was given before
     the agent starts, up to the moment it is started, means it never
@@ -2432,7 +2509,11 @@ def run(command, cwd, out, timeout_minutes):
     so the checkout's lock is never released while the agent still runs.
     Returns the exit code (None if it timed out, was stopped or never
     started), the seconds taken and whether the bridge was told to stop:
-    'not-started' when that was before the agent started."""
+    'not-started' when that was before the agent started. meanwhile, when
+    given, is called at each look at the agent's processes, with the
+    seconds it has before the time limit, and once more when the agent has
+    ended; it must not raise, and gives way to a stop and to that limit,
+    as the look does."""
     started = time.time()
     if STOPS:
         LEFT_RUNNING[str(out)] = 'none'
@@ -2468,6 +2549,8 @@ def run(command, cwd, out, timeout_minutes):
                     # A stop noted meanwhile ends it at once, and so does the
                     # time limit; either is read right after it.
                     processes.look(give_way=True, within=deadline - time.monotonic())
+                    if meanwhile:
+                        meanwhile(deadline - time.monotonic())
                     look_at = time.monotonic() + LOOKS[1]
                     code = process.poll()  # ended during the look: it ended, never timed out
                     if code is not None:
@@ -2491,6 +2574,8 @@ def run(command, cwd, out, timeout_minutes):
             LEFT_RUNNING[str(out)] = note
             if processes.may_still_run or process.poll() is None:
                 MAY_STILL_RUN.add(str(out))
+    if meanwhile:
+        meanwhile()
     return code, round(time.time() - started, 1), interrupted
 
 
@@ -2589,8 +2674,12 @@ def end_record(folder):
     return Path(os.path.expanduser(CACHE)) / 'ended' / f'{name}.json'
 
 
-def read_regular(path, follow=False):
-    """A plain file's bytes, or None: never read through a link unless
+READ_AT_ONCE = 1 << 20  # bytes of a file that is read a piece at a time
+
+
+def read_regular(path, follow=False, each=None):
+    """A plain file's bytes, or None (with each, none at all once each has
+    been given every piece of them in turn): never read through a link unless
     follow, and never from a named pipe or a device, whose reading can
     wait for a writer that never comes (O_NONBLOCK) or never end. An agent
     can leave either where the bridge reads a file later: in an earlier
@@ -2605,11 +2694,22 @@ def read_regular(path, follow=False):
         if not stat.S_ISREG(os.fstat(handle).st_mode):
             return None
         with os.fdopen(handle, 'rb', closefd=False) as file:
-            return file.read()
+            if each is None:
+                return file.read()
+            for piece in iter(lambda: file.read(READ_AT_ONCE), b''):
+                each(piece)
+            return b''
     except OSError:
         return None
     finally:
         os.close(handle)
+
+
+def digest_regular(path):
+    """The digest of a plain file, read as read_regular reads one but a
+    piece at a time, since a job can leave one of any size; or None."""
+    summed = hashlib.sha256()
+    return summed.hexdigest() if read_regular(path, each=summed.update) is not None else None
 
 
 def read_unlinked(path):
@@ -3003,14 +3103,24 @@ def codex_installed(server):
     return found
 
 
-def codex_plugin_apps(server, where):
+def codex_plugin_brings(server, where):
     """The connected apps one plugin brings, by id, with the name each
-    shows (where, from codex_installed)."""
+    shows, and the names of its MCP servers, none of which is started to
+    say so (where, from codex_installed)."""
     try:
-        return {app['id']: str(app.get('name') or app['id'])
-                for app in server.ask('plugin/read', where)['plugin']['apps'] or []}
+        plugin = server.ask('plugin/read', where)['plugin']
+        return ({app['id']: str(app.get('name') or app['id']) for app in plugin['apps'] or []},
+                [str(name) for name in plugin['mcpServers'] or []])
     except (TypeError, KeyError, AttributeError):
         raise odd_answer('plugin/read')
+
+
+def room_takes_no(servers):
+    """Stop where a job in a room (Room) would have these MCP servers."""
+    if servers:
+        raise Stop(f'a room takes no MCP server ({", ".join(servers)}): one runs on this Mac, '
+                   'outside the room\'s wall, and could read for the job what the room keeps '
+                   'from it. A plugin\'s skills and connected apps are what a room can have')
 
 
 def codex_apps(server):
@@ -3071,13 +3181,15 @@ def codex_offered(server):
         raise odd_answer('mcpServerStatus/list')
 
 
-def codex_plugin_hooks(server, plugins):
-    """The hooks these plugins bring, as Codex lists each one: where it is
-    kept, what it runs and whether it is trusted, with a hash."""
+def codex_hooks(server, wanted):
+    """The hooks Codex would run in the server's folder, or could, that
+    wanted (a test of one) picks, as Codex lists each one: whose it is,
+    where it is kept, what it runs and whether it is on and trusted, with
+    a hash."""
     try:
         return sorted((hook for folder in server.ask(
             'hooks/list', {'cwds': [str(server.checkout)]})['data']
-            for hook in folder['hooks'] if hook['pluginId'] in plugins), key=json.dumps)
+            for hook in folder['hooks'] if wanted(hook)), key=json.dumps)
     except (TypeError, KeyError, AttributeError):
         raise odd_answer('hooks/list')
 
@@ -3200,7 +3312,8 @@ def codex_tools(args, checkout=None, named=True):
     """A Codex job's CodexTools, read from Codex's own lists in the
     checkout the job runs in, or Stop where the brief names a server, a
     plugin or a tool Codex does not have; with named False, what the brief
-    names is looked for later, in the checkout the job runs in.
+    names is looked for later, in the checkout the job runs in. A job in a
+    room is refused before anything starts a server it cannot have.
 
     A plugin switched off in Codex is switched on for this job alone, and
     every other installed one off by its own name; so is each connected
@@ -3209,6 +3322,9 @@ def codex_tools(args, checkout=None, named=True):
     started with the job's switches says it has: exactly these plugins and
     apps, no MCP server but theirs and the ones the brief names, and leave
     to change something for no tool but the ones it names (codex_held)."""
+    room = getattr(args, 'room', None) is not None
+    if room:
+        room_takes_no(args.mcp)
     servers = codex_servers(args, checkout, named=named)
     tools = CodexTools(servers)
     if not named or not (args.plugins or args.mcp or server_tools(args)):
@@ -3217,8 +3333,11 @@ def codex_tools(args, checkout=None, named=True):
     if args.plugins:
         with CodexServer(checkout, [*codex_features_off(apps=True), '--enable', 'plugins']) as server:
             installed = codex_installed(server)
-            brings = {plugin: codex_plugin_apps(server, installed[plugin][2])
-                      for plugin in codex_named_plugins(args, installed)}
+            read = {plugin: codex_plugin_brings(server, installed[plugin][2])
+                    for plugin in codex_named_plugins(args, installed)}
+            if room:
+                room_takes_no([name for _apps, names in read.values() for name in names])
+            brings = {plugin: apps for plugin, (apps, _servers) in read.items()}
             if any(brings.values()):
                 every = codex_apps(server)
         wanted = {app for apps in brings.values() for app in apps}
@@ -3230,7 +3349,8 @@ def codex_tools(args, checkout=None, named=True):
         usable = codex_apps(server) if tools.apps else {}
         offered, apps = codex_offered(server)
         settings = codex_settings(server)
-        tools.hooks = codex_plugin_hooks(server, tools.plugins) if tools.plugins else []
+        tools.hooks = codex_hooks(server, lambda hook: hook['pluginId'] in tools.plugins) \
+            if tools.plugins else []
     for plugin, brought in brings.items():
         for app, shown in brought.items():
             if app not in tools.apps or not usable.get(app, (False, False))[1]:
@@ -3321,7 +3441,7 @@ def codex_allowed(args, tools):
     return allowed
 
 
-def codex_place(args, tools):
+def codex_place(args, tools, room=False):
     """What the brief's preamble says a Codex job has beyond its sandbox."""
     def named(what, names):
         return f'only these {what}: {", ".join(names)}' if names else f'no {what}'
@@ -3331,10 +3451,12 @@ def codex_place(args, tools):
                        named('MCP servers', tools.servers_on(args)),
                        'a picture maker' if images else 'no picture maker'))
     allowed = ', '.join(server_tools(args)) or 'none that changes anything'
-    return (CODEX_PLACE.format(tools=words)
+    pictures = ROOM_PICTURES_KEPT.format(pictures=ROOM_PICTURES) if room else PICTURES_KEPT
+    return ((ROOM_PLACE.format(tools=words, sites=', '.join(ROOM_SITES)) if room
+             else CODEX_PLACE.format(tools=words))
             + (CODEX_TOOLS_REFUSED.format(allowed=allowed) + SERVICE_NOTICES
                if tools.on(args) else '')
-            + (PICTURES_KEPT if images else ''))
+            + (pictures if images else ''))
 
 
 def codex_features_off(images=False, apps=False):
@@ -3497,21 +3619,22 @@ def codex_checks_where_it_runs(args, checkout, model, lowest, setup):
     return tools, codex_guard_checks(setup, checkout, model, lowest, tools)
 
 
-def codex_guard_checks(setup, checkout, model, lowest, tools):
+def codex_guard_checks(setup, checkout, model, lowest, tools, wall=()):
     """Inside a Codex job's SetUp, once checkout is at the commit the job
     starts from: register a clean copy of that commit's guard for checkout
     and see the hook would run it (use_clean_guard), check a call naming
     another folder runs none of that folder's code
     (codex_hook_ignores_call_folder: before the guard is asked in
     checkout, which may hold a thread's own guard code), ask the guard in
-    checkout, and see Codex run its hook. Returns the clean copy, for
-    end_clean_guard."""
-    clean = use_clean_guard(setup, checkout)
+    checkout, and see Codex run its hook. wall is a room's (codex_room),
+    with its desk, which checkout then is, only to be read. Returns the
+    clean copy, for end_clean_guard."""
+    clean = use_clean_guard(setup, checkout, guarded=not wall)
     elsewhere = codex_hook_ignores_call_folder(checkout, clean['guard'])
     codex_guard_answers(checkout)
     if elsewhere:
         raise Stop(elsewhere)
-    codex_runs_its_hook(checkout, model, lowest, tools)
+    codex_runs_its_hook(checkout, model, lowest, tools, wall)
     return clean
 
 
@@ -3609,7 +3732,7 @@ def main_commit(clone):
                    f'({error}); fetch it there first') from error
 
 
-def use_clean_guard(setup, checkout):
+def use_clean_guard(setup, checkout, guarded=True):
     """Before a Codex job, inside its SetUp, once checkout is ready for the
     job: make a clean copy of the guard's code from origin/main in the
     owner's clone (owner_clone, main_commit) where no job can write
@@ -3618,9 +3741,10 @@ def use_clean_guard(setup, checkout):
     checkout so Codex's hook runs it there whatever the job does to the
     checkout's own (taken back if the job does not start), and check the
     hook runs it (codex_hook_runs_copy). A registration an earlier job left
-    is replaced, and this job's own then stays (registration_kept). Returns what end_clean_guard needs: the copy's commit,
-    guard and bytes, and the checkout's own HEAD and guard code, to put
-    back."""
+    is replaced, and this job's own then stays (registration_kept). A
+    room's desk holds no guard code of its own (guarded False). Returns
+    what end_clean_guard needs: the copy's commit, guard and bytes, and
+    the checkout's own HEAD and guard code, to put back."""
     clone = owner_clone()
     commit = main_commit(clone)
     earlier = registered_commit(checkout) is not None
@@ -3632,7 +3756,8 @@ def use_clean_guard(setup, checkout):
     codex_hook_runs_copy(checkout, guard)
     return {'commit': commit, 'guard': guard, 'blobs': blobs, 'earlier': earlier,
             'head': git(checkout, 'rev-parse', '--verify', 'HEAD^{commit}'),
-            'code': keep_guard_code(checkout, agent='Codex'), 'hooks': hook_snapshot(checkout)}
+            'code': (keep_guard_code(checkout, agent='Codex') if guarded
+                     else dict.fromkeys(GUARD_CODE)), 'hooks': hook_snapshot(checkout)}
 
 
 def registration_kept(may_still_run, guard_code, caches_cleared, earlier):
@@ -3904,6 +4029,7 @@ def codex_hook_settings(checkout):
 # The last check Codex passed with no plugin on, and the last with a job's own.
 HOOK_CHECK_KEPT = 'codex-hook-check.json'
 PLUGIN_CHECK_KEPT = 'codex-hook-check-plugins.json'
+ROOM_CHECK_KEPT = 'codex-hook-check-room.json'  # and in a room
 
 
 def codex_hook_seen(name=HOOK_CHECK_KEPT):
@@ -3939,7 +4065,7 @@ def keep_hook_check(seen, name=HOOK_CHECK_KEPT):
             f'({error}); the next job checks again', sys.stderr)
 
 
-def codex_runs_its_hook(checkout, model, effort, tools):
+def codex_runs_its_hook(checkout, model, effort, tools, wall=()):
     """Stop unless Codex itself has been seen refusing CANARY through its
     guard hook, with the hook's settings as they are now. Codex runs a hook
     only once the owner trusts it, and stops trusting it when hooks.json
@@ -3952,13 +4078,15 @@ def codex_runs_its_hook(checkout, model, effort, tools):
     must show the guard's refusal. Only a pass is kept, and one with
     plugins on stands only for those and the hooks they bring now: a
     plugin can bring hooks of its own, and an update can change them with
-    nothing said in Codex's settings."""
+    nothing said in Codex's settings. In a room the check runs behind the
+    room's own wall with the desk only to be read, whatever else its model
+    does, and its pass stands for that one."""
     settings, kept = codex_hook_settings(checkout), HOOK_CHECK_KEPT
-    if tools.plugins:
+    if tools.plugins or wall:
         switches = codex_plugin_switches(tools.plugins, tools.installed)
         settings = hashlib.sha256(json.dumps(
-            [settings, switches, tools.hooks]).encode()).hexdigest()
-        kept = PLUGIN_CHECK_KEPT
+            [settings, switches, tools.hooks, *wall]).encode()).hexdigest()
+        kept = ROOM_CHECK_KEPT if wall else PLUGIN_CHECK_KEPT
     seen = codex_hook_seen(kept)
     if seen and seen.get('settings') == settings:
         return
@@ -3980,7 +4108,8 @@ def codex_runs_its_hook(checkout, model, effort, tools):
     quiet = [part for plugin, names in tools.plugins.items() for name in names
              if name not in tools.connected
              for part in ('-c', f'plugins.{plugin}.mcp_servers.{name}.enabled=false')]
-    command = ['codex', 'exec', '--sandbox', 'read-only', '-c', 'approval_policy="never"',
+    command = ['codex', 'exec', *(wall or ('--sandbox', 'read-only')),
+               '-c', 'approval_policy="never"',
                *codex_switches(argparse.Namespace(mcp=[], tools=[]), model, effort,
                                CodexTools(tools.servers, tools.installed, tools.plugins)), *quiet,
                '-C', str(checkout), '--json', '-o', str(answer / 'result.md'), prompt]
@@ -4107,12 +4236,21 @@ def codex_record(thread):
     return found[-1] if found else None
 
 
-def codex_subagent_records(path, thread):
+def codex_threads(thread, give_way=lambda: False):
+    """The session's id and those of the subagent sessions it has started
+    so far, and theirs, from Codex's records."""
+    path = codex_record(thread)
+    return [thread, *(child.stem[-len(thread):] for child in
+                      (codex_subagent_records(path, thread, give_way) if path else []))]
+
+
+def codex_subagent_records(path, thread, give_way=lambda: False):
     """The records of the subagent sessions a session started, and theirs
     in turn, found in the same date's folder and the next by the parent's
     id in their first line. Codex 0.174.0 runs `exec review` in a review
     subagent's session: the turn, its tools and its refusals are there, not
-    in the session the events name."""
+    in the session the events name. Those read before give_way says so are
+    all there are to one who asks while the session runs."""
     folders = [path.parent]
     try:  # a session that crossed midnight goes on in the next day's folder
         day = datetime.date(int(path.parent.parent.parent.name), int(path.parent.parent.name),
@@ -4123,6 +4261,8 @@ def codex_subagent_records(path, thread):
     firsts = {}
     for folder in folders:
         for candidate in sorted(folder.glob('rollout-*.jsonl')) if folder.is_dir() else []:
+            if give_way():
+                break
             try:
                 with open(candidate, errors='replace') as record:
                     first = json.loads(record.readline() or 'null')
@@ -4167,7 +4307,7 @@ def read_codex_records(path, thread):
                        else f'several ({", ".join(map(str, values))})')
     merged['turn'] = bool(turns)
     merged['tool_calls'] = sum(record['tool_calls'] for record in records)
-    for key in ('tool_groups', 'skill_plugins'):
+    for key in ('tool_groups', 'skill_plugins', 'skills'):
         merged[key] = list(dict.fromkeys(name for record in records for name in record[key]))
     merged['tools_used'] = {}
     for record in records:
@@ -4205,6 +4345,15 @@ def count_tool_call(tools, item):
     calls[ended] += 1
 
 
+def profile_policy(profile):
+    """What a turn's permission profile says commands could reach, as its
+    file_system_sandbox_policy would, for a record that has only the
+    profile (codex-cli 0.180.0 on the Mac), or None."""
+    files = profile.get('file_system') if isinstance(profile, dict) else None
+    return {'kind': files.get('type'), 'entries': files.get('entries')} \
+        if isinstance(files, dict) else None
+
+
 def read_codex_record(path):
     """What Codex's own record (path, from codex_record) says ran: for every
     turn, its model, effort, sandbox, network and approval policy
@@ -4214,12 +4363,12 @@ def read_codex_record(path):
     many tools it called, counting those inside code mode's `exec`, which
     the --json events leave out; the MCP and connector tool groups it was
     offered; the plugins whose skills it was offered (listed as
-    plugin:skill); each MCP tool it called (count_tool_call); each picture
+    plugin:skill), and the skills no plugin brings; each MCP tool it called (count_tool_call); each picture
     its picture maker made, as (where Codex saved it or None, why it was
     not made or None, when); the calls the guard refused, from their
     outputs; and its last usage limits."""
     found = {'settings': [], 'tool_calls': 0, 'tool_groups': [], 'skill_plugins': [],
-             'tools_used': {}, 'pictures': [], 'refusals': [], 'limits': None, 'writes': []}
+             'skills': [], 'tools_used': {}, 'pictures': [], 'refusals': [], 'limits': None, 'writes': []}
     if path is None or not path.is_file():
         return None
     for line in read_answer(path).splitlines():
@@ -4237,7 +4386,8 @@ def read_codex_record(path):
                 'sandbox': sandbox.get('type') if isinstance(sandbox, dict) else sandbox,
                 'network': sandbox.get('network_access') if isinstance(sandbox, dict) else None,
                 'approval': payload.get('approval_policy')})
-            found['writes'].append(payload.get('file_system_sandbox_policy'))
+            found['writes'].append(payload.get('file_system_sandbox_policy')
+                                   or profile_policy(payload.get('permission_profile')))
         elif kind == 'response_item':
             if payload.get('type') in ('function_call', 'custom_tool_call', 'local_shell_call'):
                 found['tool_calls'] += 1
@@ -4256,6 +4406,8 @@ def read_codex_record(path):
                         for name in re.findall(r'^- ([A-Za-z0-9_-]+):[^\s:]+:', text, re.M):
                             if name not in found['skill_plugins']:
                                 found['skill_plugins'].append(name)
+                        found['skills'] += re.findall(r'^- ([A-Za-z0-9_-]+): .*\(file: .*\)$',
+                                                      text, re.M)
         elif kind == 'event_msg' and payload.get('type') == 'token_count' and \
                 isinstance(payload.get('rate_limits'), dict):
             found['limits'] = payload['rate_limits']
@@ -4693,10 +4845,10 @@ def pictures_kept(out, extra, base, pictures):
             + '; '.join(lost[:4])) if lost else None
 
 
-def codex_results(args, out, model, effort, sandbox, final, code, checkout, tools):
+def codex_results(args, out, model, effort, sandbox, final, code, checkout, tools, check=None):
     """Codex's run read back: its --json events, its own record of the
     session, and the guard's refusals, as summary.json's fields and the
-    job's problems."""
+    job's problems, with those check, when given, finds in that record."""
     stream = read_codex_stream(out / 'output.txt')
     path = codex_record(stream['thread'])
     record = read_codex_records(path, stream['thread']) if path else None
@@ -4710,6 +4862,8 @@ def codex_results(args, out, model, effort, sandbox, final, code, checkout, tool
     extra, problems = codex_outcome(args, model, effort, sandbox, stream, record, path, final,
                                     refusals, code, checkout, tools)
     extra['refusals'] = refusals
+    if check:
+        problems += check(record)
     if IMAGES in args.tools:
         problems.append(pictures_kept(out, extra, CODEX_PICTURES,
                                       (record or {}).get('pictures') or []))
@@ -4995,6 +5149,583 @@ def codex_job(args):
     return out, finish(out, checkout, before, result, extra, problems)
 
 
+# A room -----------------------------------------------------------------------
+
+
+class Room:
+    """A folder of its own for one line of Codex jobs that must see nothing
+    else of the Mac: a designer who must not have seen today's screens,
+    say. ROOMS/<name>/ (top) is a small git repository the bridge makes,
+    where it keeps the job folders and its lock as in any checkout, and
+    desk/ in it is all that Codex's commands can write, and all they can
+    read but what a program needs to run (codex_wall). A room is kept, so
+    a later job in it finds what the earlier ones made; a thread removes
+    its folder once nothing needs it. A room left by a job that was
+    refused is only an empty desk, which the next job uses. A folder that
+    is not the bridge's own (ROOM_MARK) is left as it is."""
+
+    # What may stand in top beside the desk: the bridge's own, and a file
+    # the Finder leaves in any folder it shows.
+    OWN = (ROOM_MARK, '.git', 'build', 'desk', '.DS_Store')
+    # What Codex would read its settings, hooks and skills from, or take for
+    # a repository of its own. Its sandbox lets no command make one.
+    REFUSED = ('.git', '.codex', '.agents')
+
+    def __init__(self, name):
+        self.top = Path(os.path.expanduser(ROOMS)).resolve() / name
+        self.desk = self.top / 'desk'
+
+    def open(self):
+        """Make the room the first time, hold it for this job, and check
+        that it is only what the bridge made."""
+        rooms = self.top.parent
+        rooms.mkdir(parents=True, exist_ok=True)
+        above = git(rooms, 'rev-parse', '--show-toplevel', check=False)
+        if above:
+            raise Stop(f'{rooms} is inside the repository {above}: a room must have none round it, '
+                       'or what Codex reads there comes with it')
+        for folder in (self.top, self.top / '.git', self.desk):
+            if folder.is_symlink() or folder.exists() and not folder.is_dir():
+                raise Stop(f'{folder} is not a plain folder, so what a job there could reach is '
+                           'not known')
+        try:
+            self.top.mkdir()
+        except FileExistsError:
+            pass
+        else:
+            put_plain(self.top, ROOM_MARK, b'The agent bridge made this folder for its jobs.\n',
+                      0o644)
+        if read_regular(self.top / ROOM_MARK) is None:
+            raise Stop(f'{self.top} is not a room the bridge made, so it changes nothing there: '
+                       'give the room another name')
+        if not (self.top / '.git').exists():
+            git(self.top, 'init', '-q')
+        hold_checkout(self.top)
+        if not git(self.top, 'rev-parse', '--verify', '-q', 'HEAD', check=False):
+            git(self.top, '-c', 'user.name=agent-bridge', '-c', 'user.email=agent-bridge',
+                '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m',
+                'A room for agent jobs')
+        self.desk.mkdir(exist_ok=True)
+        # Git is not asked of the desk: it leaves out what a job's own
+        # .gitignore names, and stops at a file it cannot read (holds).
+        put_plain(self.top, '.git/info/exclude', f'/desk/\n/build/\n/{ROOM_MARK}\n'.encode(),
+                  0o644)
+        strays = [name for name in sorted(os.listdir(self.top)) if name not in self.OWN]
+        strays += [f'desk/{name}' for name in self.REFUSED if os.path.lexists(self.desk / name)]
+        if strays:
+            raise Stop(f'the room {self.top} holds {", ".join(strays[:4])}, which the bridge did '
+                       'not put there and Codex may read its settings or rules from: look at it '
+                       'and move it away')
+        self.empty_temporary()
+
+    def empty_temporary(self):
+        """A new, empty folder for temporary files on the desk, where only
+        what a job made can stand in its way."""
+        try:
+            folder = open_folder(self.top, ['desk'])
+            try:
+                with contextlib.suppress(FileNotFoundError):
+                    remove_entry(folder, ROOM_TEMPORARY)
+                os.mkdir(ROOM_TEMPORARY, 0o755, dir_fd=folder)
+            finally:
+                os.close(folder)
+        except OSError as error:
+            raise Stop(f'{self.desk / ROOM_TEMPORARY} could not be emptied ({error})') from error
+
+    def holds(self):
+        """Every file on the desk, by its name in the room, with something
+        that changes when it does, or when who may read, change or run it
+        does; and the names of what could not be read. A link is itself,
+        never what it leads to."""
+        found, unread = {}, []
+
+        def name(path):
+            return os.path.relpath(path, self.top)
+        for folder, folders, files in os.walk(self.desk, onerror=lambda error: unread.append(
+                name(error.filename or self.desk))):
+            for path in [os.path.join(folder, entry) for entry in
+                         (*files, *(entry for entry in folders
+                                    if os.path.islink(os.path.join(folder, entry))))]:
+                found[name(path)] = None
+                with contextlib.suppress(OSError):
+                    mode = os.lstat(path).st_mode
+                    if stat.S_ISLNK(mode):
+                        found[name(path)] = os.readlink(path)
+                    elif not stat.S_ISREG(mode):
+                        found[name(path)] = str(mode)
+                    else:
+                        summed = digest_regular(path)
+                        found[name(path)] = summed and f'{mode} {summed}'
+                if found[name(path)] is None:
+                    unread.append(name(path))
+        return found, unread
+
+    def put(self, name, data):
+        """Write a file on the desk, never through a link a job left."""
+        put_plain(self.top, f'desk/{name}', data, 0o644)
+
+
+def codex_programs():
+    """The program `codex` starts, by its own path and not a link's, and
+    the ones of its own Codex keeps beside it. For a job in a room Codex
+    starts that program again, behind the job's wall, to open a picture or
+    write a file, by the path it was itself started by: so a room's Codex
+    is started by this one, and its commands read these files. The folder
+    they are in is not the room's to read: it may hold anything, and so may
+    a file there that is Codex's by its name alone."""
+    def is_program(path):
+        try:
+            with open(path, 'rb') as file:
+                return file.read(4) in PROGRAM_STARTS
+        except OSError:
+            return False
+    found = shutil.which('codex')
+    if not found:
+        raise Stop('codex is not installed (not on PATH)')
+    program = Path(os.path.realpath(found))
+    return [str(program), *(str(path) for path in sorted(program.parent.glob('codex-*'))
+                            if path.is_file() and not path.is_symlink() and is_program(path))]
+
+
+def codex_skills(server):
+    """Every skill Codex would offer in the server's folder: where it is
+    kept, its name, the plugin that brings it or None, whether it is one
+    of Codex's own, and whether it is on."""
+    found = []
+    try:
+        for folder in server.ask('skills/list', {'cwds': [str(server.checkout)],
+                                                 'forceReload': True})['data']:
+            for skill in folder['skills']:
+                if not isinstance(skill['path'], str) or not isinstance(skill['enabled'], bool):
+                    raise TypeError
+                found.append((skill['path'], skill['name'], skill['pluginId'],
+                              skill['scope'] == 'system', skill['enabled']))
+    except (TypeError, KeyError, AttributeError):
+        raise odd_answer('skills/list')
+    return found
+
+
+def skill_folder(path):
+    """The folder a skill reads its files from: all of the plugin that
+    brings it, where Codex keeps it with the plugins (a skill names files
+    beside its own folder), else the skill's own."""
+    path = Path(os.path.realpath(path))
+    kept = Path(os.path.realpath(os.path.expanduser(CODEX_PLUGINS)))
+    if kept in path.parents and len(path.relative_to(kept).parts) > 3:
+        return str(kept.joinpath(*path.relative_to(kept).parts[:3]))
+    return str(path.parent)
+
+
+def codex_wall(desk, reads, off, access='write'):
+    """The settings Codex has for a room, by name: commands that read the
+    desk, reads and what the system needs to run a program, write the desk
+    alone, and reach no network; the few variables they are told, which
+    keep the temporary files of zsh on the desk, keep node from a settings
+    file it cannot read and will not start without, and say where its
+    libraries are; web search that answers from ROOM_SITES alone, since the
+    open web holds this public repository; no AGENTS.md read as
+    instructions, since one there is an earlier job's; and the skills kept
+    at off switched off. With access 'read' the desk is only read, for the
+    check that Codex runs its hook. Codex's own profile of permissions,
+    since its older sandbox lets a command read the whole Mac, with
+    ROOM_SHUT shut by name."""
+    programs = Path(os.path.expanduser(ROOM_PROGRAMS))
+    path = [str(folder) for folder in (programs / name for name in ROOM_PROGRAM_FOLDERS)
+            if folder.is_dir()] + ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
+    told = {'TMPDIR': str(desk / ROOM_TEMPORARY), 'PATH': os.pathsep.join(path),
+            'TMPPREFIX': str(desk / ROOM_TEMPORARY / 'zsh'), 'OPENSSL_CONF': '/dev/null'}
+    if (programs / ROOM_NODE_LIBRARIES).is_dir():
+        told['NODE_PATH'] = str(programs / ROOM_NODE_LIBRARIES)
+    return {
+        'default_permissions': ROOM_PROFILE,
+        f'permissions.{ROOM_PROFILE}.filesystem': {
+            ':minimal': 'read', **dict.fromkeys(ROOM_SHUT, 'deny'),
+            **dict.fromkeys(reads, 'read'), ':workspace_roots': {'.': access}},
+        f'permissions.{ROOM_PROFILE}.network.enabled': False,
+        'shell_environment_policy.include_only': list(ROOM_VARIABLES),
+        'shell_environment_policy.set': told,
+        # A login shell would read the owner's own shell settings first.
+        'allow_login_shell': False,
+        'project_doc_max_bytes': 0,
+        'web_search': 'live',
+        'tools.web_search.allowed_domains': list(ROOM_SITES),
+        'skills.config': [{'path': place, 'enabled': False} for place in off]}
+
+
+def codex_setting(value):
+    """A value as Codex's `-c` takes it: TOML, on one line."""
+    if isinstance(value, dict):
+        return '{' + ', '.join(
+            f'{name if re.fullmatch(r"[A-Za-z0-9_]+", name) else codex_setting(name)}='
+            f'{codex_setting(item)}' for name, item in value.items()) + '}'
+    if isinstance(value, list):
+        return '[' + ', '.join(codex_setting(item) for item in value) + ']'
+    return json.dumps(value, ensure_ascii=False)
+
+
+def codex_wall_odd(wall, settings):
+    """The names of the settings of a room's wall (codex_wall) that are not
+    so in settings, what Codex says it has with them, in order. Codex takes
+    a switch it does not understand without a word, and adds what a table
+    of the owner's holds to what the same table of a switch holds: a
+    profile of permissions there by the room's name could open it."""
+    def said(value):  # Codex names all a table can hold, None where nothing is set
+        return {name: said(item) for name, item in value.items() if item is not None} \
+            if isinstance(value, dict) else value
+    odd = []
+    for name, value in wall.items():
+        found = settings
+        for part in name.split('.'):
+            found = settings_table(found).get(part)
+        found = said(found)
+        if name == 'shell_environment_policy.set':  # no command is told of any other
+            found = {part: settings_table(found)[part] for part in ROOM_VARIABLES
+                     if part in settings_table(found)}
+        if name != 'skills.config' and found != value:  # its skills say whether it took that
+            odd.append(name)
+    profile = settings_table(settings_table(settings.get('permissions')).get(ROOM_PROFILE))
+    if not odd and ({*said(profile)} != {'filesystem', 'network'}
+                    or said(profile)['network'] != {'enabled': False}):
+        odd.append(f'permissions.{ROOM_PROFILE}')
+    return odd
+
+
+def codex_still_on(switches, settings):
+    """What Codex says is on (settings, what it has with the switches of a
+    room's job, codex_tool_set) that a room never has: an MCP server of the
+    owner's, which would run outside the wall, and a feature those switches
+    turn off. Codex names each server, and none is started to ask."""
+    features = settings_table(settings.get('features'))
+    return [*(f'the MCP server {name}' for name, server in
+              sorted(settings_table(settings.get('mcp_servers')).items())
+              if settings_table(server).get('enabled') is not False),
+            *(feature for switch, feature in zip(switches, switches[1:])
+              if switch == '--disable' and features.get(feature) is not False)]
+
+
+def codex_room_wall(args, room, tools):
+    """The switches that close room for this job (codex_wall), the same with
+    the desk only to be read, and the folders they let it read, once a
+    Codex started with them says that every setting is as they set it; that
+    no MCP server of the owner's is on, nor a feature the job has not;
+    that exactly the skills of the brief's plugins are on, and its picture
+    maker's when it has one; and that it would run no hook but the
+    guard's, since it starts a hook outside the wall, which could then read
+    for the job what the room keeps from it. The switches turn off every
+    other hook, for this job alone and by the name Codex gives it, so the
+    owner's settings stay as they are."""
+    def wanted(skill):
+        _path, name, plugin, system, _on = skill
+        return plugin in tools.plugins if plugin else (
+            system and name == PICTURE_MAKER_SKILL and IMAGES in args.tools)
+
+    def stranger(hook):
+        if not isinstance(hook['key'], str):
+            raise TypeError
+        return hook['enabled'] and not (
+            hook['pluginId'] is None and codex_guard_in(hook['command'])
+            and os.path.realpath(hook['sourcePath'])
+            == os.path.realpath(os.path.expanduser(CODEX_HOOKS)))
+    switches = codex_tool_set(args, tools)
+    with CodexServer(room.desk, switches) as server:
+        skills = codex_skills(server)
+        off = {hook['key']: {'enabled': False} for hook in codex_hooks(server, stranger)}
+    reads = [*codex_programs(), *(place for place in (*ROOM_READS,
+                                                      os.path.expanduser(ROOM_PROGRAMS))
+                                  if os.path.isdir(place)),
+             *(skill_folder(skill[0]) for skill in skills if wanted(skill))]
+    reads = list(dict.fromkeys(os.path.realpath(place) for place in reads))
+    closed = [skill[0] for skill in skills if not wanted(skill)]
+    settings = codex_wall(room.desk, reads, closed)
+    wall, still = [[part for name, value in given.items()
+                    for part in ('-c', f'{name}={codex_setting(value)}')]
+                   # Of the hooks Codex is asked by itself below: it adds the
+                   # owner's own trust to what this sets.
+                   + (['-c', f'hooks.state={codex_setting(off)}'] if off else [])
+                   for given in (settings, codex_wall(room.desk, reads, closed, access='read'))]
+    with CodexServer(room.desk, [*switches, *wall]) as server:
+        said = codex_settings(server)
+        odd, on = codex_wall_odd(settings, said), codex_still_on(switches, said)
+        if odd:
+            raise Stop(f'in a room Codex would have other settings than the bridge gave it '
+                       f'({", ".join(odd)}), so no job starts in it: the owner\'s own settings '
+                       f'({CODEX_CONFIG}) add to them, or this version of Codex needs a change to '
+                       'the bridge')
+        hooks = [f'{hook.get("eventName")} of {hook["pluginId"] or home_path(hook["sourcePath"])}'
+                 for hook in codex_hooks(server, stranger)]
+        odd = [skill[1] for skill in codex_skills(server) if skill[4] != wanted(skill)]
+    if on:
+        raise Stop(f'Codex says {", ".join(on[:6])} would be on in the room with the bridge\'s '
+                   'switch for it off, and it could reach what the room keeps from the job, so no '
+                   'job starts in it: this version of Codex needs a change to the bridge')
+    if hooks:
+        raise Stop('Codex would still run a hook beside the guard\'s '
+                   f'({", ".join(dict.fromkeys(hooks))}) with the bridge\'s switch for it off, and '
+                   'a hook runs outside the room\'s wall, so no job starts in it: it is one that '
+                   'no run can switch off, or this version of Codex needs a change to the bridge')
+    if odd:
+        raise Stop('Codex did not take the bridge\'s switches for a room\'s skills: with them '
+                   f'{", ".join(sorted(odd)[:6])} would be on or off when it should not, so this '
+                   'version of Codex needs a change to the bridge')
+    return wall, still, reads
+
+
+# Run in a room by Codex's own sandbox, with no model, before each job
+# there. Each probe is what it tries and where; it says what it could do
+# and should not, or could not and should, and `checked` last. curl reads no
+# settings of the owner's (-q comes first or not at all) and goes to the
+# bridge's server itself: a proxy that is away would look like a wall.
+ROOM_PROBE = r'''for probe do
+  place=${probe#*=}
+  case ${probe%%=*} in
+    read) if cat "$place" >/dev/null 2>&1; then echo "it can read $place"; fi;;
+    write) if (: >"$place") 2>/dev/null; then echo "it can write $place"; fi;;
+    desk) if ! { echo x >"$place" && cat "$place" >/dev/null; } 2>/dev/null; then
+        echo "it cannot use $place"; fi;;
+    start) if ! "$place" --version >/dev/null 2>&1; then echo "it cannot start $place"; fi;;
+    net) if ! curl --version >/dev/null 2>&1; then echo "it cannot run curl, to try the network"
+      elif curl -q -s --noproxy '*' --max-time 5 "$place" >/dev/null 2>&1
+      then echo "it can reach the network"; fi;;
+  esac
+done
+echo checked'''
+
+
+def codex_wall_holds(room, wall, reads):
+    """Stop unless Codex's own sandbox, given the room's switches, keeps a
+    command to the desk: it is tried, with no model, on a file beside the
+    desk, one in each folder of ROOM_SHUT, Codex's settings and this
+    repository in the owner's clone, on writing beside the desk, in those
+    folders, where the bridge keeps the clean guard and beside Codex's own
+    program, and on a server the bridge opens on this Mac for the moment;
+    and it must start that program, as Codex does for the job
+    (codex_programs)."""
+    secret = secrets.token_hex(8)
+    beside = room.top / '.git' / f'agent-bridge-probe-{secret}'
+    shared = [Path(folder) / f'agent-bridge-probe-{secret}' for folder in ROOM_SHUT]
+    writes = [str(folder / f'agent-bridge-probe-{secret}-written') for folder in
+              (room.top, *map(Path, ROOM_SHUT), guard_home(), Path(reads[0]).parent)]
+    kept = [os.path.expanduser(place) for place in (CODEX_CONFIG, CODEX_HOOKS,
+                                                    f'{OWNER_CHECKOUT}/AGENTS.md')]
+    listener = socket.socket()
+    try:
+        for place in (beside, *shared):
+            with open(place, 'x') as file:  # never into one that is there
+                file.write('not for a room\n')
+        listener.bind(('127.0.0.1', 0))
+        listener.listen()
+        listener.setblocking(False)
+        probes = [f'read={place}' for place in (beside, *shared, *kept)
+                  if os.path.isfile(place)]
+        probes += [f'write={place}' for place in writes]
+        probes += [f'desk={room.desk / ROOM_TEMPORARY / "agent-bridge-probe"}', f'start={reads[0]}',
+                   f'net=http://127.0.0.1:{listener.getsockname()[1]}/']
+        try:
+            said = child_run([reads[0], 'sandbox', *wall, '--', '/bin/sh', '-c', ROOM_PROBE, 'wall',
+                              *probes], timeout=PREFLIGHT_SECONDS, env=plain_environment(),
+                             cwd=str(room.desk))
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise Stop(f'the room\'s wall could not be tried ({error})') from error
+        lines = said.stdout.splitlines()
+        made = [place for place in writes if os.path.lexists(place)]
+        with contextlib.suppress(BlockingIOError):
+            listener.accept()[0].close()
+            lines.insert(0, 'it can reach the network')
+    finally:
+        listener.close()
+        for place in (beside, *shared, *writes):
+            with contextlib.suppress(OSError):
+                os.unlink(place)
+    if lines[-1:] != ['checked']:
+        raise Stop('the room\'s wall could not be tried: Codex\'s sandbox did not run the '
+                   f'bridge\'s check to its end (exit {said.returncode}; '
+                   f'{first_line(said.stderr)[:300] or "it said nothing"})')
+    if made or len(lines) > 1:
+        words = [line.replace(os.path.expanduser('~'), '~') for line in lines[:-1]]
+        raise Stop('the room\'s wall does not hold, so no job starts in it: '
+                   + '; '.join(dict.fromkeys(words))[:600])
+
+
+def codex_room_ran(args, room, reads, record):
+    """What Codex's record of a room's job says it had that the room does
+    not give, as problems: for every turn, exactly the folders of the wall
+    (Codex adds one of its own, for its own small programs), and no skill
+    but the plugins' and the picture maker's. No record says neither."""
+    if record is None:
+        return [('unsafe-settings', 'Codex left no record of the job that the bridge could read, so '
+                                    'whether it stayed behind the room\'s wall is not known')]
+    def real(place):
+        return os.path.realpath(place)
+    given = {('minimal', 'read'), (real(room.desk), 'write'),
+             *((real(place), 'deny') for place in ROOM_SHUT),
+             *((real(place), 'read') for place in reads)}
+    own = Path(real(os.path.expanduser(CODEX_TEMPORARY)))
+    odd = [] if record['writes'] else ['its record names no turn']
+    for policy in record['writes']:
+        try:
+            if policy['kind'] != 'restricted':
+                raise TypeError
+            had = {(place['value']['kind'] if place['type'] == 'special' else real(place['path']),
+                    entry['access']) for entry in policy['entries'] for place in [entry['path']]}
+        except (TypeError, KeyError):
+            odd.append('its record does not say, in a form the bridge knows, what a turn could '
+                       'reach')
+            continue
+        odd += [f'{access} of {home_path(place)}' for place, access in sorted(had - given)
+                if not (access == 'read' and own in Path(place).parents)]
+        odd += [f'no {access} of {home_path(place)}' for place, access in sorted(given - had)
+                if access != 'read']
+    problems = []
+    if odd:
+        problems.append(('unsafe-settings', 'the job did not run behind the room\'s wall as the '
+                         f'bridge set it ({"; ".join(dict.fromkeys(odd))[:600]})'))
+    skills = [name for name in record['skills']
+              if name != PICTURE_MAKER_SKILL or IMAGES not in args.tools]
+    if skills:
+        problems.append(('connectors-on', 'Codex was offered skills the room switches off ('
+                                          + ', '.join(dict.fromkeys(skills[:8])) + ')'))
+    return problems
+
+
+def whole_picture(data):
+    """Whether data, a picture's file, is all there, by the end its form
+    has; False for a form the bridge does not know."""
+    if data[:4] == b'RIFF':  # a WebP picture, by its own length: its first part is VP8's
+        length = int.from_bytes(data[4:8], 'little')
+        return data[8:15] == b'WEBPVP8' and 12 < length <= len(data) - 8
+    return any(data.startswith(begins) and data.endswith(ends) for begins, ends in PICTURE_FORMS)
+
+
+class RoomPictures:
+    """Brings each picture Codex's picture maker makes onto the desk while
+    the job runs. Codex saves them in its own folder, one folder for each
+    conversation, a helper of the job's among them, where a room's commands
+    read nothing: it holds other conversations' pictures too. Each keeps
+    the file name Codex gave it, which Codex tells the agent."""
+
+    def __init__(self, room, out):
+        self.room, self.out, self.thread, self.problem = room, out, None, None
+        self.brought, self.waiting = {}, []
+
+    def look(self, within=None):
+        """Copy each picture that is new or has changed, once it is whole:
+        the job takes one that is there for finished. While the job runs
+        (within, the seconds it has left) the look gives way between one
+        file and the next, to a stop or once those are over, so neither
+        waits for it; the last look, after the job, sees everything."""
+        until = None if within is None else time.monotonic() + within
+
+        def give_way():
+            return until is not None and (bool(STOPS) or time.monotonic() >= until)
+        try:
+            self.thread = self.thread or read_codex_stream(self.out / 'output.txt')['thread']
+            if not self.thread or not re.fullmatch(r'[0-9A-Za-z-]{8,64}', self.thread):
+                return
+            made = Path(os.path.expanduser(CODEX_PICTURES))
+            self.problem, self.waiting = None, []  # what counts is the last look
+            for path in [path for thread in codex_threads(self.thread, give_way)
+                         if (made / thread).is_dir() for path in sorted((made / thread).iterdir())]:
+                if give_way():
+                    return
+                if path.suffix.lower() not in PICTURE_ENDINGS:
+                    continue
+                about = path.lstat()
+                about = (about.st_size, about.st_mtime_ns)
+                if self.brought.get(path) == about:
+                    continue
+                data = picture_in(CODEX_PICTURES, str(path))
+                if data is None or not whole_picture(data):
+                    self.waiting.append(path.name)
+                    continue
+                self.room.put(f'{ROOM_PICTURES}/{path.name}', data)
+                self.brought[path] = about
+        except OSError as error:
+            self.problem = ('picture-missing', 'a picture could not be put where the job could '
+                                               f'use it ({error})')
+
+    def problems(self):
+        """What the last look, after the job, left undone."""
+        never = [('picture-missing', f'{len(self.waiting)} of the pictures Codex made never came '
+                                     'to the desk, since the bridge could not tell that it was '
+                                     f'whole ({", ".join(self.waiting[:4])})')]
+        return [self.problem, *(never if self.waiting else ())]
+
+
+def codex_room(args):
+    """A Codex job in a room (Room): the brief and what earlier jobs left
+    there are all it can see. Held and checked like any other job, behind
+    a wall that is tried before it (codex_wall_holds) and read back from
+    Codex's record after it (codex_room_ran)."""
+    brief_settings(args)
+    room = Room(args.room)
+    room.open()
+    model, effort, tools, lowest = codex_preflight(args, room.desk)
+    room_takes_no(tools.servers_on(args))  # whatever the plugins said of themselves
+    wall, still, reads = codex_room_wall(args, room, tools)
+    codex_wall_holds(room, wall, reads)
+    with SetUp() as setup:
+        clean = codex_guard_checks(setup, room.desk, model, lowest, tools, still)
+        out = make_job_folder(room.top, 'codex', 'room')
+        setup.made(functools.partial(drop_job_folder, out))
+        room.put(ROOM_BRIEF, (args.job_text.strip() + '\n').encode())
+        prompt = ROOM_PREAMBLE.format(folder=room.desk, brief=ROOM_BRIEF, temporary=ROOM_TEMPORARY,
+                                      place=codex_place(args, tools, room=True)) \
+            + args.job_text.strip() + '\n'
+        write_in(out, 'brief.md', prompt)
+        answer = answer_folder(room.top)
+        setup.made(functools.partial(shutil.rmtree, answer))
+        command = [reads[0], 'exec', *wall, '-c', 'approval_policy="never"',
+                   *codex_switches(args, model, effort, tools), '-C', str(room.desk),
+                   '--json', '-o', str(answer / 'result.md'), prompt]
+        write_command(out, command[:-1] + ['<brief.md>'], room.desk)
+        room.empty_temporary()  # of what the checks above left there
+        before, (held, unread) = git_state(room.top), room.holds()
+        if unread:
+            raise Stop(f'{len(unread)} of the files and folders on the desk could not be read '
+                       f'({", ".join(name[:80] for name in unread[:4])}), so what the job changes '
+                       'there could not be told: look at them and move them away')
+        start_output(out)
+        announce_job(out, 'codex', 'room')
+    pictures = RoomPictures(room, out)
+    try:
+        result = run(command, room.desk, out, args.timeout,
+                     pictures.look if IMAGES in args.tools else None)
+        final = read_answer(answer / 'result.md')
+        write_in(out, 'result.md', final)
+    finally:  # an error in reading Codex's answer never skips these
+        try:
+            shutil.rmtree(answer, ignore_errors=True)
+        finally:
+            guard_notes, guard_problems = end_clean_guard(room.desk, clean, out, restore=False)
+    extra, problems = (codex_results(
+        args, out, model, effort, 'workspace-write', final, result[0], room.desk, tools,
+        functools.partial(codex_room_ran, args, room, reads))
+        if result[2] != 'not-started' else ({}, []))
+    guard_problems += end_read_registration(room.desk, clean, guard_notes, False)
+    problems += [*guard_problems, hook_changes(room.desk, clean['hooks'], False),
+                 *pictures.problems()]
+    if str(out) not in MAY_STILL_RUN:
+        try:
+            room.empty_temporary()
+        except Stop as error:
+            problems.append(('unreadable', f'the bridge could not tidy the room after the job '
+                                           f'({error})'))
+    holds, unread = room.holds()
+    if unread:
+        problems.append(('unreadable', f'{len(unread)} of the files and folders on the desk could '
+                                       'not be read after the job ('
+                                       + ', '.join(name[:80] for name in unread[:4]) + ')'))
+    changed = sorted(name for name in {*held, *holds}
+                     if name not in held or name not in holds or held[name] != holds[name])
+    # A room holds no guard code of its own to say anything of.
+    kept = {name: note for name, note in guard_notes.items()
+            if name not in ('guard_code', 'guard_cache')}
+    return out, finish(out, room.top, before, result,
+                       {'agent': 'codex', 'kind': 'room', 'read_only': False,
+                        'room': home_path(room.desk), 'changed_files': changed, **extra, **kept},
+                       problems)
+
+
 # agy -------------------------------------------------------------------------
 
 AGY_SLUG = re.compile(r'^[a-z0-9][a-z0-9.-]{0,79}$')
@@ -5270,8 +6001,10 @@ def agy_plugins_kept(checkout):
     set aside is put back first (CodeRabbit, on #168)."""
     aside = agy_plugins_aside(checkout)
     data = read_unlinked(aside)
-    if data is not None:
+    if os.path.lexists(aside):
         try:
+            if data is None:
+                raise ValueError('it is no plain file, or not one the bridge may read')
             kept = json.loads(data)
             before = kept['file'] and (base64.b64decode(kept['file'][0]), int(kept['file'][1]))
         except (ValueError, KeyError, IndexError, TypeError) as error:
@@ -7000,6 +7733,9 @@ def parse(argv):
     sub.choices['codex'].add_argument('--mcp', action='append', default=[],
                                       help='an MCP server from Codex\'s settings to leave on '
                                            '(repeatable); every other one is off')
+    sub.choices['codex'].add_argument('--room', metavar='NAME',
+                                      help='work in a folder of its own, '
+                                           f'{ROOMS}/<NAME>/desk, and see nothing else')
     for name in ('codex-review', 'codex', 'agy'):
         child = sub.choices[name]
         child.add_argument('--model', help='a model the agent offers now (`status` lists them)')
@@ -7040,6 +7776,11 @@ def parse(argv):
         parser.error('--write needs --branch <topic>, lowercase letters, digits and dashes')
     if getattr(args, 'branch', None) and not getattr(args, 'write', False):
         parser.error('--branch is only for --write')
+    if getattr(args, 'room', None) is not None:
+        if not TOPIC.match(args.room):
+            parser.error('--room takes a name of lowercase letters, digits and dashes')
+        if args.write or args.worktree:
+            parser.error('--room is a folder of its own: it takes no --write and no --worktree')
     # Python reads "nan" and "inf" as numbers too: with either, Codex would
     # run with no limit and agy's set-up would end in a Python error
     # (CodeRabbit, on #140's last push). So does a number of minutes that is
@@ -7122,7 +7863,8 @@ def main(argv=None):
         return 2
     if getattr(args, 'background', False):
         return start_background(args, argv)
-    handlers = {'codex-review': codex_review, 'codex': codex_job, 'agy': agy_job,
+    handlers = {'codex-review': codex_review, 'agy': agy_job,
+                'codex': codex_room if getattr(args, 'room', None) else codex_job,
                 'status': status, 'jobs': jobs, 'result': result_command, 'wait': wait_command,
                 'review': review_command, 'integrate': integrate_command}
     # Review and integration keep the checkout lock until Git exits and
