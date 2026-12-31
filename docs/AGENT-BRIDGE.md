@@ -286,11 +286,118 @@ at most 72 characters saying what the change does (the bridge's own text
 asks too): it becomes the commit's subject, and the rest its body, with
 your home folder written `~`.
 
+### A room: a job that must see nothing of the project
+
+Some work is only worth having from someone who has not seen ours: a
+design drawn without knowing today's screens, or a second opinion from
+the question alone. An ordinary job cannot give that. Codex's read-only
+sandbox lets a command read the whole Mac, and the bridge tells every job
+to read `AGENTS.md`. A room can (Codex only, for now):
+
+```sh
+python3 scripts/agent-bridge.py codex --room clock-designs --brief build/brief.md
+```
+
+The job works in `~/code/agent-rooms/clock-designs/desk`, which holds
+the brief (`BRIEF.md`) and whatever earlier jobs in that room made. Its
+commands can read that folder, what Codex opens for running the system's
+own programs (`:minimal`), the system's fonts and one of its bundles
+that drawing needs, Codex's own programs, and the files of the plugins
+the brief names and of the picture maker. They can write that folder
+alone, and reach no network. The bridge does not tell it that this
+project exists or give it the project's rules, so **the brief carries
+everything the job must know**, safety rules included. Read the brief
+once more as a stranger: a name or a picture that gives the old design
+away spoils the job.
+
+- **What it can have:** plugins with their skills and connected apps
+  (Mobbin, say) and the picture maker, named as in any brief. Every other
+  skill on the Mac is off for the job. It takes no MCP server, the owner's
+  or a plugin's: one runs on the Mac outside the wall and could read for
+  the job what the room keeps from it. A plugin that brings one is
+  refused, before the server is started, and no job starts unless Codex
+  says every server it knows is off. A hook runs outside the wall
+  too, so every other hook, the owner's own or a plugin's, is switched
+  off for the job, and only the guard's runs. So is the program Codex's
+  settings may name for the end of a turn (`notify`), which would be told
+  what the job said. Codex's settings stay as they are, and other
+  sessions keep all of it. If Codex says one would still run, no job
+  starts.
+- **Web search** answers from developer.apple.com alone, because this
+  repository is public and the open web would show it. A connected app
+  is a service of its own and shows what it shows.
+- **Pictures** the picture maker makes come to `pictures/` on the desk
+  while the job runs, each once it is whole, a helper's too, so the job
+  can look at them, draw over them and do them again; one that never was
+  whole stays away and ends the job `picture-missing`. The job's own
+  folder keeps `picture-1.png` and so on, as always.
+- **The room is kept.** The same name again continues there, with the
+  earlier work on the desk: that is how to send notes on a first round.
+  A job that must not see the last one's work takes a new name. Nothing
+  removes a room but a thread, once it has copied what is needed: `rm -r
+  ~/code/agent-rooms/<name>`. Temporary files (`tmp/`) are emptied
+  before each job, and after it unless something of it may still run. A
+  folder of that name which the bridge did not make is refused, and left
+  as it is.
+- **The job's folder** is in the room but off the desk,
+  `~/code/agent-rooms/<name>/build/agent-bridge/`, and `jobs`, `result`
+  and `wait` work as for any job. `changed_files` names every file on the
+  desk it made, changed or removed, and every folder it left empty, but
+  for what was in `tmp/`, whatever a `.gitignore` there says; one that
+  cannot be read ends the job `unreadable`, with the rest of its result,
+  and refuses the next one there. A room takes no `--write`, and no job's
+  work is committed there: its small repository holds one empty commit of
+  the bridge's.
+
+Before each job the bridge asks Codex which settings it has with the
+job's switches, and those that make the wall must be exactly as the
+bridge gave them: Codex adds what the owner's settings hold, and a
+profile of permissions there by the room's name could open it. Then it
+tries the wall itself, with no model: Codex's own sandbox, given the
+wall's switches, must fail to read a file beside the desk, one in `/tmp`
+and one in `/var/tmp`, Codex's settings and the owner's clone, to write
+outside the desk and to reach a server on this Mac; and it must be able
+to use the desk and to start Codex's own program, which Codex does
+behind the wall to open a picture for the job. If any of it goes
+otherwise, no job starts. Afterwards Codex's own record must show the
+same wall for every turn, or the job ends `unsafe-settings`, as it does
+with no record. The guard still answers every command. The check that
+Codex runs it (kept while the settings stay the same, like any job's)
+happens behind the same wall with the desk only to be read, so what a
+check left there never passes for a job's work.
+
+What still reaches a room from outside: the owner's own instructions to
+Codex (`~/.codex/AGENTS.md`, and any in its settings), if there are any,
+which go to the model in every Codex session; what the guard says when
+it refuses a command, which can name a rule of this project; and what
+the model knows from its training. The job also sees the Mac's account
+name in the folders' paths, and the room's name, so give the room one
+that says nothing.
+
+What works in a room and what does not (codex-cli 0.180.0): drawing with
+SwiftUI works, with the module cache on the desk (`xcrun swiftc
+-parse-as-library -disable-sandbox -module-cache-path tmp/modules
+draw.swift -o tmp/draw`, for a file that marks its start with `@main`)
+and the picture saved
+without `.atomic`, which goes by way of a folder the room does not have.
+Codex's own Python has Pillow, and its node has `sharp`, which turns an
+SVG into a picture; the system's `sips` cannot read an SVG there. A
+whole iPad app builds for the simulator (`xcrun --sdk iphonesimulator
+swiftc -parse-as-library -disable-sandbox -target
+arm64-apple-ios<version>-simulator`), but runs in none there: whoever
+gave the job builds it outside the room, once its code is read, and puts
+the pictures on the desk for the next job. Put both commands in the
+brief, with `-disable-sandbox`: `@State` and `@Observable` are macros, and
+Swift runs its macro helper in a sandbox of its own, which cannot start
+inside the room's. The word turns off that inner one alone; the room's
+stays.
+
 ## Running it
 
 ```sh
 python3 scripts/agent-bridge.py codex --brief build/brief.md
 python3 scripts/agent-bridge.py codex --brief build/brief.md --write --branch fix-the-thing
+python3 scripts/agent-bridge.py codex --room clock-designs --brief build/brief.md
 python3 scripts/agent-bridge.py agy --brief build/agy-brief.md
 python3 scripts/agent-bridge.py agy --brief build/agy-brief.md --write --branch fix-the-thing
 python3 scripts/agent-bridge.py codex-review --model gpt-6.2-sol --effort high --base origin/main
@@ -429,6 +536,7 @@ and show what they checked. Read `summary.json` first:
   for Codex, `record` and `subagent_records` name them.
   `thinking_tokens` and, for agy, `largest_context` (the most one model
   call held, in tokens).
+- **Where**: `kind` and, for a room, `room` (its desk).
 - **What it had**: `plugins`, `mcp_servers`, `connectors` (Codex's
   connected apps) and `tools_allowed` (what the brief gave it),
   `tool_groups` and `skill_plugins` (what Codex's record says it was

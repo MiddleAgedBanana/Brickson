@@ -10144,6 +10144,73 @@ it.
     plugin that never arrived (`plugin-missing`) or a picture that was
     not kept (`picture-missing`), because an agent that lacks a tool
     writes an answer anyway.
+- **A room, for a job that must not see the project** (2026-12-30,
+  [`log/2026-12-30-bridge-rooms.md`](log/2026-12-30-bridge-rooms.md)).
+  `codex --room NAME` runs a job in a folder of its own whose commands
+  can read nothing else of the Mac, because a designer who has seen
+  today's screens draws them again ("Design comes first") and Codex's
+  read-only sandbox lets a command read every file. Measured with
+  codex-cli 0.180.0:
+  - **Codex's own permission profile makes the wall**, over a sandbox of
+    the bridge's own round Codex, because Codex and its plugins still need
+    the network, their sign-in and their settings, which the job's
+    commands must not have.
+  - **The wall is tried before every job and read back after it**, over
+    trusting the switches: Codex takes one it does not understand without
+    a word. Chose Codex's own sandbox command for the trial, which needs
+    no model, over asking an agent to try. It opens a listener on this Mac
+    for that moment, over a trial that opens none: only a server that is
+    there shows the wall, and not an empty line, kept a command from the
+    network, and "no network code" is a rule about the app. Codex must
+    also say it has exactly the wall's settings as the bridge gave them,
+    because it adds what the owner's hold to them, and no trial could look
+    for every hole that could make.
+  - **A room takes no MCP server**, because one runs on the Mac outside
+    the wall. A plugin that brings one is refused from what Codex says of
+    the plugin, over asking the server for its tools first, which starts
+    it. Every server Codex knows must read as off in the settings it says
+    it has, over trusting the switch, because the owner's are on for every
+    other session. Connected apps stay, because they run at the service.
+  - **No hook but the guard's runs beside a room**, because Codex starts
+    one outside the wall. The bridge switches every other hook off for that
+    job alone, by the name Codex gives it, over refusing the job, which was
+    the first choice and would have stopped every room job on a Mac that
+    has any hook of its own until its owner switched it off by hand. The
+    owner's settings stay as they are, and one that is still on is refused.
+    The program those settings may name for the end of a turn (`notify`)
+    is off for the job too, for the same reason.
+  - **Codex is started by its program's own path in a room**, over the link
+    on PATH, because it starts itself again by the path it was given to
+    open a picture for the job, and the wall lets a room read the program,
+    not the folder of links, which shows what else is installed. The room
+    reads the program and the ones of Codex's own beside it, over their
+    folder, which may hold anything, and over any file there that has
+    Codex's name and is no program.
+  - **The desk is listed by the bridge itself**, over git, which leaves
+    out what a job's own `.gitignore` names and stops at a file it cannot
+    read.
+  - **Web search answers from developer.apple.com alone**, over the open
+    web, because this repository is public.
+  - **The job is not given this repository's rules**, over naming the few
+    that matter, because they describe the app. The brief carries what the
+    job must know, and what comes out is judged against the rules by a
+    thread that has them.
+  - **A picture comes to the desk only when it is whole**, by the end its
+    form has, over one that has not changed for a moment, because the job
+    takes what is there for finished. Looking for new ones gives way to a
+    stop and to the time limit between one file and the next, and only the
+    look after the job sees everything.
+  - **The check that Codex runs the guard's hook only reads the desk**,
+    over running it behind the job's own wall as it is, because a model
+    answers it too, and what it left there would pass for a job's.
+  - **Rooms are kept until a thread removes them**, over a new folder for
+    each job, because a second round needs the first one's work. The
+    bridge marks a room it makes, and leaves any other folder alone. The
+    mark is a plain file, over a record kept elsewhere: it is there against
+    a mistaken name, and no job can write it, since it stands off the desk.
+  - **A command in a room is told the owner's account name and home**, over
+    names of the bridge's making, because the desk's own path holds both.
+    The wall keeps what is in that home shut.
 - **The bridge commits both agents' work.** agy's sandbox keeps git's
   folder read-only, as Codex's does, so chose committing agy's work the
   way Codex's already was over opening git's folder to the sandbox,
