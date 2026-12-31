@@ -1,8 +1,8 @@
 # A test run leaves nothing in Xcode's shared folder
 
-*2026-12-31. Branch `claude/project-thread-immkqx`. A Claude project
-thread in the cloud; a Claude session on the owner's Mac measured what
-Xcode does.*
+*2026-12-31. Pull request #173 (`claude/project-thread-immkqx`). A Claude
+project thread in the cloud; a Claude session on the owner's Mac measured
+what Xcode does.*
 
 ## What changed and why
 
@@ -18,6 +18,9 @@ does. The answer is the same.
 
 ## Commits
 
+- `d64ffed` Ask Xcode for a build setting without leaving a folder behind:
+  the script, its test and this record.
+
 ## Verified
 
 - On the owner's Mac, both questions asked in one checkout: each gave one
@@ -26,6 +29,7 @@ does. The answer is the same.
   checkout.
 - `python3 scripts/test-runner.py`: 157 tests pass (6 skipped: they need a
   Mac). The new test failed before the change.
+- Codex's review from outside, on the owner's Mac: no findings.
 
 ## Not verified
 
