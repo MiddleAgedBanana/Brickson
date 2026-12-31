@@ -20,7 +20,8 @@ python3 scripts/agent-bridge.py status
 ```
 
 Each line is checked as it prints: each agent's version, sign-in, quota
-left, the models it offers now with their efforts, Codex's MCP servers,
+left, the models it offers now with their efforts, each agent's plugins
+and MCP servers,
 where the clean copies of the guard are taken from (below), each
 agent's guard hook, the copy of the guard kept for Codex sessions
 started outside Brickson (below), and agy's folder and project. A line
@@ -126,7 +127,9 @@ The checks before every job:
   Codex's version or the adapter), a Codex job, once its copy of the
   guard is registered, first has Codex run `git add -A --dry-run` in its
   checkout, in a read-only sandbox
-  with everything off, at the job's model's lowest effort: one small
+  with everything off but the job's own plugins (a plugin can bring hooks
+  of its own, so a pass with some on counts for those alone, and for the
+  hooks they bring now), at the job's model's lowest effort: one small
   model call. Codex's own record must show the guard's refusal. A pass is
   kept until those change; `status` says which. A write job given a
   worktree of yours is checked only once its branch starts from
@@ -158,10 +161,9 @@ list. Quote its first line. Change nothing.
   Orchestrator (`gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator`,
   `gemini-pro-orchestrator-argon`) takes none: it picks the models it
   runs, and the summary lists them.
-- **`mcp`** is for Codex only: the MCP servers from Codex's settings to
-  leave on, separated by commas (`mcp: MobileBuildMCP`). Every other one
-  is off, with Codex's connectors, plugins, browser, computer use and
-  memories. agy gets no MCP servers at all.
+- **`plugins`**, **`mcp`** and **`tools`** name what the job has beyond
+  the agent's own commands and its reading of the web (*Giving a job its
+  tools*). Without them it has none.
 - A flag and the brief must agree (for `mcp`, the same servers); a brief
   the bridge cannot follow exactly is refused, never half followed.
 - **At most 64 KiB.** A longer brief is refused, never cut. Put long
@@ -173,6 +175,92 @@ rules; what the agent can reach; never push, merge or approve; no
 personal details; never report a check that did not run; end with what
 was done, how it was checked and what was not. `brief.md` in the job
 folder is the whole prompt as sent.
+
+### Giving a job its tools
+
+A job starts with every plugin, connected app and MCP server of the
+agent's off, and Codex's picture maker, browser, computer use and
+memories too. The brief names what the job needs, separated by commas,
+and nothing else comes on:
+
+```markdown
+---
+model: gpt-6.2-sol
+effort: high
+plugins: Product Design, Mobbin
+tools: images
+---
+```
+
+```markdown
+---
+model: gemini-4-neon-high
+plugins: stitch, mobbin
+tools: stitch/project_list, mobbin/search_screens, images
+---
+```
+
+- **`plugins`**: plugins installed in that agent, by the name it shows or
+  by their id (`status` lists them). The job gets the plugin's skills, the
+  MCP servers it brings and, in Codex, the connected app it works through
+  (Mobbin or Figma, say), which the owner must have connected there. A
+  plugin switched off in Codex is on for the job alone; agy has no such
+  switch, so one switched off in agy is refused.
+- **`mcp`**: MCP servers from the agent's own settings. One switched off
+  in Codex's is on for the job alone.
+- **`tools`**: the tools the job may use, as `server/tool`, or `server/*`
+  for all of a server's; the server is the MCP server's name, the
+  connected app's (`mobbin/search_screens`) or, for agy, the plugin's
+  where it brings one server. Nobody can approve a step in a job, so what
+  is not named is refused:
+  - **Codex** says which tools only read, and those run unnamed. Name the
+    ones that make or change something, even one the owner has told Codex
+    it may always use: that yes was not given to a job.
+  - **agy** does not say, so an agy job may use exactly the tools named,
+    and a server with none of its tools named is refused before the job
+    starts, with the list of what it has.
+- **`images`** in `tools` is the agent's own picture maker. The bridge
+  copies each picture into the job's folder, numbered in the order they
+  were made and with its own ending: `picture-1.png`, `picture-2.jpg`
+  (or `.jpeg`, `.webp`). `pictures` in `summary.json` lists them. Without
+  `images`, Codex's picture maker is off; agy has no switch for its own,
+  so the job is told to make no picture, and one it made anyway is not
+  kept. A picture is taken from the agent's own picture folder alone,
+  never through a link.
+
+Name only what the job needs. Anything the owner has already added to
+that agent and signed in to may be switched on for one job without
+asking; a new plugin or a new sign-in is the owner's (docs/DECISIONS.md,
+"What the job-giver may grant without asking"). So is a tool whose work
+leaves the Mac and cannot be undone, such as sending or publishing: never
+give one through `tools` without the owner's yes. A plugin that talks to
+an outside service sends it what the job types there, so the brief says
+what may not leave: never the repository's private notes, or anything
+about a person.
+
+The bridge matches every name against what the agent says it has at that
+moment, and refuses the job before it starts, saying what there is, when
+one is not there, cannot be used or could mean two things. The agent's
+own settings are never changed:
+
+- **Codex** is given switches for the one job, and is then asked what is
+  on with them in place, and what each tool may do without asking, because
+  it takes a switch it does not understand without a word. It adds the
+  switches to its settings and never puts them in their place, so the
+  bridge names every tool of the job's servers and apps, not only the
+  brief's. A server of the job's that offers no tools refuses the job.
+- **agy** has no switch for one job, so the bridge writes the plugins to
+  hide in `.agents/plugins.json` in agy's folder and puts back what was
+  there when the job ends, or before the next job where the Mac or the
+  bridge went down in the middle of one (it refuses the job where that
+  file is a link or cannot be read, since it could not put it back). It
+  allows the named tools one by one, and denies by name every other tool
+  and server agy knows of. Where two of agy's servers run under one name,
+  a rule for one would be a rule for both, so a job that needs either is
+  refused. A call to one it does not know of ends the job
+  (`ended-by-permission`): agy asks for an approval nobody can give. agy
+  lists a server's tools only after it has connected to it once, so for a
+  plugin just added, open agy once first.
 
 What makes a good brief: the goal in a sentence, the files to read or
 change, what done looks like, which checks to run and how, and what not to
@@ -189,7 +277,8 @@ and make it yourself after reading it.
 | Works in | read-only: your worktree; write: a new worktree `~/code/brickson-codex-<topic>` on `codex/<topic>` | its own clone, `~/code/brickson-agy`, detached at the latest `origin/main`, or on `antigravity/<topic>` for a write job |
 | Read-only | its sandbox refuses every write, temporary files too, so checks that make a temporary folder (many of `scripts/test-*.py`) fail there: ask for those in a write job, or run them yourself | its sandbox refuses writes in the folder; `scripts/test-docs.py` runs |
 | Commits | never: the sandbox keeps git's folder read-only, so the bridge commits its work once it ends | the same, since 2026-12-07 |
-| Network | its web search, which the rules send to developer.apple.com; its commands never reach the network, in a write job too (`sandbox_workspace_write.network_access=false`, which its record must show) | its sandbox lets commands reach the network; its web tools are off except reading developer.apple.com |
+| Network | its web search, which the rules send to developer.apple.com; its commands never reach the network, in a write job too (`sandbox_workspace_write.network_access=false`, which its record must show) | its web tools read developer.apple.com and no other site; its commands were seen to reach that site and be refused another (agy 1.6.1), but the bridge neither sets nor checks that, so never count on it to keep something in |
+| Plugins, connected apps, MCP servers | only those the brief names; its tools that only read run, the others only when named | only those the brief names, and of their tools only the ones named |
 | Outside its sandbox | never | asking for it ends the job (`ended-by-permission`); a command that ran there anyway ends it as `unsafe-settings` |
 
 For a write job, ask the agent to begin its final message with one line of
@@ -214,7 +303,8 @@ of its own naming one of agy's (`model: gemini-4-neon-high`).
   the agent is stopped and the job ends `timed-out`.
 - A Codex write job makes its worktree, or with `--worktree` starts its
   branch in the worktree it is given, then checks there, and only there,
-  that the MCP servers the brief names are present, the guard asked
+  that the plugins, MCP servers and tools the brief names are present,
+  the guard asked
   directly, and that Codex runs its hook, since Codex reads that
   checkout's own settings and its hook runs the clean copy of the
   guard there. (The
@@ -339,6 +429,12 @@ and show what they checked. Read `summary.json` first:
   for Codex, `record` and `subagent_records` name them.
   `thinking_tokens` and, for agy, `largest_context` (the most one model
   call held, in tokens).
+- **What it had**: `plugins`, `mcp_servers`, `connectors` (Codex's
+  connected apps) and `tools_allowed` (what the brief gave it),
+  `tool_groups` and `skill_plugins` (what Codex's record says it was
+  offered) and `tools_used` (each tool it called, and how many calls ran,
+  were refused or failed; for agy its helper agents' calls count too).
+- **What it made**: `pictures`, the ones kept in the job's folder.
 - **What it did**: `commits` and `changed_files` from git, `refusals`
   (steps the guard refused), `denied_actions`, `unsandboxed_commands`,
   `left_running` (commands the agent left running when it ended: those
@@ -378,11 +474,14 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `failed` | The agent exited with an error. | Read `stderr.txt` and the summary's error. |
 | `unreadable` | git could not read the checkout after the job. | Read the folder by hand before trusting anything. |
 | `connectors-on` | The agent was offered, or used, tools the job turned off. | Treat the answer with care; check the agent's settings. |
+| `ended-by-permission` | agy asked for an approval nobody can give in a job, and stopped there; `denied_actions` names it. | Rewrite the brief to stay in its folder, name the MCP tool in `tools:` where it was one, or do that step yourself. |
+| `plugin-missing` | A plugin the brief named never reached Codex: none of its skills or tools were offered, so the job ran without it. | Run it again; if it stays, look at the plugin in the Codex app. |
+| `tool-refused` | The agent's own permissions refused it tools the brief does not let the job use (`tools_used` counts the calls). A service's own refusal of a tool the brief names is counted there as `failed`, and does not change the outcome. | Name the ones it needs in `tools:` and hand the job off again, or do that step yourself. |
+| `picture-missing` | A picture the agent set out to make was not made, or could not be copied into the job's folder. | Read the status for which one; ask again for that picture alone. |
 | `server-missing` | A server the brief named never reached Codex, so the job ran without it and the answer may guess. | Check `codex mcp list`; a server that talks to an app needs that app open. |
-| `ended-by-permission` | agy asked for an approval nobody can give in a job, and stopped there. | Rewrite the brief to stay in its folder, or do that step yourself. |
 | `not-committed` | The agent finished, but the bridge did not commit its work (it found personal details, could not read or stage it, or Codex's record does not say where its sandbox let commands write). | Read the status; the work is uncommitted in the folder. |
 | `empty-answer` | No final message. | Read `output.txt`. |
-| `model-not-confirmed` | The agent's records do not show the model asked for. | Treat the result as from an unknown model. |
+| `model-not-confirmed` | The agent's records do not show the model asked for, or the record of a helper agy started was not found, so what ran there is not known (no command of that helper's is in `unsandboxed_commands`, which then says nothing of whether one left the sandbox). | Treat the result as from an unknown model; the status says which it was. |
 | `no-thinking` | A Gemini model used no thinking. | Run it again; a mid-November fault looked like this. |
 | `refused` | The guard refused some of the agent's steps. | Read `refusals`: the agent tried something the rules forbid. |
 

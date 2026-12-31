@@ -10044,10 +10044,14 @@ it.
   `requirements.toml` Codex reads, the system's, the owner's and the
   `.codex` folders of the job's checkout and the main checkout; Codex's
   version, the adapter, `CODEX_HOME`), Codex runs `git add -A --dry-run`
-  read-only with everything off, at the job's model's lowest effort, in
+  read-only with everything off but the job's own plugins, at the job's
+  model's lowest effort, in
   the checkout the job runs in (a write job's new worktree too, which is
   taken away again if the check refuses), and its record must show the
-  guard's refusal; only a pass is kept. Chose this over reading Codex's trust hashes,
+  guard's refusal; only a pass is kept, and one with plugins on stands
+  for those alone and for the hooks Codex lists them with, since a plugin
+  can bring hooks of its own and an update changes them with nothing said
+  in Codex's settings. Chose this over reading Codex's trust hashes,
   because how Codex computes them is its own and may change, and over a
   check before every job, because the settings are what decide and one
   small model call each time they change is enough. Chose the whole of
@@ -10059,9 +10063,11 @@ it.
 - **Codex keeps its settings file, with everything a job did not ask for
   turned off.** Chose `--disable` and `-c` switches over
   `--ignore-user-config`, because Codex loads the guard's hook only from
-  its settings. Connectors, plugins, browser, computer use, image
-  generation, memories and every MCP server the brief does not name are
-  off, because a Brickson job has no business in mail or files. A write
+  its settings. Browser, computer use, memories and every plugin,
+  connected app, MCP server and picture maker the brief does not name are
+  off, because a Brickson job has no business in mail or files ("a job's
+  tools are chosen by name", below); what a brief may name is the owner's
+  own decision ("What the job-giver may grant without asking"). A write
   job's commands cannot reach the network
   (`sandbox_workspace_write.network_access=false`, which Codex's record
   must confirm), as a read-only job's cannot, so the sandbox stops a push
@@ -10078,7 +10084,8 @@ it.
   behind, with an old guard.
 - **agy's permissions and agent mode are given per job, never Auto.**
   Each job passes its own settings (read-only denies writes in the
-  folder; MCP servers, running URLs and downloads are denied; reading
+  folder; every MCP tool the brief does not name, running URLs and
+  downloads are denied; reading
   developer.apple.com is allowed; AI credits are off), over agy's own,
   and names its agent mode, agy's Default mode for a read-only job (an
   empty `agentMode`) and accept-edits for a write job, where a step that
@@ -10086,6 +10093,57 @@ it.
   setting out, which since agy 1.5.4 means Auto mode and ran a command
   outside the sandbox without asking in a control run. A command that ran outside the sandbox anyway
   is `unsafe-settings`.
+- **A job's tools are chosen by name** (2026-12-30,
+  [`log/2026-12-30-bridge-job-tools.md`](log/2026-12-30-bridge-job-tools.md)).
+  A brief names the plugins, MCP servers and tools its job needs, the
+  same way for both agents, and every other plugin, server and connected
+  app is off, over switching on whatever the owner has added: an agent
+  offered a hundred tools picks worse ones, and a job has no business in
+  most of them. Of what is on, a Codex job may also use the tools that
+  only read, and an agy job the named ones alone (below). Measured with
+  codex-cli 0.180.0 and agy 1.6.6:
+  - **Each name is matched against the agent's own list at the time**,
+    never a list kept here, and a name it does not have refuses the job
+    before it starts. Codex is asked through `codex app-server`, over
+    `codex plugin list`, which hung on the owner's Mac.
+  - **Codex is asked what is on once the switches are given**, over
+    trusting them: it takes a switch it does not understand without a
+    word (a plugin's id in quotes, as its documentation shows, left the
+    plugin on). A server the brief names is switched on, whatever the
+    owner's settings say, and one that then offers no tools refuses the
+    job, over a job that runs without it.
+  - **In Codex, a tool that changes something runs only when named**, for
+    every server and connected app (`writes`), over Codex's own default,
+    under which a tool that changes something but calls itself harmless
+    ran with nobody to approve it. **The bridge names every tool, not the
+    brief's alone**, and reads the settings back, because Codex merges a
+    switch into its settings: a tool the owner had once allowed for good,
+    or one a plugin's own file allows, otherwise ran in a job whose brief
+    did not name it.
+  - **A tool goes to the server of exactly the name given**, and to a
+    close one only where a single one is close, over the first that is,
+    so leave meant for one server never reaches another. Two servers agy
+    runs under one name refuse the job, because its rules cannot tell
+    them apart.
+  - **Codex's hook check has the job's plugins on and their MCP servers
+    off**, over the plugins as the job has them, because a plugin can
+    bring hooks, and the check is no place for a tool that changes
+    something.
+  - **In agy, a job may use exactly the tools named**, over allowing a
+    whole server, because agy does not say which tools only read. The
+    others are denied one by one, over `mcp(*)`, which would win over the
+    named ones; and over leaving them out of the rules, because agy ends
+    the whole run at a tool no rule names.
+  - **agy's other plugins are hidden through `.agents/plugins.json`** in
+    its folder for the length of the job, over changing the owner's
+    settings, because agy has no switch for one job.
+  - **Pictures are copied into the job's folder**, from inside the
+    agent's own picture folder alone, never through a link to a file or a
+    folder, because each agent keeps them where a thread would not look.
+  - **A refused tool is never a success** (`tool-refused`), nor is a
+    plugin that never arrived (`plugin-missing`) or a picture that was
+    not kept (`picture-missing`), because an agent that lacks a tool
+    writes an answer anyway.
 - **The bridge commits both agents' work.** agy's sandbox keeps git's
   folder read-only, as Codex's does, so chose committing agy's work the
   way Codex's already was over opening git's folder to the sandbox,
@@ -10824,5 +10882,6 @@ on or off in the app's settings. Anything new to install, and any new
 sign-in, is asked of the owner. An agent's words never count as the
 owner's approval, and what a tool does that leaves the Mac and cannot
 be undone (sending a message, posting, paying) still asks the owner
-first. Nothing is built on this yet: the plan's first stage that grants
-anything records each grant in `summary.json`.
+first. Since 2026-12-30 a brief grants plugins, MCP servers and tools by
+name ("The agent bridge", *A job's tools are chosen by name*), and
+`summary.json` records each grant and each tool used.

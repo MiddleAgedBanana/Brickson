@@ -2061,9 +2061,15 @@ commands are judged by its own change (one started outside every
 Brickson folder runs the bridge's copy of `main`'s guard for a command
 whose folder, as Codex gives it, is a Brickson folder) (docs/DECISIONS.md, "The guard
 from a clean copy"; for an agy job the bridge puts the code back
-afterwards). After that, the stages in
+afterwards). The stages in
 [`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one
-pull request each.
+pull request each, but for stage 1, which has two. Its first half came
+before all of this
+(2026-12-30,
+[`log/2026-12-30-bridge-job-tools.md`](log/2026-12-30-bridge-job-tools.md)):
+a brief names the plugins, MCP servers and tools its job needs, in Codex
+and in agy. Its other half, an agent asking for a tool in the middle of a
+job, is still to build.
 
 Next after the large-library pull request (#144), ahead of tooling:
 **every result line says each answer once.** Every `LibraryResultLine`

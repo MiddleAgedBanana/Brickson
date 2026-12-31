@@ -1,15 +1,20 @@
 # The agent bridge's next steps
 
 *Roadmap: none (the owner's tooling, not the app). Owner: a Claude Code
-thread on the owner's Mac. Status: building (stage 0, in the pull
-request that brings this file; the later stages are a plan only).*
+thread. Status: building. Stage 0 is merged (#146); the first half of
+stage 1, tools chosen per job, is built (2026-12-30,
+[`log/2026-12-30-bridge-job-tools.md`](../log/2026-12-30-bridge-job-tools.md));
+asking for more in the middle of a job, and stages 2 to 4, are a plan
+only.*
 
 ## Intent
 
 - **Problem:** the owner still carries every message between Claude,
   Codex and Antigravity (agy). The bridge hands a job from Claude to
-  Codex or agy one way only, with every tool off, no network and agy in
-  its default mode. When an agent needs a tool, a permission or another
+  Codex or agy one way only, with the plugins, servers and tools its
+  brief names beside the agent's own (since 2026-12-30; before that, none
+  beside them), Codex's commands off the network and agy in its default
+  mode. When an agent needs a tool, a permission or another
   agent's help, the owner has to relay it by hand.
 - **Proposed outcome:** each app works in its own harness, with the
   tools the owner added there, and the apps pass jobs and questions
@@ -68,8 +73,10 @@ Stage 0 is the guard pull request the owner chose on 2026-12-08
 (docs/DECISIONS.md, "The guard from a clean copy"). It covers the jobs
 the bridge runs; the same protection for every Codex session in a
 Brickson folder, and for agy's hook, is a pull request of its own after
-#143 and #145 merge, before stage 1 (docs/HANDOFF.md, *Next steps, in
-order*). Each later stage starts only
+#143 and #145 merge (docs/HANDOFF.md, *Next steps, in
+order*). The first half of stage 1 went ahead of it, because it touches
+neither the guard nor its hooks, and because every design job was waiting
+for it. Each later stage starts only
 once the one before is merged and its real job has run.
 
 - **Files that change:** `scripts/agent-bridge.py`, its tests in
