@@ -57,9 +57,9 @@ never as completed", the 2026-12-31 paragraph.
 
 **A new device check** (docs/DEVICE-CHECKS.md, I1, step 5): the
 resting-finger check again, with Tap Assistance on, for each of its two
-touch locations, alone and with Hold Duration. No Apple page says whether a button then speaks when the delay
-runs out, when the finger lifts, or never, so the guide says only that such
-a touch "may not count as a tap".
+touch locations, alone and with Hold Duration. No Apple page says whether a
+button then speaks when the delay runs out, when the finger lifts, or never,
+so the guide says only that such a touch "may not count as a tap".
 
 ## What was compared, and left as it is
 
@@ -82,10 +82,13 @@ follow it. The device check would show which is right.
 
 - 3e23d2a: the words, their String Catalog keys, the UI test's words, the
   device check and the documents.
-- The commit that adds this line: what Codex found before the pull request
-  opened. The guide says to turn on Assistive Access's own Accessibility
-  Shortcut before testing it, and the device check waits for each phrase to
-  end and covers both touch locations.
+- 594fb4b: what Codex found before the pull request opened. The guide says to
+  turn on Assistive Access's own Accessibility Shortcut before testing it,
+  and the device check waits for each phrase to end and covers both touch
+  locations.
+- The commit that adds this line: what CodeRabbit found on the pull request.
+  The two rows changed in docs/ACCESSIBILITY.md now name the UI test that
+  reads their setup text. Documents only.
 
 ## Verified
 
@@ -118,6 +121,10 @@ follow it. The device check would show which is right.
 
 - Device checks I1, step 5, and G4. *(The owner, once there is a working
   iPad and a build on it.)*
+- Other rows of docs/ACCESSIBILITY.md whose setup text is in place name only
+  a device check, though the same UI test reads some of those guides' words.
+  Each needs a look at which words the test holds before it is named.
+  *(Whoever next changes those rows.)*
 - Guided Access has a Time Limit in Session Settings that ends in a
   full-screen "Time Expired" message over the app until the passcode is
   entered ([111795](https://support.apple.com/en-us/111795)). Brickson's
