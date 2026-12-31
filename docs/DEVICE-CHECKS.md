@@ -1026,6 +1026,22 @@ button.*
    button looks pressed, whether anything on the screen shows that
    lifting is what speaks, what was said and when, and the Hold Duration
    that was set.
+5. **Owner:** *the same rest with Tap Assistance on.* Apple says a tap
+   counts when the finger lifts within the Tap Assistance Gesture Delay,
+   and no Apple page says what a button does when it lifts later. Turn on
+   Touch Accommodations with Tap Assistance set to Use Initial Touch
+   Location, Hold Duration and Ignore Repeat off, and note the Gesture
+   Delay. On Yes, then on a phrase tile: touch and lift well within the
+   delay; then keep the finger still for 10 seconds and lift it; then tap
+   No, again within the delay. Do it all once more with Hold Duration on
+   too, holding each touch until its time is up. *Passes* when each touch
+   lifted in time says its phrase once, a rest says its phrase once or
+   says nothing, never another phrase and never twice, and No then speaks
+   at once. Write down, each time, whether the rest spoke when the delay
+   ran out, when the finger lifted, or never, and whether anything on the
+   screen showed that the time to lift had passed. Family Setup's touch
+   guide says only that a touch held too long "may not count as a tap":
+   correct it to what this shows.
 
 ### I2. Voice Control
 

@@ -102,7 +102,7 @@ struct MoreAccessibilityView: View {
             "Open Settings > Accessibility > Accessibility Shortcut.",
             "Choose the features a triple-click should reach.",
         ])
-        SettingsParagraph("During Guided Access, a triple-click reaches them only if Accessibility Shortcut is turned on in Settings > Accessibility > Guided Access. Assistive Access has its own Accessibility Shortcut setting, in Settings > Accessibility > Assistive Access.")
+        SettingsParagraph("During Guided Access, a triple-click reaches them only if Accessibility Shortcut is turned on in Settings > Accessibility > Guided Access. Assistive Access has its own Accessibility Shortcut setting, in Settings > Accessibility > Assistive Access. Before relying on it, check inside Assistive Access that a triple-click turns each feature on and off.")
         SettingsParagraph("If a triple-click is too fast, a slower click speed is set in Settings > Accessibility > Side Button (Top Button or Home Button on some models).")
     }
 

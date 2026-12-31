@@ -5629,6 +5629,30 @@ leave the person unable to reach the app or be heard:
   iOS 26 and iOS 27, and says how to speak a phrase it had the family
   save.
 
+*2026-12-31. Default, adopted 2026-12-31 by the thread that corrected the
+touch guide: reversible if the owner objects.* Two guides said less than
+Apple does about settings that work against each other:
+
+- **Tap Assistance has a time limit, and the guide now says so.** Apple's
+  article 102222 says that with it on a tap counts when the finger lifts
+  within the Tap Assistance Gesture Delay, and that with Hold Duration on
+  too that time starts when Hold Duration's ends. The guide's one piece
+  of advice for a tap that does nothing was to hold longer, which with Tap
+  Assistance on can be what loses the tap. It now says to lift in time,
+  what to do when both are on, and how to allow more time. *Before
+  (2026-12-22):* only "hold the finger there a little longer, then lift
+  it". That stays, for Hold Duration, with the opposite beside it, because
+  someone whose touches have stopped working cannot open the guide to look
+  up which setting is on. What happens to a touch held past the delay is
+  not said, since no Apple page says it: "may not count as a tap", until
+  device check I1, step 5, settles it.
+- **The Accessibility Shortcut inside Assistive Access is to be tried
+  before it is relied on.** Apple's Assistive Access guide says a
+  triple-click there turns features on; its iPhone and iPad guides say it
+  can only enter and leave Assistive Access. Someone who needs it for
+  Switch Control could be left without a way in. Device check G4 settles
+  it.
+
 Voice Settings no longer says that a Personal Voice is in iCloud "only
 if" Share Across Devices is on. Apple says that sharing keeps a copy
 there, not that nothing else does, so the card says what Apple says, as
