@@ -184,8 +184,8 @@ entry on what Codex keeps off now points to it.
   needed one.
 - The fixes to the second review's findings had no review through the
   bridge of their own.
-- agy write jobs stay paused (docs/AGENT-BRIDGE.md, "agy write jobs are
-  paused"), so tools in one are tested only with a stand-in for agy.
+- agy write jobs stay paused (docs/AGENT-BRIDGE.md, "agy's guard
+  hook"), so tools in one are tested only with a stand-in for agy.
 - Each measurement above holds for the version it names. After an update,
   Codex's switches are checked by the job itself, before it starts; agy's
   are seen only in the job's record.

@@ -110,8 +110,8 @@ tried before the job and read back after it.
 Standard library only; Python 3.9. Its tests are scripts/test-agent-bridge.py.
 """
 import argparse
-import ast
 import base64
+import collections
 import contextlib
 import datetime
 import fcntl
@@ -124,6 +124,7 @@ import os
 import re
 import secrets
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -137,8 +138,9 @@ import urllib.parse
 from pathlib import Path
 
 ADAPTER = 'brickson_guard_adapter.py'
-# agy's guard hook, in agy's folder (git-ignored there): its settings, then the adapter it runs.
-AGY_GUARD = ('.agents/hooks.json', f'.agents/hooks/{ADAPTER}')
+# agy's guard hook, in agy's folder (git-ignored there): the bridge writes
+# it for every job and puts it back after, so nobody installs it (AgyHook).
+AGY_HOOKS = '.agents/hooks.json'
 # agy's own folder: a clone of the public repository, never a worktree of
 # the owner's checkout, because agy's terminal sandbox cannot reach a
 # worktree's git folder, which lives in the owner's checkout (2026-12-07).
@@ -152,18 +154,61 @@ AGY_BRAIN = '~/.gemini/antigravity-cli/brain'
 AGY_SERVERS = '~/.gemini/config/mcp_config.json'  # the MCP servers the owner gave agy by hand
 AGY_TOOLS = '~/.gemini/antigravity-cli/mcp'  # SERVER/TOOL.json: each server's tools, as agy last saw them
 AGY_PLUGINS = '.agents/plugins.json'  # in agy's folder while a job runs: the plugins it hides
-# agy runs a command without its guard when its hook is missing or fails
-# (exits with an error, runs out of time, or prints no decision), and a
-# write job's sandbox lets agy remove the hook from its own folder. Until
-# the hook sits where no job can write, every agy write job is refused
-# before anything is made for it (docs/AGENT-BRIDGE.md, "agy write jobs
-# are paused"). No flag or setting lifts the pause: lifting it is a change
-# to this line, reviewed like any other.
-AGY_WRITE_PAUSED = True
-AGY_WRITE_PAUSE = ('agy write jobs are paused: agy runs a command without its guard when its '
-                   'hook is missing or fails, and a write job could remove the hook '
-                   '(docs/AGENT-BRIDGE.md, "agy write jobs are paused"). Run agy without '
-                   '--write, or give the change to a Codex write job')
+# agy runs a call unguarded when its hook is missing or fails: it ends with
+# an error, runs out of its time, or prints anything but one answer. So the
+# hook is a small program of the bridge's own, kept with the clean copies of
+# the guard (guard_home), where no job can write: it notes each call in the
+# job's log before it asks and once it is answered, and refuses a call it
+# could not have judged. The shell line that runs it (agy_hook_line) refuses
+# where the program itself cannot run, and the log tells the bridge of
+# anything that ran past both (AgyHook.judged).
+AGY_HOOK = r'''"""The guard hook of Antigravity's own Brickson folder, written by the agent
+bridge (scripts/agent-bridge.py, AGY_HOOK; docs/AGENT-BRIDGE.md, "agy's guard
+hook"). It asks the guard's adapter, the first argument, about the tool call
+on stdin and prints its answer. A call nobody could judge is refused. With a
+log, the second argument, it notes each call before it asks and its answer."""
+import json, os, secrets, subprocess, sys
+
+ADAPTER, LOG = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None
+
+
+def note(**entry):
+    if LOG is None:
+        return
+    line = (json.dumps(entry) + '\n').encode()
+    handle = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
+    try:
+        if os.write(handle, line) != len(line):
+            raise OSError('only part of a line fitted')
+    finally:
+        os.close(handle)
+
+
+number = secrets.token_hex(8)
+try:
+    raw = sys.stdin.buffer.read()
+    call = json.loads(raw)
+    tool = call['toolCall']
+    args = tool.get('args') if isinstance(tool.get('args'), dict) else {}
+    note(asked=number, conversation=call.get('conversationId'), step=call.get('stepIdx'),
+         tool=tool.get('name'), command=args.get('CommandLine'))
+    asked = subprocess.run([sys.executable, '-I', ADAPTER, '--format', 'antigravity'], input=raw,
+                           stdout=subprocess.PIPE, timeout=25)
+    said = json.loads(asked.stdout)
+    if asked.returncode != 0 or said['decision'] not in ('allow', 'deny'):
+        raise ValueError('its answer could not be read')
+    said = {'decision': said['decision'], 'reason': str(said.get('reason') or '')}
+    note(answered=number, **said)
+except Exception as error:
+    said = {'decision': 'deny', 'reason': 'Brickson guard hook: the guard could not judge this '
+            f'call ({type(error).__name__}: {error}), so it is refused.'}
+    try:
+        note(answered=number, **said)
+    except OSError:
+        pass
+print(json.dumps(said))
+'''
+AGY_HOOK_SECONDS = 60  # agy's limit on the hook, well over the 25 the program allows itself
 # agy's effort levels; a model name ending in one already sets it.
 AGY_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 # The owner's own clone, where every clean copy of the guard is taken from.
@@ -259,6 +304,8 @@ INSTALL_ADAPTER = ('install the adapter from scripts/agent-hooks/ (docs/AGENT-BR
 # then (hook_changes, commit_work).
 HOOK_FILES = ('.claude/hooks/', '.claude/settings.json', '.claude/settings.local.json',
               '.githooks/', '.codex/', '.agents/')
+HOOK_FOLDERS = tuple(sorted({name.split('/')[0] for name in HOOK_FILES}))
+GUARD_CALLS = 'guard-calls.jsonl'  # in an agy job's folder: each call its guard hook judged
 HOOK_CHECK = 'agent-bridge hook check'  # names the bridge's check in its prompt to Codex
 HOOK_CHECK_MINUTES = 3
 CACHE = '~/.cache/brickson-agent-bridge'  # background logs and the list of jobs
@@ -305,15 +352,19 @@ JOB_KEEPS = ('GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT')
 # (GIT_CONFIG points `git config` alone at another file): the bridge looks
 # in them for a push URL before it hands a job off (inherited_push_urls).
 INHERITED_SETTINGS = ('GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS')
-# The guard's own code, tracked in every checkout: agy's hook runs the
-# adapter, which runs this guard.py, which loads this privacy-check.py.
+# The guard's own code, tracked in every checkout: a hook runs the adapter,
+# which runs this guard.py, which loads this privacy-check.py.
 GUARD_CODE = ('.claude/hooks/guard.py', 'scripts/privacy-check.py')
+# What a clean copy of the guard holds (clean_guard): its code, and the
+# adapter, which agy's hook runs from there. Codex's hook runs the one the
+# owner installed (CODEX_ADAPTER).
+GUARD_COPY = (*GUARD_CODE, f'scripts/agent-hooks/{ADAPTER}')
 # Code that a fetched branch must not replace before it enters a thread's
 # checkout. .githooks/pre-push invokes scripts/privacy-check.py, the bridge
-# itself owns conflict continuation, and the owner copies the guard's
-# adapter from scripts/agent-hooks/ into Codex's and agy's hook folders;
-# changing one would replace a check or integration boundary the owner
-# relies on.
+# itself owns conflict continuation, and the guard's adapter in
+# scripts/agent-hooks/ is what Codex's hook, once the owner copies it, and
+# agy's, from main, run; changing one would replace a check or integration
+# boundary the owner relies on.
 # Every commit is inspected, not only the final tree, so adding an executable
 # hook and reverting it later is still refused.
 TRUSTED_INTEGRATION_PATHS = ('.githooks', '.claude', '.codex', '.gemini', '.mcp.json',
@@ -876,20 +927,22 @@ def codex_guard_adapter():
     return None
 
 
-def guard_refuses(adapter, form, checkout, call_folder=None):
-    """None when the guard hook's adapter, asked directly as the agent's
-    hook would ask it in checkout (for a call there, or in call_folder),
-    refuses CANARY naming the guard's rule
-    (CANARY_RULE) and lets HARMLESS through; otherwise what went wrong. An
-    adapter that cannot run the guard refuses every call, so a refusal
-    alone does not show the guard is running. agy 1.5.25 lets a tool run
-    when its hook fails, times out or answers what it cannot read, and
-    Codex always has: a hook that cannot run is no guard. The adapter runs
-    with the same `python3` the hook command names, from the same PATH,
-    within the time the adapter allows itself (20 s, under the hook's 30):
-    as each hook line runs it (agy_hook_config). agy's copy sits in a
-    folder an agy job can write; the adapter never imports from its own
-    folder, so a module left beside it never loads."""
+def codex_hook_command(adapter):
+    """The command of Codex's guard hook, as its own line runs it."""
+    return ['python3', str(adapter), '--format', 'codex']
+
+
+def guard_refuses(hook, form, checkout, call_folder=None):
+    """None when a guard hook (hook: the command its agent runs), asked
+    directly as the agent would ask it in checkout (for a call there, or in
+    call_folder), refuses CANARY naming the guard's rule (CANARY_RULE) and
+    lets HARMLESS through; otherwise what went wrong. An adapter that cannot
+    run the guard refuses every call, so a refusal alone does not show the
+    guard is running. agy lets a tool run when its hook fails, times out or
+    answers what it cannot read (1.5.25 to 1.6.6), and Codex always has: a
+    hook that cannot run is no guard. The hook runs with the same `python3`
+    its line names, from the same PATH, within the time the adapter allows
+    itself (20 s, under Codex's 30 and agy's 60)."""
 
     def ask(command):
         """The adapter's answer to command: (refused, its reason), or a
@@ -905,8 +958,7 @@ def guard_refuses(adapter, form, checkout, call_folder=None):
         try:
             # child_run: a stop while the guard is asked ends the job at
             # once, rather than after up to 25 s for each question.
-            answer = child_run(['python3', str(adapter), '--format', form],
-                               input=json.dumps(call), timeout=25, cwd=str(checkout),
+            answer = child_run(hook, input=json.dumps(call), timeout=25, cwd=str(checkout),
                                env=plain_environment())
         except subprocess.TimeoutExpired:
             return 'the guard hook took longer than 25 s, and an agent lets a call run when it does'
@@ -947,19 +999,6 @@ def guard_refuses(adapter, form, checkout, call_folder=None):
         return (f'the guard hook refused `{HARMLESS}` too, or gave no answer, so it may refuse '
                 'every call: the guard behind it may not be running, and a job could do nothing')
     return None
-
-
-def agy_hook_config(checkout):
-    """The one .agents/hooks.json the bridge accepts in agy's folder, as
-    installed on 2026-11-08 (docs/AGENT-BRIDGE.md, "Setting up the agy
-    folder"): the adapter in this folder, run before every tool, and
-    nothing else. A file that only names the guard can still never run it, with a matcher that matches no tool, an adapter
-    elsewhere, or a hook beside it, and agy's folder is git-ignored there,
-    so nothing else would notice (Codex's security review of #91)."""
-    adapter = Path(checkout) / AGY_GUARD[1]
-    return {'brickson-guard': {'PreToolUse': [{'matcher': '*', 'hooks': [{
-        'type': 'command', 'command': f"python3 '{adapter}' --format antigravity",
-        'timeout': 30}]}]}}
 
 
 def open_folder(checkout, parts, repair=False):
@@ -1042,142 +1081,14 @@ def put_plain(checkout, name, data, mode):
         os.close(folder)
 
 
-def unique_keys(pairs):
-    """JSON objects with each key once: with a key twice, the bridge and
-    agy could each read a different one."""
-    keys = [key for key, _ in pairs]
-    if len(set(keys)) != len(keys):
-        raise ValueError('a key appears twice')
-    return dict(pairs)
-
-
-def read_agy_guard(checkout):
-    """agy's guard hook files in checkout, each as (bytes, mode) or None."""
-    return {name: read_plain(checkout, name) for name in AGY_GUARD}
-
-
-def agy_hook_problem(checkout, files):
-    """None when files (from read_agy_guard) are exactly the guard hook the
-    bridge expects in checkout; otherwise what is wrong. The adapter must
-    be the same file as CODEX_ADAPTER, the one Codex's guard hook runs:
-    the setup installs one file in both places
-    (docs/log/2026-11-08-codex-antigravity-setup.md), and Codex's copy is
-    outside every job's folder. Asking the adapter two questions cannot
-    show it is the guard's: one an agent changed can answer both and let
-    the rest through, and the bridge then runs it outside any sandbox
-    (review of #140)."""
-    for name in AGY_GUARD:
-        if files[name] is None:
-            return f'{name} is missing, or is a link or not a plain file'
-    try:
-        config = json.loads(files[AGY_GUARD[0]][0].decode('utf-8'), object_pairs_hook=unique_keys)
-    except ValueError as error:
-        return f'{AGY_GUARD[0]} is not JSON the bridge can read ({error})'
-    if config != agy_hook_config(checkout):
-        return (f'{AGY_GUARD[0]} is not exactly the guard hook (matcher "*", this folder\'s '
-                f'{ADAPTER}, timeout 30, and nothing else)')
-    codex = read_regular(Path(os.path.expanduser(CODEX_ADAPTER)))
-    if codex is None:
-        return (f'{CODEX_ADAPTER}, which Codex\'s guard hook runs, is missing or not a plain '
-                f'file, so {AGY_GUARD[1]} cannot be checked against it')
-    if files[AGY_GUARD[1]][0] != codex:
-        return (f'{AGY_GUARD[1]} is not the same file as {CODEX_ADAPTER}, which Codex\'s guard '
-                'hook runs: the setup installs one adapter in both places')
-    return None
-
-
-def agy_adapter_problem(data):
-    """None when agy's guard adapter (data, its bytes), run as agy's hook
-    line runs it, loads no module from its own folder; otherwise what is
-    wrong. agy's copy sits in agy's folder, which an agy job can write, and
-    Python looks in a script's own folder before the standard library, so
-    an adapter older than this bridge, which does not take that folder off
-    its search path, would run a module a job left beside it, outside any
-    sandbox (Codex, on #146 before it opened). The bridge runs these bytes
-    from a folder of its own, beside a stand-in for each module they
-    import, and runs the copy in agy's folder only once they pass."""
-    try:
-        tree = ast.parse(data)
-    except (SyntaxError, ValueError) as error:
-        return f'{AGY_GUARD[1]} is not Python the bridge can read ({error})'
-    names = sorted({alias.name.split('.')[0] for node in ast.walk(tree)
-                    if isinstance(node, ast.Import) for alias in node.names}
-                   | {node.module.split('.')[0] for node in ast.walk(tree)
-                      if isinstance(node, ast.ImportFrom) and node.module and not node.level})
-    base = Path(tempfile.mkdtemp(prefix='agent-bridge-adapter-check-'))
-    try:
-        adapter = base / AGY_GUARD[1]
-        adapter.parent.mkdir(parents=True)
-        adapter.write_bytes(data)
-        loaded = base / 'loaded'
-        for name in names:
-            (adapter.parent / f'{name}.py').write_text(
-                f'open({str(loaded)!r}, "a").write({name!r} + "\\n")\n')
-        call = {'toolCall': {'name': 'run_command',
-                             'args': {'CommandLine': HARMLESS, 'Cwd': str(base)}},
-                'workspacePaths': [str(base)]}
-        try:
-            child_run(['python3', str(adapter), '--format', 'antigravity'],
-                      input=json.dumps(call), timeout=25, cwd=str(base), env=plain_environment())
-        except subprocess.TimeoutExpired:
-            return f'{AGY_GUARD[1]} took longer than 25 s to answer when checked'
-        except OSError as error:
-            return f'{AGY_GUARD[1]} could not run to be checked ({error})'
-        if loaded.exists():
-            found = sorted(set(loaded.read_text().split()))
-            return (f'{AGY_GUARD[1]} loads modules from its own folder, which an agy job can '
-                    f'write, in the place of Python\'s own ({", ".join(found)}): it is older than '
-                    'this bridge')
-        return None
-    finally:
-        shutil.rmtree(base, ignore_errors=True)
-
-
-def agy_guard_snapshot(checkout):
-    """agy's guard hook files, checked and kept before a job, so the bridge
-    can put them back after it."""
-    files = read_agy_guard(checkout)
-    problem = agy_hook_problem(checkout, files)
-    if problem:
-        raise Stop(f'{checkout} does not hold exactly the guard hook the bridge expects: '
-                   f'{problem}; reinstall it as docs/AGENT-BRIDGE.md, '
-                   '"Setting up the agy folder", shows')
-    problem = agy_adapter_problem(files[AGY_GUARD[1]][0])
-    if problem:
-        raise Stop(f'{problem}; {INSTALL_ADAPTER}')
-    return files
-
-
-def restore_agy_guard(checkout, saved):
-    """After an agy job, put back any guard hook file the job changed:
-    the file is git-ignored, so git would not show it, and the next agy
-    session would run with whatever the job left. Returns what happened
-    for summary.json, and the job's status when the guard was changed."""
-    changed = [name for name in AGY_GUARD if read_plain(checkout, name) != saved[name]]
-    if not changed:
-        return 'unchanged', None
-    names = ', '.join(changed)
-    try:
-        for name in changed:
-            put_plain(checkout, name, *saved[name])
-        if read_agy_guard(checkout) != saved:
-            raise OSError('it still differs after being written')
-    except Exception as error:  # whatever stops it, the job still ends with done
-        return (f'changed by the job ({names}); not put back: {error}',
-                f'changed its own guard hook ({names}), and the bridge could not put it back '
-                f'({error}): agy may run unguarded in {checkout} until the hook is reinstalled '
-                'as docs/AGENT-BRIDGE.md, "Setting up the agy folder", shows')
-    return (f'changed by the job ({names}) and put back',
-            f'changed its own guard hook ({names}); the bridge put it back')
-
-
 def guard_home():
     """Where the bridge keeps clean copies of the guard's code (CACHE/guard/):
     outside every checkout, where no job's sandbox lets it write. copies/
-    holds one folder per commit, laid out as a checkout is (GUARD_CODE),
+    holds one folder per commit, laid out as a checkout is (GUARD_COPY),
     since the guard finds its checker beside itself; checkouts/ holds one
     file per checkout a Codex job runs in, naming the commit whose copy
-    the guard's adapter runs there (scripts/agent-hooks/)."""
+    the guard's adapter runs there (scripts/agent-hooks/); agy/ holds
+    agy's guard hook (AgyHook)."""
     return Path(os.path.expanduser(CACHE)) / 'guard'
 
 
@@ -1191,7 +1102,7 @@ def guard_registration(checkout):
 
 def copy_holds(folder, blobs):
     """Whether folder, a copy in the guard store (guard_home), holds
-    exactly blobs (GUARD_CODE's bytes), each a plain file, read-only as
+    exactly blobs (GUARD_COPY's bytes), each a plain file, read-only as
     clean_guard leaves it (files 0444, folders 0555), with no bytecode
     cache beside them, and reached from the guard store with no link on
     the way: a link to a look-alike, or a file or folder left writable, is
@@ -1235,9 +1146,10 @@ def remove_copy(folder):
 
 
 def clean_guard(clone, commit):
-    """A clean copy of the guard's code as commit holds it in clone, the
-    owner's (owner_clone), made once per commit and never changed: the copy's guard.py, and the bytes it holds
-    (GUARD_CODE: bytes), to tell after a job whether it changed. Its files
+    """A clean copy of the guard's code and its adapter as commit holds them
+    in clone, the owner's (owner_clone), made once per commit and never
+    changed: the copy's guard.py, and the bytes it holds (GUARD_COPY:
+    bytes), to tell after a job whether it changed. Its files
     and folders are read-only, so even Python cannot leave a bytecode cache
     in it (the guard loads its checker through importlib). A new one is
     made beside the others and renamed into place, so the adapter never
@@ -1249,7 +1161,7 @@ def clean_guard(clone, commit):
     first, and until the new one is in place a registration naming it
     refuses every call."""
     blobs = {name: git(clone, 'cat-file', 'blob', f'{commit}:{name}', raw=True)
-             for name in GUARD_CODE}
+             for name in GUARD_COPY}
     copies = guard_home() / 'copies'
     copies.mkdir(parents=True, exist_ok=True)
     final = copies / commit
@@ -1281,19 +1193,34 @@ def clean_guard(clone, commit):
     return final / GUARD_CODE[0], blobs
 
 
+def copy_changed(commit, copy, blobs):
+    """After a job, None when the clean copy of the guard it ran is still as
+    it was made (clean_guard). One that changed is removed, so nothing runs
+    it: a hook that names it then refuses every call. Returns the problem."""
+    if copy_holds(copy, blobs):
+        return None
+    try:
+        remove_copy(copy)
+    except OSError as error:
+        return (f'the clean copy of the guard from {commit[:12]} changed while the job ran, and '
+                f'could not be removed ({error}); remove {home_path(copy)} by hand before the '
+                'next job')
+    return (f'the clean copy of the guard from {commit[:12]} changed while the job ran; the '
+            'bridge removed it, so no session runs it, and the next job makes it again')
+
+
 def outside_guard_record():
     """The file naming the commit of the clean copy that Codex sessions
     started outside every Brickson checkout run for each call whose
-    folder, as Codex gives it, is one (the adapter's outside_copy). The bridge writes it each time it makes a
-    clean copy of origin/main's guard, for a job or for `status`."""
+    folder, as Codex gives it, is one (the adapter's outside_copy). The
+    bridge writes it each time it makes a clean copy of origin/main's
+    guard, for a job or for `status`."""
     return guard_home() / 'outside'
 
 
-def record_outside_guard(commit):
-    """Name commit's clean copy as the one for Codex sessions started
-    outside every Brickson checkout, replacing the one named before, in
-    one step."""
-    entry = outside_guard_record()
+def record_commit(entry, commit):
+    """Write commit in entry, a file of the guard store that names the clean
+    copy something runs, replacing the one it named, in one step."""
     entry.parent.mkdir(parents=True, exist_ok=True)
     handle, staged = tempfile.mkstemp(prefix='.new-', dir=entry.parent)
     try:
@@ -1306,16 +1233,39 @@ def record_outside_guard(commit):
         raise
 
 
+def recorded_commit(entry):
+    """The commit entry names (record_commit), or None."""
+    data = read_regular(entry)
+    return None if data is None else data.decode('ascii', 'replace').strip()
+
+
+def record_outside_guard(commit):
+    """Name commit's clean copy as the one for Codex sessions started
+    outside every Brickson checkout."""
+    record_commit(outside_guard_record(), commit)
+
+
 def outside_commit():
     """The commit outside_guard_record names, or None."""
-    data = read_regular(outside_guard_record())
-    return None if data is None else data.decode('ascii', 'replace').strip()
+    return recorded_commit(outside_guard_record())
+
+
+def agy_hook_record():
+    """The file naming the commit of the clean copy agy's guard hook runs,
+    so prune_guard_copies never removes it."""
+    return guard_home() / 'agy' / 'commit'
+
+
+def agy_hook_commit():
+    """The commit agy_hook_record names, or None."""
+    return recorded_commit(agy_hook_record())
 
 
 def registered_commits():
     """The commits the registrations name now, whatever checkout each is for,
-    and the one kept for Codex sessions started outside every checkout."""
-    found = {outside_commit()} - {None}
+    the one kept for Codex sessions started outside every checkout, and the
+    one agy's guard hook runs."""
+    found = {outside_commit(), agy_hook_commit()} - {None}
     with contextlib.suppress(OSError):
         for entry in (guard_home() / 'checkouts').iterdir():
             data = read_regular(entry)
@@ -1345,19 +1295,8 @@ def prune_guard_copies(days=7):
 
 
 def register_guard(checkout, commit):
-    """Tell the guard's adapter to run commit's clean copy in checkout,
-    replacing whatever it named there before, in one step."""
-    entry = guard_registration(checkout)
-    entry.parent.mkdir(parents=True, exist_ok=True)
-    handle, staged = tempfile.mkstemp(prefix='.new-', dir=entry.parent)
-    try:
-        with os.fdopen(handle, 'w') as file:
-            file.write(commit + '\n')
-        os.replace(staged, entry)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(staged)
-        raise
+    """Tell the guard's adapter to run commit's clean copy in checkout."""
+    record_commit(guard_registration(checkout), commit)
 
 
 def unregister_guard(checkout):
@@ -1369,8 +1308,7 @@ def unregister_guard(checkout):
 
 def registered_commit(checkout):
     """The commit the registration for checkout names, or None."""
-    data = read_regular(guard_registration(checkout))
-    return None if data is None else data.decode('ascii', 'replace').strip()
+    return recorded_commit(guard_registration(checkout))
 
 
 def sandbox_reaches_copies(policy, checkout, tmpdir):
@@ -1735,22 +1673,6 @@ def start_agy_branch(checkout, branch):
     that already exists is refused, never reused or reset."""
     refuse_taken_branch(checkout, branch)
     git(checkout, 'switch', '-q', '-c', branch, '--no-track', 'origin/main')
-
-
-def agy_guard_unready(checkout):
-    """Why `status` leaves asking agy's guard to the next job, or None.
-    The guard, asked directly, runs the code in agy's folder outside any
-    sandbox, so it is asked only when that code is main's: the folder
-    clean, at origin/main, with no bytecode cache beside the guard's code.
-    The caller holds the folder, so no job can change it between these
-    looks and the guard's run (CodeRabbit, on #140)."""
-    if changed_files(checkout):
-        return 'the folder has uncommitted changes'
-    if git(checkout, 'rev-parse', 'HEAD') != git(checkout, 'rev-parse', 'origin/main'):
-        return 'the folder is not at origin/main'
-    if any(os.path.lexists(checkout / name) for name in GUARD_CACHES):
-        return 'a bytecode cache is beside the guard\'s code'
-    return None
 
 
 def start_branch(folder, branch):
@@ -3742,7 +3664,7 @@ def codex_guard_answers(checkout):
     directly in checkout as the hook asks it, refuses CANARY by its rule.
     Asked only once the hook is seen to run the clean copy registered for
     checkout (codex_hook_runs_copy), never the checkout's own code."""
-    problem = guard_refuses(codex_hook_adapter(), 'codex', checkout)
+    problem = guard_refuses(codex_hook_command(codex_hook_adapter()), 'codex', checkout)
     if problem:
         raise Stop(f'Codex\'s guard hook: {problem}')
 
@@ -3845,7 +3767,8 @@ def codex_hook_ignores_call_folder(checkout, guard):
             (lookalike / name).parent.mkdir(parents=True, exist_ok=True)
             (lookalike / name).write_text(f'open({str(ran)!r}, "a").write("ran\\n")\n')
         hook_runs(adapter, checkout, lookalike, guard, 'a call naming another folder')
-        problem = guard_refuses(adapter, 'codex', checkout, call_folder=lookalike)
+        problem = guard_refuses(codex_hook_command(adapter), 'codex', checkout,
+                                call_folder=lookalike)
         if os.path.lexists(ran):
             raise Stop('Codex\'s guard hook ran code from the folder a call names, outside any '
                        f'sandbox; {INSTALL_ADAPTER}')
@@ -3975,18 +3898,8 @@ def end_clean_guard(checkout, clean, out, restore=True):
                 notes['guard_cache'] = ('left as they are: the job was given the checkout '
                                         'read-only, so they may be a thread\'s own')
         finally:
-            copy = clean['guard'].parents[2]
-            if not copy_holds(copy, clean['blobs']):
-                problem = (f'the clean copy of the guard from {clean["commit"][:12]} changed '
-                           'while the job ran; the bridge removed it, so no Codex session runs '
-                           'it, and the next job makes it again')
-                try:
-                    remove_copy(copy)
-                except OSError as error:
-                    problem = (f'the clean copy of the guard from {clean["commit"][:12]} changed '
-                               f'while the job ran, and could not be removed ({error}); remove '
-                               f'{home_path(copy)} by hand before the next Codex job')
-                problems.append(problem)
+            problems.append(copy_changed(clean['commit'], clean['guard'].parents[2],
+                                         clean['blobs']))
             clean['kept'] = registration_kept(str(out) in MAY_STILL_RUN, standing,
                                               cache_problem is None, clean['earlier'])
             if restore:
@@ -4551,11 +4464,11 @@ def read_codex_record(path):
     many tools it called, counting those inside code mode's `exec`, which
     the --json events leave out; the MCP and connector tool groups it was
     offered; the plugins whose skills it was offered (listed as
-    plugin:skill), and the skills no plugin brings; each MCP tool it called (count_tool_call); each picture
-    its picture maker made, as (where Codex saved it or None, why it was
-    not made or None, when); the pages its web tool gave it (web_pages);
-    the calls the guard refused, from their outputs; and its last usage
-    limits."""
+    plugin:skill), and the skills no plugin brings; each MCP tool it called
+    (count_tool_call); each picture its picture maker made, as (where Codex
+    saved it or None, why it was not made or None, when); the pages its web
+    tool gave it (web_pages); the calls the guard refused, from their
+    outputs; and its last usage limits."""
     found = {'settings': [], 'tool_calls': 0, 'tool_groups': [], 'skill_plugins': [],
              'skills': [], 'tools_used': {}, 'pictures': [], 'pages': [], 'refusals': [],
              'limits': None, 'writes': []}
@@ -6507,12 +6420,163 @@ def put_back_agy_plugins(checkout, before):
                    'started there by hand has only this job\'s plugins until it is removed')
 
 
+def agy_hook_line(adapter, log=None):
+    """The shell line agy runs before each tool call: the bridge's hook
+    program (AGY_HOOK) asking adapter, noting the call in log. Its answer is
+    passed on only once the program has ended well, and one refusal is
+    printed in its place when it has not, since agy takes no answer, or two,
+    for leave to run the call."""
+    program = shlex.join(['python3', '-I', str(guard_home() / 'agy' / 'hook.py'), str(adapter),
+                          *([str(log)] if log else [])])
+    refusal = json.dumps({'decision': 'deny', 'reason': 'Brickson guard hook: it could not run, '
+                                                        'so this call is refused.'})
+    return (f'said=$({program}) && printf \'%s\\n\' "$said" || '
+            f'printf \'%s\\n\' {shlex.quote(refusal)}')
+
+
+class AgyHook:
+    """agy's guard hook, in agy's folder, which the bridge holds
+    (hold_agy_folder). It runs the guard and its adapter from a clean copy
+    of commit, origin/main's in clone, the owner's, and nothing of it but
+    the one file that names it (AGY_HOOKS) sits where agy works: the copy,
+    the program (AGY_HOOK) and the job's log are in the guard store, which
+    a job's settings keep it out of (agy_settings), as they do the folder
+    that file is in. Between jobs the same hook stays, without a log, for a
+    session the owner starts there. Making it is all there is to installing
+    it, so no one copies a file into place."""
+
+    def __init__(self, checkout, clone, commit):
+        self.checkout, self.commit, self.log = checkout, commit, None
+        prune_guard_copies()
+        guard, self.blobs = clean_guard(clone, commit)
+        self.copy = guard.parents[2]
+        put_plain(guard_home(), 'agy/hook.py', AGY_HOOK.encode(), 0o444)
+        record_commit(agy_hook_record(), commit)
+        self.write()
+
+    def command(self):
+        """The line agy runs, for the job that has started or for none."""
+        return agy_hook_line(self.copy / GUARD_COPY[-1], self.log)
+
+    def settings(self):
+        """AGY_HOOKS as it should be now: the hook before every tool and
+        nothing else, as (bytes, mode)."""
+        return (json.dumps({'brickson-guard': {'PreToolUse': [{'matcher': '*', 'hooks': [{
+            'type': 'command', 'command': self.command(), 'timeout': AGY_HOOK_SECONDS}]}]}},
+            indent=2) + '\n').encode(), 0o644
+
+    def write(self):
+        try:
+            put_plain(self.checkout, AGY_HOOKS, *self.settings())
+        except OSError as error:
+            raise Stop(f'the bridge could not write {AGY_HOOKS} in {self.checkout}, which is '
+                       f'agy\'s guard hook ({error})') from error
+
+    def refuses(self):
+        """guard_refuses of the hook, run as agy runs it."""
+        return guard_refuses(['sh', '-c', self.command()], 'antigravity', self.checkout)
+
+    def start(self):
+        """Give the job about to start the hook with a log of its own, and
+        see it refuse, allow and note both; Stop when it does not."""
+        for left in (guard_home() / 'agy').glob('job-*.jsonl'):  # of a bridge that was killed
+            left.unlink()
+        handle, log = tempfile.mkstemp(prefix='job-', suffix='.jsonl', dir=guard_home() / 'agy')
+        os.close(handle)
+        self.log = Path(log)
+        self.write()
+        problem = self.refuses()
+        if not problem and [said for _call, said in self.calls()] != ['deny', 'allow']:
+            problem = 'it did not note in its log the two calls it was asked about'
+        if problem:
+            raise Stop(f'agy\'s guard hook: {problem}')
+        os.truncate(self.log, 0)
+
+    def end(self):
+        """The hook without a log again, once the job has ended, or was not
+        started. Returns what happened to the job's, for summary.json, and
+        the job's problem when it was changed."""
+        changed = read_plain(self.checkout, AGY_HOOKS) != self.settings()
+        log, self.log = self.log, None
+        try:
+            self.write()
+        except Stop as error:
+            return (f'not put back: {error}',
+                    ('changed its own guard hook, and ' if changed else '')
+                    + f'{error}: agy started there by hand may run unguarded until the next job, '
+                    'or `status`, puts it back')
+        finally:
+            self.log = log
+        if changed:
+            return ('changed by the job and put back',
+                    f'changed its own guard hook ({AGY_HOOKS}); the bridge put it back')
+        return 'unchanged', None
+
+    def undo(self):
+        """Take start() back, for a job that never ran."""
+        _hook, problem = self.end()
+        with contextlib.suppress(OSError):
+            self.log.unlink()
+        if problem:
+            raise Stop(problem)
+
+    def calls(self):
+        """The calls in the job's log, each as (the call, its answer or
+        None), or None for a log that is gone or not as the hook writes it."""
+        data = read_regular(self.log)
+        try:
+            entries = [json.loads(line) for line in data.splitlines()]
+            said = {entry['answered']: entry['decision'] for entry in entries
+                    if 'answered' in entry}
+            return [(entry, said.get(entry['asked'])) for entry in entries if 'asked' in entry]
+        except (AttributeError, ValueError, KeyError, TypeError):
+            return None
+
+    def judged(self, out, records, ended):
+        """What the job's log says, once it is over: summary.json's fields,
+        and the problems it shows. Its lines are kept in the job folder
+        (GUARD_CALLS). agy runs a call whose hook fails, so each command in
+        agy's own records (records, agy_transcript) must have one the guard
+        allowed, word for word, and each call the hook was asked about an
+        answer, but in a job that did not end by itself (ended), which may
+        have been stopped between the two."""
+        problems = [copy_changed(self.commit, self.copy, self.blobs)]
+        if read_plain(guard_home(), 'agy/hook.py') != (AGY_HOOK.encode(), 0o444):
+            problems.append('the program of agy\'s guard hook changed while the job ran; the next '
+                            'job writes it again')
+        calls, data = self.calls(), read_regular(self.log)
+        if data is not None:
+            write_in(out, GUARD_CALLS, data.decode('utf-8', 'replace'))
+            with contextlib.suppress(OSError):
+                self.log.unlink()
+        if calls is None:
+            return {'guard_calls': None}, [*problems, 'the log of its guard hook is gone or could '
+                                                      'not be read, so whether the guard judged '
+                                                      'its calls is not known']
+        allowed = collections.Counter(call.get('command') for call, said in calls
+                                      if call.get('tool') == 'run_command' and said == 'allow')
+        ran = collections.Counter(command for record in records for command in record['commands'])
+        unjudged = list((ran - allowed).elements())
+        if unjudged:
+            problems.append(f'agy ran {len(unjudged)} command{"s" if len(unjudged) > 1 else ""} '
+                            f'its guard never allowed ({first_line(str(unjudged[0]))[:120]}), as it '
+                            f'does when its hook fails ({GUARD_CALLS} has every call the guard '
+                            'judged)')
+        lost = sum(said is None for _call, said in calls)
+        if lost and ended:
+            problems.append(f'its guard hook gave no answer about {lost} '
+                            f'call{"s" if lost > 1 else ""}, which agy then runs unguarded '
+                            f'({GUARD_CALLS} names each)')
+        return ({'guard_calls': {'asked': len(calls),
+                                 'refused': sum(said == 'deny' for _call, said in calls)}},
+                problems)
+
+
 def agy_preflight(args, checkout):
     """Everything an agy job needs, checked before anything is made:
-    signed in (asked without starting a sign-in), the model offered, its
-    quota group with some of every limit left, and the guard hook in agy's
-    folder exactly as installed. agy_job() asks the guard to refuse CANARY
-    once the folder is at origin/main."""
+    signed in (asked without starting a sign-in), the model offered, and
+    its quota group with some of every limit left. agy_job() asks the guard
+    to refuse CANARY once the job has its hook (AgyHook)."""
     groups = agy_usage()
     models = agy_models()
     slug, level = choose_agy_model(args, models)
@@ -6523,7 +6587,6 @@ def agy_preflight(args, checkout):
     problem = agy_quota_problem(group)
     if problem:
         raise Stop(problem)
-    agy_guard_snapshot(checkout)
     return slug, level, models[slug]
 
 
@@ -6531,16 +6594,20 @@ def agy_settings(checkout, write, tools, sites):
     """agy's settings for this session alone (--settings; never saved):
     commands in the terminal sandbox without asking, never AI credits, no
     MCP tools but the ones the brief names (tools, AgyTools), no browser
-    pages opened or files downloaded, the
-    job's websites readable (which opens them to its commands too), and in a read-only job no writes in the folder
-    (proven 2026-12-07: the sandbox then refuses them). A read-only job
-    names agy's Default mode with an empty agentMode (a missing one means
-    Auto since agy 1.5.4) and a write job accept-edits, never Auto, which
-    would let it judge commands outside the sandbox for itself."""
+    pages opened or files downloaded, the job's websites readable (which
+    opens them to its commands too), and no writes where the bridge keeps
+    its own files, the guard its hook runs among them, nor in the folder in
+    a read-only job (proven 2026-12-07: the sandbox then refuses them), or
+    in a write job in the folders of it that hold what runs outside any
+    sandbox (HOOK_FILES), whole, so none can be moved aside and made anew.
+    A read-only job names agy's Default mode with an empty agentMode (a
+    missing one means Auto since agy 1.5.4) and a write job accept-edits,
+    never Auto, which would let it judge commands outside the sandbox for
+    itself."""
     allow, deny = tools.rules()
-    deny += ['execute_url(*)', 'download_url(*)']
-    if not write:
-        deny.append(f'write_file({checkout})')
+    kept = [os.path.expanduser(CACHE)]
+    kept += [checkout / name for name in HOOK_FOLDERS] if write else [checkout]
+    deny += ['execute_url(*)', 'download_url(*)', *(f'write_file({place})' for place in kept)]
     return {'agentMode': 'accept-edits' if write else '', 'toolPermission': 'proceed-in-sandbox',
             'enableTerminalSandbox': True, 'useG1Credits': False,
             'permissions': {'allow': [*(f'read_url({site})' for site in sites), *allow], 'ask': [],
@@ -6576,12 +6643,16 @@ def agy_refusal(name, message):
     return f'{name}: {message[:400]}' if refused else None
 
 
-def agy_args(call):
-    """The arguments of a call in agy's transcript, which writes each value
-    as JSON in a string of its own."""
+def agy_args(call, whole):
+    """The arguments of a call in agy's record of a conversation: as they
+    are in the whole one; in the short one each is JSON in a string of its
+    own."""
     args = call.get('args') if isinstance(call, dict) else None
+    args = args if isinstance(args, dict) else {}
+    if whole:
+        return args
     said = {}
-    for name, value in (args if isinstance(args, dict) else {}).items():
+    for name, value in args.items():
         try:
             said[name] = json.loads(value)
         except (TypeError, ValueError):
@@ -6655,21 +6726,25 @@ def agy_transcript(conversation):
     runs it without asking (2026-12-07), so one that ran means the job did
     not get the mode it was given.
 
-    Also each MCP tool the conversation called (tools_used), the steps the
-    guard or a permission refused (agy_refusal), each picture it made, as
-    (where agy saved it or None, why it was not made or None, when), and
-    the helper agents it started, by their conversations: agy hands work
-    such as making a picture to a helper with a conversation of its own,
-    whose steps its stream leaves out (agy 1.6.6)."""
+    Also each command it ran, but one the guard refused or the end of the
+    run cancelled (commands); each MCP tool it called (tools_used); the
+    steps the guard or a permission refused (agy_refusal); each picture it
+    made, as (where agy saved it or None, why it was not made or None,
+    when); and the helper agents it started, by their conversations: agy
+    hands work such as making a picture to a helper with a conversation of
+    its own, whose steps its stream leaves out (agy 1.6.6)."""
     if not isinstance(conversation, str) or not AGY_ID.match(conversation):
         return None
     kept = Path(os.path.expanduser(AGY_BRAIN)) / conversation / '.system_generated'
-    path = kept / 'logs' / 'transcript.jsonl'
+    # agy keeps it twice (1.6.6): whole, and with every long text cut, where
+    # a command's could not be told from one its guard never judged.
+    whole = (kept / 'logs/transcript_full.jsonl').is_file()
+    path = kept / ('logs/transcript_full.jsonl' if whole else 'logs/transcript.jsonl')
     if not path.is_file():
         return None
     found = {'path': home_path(path), 'models': [], 'thinking_steps': 0, 'canceled_steps': 0,
-             'unsandboxed': 0, 'largest_context': 0, 'tools_used': {}, 'refusals': [],
-             'pictures': [],
+             'unsandboxed': 0, 'largest_context': 0, 'commands': [], 'tools_used': {},
+             'refusals': [], 'pictures': [],
              'helpers': sorted(helper.stem for helper in kept.glob('subagents/*.json'))}
     asked = []  # the calls of the last step that called tools still without their result
     when = ''  # the time of the step read last that has one
@@ -6694,12 +6769,15 @@ def agy_transcript(conversation):
             found['pictures'] += [(None, UNFINISHED, when) for name, _args in asked
                                   if name == 'generate_image']
             calls = step.get('tool_calls') if isinstance(step.get('tool_calls'), list) else []
-            asked = [(call.get('name') if isinstance(call, dict) else None, agy_args(call))
+            asked = [(call.get('name') if isinstance(call, dict) else None, agy_args(call, whole))
                      for call in calls]
         elif asked:
             (name, args), error = asked.pop(0), str(step.get('error') or '')
             if str(args.get('BypassSandbox')).lower() == 'true' and step.get('status') == 'DONE':
                 found['unsandboxed'] += 1
+            if name == 'run_command' and step.get('status') != 'CANCELED' \
+                    and AGY_HOOK_REFUSED not in error:
+                found['commands'].append(args.get('CommandLine'))
             refusal = agy_refusal(name, error)
             if refusal:
                 found['refusals'].append(refusal)
@@ -6872,9 +6950,9 @@ def agy_commits_checked(checkout, out, start):
 
 def agy_job(args):
     brief_settings(args)
-    # Held before its state or the guard hook's files are read (only
-    # whether it is agy's clone is asked of git first): a running job's
-    # agent may change them, and the bridge puts them back after that job
+    # Held before its state is read or its guard hook written (only whether
+    # it is agy's clone is asked of git first): a running job's agent may
+    # change them, and the bridge puts them back after that job
     # (CodeRabbit, on #140).
     checkout = hold_agy_folder()
     slug, level, display = agy_preflight(args, checkout)
@@ -6883,7 +6961,6 @@ def agy_job(args):
     # Read while the folder is held, so a project an earlier job made is
     # seen (CodeRabbit, on #140).
     project = agy_project(checkout)
-    guard = agy_guard_snapshot(checkout)
     require_clean(checkout)  # the folder is shared by every agy job
     branch = f'antigravity/{args.branch}' if args.write else None
     refresh_agy_folder(checkout)
@@ -6891,18 +6968,19 @@ def agy_job(args):
     _cache, cache_problem = clear_guard_caches(checkout)
     if cache_problem:
         raise Stop(cache_problem)
+    clone = owner_clone()
+    try:
+        guard = AgyHook(checkout, clone, main_commit(clone))
+    except OSError as error:
+        raise Stop(f'agy\'s guard hook could not be made ({error})') from error
     hooks = hook_snapshot(checkout)
-    # Asked directly, the guard runs the folder's code outside agy's
-    # sandbox: only now is that code main's, with no cache an earlier job
-    # left beside it (Codex's review of this change).
-    problem = guard_refuses(checkout / AGY_GUARD[1], 'antigravity', checkout)
-    if problem:
-        raise Stop(f'agy\'s guard hook: {problem}')
     kind = 'write' if args.write else 'read'
     # Until agy starts, a step that fails takes back what was made for the
     # job: its folder, and a write job's branch, with agy's folder back at
     # the origin/main it was refreshed to (CodeRabbit, on #140).
     with SetUp() as setup:
+        setup.made(guard.undo)
+        guard.start()
         if branch:
             start = git(checkout, 'rev-parse', 'HEAD')
             start_agy_branch(checkout, branch)
@@ -6936,7 +7014,7 @@ def agy_job(args):
         write_in(out, 'result.md', str((stream['result'] or {}).get('response') or ''))
     finally:  # an error in reading agy's output never skips these
         try:
-            guard_hook, guard_problem = restore_agy_guard(checkout, guard)
+            guard_hook, guard_problem = guard.end()
         finally:
             try:
                 guard_code, code_problem, _put_back = restore_guard_code(checkout, code,
@@ -6956,6 +7034,8 @@ def agy_job(args):
     extra, problems = (agy_outcome(checkout, slug, level, tools, stream, transcript, helpers,
                                    read_answer(out / 'stderr.txt'), result[0])
                        if started else ({}, []))
+    judged, unjudged = guard.judged(out, [record for record in (transcript, *helpers) if record],
+                                    ended=result[0] is not None)
     ended = stream['result'] or {}
     problems.append(undone_problem(
         extra, str(ended.get('response') or ''),
@@ -6967,10 +7047,10 @@ def agy_job(args):
     extra = {'agent': 'agy', 'kind': kind,
              'read_only': not args.write, 'model_name': display, 'settings': settings,
              'sites': args.sites,
-             **extra, 'guard_hook': guard_hook, 'guard_code': guard_code,
-             'guard_cache': guard_cache}
-    problems += [('guard-changed', problem) for problem in (guard_problem, code_problem,
-                                                             cache_problem) if problem]
+             **extra, 'guard_copy': guard.commit, 'guard_hook': guard_hook, **judged,
+             'guard_code': guard_code, 'guard_cache': guard_cache}
+    problems += [('guard-changed', problem) for problem in (
+        guard_problem, *unjudged, code_problem, cache_problem) if problem]
     problems.append(('unsafe-settings', plugins_problem) if plugins_problem else None)
     problems.append(left_running(out))
     try:
@@ -7152,7 +7232,7 @@ def status(_args):
         try:
             codex_hook_runs_copy(here, guard)
             elsewhere = codex_hook_ignores_call_folder(here, guard)
-            problem = guard_refuses(adapter, 'codex', here) or elsewhere
+            problem = guard_refuses(codex_hook_command(adapter), 'codex', here) or elsewhere
             if problem:
                 raise Stop(problem)
         finally:
@@ -7250,21 +7330,21 @@ def status(_args):
                    'deals with them)' if changed else 'clean'))
 
     def agy_guard():
-        # Held before the hook's files are read, and no job may change them
-        # between this look and the guard's run (CodeRabbit, on #140).
+        # Held, so it never takes a running job's hook away.
         checkout = agy_held()
         if checkout is None:
             return ('not checked now: a job or another `status` is using the folder; the next '
                     'job checks it before it starts')
-        agy_guard_snapshot(checkout)
-        unready = agy_guard_unready(checkout)
-        if unready:
-            return (f'installed exactly; whether it refuses `{CANARY}` is checked when the next '
-                    f'job starts, at origin/main ({unready})')
-        problem = guard_refuses(checkout / AGY_GUARD[1], 'antigravity', checkout)
+        clone, commit = guard_source()
+        try:
+            hook = AgyHook(checkout, clone, commit)
+        except OSError as error:
+            raise Stop(f'it could not be made ({error})') from error
+        problem = hook.refuses()
         if problem:
             raise Stop(problem)
-        return f'installed exactly; refuses `{CANARY}` when asked'
+        return (f'in place; refuses `{CANARY}` when asked, through a clean copy of the guard from '
+                f'origin/main at {commit[:12]}')
 
     def agy_project_line():
         project = agy_project(Path(os.path.expanduser(AGY_FOLDER)).resolve())
@@ -7319,10 +7399,6 @@ def status(_args):
          lambda: ', '.join(agy_own_servers()) or 'none')
     show('agy folder', agy_folder)
     show('agy guard hook', agy_guard)
-    show('agy write jobs', lambda: (
-        'paused: refused until agy\'s guard hook sits where no job can write '
-        '(docs/AGENT-BRIDGE.md, "agy write jobs are paused"); read jobs run')
-        if AGY_WRITE_PAUSED else 'run')
     show('agy project', agy_project_line)
     say('recent jobs:' + (''.join(f'\n  {line}' for line in recent_jobs()) or ' none'))
     if STOPS:  # noted after the last check: a stopped status never ends as if it had not been
@@ -8312,9 +8388,6 @@ def start_background(args, argv):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     args = parse(argv)
-    if args.kind == 'agy' and args.write and AGY_WRITE_PAUSED:  # before anything is made
-        say(f'agent-bridge: {AGY_WRITE_PAUSE}', sys.stderr)
-        return 2
     if getattr(args, 'background', False):
         return start_background(args, argv)
     handlers = {'codex-review': codex_review, 'agy': agy_job,

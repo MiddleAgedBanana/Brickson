@@ -11066,8 +11066,8 @@ can still propose such a change in words, for a thread to make.
 - **The guard always runs isolated** (`python3 -I`), Codex's and agy's
   alike, so a module left beside it never loads in the standard
   library's place.
-- **The adapter never imports from its own folder.** agy's copy sits in
-  agy's folder, which an agy job can write, and Python looks in a
+- **The adapter never imports from its own folder.** agy's copy sat in
+  agy's folder until 2026-12-30, which an agy job can write, and Python looks in a
   script's own folder before the standard library, so the adapter takes
   that folder off its search path before it imports anything, however
   its hook line runs it (Codex's third review). This pull request first
@@ -11182,27 +11182,59 @@ can still propose such a change in words, for a thread to make.
   Covering every Codex session in a Brickson folder is a pull request of
   its own after #143 and #145 merge, because a copy of the guard taken
   from `main` could wrongly refuse those agents' branches while they are
-  being fixed (docs/HANDOFF.md, *Next steps, in order*). agy's hook,
-  which runs the guard code of agy's folder, moves to a clean copy in
-  that pull request too (the owner's choice of 2026-12-08 named Codex's
-  hook, and this one keeps to it); until then the bridge puts that code
-  back after every agy job, as before. The adapter's changes that apply
+  being fixed (docs/HANDOFF.md, *Next steps, in order*). agy's hook
+  runs from the clean copy since 2026-12-30 (below). The adapter's changes that apply
   to every session ship now: the started-in folder chooses, a call
   whose folder, as Codex gives it, is a checkout, from a session started
   outside one, runs
   the bridge's copy of `main`'s guard, and the guard runs isolated.
-- **agy write jobs are paused until agy's hook moves** (2026-12-11),
+- **agy write jobs were paused until agy's hook moved** (2026-12-11 to
+  2026-12-30, when the next bullet replaced it),
   over leaving them on with the hook put back after each job: agy runs
   a command when its hook is missing or fails (measured on agy 1.5.29;
-  docs/AGENT-BRIDGE.md, "agy write jobs are paused"), and a write job
+  docs/AGENT-BRIDGE.md, "agy's guard hook"), and a write job
   may write agy's hook folder, so a job that broke the adapter would
   run its later commands unguarded, and the put-back after the job
   comes too late for them. The pause is one constant in the bridge,
   checked before anything is made, with no flag to lift it, so lifting
   it is a reviewed change; the tests run every agy write case through a
   copy of the bridge with only that line changed. Read jobs, whose
-  sandbox cannot change the adapter, run as before. The pull request
-  that moves agy's hook where no job can write it removes the pause.
+  sandbox cannot change the adapter, run as before.
+- **agy's guard hook runs from the guard store, and every command agy ran
+  must be one it allowed** (2026-12-30), which lifts the pause above. agy
+  still runs a command when its hook fails, so two things together replace
+  the pause: a job cannot reach what the hook runs, and the bridge reads
+  afterwards whether each command was judged. The choices in it:
+  - *The bridge writes the hook itself*, before each job and in `status`,
+    over an installed one it only compares. The one file agy reads names
+    the program, the guard and its adapter in the bridge's own store, all
+    from `origin/main`'s clean copy, so the owner installs and copies
+    nothing, and an adapter fixed on `main` is agy's at the next job. This
+    reverses the rule of 2026-12-08 that agy's adapter must be the same
+    file as the one installed for Codex.
+  - *A job's own settings deny writes there and to the whole folders that
+    hold hooks and settings*, over denying the one file: a denied file
+    can be moved aside with the folder it is in. agy applies its
+    `write_file` rules to its terminal's sandbox as well as to its file
+    tools.
+  - *A small program between agy and the adapter*, over giving agy the
+    adapter: it turns a crash, a slow adapter or an answer agy cannot read
+    into a refusal, and notes each call before it asks and its answer
+    after. The shell line that starts it refuses when it cannot run at
+    all. It allows itself 25 seconds of the 60 agy gives the hook, so agy
+    never gives up first and runs the command.
+  - *The job's record is held against that log*, over trusting that the
+    hook ran: a command in agy's own transcript, a helper agent's too,
+    that has no answer allowing it, word for word, ends the job
+    `guard-changed`, and nothing is committed. A hook that fails in a way
+    nobody foresaw is then found, not assumed away. Read from the whole
+    one of the two records agy keeps, over the short one the bridge read
+    before, which cuts a long command, so that one the guard had allowed
+    failed a job on the owner's Mac; and over letting a cut command pass
+    when its beginning matches.
+  - *No switch to pause it again*: a job whose hook does not refuse `git
+    add -A`, let `git status` through and note both is refused before agy
+    starts.
 - **Declined in #146's first review round**, after checking it: letting
   through a command that hands `ls` the home folder beside a lone `.*`
   (cubic). `main` refuses it too, and the owner's call of 2026-12-11

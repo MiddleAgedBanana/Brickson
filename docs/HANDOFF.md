@@ -1707,15 +1707,11 @@ release in docs/ROADMAP.md when no thread has it yet.
   20 points, so they do not grow with the person's text size.
   *(the new design)*
 - agy runs a command without its guard when its hook is missing or
-  fails: measured on agy 1.5.29, a hook that exits with an error,
-  cannot be found, runs past its timeout or answers with something that
-  is not JSON lets the command run (agy 1.5.3 refused instead, measured
-  on 2026-11-08). The adapter turns every failure of the guard it can
-  catch into a refusal, but an agy write job may write agy's hook
-  folder, so the bridge refuses agy write jobs until the hook sits where
-  no job can write it (docs/AGENT-BRIDGE.md, "agy write jobs are
-  paused"). An agy session started by hand in agy's folder can write its
-  hook folder too. *(the agent bridge's next pull request)*
+  fails (measured on agy 1.5.29). A bridge job cannot write what its hook
+  runs, and one whose hook failed all the same ends `guard-changed`
+  (docs/AGENT-BRIDGE.md, "agy's guard hook"). An agy session started by
+  hand in agy's folder has the same hook but none of a job's limits, so it
+  can write its hook folder. *(accepted: the owner is there)*
 - Six of the guard's timed commands (braces and long words, the middle
   loop of `test_a_long_word_or_many_folders_are_read_in_time` in
   `scripts/test-hooks.py`) are checked for a quick answer and no crash,
@@ -2048,8 +2044,11 @@ copy no job can write to, and a write job that changes the guard's code,
 or any file that runs outside the sandbox, is not committed
 ([`log/2026-12-11-guard-clean-copy.md`](log/2026-12-11-guard-clean-copy.md)).
 Codex jobs need the adapter from that pull request installed (step 5).
-The agent bridge's next pull request covers every Codex session started
-in a Brickson folder, and agy's hook, once #143 has merged.
+agy's hook runs the same clean copy from where no agy job can write, so
+agy write jobs, paused from #146 on, run again
+([`log/2026-12-30-bridge-agy-writes.md`](log/2026-12-30-bridge-agy-writes.md)).
+A later pull request of the agent bridge covers every Codex session started
+in a Brickson folder.
 It also closes three gaps Codex's reviews of #146 found. First, a
 command from a Codex session started outside Brickson that moves into a
 Brickson folder itself (a `cd` inside the command) will be checked:
@@ -2063,20 +2062,14 @@ it is not, on `main` as with #146); and the bridge will read the hook
 folders without following a link anywhere in their path. The adapter
 will also refuse a clean copy reached through a link, and a call whose
 input is not an object (Copilot's review of #146; the bridge already
-removes such a copy after a job). agy's hook will move where no agy
-job can write it, each agy job will keep a log of its own that ends
-the job `guard-changed` when the hook failed, and agy write jobs,
-paused since #146 (docs/AGENT-BRIDGE.md, "agy write jobs are paused"),
-will run again. That pull request changes the adapter, so the owner
+removes such a copy after a job). That pull request changes the adapter, so the owner
 copies it into place once more, with the same commands (step 5).
 Until then, a Codex session the owner starts by hand in a Brickson
-folder still runs the guard code of that folder, and agy's hook that of
-agy's folder, so if the agent there changes that code, its later
+folder still runs the guard code of that folder, so if the agent there changes that code, its later
 commands are judged by its own change (one started outside every
 Brickson folder runs the bridge's copy of `main`'s guard for a command
 whose folder, as Codex gives it, is a Brickson folder) (docs/DECISIONS.md, "The guard
-from a clean copy"; for an agy job the bridge puts the code back
-afterwards). The stages in
+from a clean copy"). The stages in
 [`work/agent-bridge-next.md`](work/agent-bridge-next.md) follow, one
 pull request each, but for stage 1, which has two. Its first half came
 before all of this
@@ -2407,21 +2400,18 @@ settings, date) and summarise it here.
   Its jobs cannot push by mistake, but that is a guard, not a sandbox: an
   agent that unsets the job's no-push settings can still push, and
   isolation outside the agent is not built
-  ([record](log/2026-11-08-agent-bridge.md), *Known limits*). Since #99,
-  an agy job runs only with agy's hook exactly as installed (and, since
-  2026-12-08, with an adapter that is the same file as the one Codex's
-  hook runs), and if the
-  job changes the hook, the bridge puts it back and the job fails
-  ([record](log/2026-11-12-bridge-safety-gaps.md)); the bridge now does
+  ([record](log/2026-11-08-agent-bridge.md), *Known limits*). The bridge
+  writes agy's guard hook itself before every job, and what it runs is
+  where no job can write; if a job changes the hook, or runs a command
+  the guard never allowed, the job fails
+  ([AGENT-BRIDGE.md](AGENT-BRIDGE.md), "agy's guard hook";
+  [record](log/2026-12-30-bridge-agy-writes.md)); the bridge does
   the same for the guard's own code in agy's folder (`guard.py` and the
   `privacy-check.py` it loads, with the bytecode caches beside them
   removed), however the job ended, even after a stop once agy has
   exited, and a write job
   whose commits change that code leaves the folder unclean, so the next
-  agy job is refused until a thread has dealt with them. Since #146, the
-  bridge refuses agy write jobs until agy's hook sits where no job can
-  write it, since agy runs a command when its hook fails
-  ([AGENT-BRIDGE.md](AGENT-BRIDGE.md), "agy write jobs are paused"), and
+  agy job is refused until a thread has dealt with them, and
   a write job whose commits change a file that runs outside the sandbox
   and put it back is held like one that leaves it changed. Since #146, a
   Codex job runs the guard from a clean copy of `origin/main`'s, never
@@ -2505,9 +2495,7 @@ settings, date) and summarise it here.
   outcomes are shown with stand-in agents only, and
   a real 60-minute idle stop and a real usage limit were not shown
   ([record](log/2026-12-07-bridge-every-time.md), *Not verified*).
-  PR #143 adds `review` and `integrate` for agy write jobs, for when
-  their pause since #146 lifts (docs/AGENT-BRIDGE.md, "agy write jobs
-  are paused"). Use
+  PR #143 adds `review` and `integrate` for agy write jobs. Use
   `python3 -I` for both, including on the Mac's Python 3.9, and Git 2.40
   or later, which `review` checks before it prints. Review keeps
   the tip reachable and checks the agent's commits since the recorded
