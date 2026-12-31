@@ -8020,10 +8020,12 @@ request merges only when they pass.
   something without the mark fail a test. A run told to stop interrupts
   the commands of each process and lets it end the test it is in, so
   nothing a test started is left; told again, or after a minute, it ends
-  every process with all that its tests started. **Known and accepted:** a
-  stop in the instant in which Python's own test runner has begun to heed
-  stops and does not know its tests yet is forgotten by that process; a
-  second stop, or the minute, ends it, and the run counts as failed.
+  every process with all that the system still shows as started by it. Not
+  followed there: a command in a session of its own whose starter has
+  already ended, which then belongs to nobody. Finding it would take a
+  reading of every process all through every run, and could still miss one,
+  for a command that ends by itself (the longest one in these tests waits
+  ten minutes) and that the first stop lets its own test clear away.
   Revisit if a bridge test fails in a full run and passes alone.
   Record:
   [`log/2026-12-31-bridge-tests-side-by-side.md`](log/2026-12-31-bridge-tests-side-by-side.md).

@@ -1372,6 +1372,20 @@ def by_the_clock(test):
     return test
 
 
+class HeedingResult(unittest.TextTestResult):
+    def startTestRun(self):  # unittest's --catch knows this result by now
+        super().startTestRun()
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+
+
+class HeedingRunner(unittest.TextTestRunner):
+    """unittest's own, in which a Ctrl-C that came as the process started
+    (side_by_side holds it back till then) stops the run before its first
+    test. --catch alone forgets one that comes once it is set and before it
+    knows of the run (CodeRabbit and Codex, on #170)."""
+    resultclass = HeedingResult
+
+
 def side_by_side(file, processes):
     """Run the tests of file, the program that runs, in that many processes
     at once, then those by_the_clock in one more, and return its exit code.
@@ -1379,7 +1393,8 @@ def side_by_side(file, processes):
     of two never mix. Told to stop (Ctrl-C, SIGTERM), it interrupts the
     commands of each and lets it end the test it is in, which clears away
     what that test started; told again, or after a minute, it ends them with
-    all that they started. A process that cannot start stops the run."""
+    all that ps still shows as started by them. A process that cannot start
+    stops the run."""
     def every(tests):
         for test in tests:
             yield from every(test) if isinstance(test, unittest.TestSuite) else [test]
@@ -1416,6 +1431,9 @@ def side_by_side(file, processes):
             if stops:
                 break
             try:
+                # A process begins with what this one holds back, and takes
+                # it once it can heed it (HeedingRunner).
+                signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
                 said = tempfile.TemporaryFile()
                 # In a session of its own a terminal's Ctrl-C reaches it once, from
                 # tell; with --catch, unittest ends the test it is in and no more.
@@ -1425,6 +1443,8 @@ def side_by_side(file, processes):
             except OSError as error:
                 stops.append(time.monotonic())
                 print(f'A process could not start: {error}', file=sys.stderr)
+            finally:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
         while left := [process for *_rest, process in running if process.poll() is None]:
             if stops and not told:
                 told = True
@@ -1456,7 +1476,7 @@ def main(processes=os.cpu_count() or 1):
     """This file as a program: the tests it is given by name (or unittest's
     other options) in this process, or all of them side by side."""
     if sys.argv[1:]:
-        unittest.main()
+        unittest.main(testRunner=HeedingRunner)
     sys.exit(side_by_side(sys.argv[0], processes))
 
 
@@ -10355,13 +10375,11 @@ if __name__ == '__main__':
         """Whether the process noted as word has ended."""
         self.wait_for(word)
         pid, end = int(self.noted(word)[0]), time.monotonic() + 5
-        while time.monotonic() < end:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                return True
+        while there := BridgeFixture.running(self, pid):
+            if time.monotonic() > end:
+                break
             time.sleep(0.02)
-        return False
+        return not there
 
     def test_a_stopped_run_ends_the_tests_it_is_in_and_starts_no_other(self):
         # So that what those tests started ends with them, as after any test.
@@ -10425,6 +10443,36 @@ if __name__ == '__main__':
         self.assertEqual((code, len(self.noted('started'))), (1, 1), said)
         time.sleep(4)
         self.assertEqual(self.noted('c'), [], said)
+
+    def test_a_stop_before_a_process_knows_its_tests_ends_it_all_the_same(self):
+        # One that came once --catch was set and before the run was known to
+        # it was forgotten, and the process ran all its tests (CodeRabbit
+        # and Codex, on #170).
+        code, said = self.run_file('''
+            def test_a(self): note('ran')
+            def test_b(self): note('ran')
+            ''', before='''
+            import unittest.runner
+            real = unittest.runner.registerResult
+            def later(result):
+                if '--catch' in sys.argv:
+                    note('a')
+                    time.sleep(1)
+                real(result)
+            unittest.runner.registerResult = later
+            ''', stop=self.stop_once_a_runs(signal.SIGTERM))
+        self.assertEqual((code, self.noted('ran')), (1, []), said)
+
+    def test_what_a_test_starts_can_be_stopped_with_ctrl_c(self):
+        # A process hands on what it holds back.
+        code, said = self.run_file('''
+            def test_a(self):
+                command = subprocess.Popen(['sleep', '30'])
+                command.send_signal(signal.SIGINT)
+                self.assertEqual(command.wait(timeout=10), -signal.SIGINT)
+            def test_b(self): pass
+            ''')
+        self.assertEqual(code, 0, said)
 
     def test_a_process_that_cannot_start_stops_the_run(self):
         code, said = self.run_file('''
