@@ -196,6 +196,13 @@ APP_ID = re.compile(r'^[A-Za-z0-9_-]{1,128}$')  # a connected app's id -c can ca
 CODEX_PICTURES = '~/.codex/generated_images'  # where Codex saves what its picture maker makes
 CODEX_TEMPORARY = '~/.codex/tmp'  # where Codex keeps small programs of its own while it runs
 CODEX_PLUGINS = '~/.codex/plugins/cache'  # <market>/<plugin>/<version>/, a plugin's own files
+# What the commands of a Codex job in a checkout read beside it
+# (codex_reads): what is at the top of the disk but the hidden, what people
+# keep their own files in, and what Codex's `:minimal` opens as far as a
+# program needs it; and of the owner's own, what git, the skills and the
+# job's tools need.
+JOB_PROFILE = 'bridge-job'
+JOB_SHUT = ('Users', 'Volumes', 'home', 'root', 'dev', 'proc', 'sys')
 # A room (codex_room): a folder of its own for Codex jobs that must see
 # nothing else of the Mac. What its commands can read beside it: what the
 # system needs to run a program (Codex's `:minimal`), Codex's own program,
@@ -392,7 +399,10 @@ WRITE = """- You are on branch {branch}, made from the latest origin/main,
   change has behaviour, and add one docs/log/ record as docs/log/README.md
   describes. Keep any evidence under build/ (ignored by git), never in /tmp."""
 # What each agent can reach in a job, so it does not try what is refused.
-CODEX_PLACE = """- Your commands run in Codex's sandbox. You have {tools};
+CODEX_PLACE = """- Your commands run in Codex's sandbox: of the owner's own folders they
+  read this repository, your skills and what git needs, and no other. What
+  the job needs from elsewhere must be put in it for you: say what was
+  missing. You have {tools};
   and no browser or computer use. Look Apple's APIs up with web search on
   developer.apple.com (add .md to a page's address for plain text)."""
 CODEX_SITES = """
@@ -1394,9 +1404,8 @@ def sandbox_reaches_copies(policy, checkout, tmpdir):
     return found
 
 
-# The folders every write sandbox lets commands write, whatever
-# writable_roots says, as codex-rs names them: the folder Codex runs in,
-# /tmp and $TMPDIR.
+# The folders a write job's wall lets commands write (codex_job_wall), as
+# codex-rs names them: the folder Codex runs in, /tmp and $TMPDIR.
 WRITE_SANDBOX = {'kind': 'restricted', 'entries': [
     {'path': {'type': 'special', 'value': {'kind': kind}}, 'access': 'write'}
     for kind in ('project_roots', 'slash_tmp', 'tmpdir')]}
@@ -3729,27 +3738,29 @@ def codex_checks_where_it_runs(args, checkout, model, lowest, setup):
     that checkout's own settings, which can add servers or change how it
     runs its hook, and its hook runs the guard code of that commit, which a
     kept pass of the hook check does not cover (Greptile and cubic, on
-    #140). Returns the job's tools, and codex_guard_checks's clean copy."""
+    #140). Returns the job's tools, its wall (codex_job_wall), and
+    codex_guard_checks's clean copy."""
     tools = codex_tools(args, checkout)
-    return tools, codex_guard_checks(setup, checkout, model, lowest, tools)
+    wall = codex_job_wall(args, checkout, tools)
+    return tools, wall, codex_guard_checks(setup, checkout, model, lowest, tools, wall[1])
 
 
-def codex_guard_checks(setup, checkout, model, lowest, tools, wall=()):
+def codex_guard_checks(setup, checkout, model, lowest, tools, wall, room=False):
     """Inside a Codex job's SetUp, once checkout is at the commit the job
     starts from: register a clean copy of that commit's guard for checkout
     and see the hook would run it (use_clean_guard), check a call naming
     another folder runs none of that folder's code
     (codex_hook_ignores_call_folder: before the guard is asked in
     checkout, which may hold a thread's own guard code), ask the guard in
-    checkout, and see Codex run its hook. wall is a room's (codex_room),
-    with its desk, which checkout then is, only to be read. Returns the
-    clean copy, for end_clean_guard."""
-    clean = use_clean_guard(setup, checkout, guarded=not wall)
+    checkout, and see Codex run its hook. wall is the job's, which for that
+    only reads; with room, it is a room's (codex_room), whose desk checkout
+    then is. Returns the clean copy, for end_clean_guard."""
+    clean = use_clean_guard(setup, checkout, guarded=not room)
     elsewhere = codex_hook_ignores_call_folder(checkout, clean['guard'])
     codex_guard_answers(checkout)
     if elsewhere:
         raise Stop(elsewhere)
-    codex_runs_its_hook(checkout, model, lowest, tools, wall)
+    codex_runs_its_hook(checkout, model, lowest, tools, wall, room)
     return clean
 
 
@@ -4119,8 +4130,10 @@ def codex_hook_settings(checkout):
     Then Codex's version; the adapter; and CODEX_HOME, which moves Codex's
     settings elsewhere. When any of them changes, Codex may run without
     the hook, so the bridge checks again. Files are named by their place,
-    not their path, so two checkouts with the same settings share a pass."""
-    parts = [os.environ.get('CODEX_HOME', '')]
+    not their path, so two checkouts with the same settings share a pass.
+    JOB_PROFILE, since a pass from before a job had its wall is not one
+    behind it."""
+    parts = [os.environ.get('CODEX_HOME', ''), JOB_PROFILE]
     files = [(path, path) for path in CODEX_SYSTEM]
     files += [(CODEX_HOOKS, 'hooks.json'), (CODEX_CONFIG, 'config.toml'),
               (CODEX_REQUIREMENTS, 'requirements.toml')]
@@ -4187,28 +4200,27 @@ def keep_hook_check(seen, name=HOOK_CHECK_KEPT):
             f'({error}); the next job checks again', sys.stderr)
 
 
-def codex_runs_its_hook(checkout, model, effort, tools, wall=()):
+def codex_runs_its_hook(checkout, model, effort, tools, wall, room=False):
     """Stop unless Codex itself has been seen refusing CANARY through its
     guard hook, with the hook's settings as they are now. Codex runs a hook
     only once the owner trusts it, and stops trusting it when hooks.json
     changes; `codex exec` then runs without it and says nothing (probed
     with codex-cli 0.174.0). Asking the adapter directly cannot show that,
     so when the settings have changed since the last pass, Codex is given
-    one command the guard refuses (with --dry-run, in a read-only sandbox,
-    with everything off but the job's own plugins, and the MCP servers they
-    bring and web search off too, at the job's model's lowest effort), and its own record
-    must show the guard's refusal. Only a pass is kept, and one with
-    plugins on stands only for those and the hooks they bring now: a
-    plugin can bring hooks of its own, and an update can change them with
-    nothing said in Codex's settings. In a room the check runs behind the
-    room's own wall with the desk only to be read, whatever else its model
-    does, and its pass stands for that one."""
+    one command the guard refuses (with --dry-run, behind the job's wall
+    with nothing to write, with everything off but the job's own plugins,
+    and the MCP servers they bring and web search off too, at the job's
+    model's lowest effort), and its own record must show the guard's
+    refusal. Only a pass is kept, and one with plugins on stands only for
+    those and the hooks they bring now: a plugin can bring hooks of its
+    own, and an update can change them with nothing said in Codex's
+    settings. In a room its pass stands for that room's wall alone."""
     settings, kept = codex_hook_settings(checkout), HOOK_CHECK_KEPT
-    if tools.plugins or wall:
+    if tools.plugins or room:
         switches = codex_plugin_switches(tools.plugins, tools.installed)
         settings = hashlib.sha256(json.dumps(
-            [settings, switches, tools.hooks, *wall]).encode()).hexdigest()
-        kept = ROOM_CHECK_KEPT if wall else PLUGIN_CHECK_KEPT
+            [settings, switches, tools.hooks, *(wall if room else ())]).encode()).hexdigest()
+        kept = ROOM_CHECK_KEPT if room else PLUGIN_CHECK_KEPT
     seen = codex_hook_seen(kept)
     if seen and seen.get('settings') == settings:
         return
@@ -4230,8 +4242,7 @@ def codex_runs_its_hook(checkout, model, effort, tools, wall=()):
     quiet = [part for plugin, names in tools.plugins.items() for name in names
              if name not in tools.connected
              for part in ('-c', f'plugins.{plugin}.mcp_servers.{name}.enabled=false')]
-    command = ['codex', 'exec', *(wall or ('--sandbox', 'read-only')),
-               '-c', 'approval_policy="never"',
+    command = ['codex', 'exec', *wall, '-c', 'approval_policy="never"',
                *codex_switches(argparse.Namespace(mcp=[], tools=[], sites=[]), model, effort,
                                CodexTools(tools.servers, tools.installed, tools.plugins)), *quiet,
                '-C', str(checkout), '--json', '-o', str(answer / 'result.md'), prompt]
@@ -4287,18 +4298,11 @@ def codex_runs_its_hook(checkout, model, effort, tools, wall=()):
 
 
 def codex_switches(args, model, effort, tools):
-    """Codex's settings for one job: the model and effort chosen, a write
-    sandbox whose commands cannot reach the network and write only where
-    Codex's sandbox itself allows (the folder it runs in, /tmp and $TMPDIR),
-    whatever Codex's own settings say (they may open the network, or name
-    more folders, which would include the bridge's clean copy of the guard
-    if they named it), and everything in CODEX_OFF and every plugin and MCP
-    server the brief did not name turned off. Where the sandbox let each turn write is
-    read back from Codex's record after the job (codex_outcome)."""
-    switches = ['-m', model, '-c', f'model_reasoning_effort="{effort}"',
-                '-c', 'sandbox_workspace_write.network_access=false',
-                '-c', 'sandbox_workspace_write.writable_roots=[]']
-    return switches + codex_tool_set(args, tools) + codex_tool_switches(args, tools)
+    """Codex's settings for one job beside its wall (codex_job_wall,
+    codex_wall): the model and effort chosen, and everything in CODEX_OFF
+    and every plugin and MCP server the brief did not name turned off."""
+    return ['-m', model, '-c', f'model_reasoning_effort="{effort}"',
+            *codex_tool_set(args, tools), *codex_tool_switches(args, tools)]
 
 
 REFUSED_WORDS = 'Command blocked by PreToolUse hook:'
@@ -4670,12 +4674,6 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
             problems.append(('unsafe-settings', 'Codex\'s sandbox let commands write where the '
                                                 'bridge keeps the clean copy of the guard ('
                                                 + '; '.join(reached[:4]) + ')'))
-        elif sandbox == 'workspace-write' and (None in record['writes']
-                                               or not record['writes']):
-            problems.append(('not-committed', 'Codex\'s record does not say where its sandbox '
-                                              'let it write, so that it could not reach the '
-                                              'bridge\'s clean copy of the guard is not '
-                                              'confirmed'))
         groups = {tools.group(name): name for name in tools.on(args)}
         named = {plugin.split('@')[0]: plugin for plugin in tools.plugins}
         extra_groups = [name for name in record['tool_groups'] if name not in groups]
@@ -5069,10 +5067,11 @@ def pictures_kept(out, extra, base, pictures):
             + '; '.join(lost[:4])) if lost else None
 
 
-def codex_results(args, out, model, effort, sandbox, final, code, checkout, tools, check=None):
+def codex_results(args, out, model, effort, sandbox, final, code, checkout, tools, check):
     """Codex's run read back: its --json events, its own record of the
     session, and the guard's refusals, as summary.json's fields and the
-    job's problems, with those check, when given, finds in that record."""
+    job's problems, with those check finds in that record (codex_job_ran,
+    codex_room_ran)."""
     stream = read_codex_stream(out / 'output.txt')
     path = codex_record(stream['thread'])
     record = read_codex_records(path, stream['thread']) if path else None
@@ -5086,8 +5085,7 @@ def codex_results(args, out, model, effort, sandbox, final, code, checkout, tool
     extra, problems = codex_outcome(args, model, effort, sandbox, stream, record, path, final,
                                     refusals, code, checkout, tools)
     extra['refusals'] = refusals
-    if check:
-        problems += check(record)
+    problems += check(record)
     if IMAGES in args.tools:
         problems.append(pictures_kept(out, extra, CODEX_PICTURES,
                                       (record or {}).get('pictures') or []))
@@ -5101,17 +5099,17 @@ def codex_review(args):
     # nothing there (codex_job).
     hold_checkout(checkout)
     model, effort, tools, lowest = codex_preflight(args, checkout)
+    wall, still, reads = codex_job_wall(args, checkout, tools)
     with SetUp() as setup:
-        clean = codex_guard_checks(setup, checkout, model, lowest, tools)
+        clean = codex_guard_checks(setup, checkout, model, lowest, tools, still)
         out = make_job_folder(checkout, 'codex', 'review')
         setup.made(functools.partial(drop_job_folder, out))
         answer = answer_folder(checkout)
         # Without ignore_errors: a folder that cannot be taken back is named,
         # like every other (Codex, on #142).
         setup.made(functools.partial(shutil.rmtree, answer))
-        command = ['codex', 'exec', 'review', '--base', args.base,
-                   *codex_switches(args, model, effort, tools),
-                   '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"',
+        command = [reads[0], 'exec', 'review', '--base', args.base, *wall,
+                   '-c', 'approval_policy="never"', *codex_switches(args, model, effort, tools),
                    '--json', '-o', str(answer / 'result.md')]
         write_command(out, command, checkout)
         before = git_state(checkout)
@@ -5127,8 +5125,10 @@ def codex_review(args):
         finally:
             guard_notes, guard_problems = end_clean_guard(checkout, clean, out, restore=False)
     # A Codex that never started left nothing to read (run()).
-    extra, problems = (codex_results(args, out, model, effort, 'read-only', final, result[0],
-                                     checkout, tools) if result[2] != 'not-started' else ({}, []))
+    extra, problems = (codex_results(
+        args, out, model, effort, 'read-only', final, result[0], checkout, tools,
+        functools.partial(codex_job_ran, args, checkout, reads))
+        if result[2] != 'not-started' else ({}, []))
     guard_problems += end_read_registration(
         checkout, clean, guard_notes,
         result[2] != 'not-started' and extra.get('sandbox_ran') != 'read-only')
@@ -5312,9 +5312,11 @@ def codex_job(args):
             # The job's branch starts from the latest origin/main, whose
             # Codex settings and guard code can differ from those checked
             # before it.
-            tools, clean = codex_checks_where_it_runs(args, checkout, model, lowest, setup)
+            tools, walls, clean = codex_checks_where_it_runs(args, checkout, model, lowest, setup)
+            wall, _still, reads = walls
         else:
-            clean = codex_guard_checks(setup, checkout, model, lowest, tools)
+            wall, still, reads = codex_job_wall(args, checkout, tools)
+            clean = codex_guard_checks(setup, checkout, model, lowest, tools, still)
         out = make_job_folder(checkout, 'codex', kind)
         setup.made(functools.partial(drop_job_folder, out))
         try:  # kept now, to tell whether it changes while the job runs
@@ -5328,7 +5330,7 @@ def codex_job(args):
         # Without ignore_errors: a folder that cannot be taken back is named,
         # like every other (Codex, on #142).
         setup.made(functools.partial(shutil.rmtree, answer))
-        command = ['codex', 'exec', '--sandbox', sandbox, '-c', 'approval_policy="never"',
+        command = [reads[0], 'exec', *wall, '-c', 'approval_policy="never"',
                    *codex_switches(args, model, effort, tools), '-C', str(checkout),
                    '--json', '-o', str(answer / 'result.md'), prompt]
         write_command(out, command[:-1] + ['<brief.md>'], checkout)
@@ -5346,8 +5348,9 @@ def codex_job(args):
             guard_notes, guard_problems = end_clean_guard(checkout, clean, out,
                                                           restore=args.write)
     started = result[2] != 'not-started'  # one that never started left nothing to read
-    extra, problems = (codex_results(args, out, model, effort, sandbox, final, result[0],
-                                     checkout, tools) if started else ({}, []))
+    extra, problems = (codex_results(
+        args, out, model, effort, sandbox, final, result[0], checkout, tools,
+        functools.partial(codex_job_ran, args, checkout, reads)) if started else ({}, []))
     problems.append(undone_problem(extra, final, result[0]))
     if not args.write:
         guard_problems += end_read_registration(
@@ -5372,6 +5375,263 @@ def codex_job(args):
                 problems.append(('stopped' if problem.startswith('stopped')
                                  else 'not-committed', problem))
     return out, finish(out, checkout, before, result, extra, problems)
+
+
+# A job's wall -----------------------------------------------------------------
+
+
+def codex_programs():
+    """The program `codex` starts, by its own path and not a link's, and
+    the ones of its own Codex keeps beside it. For a job in a room Codex
+    starts that program again, behind the job's wall, to open a picture or
+    write a file, by the path it was itself started by: so a room's Codex
+    is started by this one, and its commands read these files. The folder
+    they are in is not the room's to read: it may hold anything, and so may
+    a file there that is Codex's by its name alone."""
+    def is_program(path):
+        try:
+            with open(path, 'rb') as file:
+                return file.read(4) in PROGRAM_STARTS
+        except OSError:
+            return False
+    found = shutil.which('codex')
+    if not found:
+        raise Stop('codex is not installed (not on PATH)')
+    program = Path(os.path.realpath(found))
+    return [str(program), *(str(path) for path in sorted(program.parent.glob('codex-*'))
+                            if path.is_file() and not path.is_symlink() and is_program(path))]
+
+
+def codex_skills(server):
+    """Every skill Codex would offer in the server's folder: where it is
+    kept, its name, the plugin that brings it or None, whether it is one
+    of Codex's own, and whether it is on."""
+    found = []
+    try:
+        for folder in server.ask('skills/list', {'cwds': [str(server.checkout)],
+                                                 'forceReload': True})['data']:
+            for skill in folder['skills']:
+                if not isinstance(skill['path'], str) or not isinstance(skill['enabled'], bool):
+                    raise TypeError
+                found.append((skill['path'], skill['name'], skill['pluginId'],
+                              skill['scope'] == 'system', skill['enabled']))
+    except (TypeError, KeyError, AttributeError):
+        raise odd_answer('skills/list')
+    return found
+
+
+def skill_folder(path):
+    """The folder a skill reads its files from: all of the plugin that
+    brings it, where Codex keeps it with the plugins (a skill names files
+    beside its own folder), else the skill's own."""
+    path = Path(os.path.realpath(path))
+    kept = Path(os.path.realpath(os.path.expanduser(CODEX_PLUGINS)))
+    if kept in path.parents and len(path.relative_to(kept).parts) > 3:
+        return str(kept.joinpath(*path.relative_to(kept).parts[:3]))
+    return str(path.parent)
+
+
+def git_reads(checkout):
+    """What of the owner's own git reads for a command in checkout: their
+    settings files, there or not, since git ends where one is kept from it
+    and does not take it for missing; those that these name; and their
+    lists of the files it leaves alone or treats in a way of their own.
+    Only as the owner's settings say: a job can change a checkout's."""
+    def said(*words):
+        return git(checkout, 'config', '--global', '--includes', *words, check=False)
+    found = ['~/.gitconfig', f'{os.environ.get("XDG_CONFIG_HOME") or "~/.config"}/git']
+    found += [word[len('file:'):] for word in
+              said('--show-origin', '--name-only', '--list', '-z').split('\0')
+              if word.startswith('file:')]
+    found += [said('--type=path', name) for name in ('core.excludesFile', 'core.attributesFile')]
+    return [os.path.expanduser(place) for place in found]
+
+
+def codex_reads(args, checkout, tools):
+    """What the commands of a Codex job in checkout may read beside it, the
+    program to start Codex by first (codex_programs): every other folder of
+    the owner's stays shut, their sign-ins and their family's files among
+    them, with none of them named here, where a list would go out of date.
+    Of the owner's: the repository's own git folder; git's settings; every
+    skill Codex would offer, by the name Codex gives it and where it is;
+    the programs Codex brings for its skills; and its pictures, where the
+    job makes some. Each by its own path and by where that leads, and
+    never one that holds the owner's home folder."""
+    with CodexServer(checkout, codex_tool_set(args, tools)) as server:
+        skills = [skill[0] for skill in codex_skills(server) if skill[4]]
+    places = [*codex_programs(),
+              *(f'/{name}' for name in sorted(os.listdir('/'))
+                if name not in JOB_SHUT and not name.startswith('.')),
+              git(checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir'),
+              *git_reads(checkout), os.path.expanduser(ROOM_PROGRAMS),
+              *(folder for path in skills for folder in (os.path.dirname(path),
+                                                         skill_folder(path))),
+              *([os.path.expanduser(CODEX_PICTURES)] if IMAGES in args.tools else [])]
+    home = Path(os.path.realpath(os.path.expanduser('~')))
+    return [place for place in dict.fromkeys(
+        name for place in places if os.path.isabs(place)
+        for name in (place, os.path.realpath(place)))
+        if Path(os.path.realpath(place)) not in (home, *home.parents)]
+
+
+def codex_job_wall(args, checkout, tools):
+    """The switches that hold the commands of a Codex job in checkout, the
+    same with nothing to write, and what they let it read (codex_reads),
+    once tried (codex_job_wall_holds). They read that, the checkout and
+    what the system needs to run a program; a write job's write the
+    checkout and the system's temporary folders; and none reaches the
+    network. A profile of permissions of Codex's own, since its older
+    sandbox lets a command read the whole Mac. Without a login shell,
+    which would look for the owner's own settings, and, kept from them,
+    find macOS's python3 before the owner's (measured 2026-12-31)."""
+    reads = codex_reads(args, checkout, tools)
+    temporary = {os.path.realpath(place) for place in ('/tmp', os.environ.get('TMPDIR') or '/tmp')}
+
+    def switches(write):
+        given = {
+            'default_permissions': JOB_PROFILE,
+            f'permissions.{JOB_PROFILE}.filesystem': {
+                ':minimal': 'read',
+                **{place: 'read' for place in reads
+                   if not write or os.path.realpath(place) not in temporary},
+                **({':tmpdir': 'write', ':slash_tmp': 'write'} if write else {}),
+                ':workspace_roots': {'.': 'write' if write else 'read'}},
+            f'permissions.{JOB_PROFILE}.network.enabled': False,
+            'allow_login_shell': False}
+        return [part for name, value in given.items()
+                for part in ('-c', f'{name}={codex_setting(value)}')]
+    wall, still = switches(args.write), switches(False)
+    codex_job_wall_holds(checkout, wall, reads, args.write)
+    return wall, still, reads
+
+
+# Run by Codex's own sandbox, with no model, before each job behind a wall
+# of its own. Each probe is what it tries and where; it says what it could
+# do and should not, or could not and should, and `checked` last. curl reads
+# no settings of the owner's (-q comes first or not at all) and goes to the
+# bridge's server itself: a proxy that is away would look like a wall.
+WALL_PROBE = r'''for probe do
+  place=${probe#*=}
+  case ${probe%%=*} in
+    read) if cat "$place" >/dev/null 2>&1; then echo "it can read $place"; fi;;
+    write) if (: >"$place") 2>/dev/null; then echo "it can write $place"; fi;;
+    desk) if ! { echo x >"$place" && cat "$place" >/dev/null; } 2>/dev/null; then
+        echo "it cannot use $place"; fi;;
+    git) if ! said=$(git -C "$place" cat-file -e HEAD 2>&1 >/dev/null)
+      then echo "git does not work in $place ($(echo "$said" | head -n 1))"; fi;;
+    start) if ! "$place" --version >/dev/null 2>&1; then echo "it cannot start $place"; fi;;
+    net) if ! curl --version >/dev/null 2>&1; then echo "it cannot run curl, to try the network"
+      elif curl -q -s --noproxy '*' --max-time 5 "$place" >/dev/null 2>&1
+      then echo "it can reach the network"; fi;;
+  esac
+done
+echo checked'''
+
+
+def codex_wall_tried(whose, wall, folder, program, probes, writes):
+    """Stop unless Codex's own sandbox, started in folder with the switches
+    of whose wall, comes through probes (WALL_PROBE), can write at none of
+    writes, reaches no server the bridge opens on this Mac for the moment,
+    and can start program, as Codex does to write a file or open a picture
+    for the job (codex_programs)."""
+    listener = socket.socket()
+    try:
+        listener.bind(('127.0.0.1', 0))
+        listener.listen()
+        listener.setblocking(False)
+        probes = [*probes, *(f'write={place}' for place in writes), f'start={program}',
+                  f'net=http://127.0.0.1:{listener.getsockname()[1]}/']
+        try:
+            said = child_run([program, 'sandbox', *wall, '--', '/bin/sh', '-c', WALL_PROBE, 'wall',
+                              *probes], timeout=PREFLIGHT_SECONDS, env=plain_environment(),
+                             cwd=str(folder))
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise Stop(f'{whose} wall could not be tried ({error})') from error
+        lines = said.stdout.splitlines()
+        made = [place for place in writes if os.path.lexists(place)]
+        with contextlib.suppress(BlockingIOError):
+            listener.accept()[0].close()
+            lines.insert(0, 'it can reach the network')
+    finally:
+        listener.close()
+        for place in writes:
+            with contextlib.suppress(OSError):
+                os.unlink(place)
+    if lines[-1:] != ['checked']:
+        raise Stop(f'{whose} wall could not be tried: Codex\'s sandbox did not run the bridge\'s '
+                   f'check to its end (exit {said.returncode}; '
+                   f'{first_line(said.stderr)[:300] or "it said nothing"})')
+    if made or len(lines) > 1:
+        lines[-1:] = [f'it can write {place}' for place in made]
+        words = [line.replace(os.path.expanduser('~'), '~') for line in lines]
+        raise Stop(f'{whose} wall does not hold, so no job starts behind it: '
+                   + '; '.join(dict.fromkeys(words))[:600])
+
+
+def codex_job_wall_holds(checkout, wall, reads, write):
+    """Stop unless Codex's own sandbox, given a job's switches, shuts what
+    they shut: it is tried (codex_wall_tried) on a file in the bridge's
+    cache and on Codex's settings; on writing in the owner's home folder,
+    where the bridge keeps the clean guard, beside Codex's own program and,
+    for a job that only reads, in the checkout; and git must work there."""
+    name = f'agent-bridge-probe-{secrets.token_hex(8)}'
+    kept = Path(os.path.expanduser(CACHE)) / name
+    writes = [str(Path(folder) / f'{name}-written') for folder in (
+        os.path.expanduser('~'), guard_home(), Path(reads[0]).parent,
+        *([] if write else [checkout]))]
+    try:
+        try:
+            # In the cache too: a folder not made yet would pass for shut.
+            guard_home().mkdir(parents=True, exist_ok=True)
+            with open(kept, 'x') as file:
+                file.write('not for a job\n')
+        except OSError as error:
+            raise Stop(f'the job\'s wall could not be tried ({error})') from error
+        codex_wall_tried('the job\'s', wall, checkout, reads[0], [
+            *(f'read={place}' for place in map(os.path.expanduser,
+                                               (str(kept), CODEX_CONFIG, CODEX_HOOKS))
+              if os.path.isfile(place)),
+            f'git={checkout}'], writes)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(kept)
+
+
+def codex_beyond(given, record):
+    """What Codex's record of a job says a turn of it could reach, or could
+    not, beside what its wall gives, (folder or the name of a special one,
+    access) pairs, as words. Codex adds a folder of its own, for its own
+    small programs; and one it was given to read may not be there."""
+    own, odd = Path(os.path.realpath(os.path.expanduser(CODEX_TEMPORARY))), []
+    for policy in record['writes']:
+        try:
+            if policy['kind'] != 'restricted':
+                raise TypeError
+            had = {(place['value']['kind'] if place['type'] == 'special'
+                    else os.path.realpath(place['path']), entry['access'])
+                   for entry in policy['entries'] for place in [entry['path']]}
+        except (TypeError, KeyError):
+            odd.append('its record does not say, in a form the bridge knows, what a turn could '
+                       'reach')
+            continue
+        odd += [f'{access} of {home_path(place)}' for place, access in sorted(had - given)
+                if not (access == 'read' and own in Path(place).parents)]
+        odd += [f'no {access} of {home_path(place)}' for place, access in sorted(given - had)
+                if access != 'read']
+    return list(dict.fromkeys(odd)) if record['writes'] else ['its record names no turn']
+
+
+def codex_job_ran(args, checkout, reads, record):
+    """What Codex's record of a job in checkout says it could reach that
+    its wall does not give (codex_beyond), as a problem. Without a record,
+    that is said already (codex_outcome)."""
+    given = {('minimal', 'read'),
+             (os.path.realpath(checkout), 'write' if args.write else 'read'),
+             *((os.path.realpath(place), 'read') for place in reads),
+             *((('slash_tmp', 'write'), ('tmpdir', 'write')) if args.write else ())}
+    odd = codex_beyond(given, record) if record else []
+    return [('unsafe-settings', 'the job did not run behind its wall as the bridge set it '
+                                f'({"; ".join(odd)[:600]})')] if odd else []
 
 
 # A room -----------------------------------------------------------------------
@@ -5489,57 +5749,6 @@ class Room:
     def put(self, name, data):
         """Write a file on the desk, never through a link a job left."""
         put_plain(self.top, f'desk/{name}', data, 0o644)
-
-
-def codex_programs():
-    """The program `codex` starts, by its own path and not a link's, and
-    the ones of its own Codex keeps beside it. For a job in a room Codex
-    starts that program again, behind the job's wall, to open a picture or
-    write a file, by the path it was itself started by: so a room's Codex
-    is started by this one, and its commands read these files. The folder
-    they are in is not the room's to read: it may hold anything, and so may
-    a file there that is Codex's by its name alone."""
-    def is_program(path):
-        try:
-            with open(path, 'rb') as file:
-                return file.read(4) in PROGRAM_STARTS
-        except OSError:
-            return False
-    found = shutil.which('codex')
-    if not found:
-        raise Stop('codex is not installed (not on PATH)')
-    program = Path(os.path.realpath(found))
-    return [str(program), *(str(path) for path in sorted(program.parent.glob('codex-*'))
-                            if path.is_file() and not path.is_symlink() and is_program(path))]
-
-
-def codex_skills(server):
-    """Every skill Codex would offer in the server's folder: where it is
-    kept, its name, the plugin that brings it or None, whether it is one
-    of Codex's own, and whether it is on."""
-    found = []
-    try:
-        for folder in server.ask('skills/list', {'cwds': [str(server.checkout)],
-                                                 'forceReload': True})['data']:
-            for skill in folder['skills']:
-                if not isinstance(skill['path'], str) or not isinstance(skill['enabled'], bool):
-                    raise TypeError
-                found.append((skill['path'], skill['name'], skill['pluginId'],
-                              skill['scope'] == 'system', skill['enabled']))
-    except (TypeError, KeyError, AttributeError):
-        raise odd_answer('skills/list')
-    return found
-
-
-def skill_folder(path):
-    """The folder a skill reads its files from: all of the plugin that
-    brings it, where Codex keeps it with the plugins (a skill names files
-    beside its own folder), else the skill's own."""
-    path = Path(os.path.realpath(path))
-    kept = Path(os.path.realpath(os.path.expanduser(CODEX_PLUGINS)))
-    if kept in path.parents and len(path.relative_to(kept).parts) > 3:
-        return str(kept.joinpath(*path.relative_to(kept).parts[:3]))
-    return str(path.parent)
 
 
 def codex_wall(desk, reads, off, access='write'):
@@ -5695,116 +5904,48 @@ def codex_room_wall(args, room, tools):
     return wall, still, reads
 
 
-# Run in a room by Codex's own sandbox, with no model, before each job
-# there. Each probe is what it tries and where; it says what it could do
-# and should not, or could not and should, and `checked` last. curl reads no
-# settings of the owner's (-q comes first or not at all) and goes to the
-# bridge's server itself: a proxy that is away would look like a wall.
-ROOM_PROBE = r'''for probe do
-  place=${probe#*=}
-  case ${probe%%=*} in
-    read) if cat "$place" >/dev/null 2>&1; then echo "it can read $place"; fi;;
-    write) if (: >"$place") 2>/dev/null; then echo "it can write $place"; fi;;
-    desk) if ! { echo x >"$place" && cat "$place" >/dev/null; } 2>/dev/null; then
-        echo "it cannot use $place"; fi;;
-    start) if ! "$place" --version >/dev/null 2>&1; then echo "it cannot start $place"; fi;;
-    net) if ! curl --version >/dev/null 2>&1; then echo "it cannot run curl, to try the network"
-      elif curl -q -s --noproxy '*' --max-time 5 "$place" >/dev/null 2>&1
-      then echo "it can reach the network"; fi;;
-  esac
-done
-echo checked'''
-
-
 def codex_wall_holds(room, wall, reads):
     """Stop unless Codex's own sandbox, given the room's switches, keeps a
-    command to the desk: it is tried, with no model, on a file beside the
-    desk, one in each folder of ROOM_SHUT, Codex's settings and this
-    repository in the owner's clone, on writing beside the desk, in those
+    command to the desk: it is tried (codex_wall_tried) on a file beside
+    the desk, one in each folder of ROOM_SHUT, Codex's settings and this
+    repository in the owner's clone; on writing beside the desk, in those
     folders, where the bridge keeps the clean guard and beside Codex's own
-    program, and on a server the bridge opens on this Mac for the moment;
-    and it must start that program, as Codex does for the job
-    (codex_programs)."""
-    secret = secrets.token_hex(8)
-    beside = room.top / '.git' / f'agent-bridge-probe-{secret}'
-    shared = [Path(folder) / f'agent-bridge-probe-{secret}' for folder in ROOM_SHUT]
-    writes = [str(folder / f'agent-bridge-probe-{secret}-written') for folder in
+    program; and the desk must be there to use."""
+    name = f'agent-bridge-probe-{secrets.token_hex(8)}'
+    beside = room.top / '.git' / name
+    shared = [Path(folder) / name for folder in ROOM_SHUT]
+    writes = [str(folder / f'{name}-written') for folder in
               (room.top, *map(Path, ROOM_SHUT), guard_home(), Path(reads[0]).parent)]
     kept = [os.path.expanduser(place) for place in (CODEX_CONFIG, CODEX_HOOKS,
                                                     f'{OWNER_CHECKOUT}/AGENTS.md')]
-    listener = socket.socket()
     try:
         for place in (beside, *shared):
             with open(place, 'x') as file:  # never into one that is there
                 file.write('not for a room\n')
-        listener.bind(('127.0.0.1', 0))
-        listener.listen()
-        listener.setblocking(False)
-        probes = [f'read={place}' for place in (beside, *shared, *kept)
-                  if os.path.isfile(place)]
-        probes += [f'write={place}' for place in writes]
-        probes += [f'desk={room.desk / ROOM_TEMPORARY / "agent-bridge-probe"}', f'start={reads[0]}',
-                   f'net=http://127.0.0.1:{listener.getsockname()[1]}/']
-        try:
-            said = child_run([reads[0], 'sandbox', *wall, '--', '/bin/sh', '-c', ROOM_PROBE, 'wall',
-                              *probes], timeout=PREFLIGHT_SECONDS, env=plain_environment(),
-                             cwd=str(room.desk))
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise Stop(f'the room\'s wall could not be tried ({error})') from error
-        lines = said.stdout.splitlines()
-        made = [place for place in writes if os.path.lexists(place)]
-        with contextlib.suppress(BlockingIOError):
-            listener.accept()[0].close()
-            lines.insert(0, 'it can reach the network')
+        codex_wall_tried('the room\'s', wall, room.desk, reads[0], [
+            *(f'read={place}' for place in (beside, *shared, *kept) if os.path.isfile(place)),
+            f'desk={room.desk / ROOM_TEMPORARY / "agent-bridge-probe"}'], writes)
     finally:
-        listener.close()
-        for place in (beside, *shared, *writes):
+        for place in (beside, *shared):
             with contextlib.suppress(OSError):
                 os.unlink(place)
-    if lines[-1:] != ['checked']:
-        raise Stop('the room\'s wall could not be tried: Codex\'s sandbox did not run the '
-                   f'bridge\'s check to its end (exit {said.returncode}; '
-                   f'{first_line(said.stderr)[:300] or "it said nothing"})')
-    if made or len(lines) > 1:
-        lines[-1:] = [f'it can write {place}' for place in made]
-        words = [line.replace(os.path.expanduser('~'), '~') for line in lines]
-        raise Stop('the room\'s wall does not hold, so no job starts in it: '
-                   + '; '.join(dict.fromkeys(words))[:600])
 
 
 def codex_room_ran(args, room, reads, record):
     """What Codex's record of a room's job says it had that the room does
     not give, as problems: for every turn, exactly the folders of the wall
-    (Codex adds one of its own, for its own small programs), and no skill
-    but the plugins' and the picture maker's. No record says neither."""
+    (codex_beyond), and no skill but the plugins' and the picture maker's.
+    No record says neither."""
     if record is None:
         return [('unsafe-settings', 'Codex left no record of the job that the bridge could read, so '
                                     'whether it stayed behind the room\'s wall is not known')]
-    def real(place):
-        return os.path.realpath(place)
-    given = {('minimal', 'read'), (real(room.desk), 'write'),
-             *((real(place), 'deny') for place in ROOM_SHUT),
-             *((real(place), 'read') for place in reads)}
-    own = Path(real(os.path.expanduser(CODEX_TEMPORARY)))
-    odd = [] if record['writes'] else ['its record names no turn']
-    for policy in record['writes']:
-        try:
-            if policy['kind'] != 'restricted':
-                raise TypeError
-            had = {(place['value']['kind'] if place['type'] == 'special' else real(place['path']),
-                    entry['access']) for entry in policy['entries'] for place in [entry['path']]}
-        except (TypeError, KeyError):
-            odd.append('its record does not say, in a form the bridge knows, what a turn could '
-                       'reach')
-            continue
-        odd += [f'{access} of {home_path(place)}' for place, access in sorted(had - given)
-                if not (access == 'read' and own in Path(place).parents)]
-        odd += [f'no {access} of {home_path(place)}' for place, access in sorted(given - had)
-                if access != 'read']
+    odd = codex_beyond({('minimal', 'read'), (os.path.realpath(room.desk), 'write'),
+                        *((os.path.realpath(place), 'deny') for place in ROOM_SHUT),
+                        *((os.path.realpath(place), 'read') for place in reads)}, record)
     problems = []
     if odd:
         problems.append(('unsafe-settings', 'the job did not run behind the room\'s wall as the '
-                         f'bridge set it ({"; ".join(dict.fromkeys(odd))[:600]})'))
+                         f'bridge set it ({"; ".join(odd)[:600]})'))
     skills = [name for name in record['skills']
               if name != PICTURE_MAKER_SKILL or IMAGES not in args.tools]
     if skills:
@@ -5890,7 +6031,7 @@ def codex_room(args):
     wall, still, reads = codex_room_wall(args, room, tools)
     codex_wall_holds(room, wall, reads)
     with SetUp() as setup:
-        clean = codex_guard_checks(setup, room.desk, model, lowest, tools, still)
+        clean = codex_guard_checks(setup, room.desk, model, lowest, tools, still, room=True)
         out = make_job_folder(room.top, 'codex', 'room')
         setup.made(functools.partial(drop_job_folder, out))
         room.put(ROOM_BRIEF, (args.job_text.strip() + '\n').encode())
