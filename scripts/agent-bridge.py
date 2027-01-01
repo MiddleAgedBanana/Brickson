@@ -113,6 +113,7 @@ import base64
 import contextlib
 import datetime
 import fcntl
+import fnmatch
 import functools
 import hashlib
 import json
@@ -209,7 +210,6 @@ ROOM_READS = ('/System/Library/Fonts', '/System/Library/CoreServices/SystemAppea
 ROOM_PROGRAMS = '~/.cache/codex-runtimes/codex-primary-runtime/dependencies'
 ROOM_PROGRAM_FOLDERS = ('python/bin', 'node/bin', 'bin/override')
 ROOM_NODE_LIBRARIES = 'node/node_modules'
-ROOM_SITES = ('developer.apple.com',)  # all that a room's web search answers from
 ROOM_PROFILE = 'bridge-room'
 # What a room shuts by name: Codex's own set for the system's programs
 # leaves both open on the Mac, to read and to write (measured with codex-cli
@@ -267,6 +267,12 @@ FOLDERS = {}  # each job folder's handle, opened before its agent starts
 # Where a job's pushes go: nowhere. Git refuses a URL with this scheme.
 NO_PUSH = 'no-push://agent-bridge-jobs-never-publish/'
 TOKENS = ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN')
+# Variables named as keys and passwords are. An agy job is not told of any:
+# agy hands its commands all it has (measured with 1.6.7, 2027-01-01), and
+# they reach the websites its brief names. Not *KEY*, which would take
+# git's GIT_CONFIG_KEY_0 too (job_environment).
+JOB_UNTOLD = ('*KEY', '*KEY_ID', '*API_KEY*', '*PRIVATE_KEY*', '*SECRET*', '*TOKEN*', '*_PAT',
+              '*PASSW*', '*_PWD', '*CREDENTIAL*')
 # git's own list of the variables that belong to one repository and must
 # not reach git working on another (`git rev-parse --local-env-vars`, git
 # 2.43). git obeys them before -C, so one inherited from whoever starts the
@@ -312,8 +318,9 @@ GUARD_CACHES = ('scripts/__pycache__', '.claude/hooks/__pycache__')
 CACHE_VARIABLES = ('PYTHONPYCACHEPREFIX',)
 
 
-def job_environment(out):
-    """The agent's environment: this one, but unable to publish. Every push
+def job_environment(out, untold=()):
+    """The agent's environment: this one, without the variables whose names
+    fit untold whatever the size of their letters, and unable to publish. Every push
     to origin, and to any URL over https, http, ssh or git@, goes to a URL
     git cannot reach, and gh starts with an empty configuration folder and
     no token, so it is signed out. The thread that handed the job off
@@ -325,7 +332,8 @@ def job_environment(out):
     a bytecode cache folder of its own (CACHE_VARIABLES)."""
     dropped = (TOKENS + CACHE_VARIABLES
                + tuple(name for name in REPOSITORY_VARIABLES if name not in JOB_KEEPS))
-    env = {key: value for key, value in os.environ.items() if key not in dropped}
+    env = {key: value for key, value in os.environ.items() if key not in dropped
+           and not any(fnmatch.fnmatchcase(key.upper(), name) for name in untold)}
     entries = [('remote.origin.pushurl', NO_PUSH)]
     entries += [(f'url.{NO_PUSH}.pushInsteadOf', prefix)
                 for prefix in ('https://', 'http://', 'ssh://', 'git@')]
@@ -362,16 +370,19 @@ Rules for this job:
 - Never write the names, health or family details of real people into any
   file, commit or message: the repository is public.
 - If a check or test cannot run here, say so; never report one you did not run.
-- End with a short final message: what you did, how you checked it, and what
-  you did not do or could not check.
+- End with a short final message: what you did and how you checked it. Its last line begins "Not done:"
+  and names each thing the job asked for that you did not do or could not check,
+  with what you would need for it (a website, a tool, an answer), or says only
+  "Not done: nothing".
 
 The job:
 """
 READ_ONLY = """- This job is read-only. Do not create, change or delete any file, and run
   no command that changes anything (no git add, commit, checkout or stash);
   the sandbox refuses every write in this folder. Answer in your final message."""
-WRITE = """- You are on branch {branch}, made from the latest origin/main.
-  Do not stage or commit: your sandbox keeps git's folder read-only.
+WRITE = """- You are on branch {branch}, made from the latest origin/main,
+  fetched just now. Do not stage or commit, and leave `git fetch` out: your
+  sandbox keeps git's folder read-only.
   Leave your work uncommitted; when the job ends,
   the bridge commits every changed file outside build/ in one commit.
   Begin your final message with one line of at most 72 characters that says
@@ -384,6 +395,11 @@ WRITE = """- You are on branch {branch}, made from the latest origin/main.
 CODEX_PLACE = """- Your commands run in Codex's sandbox. You have {tools};
   and no browser or computer use. Look Apple's APIs up with web search on
   developer.apple.com (add .md to a page's address for plain text)."""
+CODEX_SITES = """
+- Web search answers from {sites} alone. Open
+  no page of another website: nothing would stop you, but the job would not
+  count as finished. If it needs one, say which in your final message, and for
+  what."""
 CODEX_TOOLS_REFUSED = """
 - Of the tools of those servers and apps you may use the ones marked as only
   reading, and {allowed}. Codex refuses any other
@@ -408,15 +424,19 @@ Rules for this job:
   straight to its place.
 {place}
 - If a check cannot run here, say so; never report one you did not run.
-- End with a short final message: what you made and where it is, how you
-  checked it, and what you did not do or could not check.
+- End with a short final message: what you made, where it is and how you
+  checked it. Its last line begins "Not done:"
+  and names each thing the job asked for that you did not do or could not check,
+  with what you would need for it (a website, a tool, an answer), or says only
+  "Not done: nothing".
 
 The job:
 """
 ROOM_PLACE = """- You have {tools};
   and no browser or computer use. Web search answers from {sites}
-  alone. A skill may ask for a program or a folder that is not here: go on
-  without it."""
+  alone. Open no page of another website: nothing would stop you, but the job
+  would not count as finished. A skill may ask for a program or a folder that
+  is not here: go on without it."""
 ROOM_PICTURES_KEPT = """
 - Your picture maker saves outside this folder. A few seconds after it makes a
   picture, a copy with the same file name is in {pictures}/ here: use that one."""
@@ -426,8 +446,12 @@ PICTURES_KEPT = """
 AGY_PLACE = """- Your commands run in agy's terminal sandbox, which can read this folder
   and write {writes}. Anything outside it needs an approval nobody can give
   here: asking ends the job. So read and write only inside this folder, and
-  install nothing. You have {tools}. Look Apple's APIs
-  up on developer.apple.com (add .md to a page's address for plain text)."""
+  install nothing. You have {tools}.
+- You and your commands can read these, and no other website: {sites}.
+  Only read there: send, upload and post nothing, and sign in to nothing.
+  Look Apple's APIs up on developer.apple.com (add .md to a page's address for
+  plain text). If the job needs another website, say which in your final
+  message, and for what."""
 AGY_TOOLS_ALLOWED = """
 - Of the tools of those MCP servers you may use exactly these: {allowed}.
   Call no other: it is refused, and may end the job. Do not look for another
@@ -1523,17 +1547,37 @@ def restore_guard_code(checkout, saved, start, agent='agy', restore=True):
 
 def remove_entry(folder, name):
     """Remove name in the folder handle folder, and everything under it,
-    without following a link: a link is removed, never followed."""
-    if not stat.S_ISDIR(os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode):
-        os.unlink(name, dir_fd=folder)
-        return
-    inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+    without following a link: a link is removed, never followed. However
+    deep it goes, one folder is open at a time, and the way back up is
+    checked: a folder moved meanwhile must not have another emptied."""
+    def place(handle):
+        about = os.fstat(handle)
+        return about.st_dev, about.st_ino
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    handle, above, names = os.dup(folder), [], [name]
     try:
-        for entry in os.listdir(inner):
-            remove_entry(inner, entry)
+        while names or above:
+            if not names:
+                back, names = above.pop()
+                emptied, handle = handle, os.open('..', flags, dir_fd=handle)
+                os.close(emptied)
+                if place(handle) != back:
+                    raise OSError(f'{names[-1][:80]} was moved while it was being removed')
+                os.rmdir(names.pop(), dir_fd=handle)
+            elif not stat.S_ISDIR(os.stat(names[-1], dir_fd=handle,
+                                          follow_symlinks=False).st_mode):
+                os.unlink(names.pop(), dir_fd=handle)
+            else:
+                with contextlib.suppress(OSError):  # an empty one need not be opened to go
+                    os.rmdir(names[-1], dir_fd=handle)
+                    names.pop()
+                    continue
+                above.append((place(handle), names))
+                outer, handle = handle, os.open(names[-1], flags, dir_fd=handle)
+                os.close(outer)
+                names = os.listdir(handle)
     finally:
-        os.close(inner)
-    os.rmdir(name, dir_fd=folder)
+        os.close(handle)
 
 
 def clear_guard_caches(checkout):
@@ -2502,7 +2546,7 @@ def due(stopped, now, look_at, deadline):
     return 'wait'
 
 
-def run(command, cwd, out, timeout_minutes, meanwhile=None):
+def run(command, cwd, out, timeout_minutes, meanwhile=None, untold=()):
     """Run command with stdin closed, in a process group of its own,
     writing stdout and stderr to files. A stop the bridge was given before
     the agent starts, up to the moment it is started, means it never
@@ -2515,7 +2559,7 @@ def run(command, cwd, out, timeout_minutes, meanwhile=None):
     given, is called at each look at the agent's processes, with the
     seconds it has before the time limit, and once more when the agent has
     ended; it must not raise, and gives way to a stop and to that limit,
-    as the look does."""
+    as the look does. untold: the variables the agent is not told of."""
     started = time.time()
     if STOPS:
         LEFT_RUNNING[str(out)] = 'none'
@@ -2523,7 +2567,7 @@ def run(command, cwd, out, timeout_minutes, meanwhile=None):
     interrupted = False
     with open(out / 'output.txt', 'w') as stdout, open(out / 'stderr.txt', 'w') as stderr:
         try:
-            environment = job_environment(out)
+            environment = job_environment(out, untold)
             if STOPS:  # noted while the environment was made (Codex, on #142)
                 LEFT_RUNNING[str(out)] = 'none'
                 return None, 0.0, 'not-started'
@@ -2597,9 +2641,9 @@ def left_running(out):
 # a job with any other outcome needs the thread to read why.
 OUTCOMES = ('stopped', 'guard-changed', 'wrong-folder', 'changed-read-only', 'privacy-check',
             'unsafe-settings', 'left-running', 'not-signed-in', 'quota-exhausted', 'timed-out', 'failed',
-            'unreadable', 'connectors-on', 'ended-by-permission', 'plugin-missing',
+            'unreadable', 'connectors-on', 'other-website', 'ended-by-permission', 'plugin-missing',
             'server-missing', 'tool-refused', 'picture-missing', 'not-committed', 'empty-answer',
-            'model-not-confirmed', 'no-thinking', 'refused', 'finished')
+            'model-not-confirmed', 'no-thinking', 'not-done', 'refused', 'finished')
 
 
 def finish(out, checkout, before, run_result, extra, problems=()):
@@ -2610,7 +2654,9 @@ def finish(out, checkout, before, run_result, extra, problems=()):
     every worktree shares). The job still ends with both files: the status
     says what could not be read, and the branch, commits and changed files
     are null (CodeRabbit, on #108). A job that did not finish says so
-    first, then what else went wrong."""
+    first, then what else went wrong. What the agent of a write job says it
+    left undone is repeated only where the work was committed, so where the
+    privacy check passed it, or where there was nothing to commit."""
     code, seconds, interrupted = run_result
     problems = [problem for problem in problems if problem]
     unread = False
@@ -2632,6 +2678,14 @@ def finish(out, checkout, before, run_result, extra, problems=()):
         agent = 'agy' if extra.get('agent') == 'agy' else 'Codex'
         problems.insert(0, ('stopped', f'stopped: the bridge was told to stop after {agent} '
                                        'ended'))
+    if extra.get('not_done') and (
+            any(kind in ('privacy-check', 'not-committed') for kind, _text in problems)
+            or not str(extra.get('bridge_commit') or 'committed ').startswith('committed ')):
+        # A write job whose words no privacy check passed, whatever kept
+        # them from one, so nothing repeats them (Codex, before the pull
+        # request).
+        extra['not_done'] = kept = 'result.md alone says what it left undone'
+        problems = [(kind, kept if kind == 'not-done' else text) for kind, text in problems]
     status = 'finished' if code == 0 else ('timed out' if code is None else f'failed (exit {code})')
     summary = {'status': status, 'exit_code': code, 'seconds': seconds,
                'branch': after['branch'], 'commits': commits,
@@ -2746,7 +2800,12 @@ def write_command(out, command, cwd):
     write_in(out, 'command.json', json.dumps({'command': command, 'cwd': str(cwd)}, indent=2) + '\n')
 
 
-FRONT_MATTER = ('model', 'effort', 'plugins', 'mcp', 'tools')
+FRONT_MATTER = ('model', 'effort', 'plugins', 'mcp', 'tools', 'sites')
+APPLE_DOCS = 'developer.apple.com'  # the website every job may read
+SITE = re.compile(r'^(?=.{1,253}\Z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]\Z')
+# Where this public repository is, for a job that must not see it, and where
+# a command could push, for one whose commands reach what it may read.
+GITHUB = ('github.com', 'githubusercontent.com', 'github.io')
 
 
 def read_brief(path):
@@ -2821,6 +2880,36 @@ def brief_settings(args):
     if odd:
         raise Stop(f'the brief\'s "tools:" names {", ".join(odd)}, which is not server/tool, '
                    f'server/* or {IMAGES}')
+    args.sites = brief_sites(args, front.get('sites'))
+
+
+def brief_sites(args, named):
+    """The websites a job may read, from its brief's "sites:": each with
+    all of its pages, and Apple's documentation beside them. None where
+    the brief has no such line (named) and Codex's own web search stays as
+    it is; an agy job, and a job in a room, then has Apple's documentation
+    alone."""
+    sites = []
+    for name in (part.strip().lower() for part in (named or '').split(',')):
+        if '://' in name or '/' in name:
+            raise Stop(f'the brief\'s "sites:" names {name}: a job may read a whole website, so '
+                       f'write only its name: {name.split("://")[-1].split("/")[0]}')
+        if name and not SITE.match(name):
+            raise Stop(f'the brief\'s "sites:" names {name}, which is not a website\'s name, such '
+                       'as support.apple.com')
+        sites += [name] if name else []
+    if named is not None and not sites:  # never read as if no limit were asked for
+        raise Stop('the brief\'s "sites:" names no website: name one, or leave the line out')
+    room = getattr(args, 'room', None)
+    shut = [site for site in sites if any(f'.{site}'.endswith(f'.{home}') for home in GITHUB)]
+    if shut and (room or args.kind == 'agy'):
+        raise Stop(f'{shut[0]} is GitHub, where this project is public: ' + (
+            'a job in a room must not see it' if room else
+            'agy\'s commands reach every website its job may read, so one could push there or '
+            'write to it; read it yourself, or give the job to Codex, whose commands reach none'))
+    if not sites and not room and args.kind != 'agy':
+        return None
+    return list(dict.fromkeys([APPLE_DOCS, *sites]))
 
 
 def brief_text(args, folder, branch, write=WRITE, place=''):
@@ -3329,7 +3418,12 @@ def codex_tools(args, checkout=None, named=True):
         room_takes_no(args.mcp)
     servers = codex_servers(args, checkout, named=named)
     tools = CodexTools(servers)
-    if not named or not (args.plugins or args.mcp or server_tools(args)):
+    if not named:
+        return tools
+    if not (args.plugins or args.mcp or server_tools(args)):
+        if args.sites:  # asked for its settings alone: asking for its tools starts its servers
+            with CodexServer(checkout, codex_tool_set(args, tools)) as server:
+                codex_search_held(args, codex_settings(server))
         return tools
     brings, every = {}, {}
     if args.plugins:
@@ -3353,6 +3447,7 @@ def codex_tools(args, checkout=None, named=True):
         settings = codex_settings(server)
         tools.hooks = codex_hooks(server, lambda hook: hook['pluginId'] in tools.plugins) \
             if tools.plugins else []
+    codex_search_held(args, settings)
     for plugin, brought in brings.items():
         for app, shown in brought.items():
             if app not in tools.apps or not usable.get(app, (False, False))[1]:
@@ -3454,8 +3549,9 @@ def codex_place(args, tools, room=False):
                        'a picture maker' if images else 'no picture maker'))
     allowed = ', '.join(server_tools(args)) or 'none that changes anything'
     pictures = ROOM_PICTURES_KEPT.format(pictures=ROOM_PICTURES) if room else PICTURES_KEPT
-    return ((ROOM_PLACE.format(tools=words, sites=', '.join(ROOM_SITES)) if room
-             else CODEX_PLACE.format(tools=words))
+    return ((ROOM_PLACE.format(tools=words, sites=', '.join(args.sites)) if room
+             else CODEX_PLACE.format(tools=words) + (
+                 CODEX_SITES.format(sites=', '.join(args.sites)) if args.sites else ''))
             + (CODEX_TOOLS_REFUSED.format(allowed=allowed) + SERVICE_NOTICES
                if tools.on(args) else '')
             + (pictures if images else ''))
@@ -3482,7 +3578,24 @@ def codex_tool_set(args, tools):
             switches += ['-c', f'apps.{app}.enabled={"true" if on else "false"}']
     for name in tools.servers:
         switches += ['-c', f'mcp_servers.{name}.enabled={"true" if name in args.mcp else "false"}']
+    if args.sites:
+        switches += ['-c', 'web_search="live"',
+                     '-c', f'tools.web_search.allowed_domains={json.dumps(args.sites)}']
+    elif args.sites is not None:  # none at all, where None is Codex's own search as it is
+        switches += ['-c', 'web_search="disabled"']
     return switches
+
+
+def codex_search_held(args, settings):
+    """Stop unless settings, from a Codex started with the job's switches,
+    say its web search answers from the job's websites alone (args.sites;
+    None leaves it as it is)."""
+    search = settings_table(settings_table(settings.get('tools')).get('web_search'))
+    if args.sites and (settings.get('web_search') != 'live'
+                       or search.get('allowed_domains') != args.sites):
+        raise Stop('Codex did not take the bridge\'s switches for the job\'s web search, so it '
+                   'might answer from the whole web: this version of Codex needs a change to the '
+                   'bridge')
 
 
 def codex_modes(args, tools):
@@ -4083,7 +4196,7 @@ def codex_runs_its_hook(checkout, model, effort, tools, wall=()):
     so when the settings have changed since the last pass, Codex is given
     one command the guard refuses (with --dry-run, in a read-only sandbox,
     with everything off but the job's own plugins, and the MCP servers they
-    bring off too, at the job's model's lowest effort), and its own record
+    bring and web search off too, at the job's model's lowest effort), and its own record
     must show the guard's refusal. Only a pass is kept, and one with
     plugins on stands only for those and the hooks they bring now: a
     plugin can bring hooks of its own, and an update can change them with
@@ -4119,7 +4232,7 @@ def codex_runs_its_hook(checkout, model, effort, tools, wall=()):
              for part in ('-c', f'plugins.{plugin}.mcp_servers.{name}.enabled=false')]
     command = ['codex', 'exec', *(wall or ('--sandbox', 'read-only')),
                '-c', 'approval_policy="never"',
-               *codex_switches(argparse.Namespace(mcp=[], tools=[]), model, effort,
+               *codex_switches(argparse.Namespace(mcp=[], tools=[], sites=[]), model, effort,
                                CodexTools(tools.servers, tools.installed, tools.plugins)), *quiet,
                '-C', str(checkout), '--json', '-o', str(answer / 'result.md'), prompt]
     try:
@@ -4324,7 +4437,7 @@ def read_codex_records(path, thread):
             total = merged['tools_used'].setdefault(tool, dict.fromkeys(calls, 0))
             for ended, count in calls.items():
                 total[ended] += count
-    for key in ('refusals', 'pictures'):
+    for key in ('refusals', 'pictures', 'pages'):
         merged[key] = [entry for record in records for entry in record[key]]
     merged['writes'] = [policy for record in records for policy in record['writes']]
     merged['limits'] = next((record['limits'] for record in reversed(records)
@@ -4354,6 +4467,53 @@ def count_tool_call(tools, item):
     calls[ended] += 1
 
 
+# What the action of a call of Codex's web tool is called when it opened a
+# page, and when it looked for words in one: in Codex's own record, and in
+# that of OpenAI's service.
+WEB_OPENS = ('openPage', 'open_page')
+WEB_LOOKS = ('findInPage', 'find_in_page')
+
+
+def web_pages(item):
+    """The addresses of the pages one call of Codex's web tool gave the job,
+    from its record: opened, looked in, or found by a search. One call can
+    do several things at once; its `action` names the first at most, and its
+    `results` every page (codex-cli 0.180.0, on the owner's Mac). '' for each
+    page that was given to the job and whose address stands nowhere there."""
+    action, results = item.get('action'), item.get('results')
+    listed = isinstance(results, list)
+    pages = []
+    for entry in results if listed else []:
+        address = entry.get('url') if isinstance(entry, dict) else None
+        if isinstance(address, str):
+            pages.append(address)
+        elif isinstance(entry, dict) and entry.get('type') == 'text_result':
+            pages.append('')
+    if isinstance(action, dict) and isinstance(action.get('url'), str):
+        pages.append(action['url'])
+    did = action.get('type') if isinstance(action, dict) else None
+    # A page looked in by the number of an earlier call stands in that one.
+    unsaid = not pages and (did in WEB_OPENS and (bool(results) or not listed)
+                            or did in WEB_LOOKS and bool(results))
+    return [''] if unsaid else pages
+
+
+def other_websites(pages, sites):
+    """The websites pages are on that are not among sites, nor under one."""
+    others = set()
+    for page in pages:
+        try:
+            host = urllib.parse.urlsplit(page).hostname
+        except ValueError:
+            host = None
+        host = (host or '').removesuffix('.')  # a full name may end in a dot
+        if not host:
+            others.add('a page whose website its record does not say')
+        elif not any(f'.{host}'.endswith(f'.{site}') for site in sites):
+            others.add(host)
+    return sorted(others)
+
+
 def profile_policy(profile):
     """What a turn's permission profile says commands could reach, as its
     file_system_sandbox_policy would, for a record that has only the
@@ -4374,10 +4534,12 @@ def read_codex_record(path):
     offered; the plugins whose skills it was offered (listed as
     plugin:skill), and the skills no plugin brings; each MCP tool it called (count_tool_call); each picture
     its picture maker made, as (where Codex saved it or None, why it was
-    not made or None, when); the calls the guard refused, from their
-    outputs; and its last usage limits."""
+    not made or None, when); the pages its web tool gave it (web_pages);
+    the calls the guard refused, from their outputs; and its last usage
+    limits."""
     found = {'settings': [], 'tool_calls': 0, 'tool_groups': [], 'skill_plugins': [],
-             'skills': [], 'tools_used': {}, 'pictures': [], 'refusals': [], 'limits': None, 'writes': []}
+             'skills': [], 'tools_used': {}, 'pictures': [], 'pages': [], 'refusals': [],
+             'limits': None, 'writes': []}
     if path is None or not path.is_file():
         return None
     for line in read_answer(path).splitlines():
@@ -4400,6 +4562,8 @@ def read_codex_record(path):
         elif kind == 'response_item':
             if payload.get('type') in ('function_call', 'custom_tool_call', 'local_shell_call'):
                 found['tool_calls'] += 1
+            if payload.get('type') == 'web_search_call':  # as OpenAI's own service records one
+                found['pages'] += web_pages(payload)
             if payload.get('type') in ('function_call_output', 'custom_tool_call_output'):
                 refused = call_refusal(payload.get('output'))
                 if refused:
@@ -4425,6 +4589,8 @@ def read_codex_record(path):
             item = payload['item']
             if item.get('type') == 'McpToolCall':
                 count_tool_call(found['tools_used'], item)
+            elif item.get('kind') == 'web.search':
+                found['pages'] += web_pages(item)
             elif item.get('kind') == 'image_gen.generation':
                 failure = item.get('failure')
                 failure = failure.get('message') if isinstance(failure, dict) else failure
@@ -4465,7 +4631,7 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
              'model_ran': (record or {}).get('model'), 'effort_ran': (record or {}).get('effort'),
              'session': stream['thread'], 'plugins': list(tools.plugins),
              'connectors': list(tools.connected), 'mcp_servers': tools.servers_on(args),
-             'tools_allowed': args.tools, 'usage': stream['usage'],
+             'tools_allowed': args.tools, 'sites': args.sites, 'usage': stream['usage'],
              'agent_errors': stream['errors'][-5:]}
     problems = []
     if '401' in words or 'unauthorized' in words:
@@ -4549,6 +4715,13 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
                                  'the Codex app shows whether it is still connected' if apps else
                                  '`codex mcp list` shows whether it is set up; one that talks to '
                                  'an app needs that app open') + ')'))
+        # The websites named hold its search alone (codex_tool_set).
+        others = extra['other_websites'] = other_websites(
+            record['pages'], args.sites) if args.sites else []
+        if others:
+            problems.append(('other-website', 'Codex read pages of websites the brief does not '
+                             f'name ({", ".join(others[:8])}): its search keeps to the ones '
+                             'named, but nothing keeps its web tool from an address it knows'))
         refused = [tool for tool, calls in record['tools_used'].items()
                    if calls['refused'] and tool not in strays]
         if refused:
@@ -4564,17 +4737,24 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
     return extra, problems
 
 
-def commit_message(answer, branch, job, agent='Codex'):
-    """The bridge's commit message for a write job: the first line of the
-    agent's final message with Markdown's markers taken off, cut to 72
-    characters, as the subject; the rest as the body; and a last line
-    saying who committed it, for which job. The home folder is written ~,
-    as the privacy check asks: an agent names files by their full path."""
+def without_home(text):
+    """text with the home folder's path written ~, as the privacy check
+    asks: an agent names files by their full path."""
     home = os.path.expanduser('~')
     for place in sorted({home, os.path.realpath(home)}, key=len, reverse=True):
         if place not in ('', '/'):
-            answer = re.sub(re.escape(place) + r'(?![\w.-])', '~', answer)  # the whole name
-    lines = answer.strip().splitlines()
+            text = re.sub(re.escape(place) + r'(?![\w.-])', '~', text)  # the whole name
+    return text
+
+
+def commit_message(answer, branch, job, agent='Codex'):
+    """The bridge's commit message for a write job: the first line of the
+    agent's final message with Markdown's markers taken off, cut to 72
+    characters, as the subject; the rest as the body, but for a line that
+    says nothing was left undone; and a last line saying who committed it,
+    for which job."""
+    lines = [line for line in without_home(answer).strip().splitlines()
+             if left_undone(line) != '']
     subject, body = '', ''
     for number, line in enumerate(lines):
         if line.strip():
@@ -4734,7 +4914,9 @@ def commit_work(checkout, out, branch, answer, run_result, privacy_kept, agent='
         # from (its settings, or GIT_AUTHOR_* and GIT_COMMITTER_* here).
         new = git(checkout, 'commit-tree', '--no-gpg-sign', tree, '-p', old, '-F', '-',
                   input=message)
-        report, returncode = privacy_check(checkout, message, f'{old}..{new}')
+        # What it left undone goes with it, as the summary will repeat it.
+        report, returncode = privacy_check(
+            checkout, f'{message}\n{left_undone(without_home(answer)) or ""}\n', f'{old}..{new}')
         if STOPS:
             return stopped()
         # Places and kinds only: the check never prints the words it finds.
@@ -4783,7 +4965,40 @@ def answer_folder(checkout):
 # What a write job may end with and still have its work committed: the job
 # ran confined and to its end, and the outcome says what was less than
 # asked. Anything else, or a kind added later, leaves the work uncommitted.
-COMMIT_DESPITE = ('refused', 'model-not-confirmed', 'no-thinking', 'server-missing')
+COMMIT_DESPITE = ('refused', 'model-not-confirmed', 'no-thinking', 'server-missing', 'not-done',
+                  'other-website')
+
+
+NOT_DONE = re.compile(r'^[\W_]*not done[\W_]*:[\s*_]*', re.IGNORECASE)
+
+
+def left_undone(answer):
+    """What the agent's final message says it left undone, which its brief
+    asks it to end with: '' for nothing, None where it does not say, also
+    with "Not done:" and no word after it."""
+    lines = answer.strip().splitlines()
+    for number in reversed(range(len(lines))):
+        said = NOT_DONE.match(lines[number])
+        if said:
+            words = ' '.join(' '.join([lines[number][said.end():], *lines[number + 1:]]).split())
+            return ('' if re.fullmatch(r'\W*(nothing|none)\W*', words, re.IGNORECASE)
+                    else words if re.search(r'\w', words) else None)
+    return None
+
+
+def undone_problem(extra, answer, code):
+    """Note in extra what the agent left undone (not_done) and return the
+    problem that is, or None for a job done whole. An agent that could do
+    none of its job still ends normally: agy once answered 31 questions
+    with "not found", because its sandbox refused the website, and that
+    was `finished` (2026-12-22). A job that did not end well, or without a
+    final message, has that problem alone."""
+    extra['not_done'] = said = left_undone(without_home(answer)) if code == 0 else None
+    if code != 0 or not answer.strip() or said == '':
+        return None
+    return ('not-done', f'the agent says it left undone: {said[:400]}' if said else
+            'the agent did not say what it left undone, so read result.md for whether it did the '
+            'job')
 
 
 def held_work(problems, confirmed):
@@ -4880,7 +5095,7 @@ def codex_results(args, out, model, effort, sandbox, final, code, checkout, tool
 
 
 def codex_review(args):
-    args.plugins, args.mcp, args.tools, args.write = [], [], [], False
+    args.plugins, args.mcp, args.tools, args.sites, args.write = [], [], [], None, False
     checkout = brickson_checkout(args.worktree or os.getcwd())
     # Held before anything runs in it, so a review refused as busy runs
     # nothing there (codex_job).
@@ -5133,6 +5348,7 @@ def codex_job(args):
     started = result[2] != 'not-started'  # one that never started left nothing to read
     extra, problems = (codex_results(args, out, model, effort, sandbox, final, result[0],
                                      checkout, tools) if started else ({}, []))
+    problems.append(undone_problem(extra, final, result[0]))
     if not args.write:
         guard_problems += end_read_registration(
             checkout, clean, guard_notes, started and extra.get('sandbox_ran') != 'read-only')
@@ -5249,14 +5465,13 @@ class Room:
         found, unread = {}, []
 
         def name(path):
-            return os.path.relpath(path, self.top)
+            return os.path.relpath(path, self.top) + '/' * str(path).endswith('/')
         for folder, folders, files in os.walk(self.desk, onerror=lambda error: unread.append(
                 name(error.filename or self.desk))):
-            if not (folders or files):
-                found[f'{name(folder)}/'] = 'an empty folder'
             for path in [os.path.join(folder, entry) for entry in
                          (*files, *(entry for entry in folders
-                                    if os.path.islink(os.path.join(folder, entry))))]:
+                                    if os.path.islink(os.path.join(folder, entry))),
+                          *([] if folders or files else ['']))]:
                 found[name(path)] = None
                 with contextlib.suppress(OSError):
                     mode = os.lstat(path).st_mode
@@ -5333,15 +5548,13 @@ def codex_wall(desk, reads, off, access='write'):
     alone, and reach no network; the few variables they are told, which
     keep the temporary files of zsh on the desk, keep node from a settings
     file it cannot read and will not start without, and say where its
-    libraries are; web search that answers from ROOM_SITES alone, since the
-    open web holds this public repository; no AGENTS.md read as
-    instructions, since one there is an earlier job's; none of the program
-    the owner has Codex start after each turn, since it would run outside
-    the wall and be told what the job said; and the skills kept at off
-    switched off. With access 'read' the desk is only read, for the
-    check that Codex runs its hook. Codex's own profile of permissions,
-    since its older sandbox lets a command read the whole Mac, with
-    ROOM_SHUT shut by name."""
+    libraries are; no AGENTS.md read as instructions, since one there is an
+    earlier job's; none of the program the owner has Codex start after each
+    turn, since it would run outside the wall and be told what the job said;
+    and the skills kept at off switched off. With access 'read' the desk is
+    only read, for the check that Codex runs its hook. Codex's own profile
+    of permissions, since its older sandbox lets a command read the whole
+    Mac, with ROOM_SHUT shut by name."""
     programs = Path(os.path.expanduser(ROOM_PROGRAMS))
     path = [str(folder) for folder in (programs / name for name in ROOM_PROGRAM_FOLDERS)
             if folder.is_dir()] + ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
@@ -5361,8 +5574,6 @@ def codex_wall(desk, reads, off, access='write'):
         'allow_login_shell': False,
         'project_doc_max_bytes': 0,
         'notify': [],
-        'web_search': 'live',
-        'tools.web_search.allowed_domains': list(ROOM_SITES),
         'skills.config': [{'path': place, 'enabled': False} for place in off]}
 
 
@@ -5716,6 +5927,7 @@ def codex_room(args):
         args, out, model, effort, 'workspace-write', final, result[0], room.desk, tools,
         functools.partial(codex_room_ran, args, room, reads))
         if result[2] != 'not-started' else ({}, []))
+    problems.append(undone_problem(extra, final, result[0]))
     guard_problems += end_read_registration(room.desk, clean, guard_notes, False)
     problems += [*guard_problems, hook_changes(room.desk, clean['hooks'], False),
                  *pictures.problems()]
@@ -5991,7 +6203,7 @@ def agy_place(args, tools):
     images = IMAGES in args.tools
     words = '; '.join((named('plugins', tools.plugins), named('MCP servers', list(tools.servers)),
                        'a picture maker' if images else 'no picture to make'))
-    return (AGY_PLACE.format(tools=words, writes='only inside it, outside its git folder'
+    return (AGY_PLACE.format(tools=words, sites=', '.join(args.sites), writes='only inside it, outside its git folder'
                              if args.write else 'nothing')
             + (AGY_TOOLS_ALLOWED.format(allowed=', '.join(tools.names())) + SERVICE_NOTICES
                if tools.servers else '')
@@ -6091,12 +6303,12 @@ def agy_preflight(args, checkout):
     return slug, level, models[slug]
 
 
-def agy_settings(checkout, write, tools):
+def agy_settings(checkout, write, tools, sites):
     """agy's settings for this session alone (--settings; never saved):
     commands in the terminal sandbox without asking, never AI credits, no
     MCP tools but the ones the brief names (tools, AgyTools), no browser
-    pages opened or files downloaded, Apple's
-    documentation readable, and in a read-only job no writes in the folder
+    pages opened or files downloaded, the
+    job's websites readable (which opens them to its commands too), and in a read-only job no writes in the folder
     (proven 2026-12-07: the sandbox then refuses them). A read-only job
     names agy's Default mode with an empty agentMode (a missing one means
     Auto since agy 1.5.4) and a write job accept-edits, never Auto, which
@@ -6107,7 +6319,7 @@ def agy_settings(checkout, write, tools):
         deny.append(f'write_file({checkout})')
     return {'agentMode': 'accept-edits' if write else '', 'toolPermission': 'proceed-in-sandbox',
             'enableTerminalSandbox': True, 'useG1Credits': False,
-            'permissions': {'allow': ['read_url(developer.apple.com)', *allow], 'ask': [],
+            'permissions': {'allow': [*(f'read_url({site})' for site in sites), *allow], 'ask': [],
                             'deny': deny}}
 
 
@@ -6481,7 +6693,7 @@ def agy_job(args):
         hide_agy_plugins(checkout, tools, plugins_before)
         prompt = brief_text(args, checkout, branch, place=agy_place(args, tools))
         write_in(out, 'brief.md', prompt)
-        settings = agy_settings(checkout, args.write, tools)
+        settings = agy_settings(checkout, args.write, tools, args.sites)
         seconds = int(args.timeout * 60)  # at least 60: parse_args refuses less
         command = ['agy', '-p', prompt,
                    *(['--project', project] if project else ['--new-project']),
@@ -6495,7 +6707,7 @@ def agy_job(args):
     # A stop is noted (note_stop), never fatal, until done is written, so
     # the put-backs below always run.
     try:
-        result = run(command, checkout, out, seconds / 60 + 1)
+        result = run(command, checkout, out, seconds / 60 + 1, None, JOB_UNTOLD)
         stream = read_agy_stream(out / 'output.txt')
         write_in(out, 'result.md', str((stream['result'] or {}).get('response') or ''))
     finally:  # an error in reading agy's output never skips these
@@ -6520,12 +6732,17 @@ def agy_job(args):
     extra, problems = (agy_outcome(checkout, slug, level, tools, stream, transcript, helpers,
                                    read_answer(out / 'stderr.txt'), result[0])
                        if started else ({}, []))
+    ended = stream['result'] or {}
+    problems.append(undone_problem(
+        extra, str(ended.get('response') or ''),
+        result[0] if ended.get('status') == 'SUCCESS' and not ended.get('denied_actions') else 1))
     if IMAGES in args.tools:
         problems.append(pictures_kept(out, extra, AGY_BRAIN, [
             picture for record in (transcript, *helpers) if record
             for picture in record['pictures']]))
     extra = {'agent': 'agy', 'kind': kind,
              'read_only': not args.write, 'model_name': display, 'settings': settings,
+             'sites': args.sites,
              **extra, 'guard_hook': guard_hook, 'guard_code': guard_code,
              'guard_cache': guard_cache}
     problems += [('guard-changed', problem) for problem in (guard_problem, code_problem,

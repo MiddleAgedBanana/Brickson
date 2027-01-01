@@ -3,9 +3,12 @@
 *Roadmap: none (the owner's tooling, not the app). Owner: a Claude Code
 thread. Status: building. Stage 0 is merged (#146); the first half of
 stage 1, tools chosen per job, is built (2026-12-30,
-[`log/2026-12-30-bridge-job-tools.md`](../log/2026-12-30-bridge-job-tools.md));
-asking for more in the middle of a job, and stages 2 to 4, are a plan
-only.*
+[`log/2026-12-30-bridge-job-tools.md`](../log/2026-12-30-bridge-job-tools.md)),
+and of stage 2 the part that needs no network for Codex's commands: a
+brief names the websites its job may read (2026-12-30,
+[`log/2026-12-30-bridge-sites.md`](../log/2026-12-30-bridge-sites.md));
+asking for more in the middle of a job, Codex's commands on the network,
+and stages 3 and 4, are a plan only.*
 
 ## Intent
 
