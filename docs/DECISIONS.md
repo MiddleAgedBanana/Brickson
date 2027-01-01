@@ -10266,7 +10266,10 @@ it.
     programs, libraries and Xcode are. Of the owner's own there are this
     repository's git folder, git's settings, the skills Codex offers and
     the programs it brings for them, each found at the time by asking
-    Codex and git.
+    Codex and git; and the two folders the owner's own skills are in,
+    whole, because Codex lists a skill where its files are and names it to
+    its model by the link that leads there, which a real job could not
+    follow.
   - **git's settings are the owner's own, never a checkout's**, because a
     job can change a checkout's, and one could name any file for git to
     read.

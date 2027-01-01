@@ -198,6 +198,7 @@ APP_ID = re.compile(r'^[A-Za-z0-9_-]{1,128}$')  # a connected app's id -c can ca
 CODEX_PICTURES = '~/.codex/generated_images'  # where Codex saves what its picture maker makes
 CODEX_TEMPORARY = '~/.codex/tmp'  # where Codex keeps small programs of its own while it runs
 CODEX_PLUGINS = '~/.codex/plugins/cache'  # <market>/<plugin>/<version>/, a plugin's own files
+CODEX_SKILLS = ('~/.agents/skills', '~/.codex/skills')  # the owner's own, often links
 # What the commands of a Codex job in a checkout read beside it
 # (codex_reads): what is at the top of the disk but the hidden, what people
 # keep their own files in, and what Codex's `:minimal` opens as far as a
@@ -5454,11 +5455,13 @@ def codex_reads(args, checkout, tools):
     program to start Codex by first (codex_programs): every other folder of
     the owner's stays shut, their sign-ins and their family's files among
     them, with none of them named here, where a list would go out of date.
-    Of the owner's: the repository's own git folder; git's settings; every
-    skill Codex would offer, by the name Codex gives it and where it is;
-    the programs Codex brings for its skills; and its pictures, where the
-    job makes some. Each by its own path and by where that leads, and
-    never one that holds the owner's home folder."""
+    Of the owner's: the repository's own git folder; git's settings; the
+    folders their skills are in, since Codex lists a skill where its files
+    are and names it to its model by the link that leads there (codex-cli
+    0.180.0), and every skill it would offer; the programs Codex brings for
+    its skills; and its pictures, where the job makes some. Each by its own
+    path and by where that leads, and never one that holds the owner's home
+    folder."""
     with CodexServer(checkout, codex_tool_set(args, tools)) as server:
         skills = [skill[0] for skill in codex_skills(server) if skill[4]]
     places = [*codex_programs(),
@@ -5466,6 +5469,7 @@ def codex_reads(args, checkout, tools):
                 if name not in JOB_SHUT and not name.startswith('.')),
               git(checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir'),
               *git_reads(checkout), os.path.expanduser(ROOM_PROGRAMS),
+              *map(os.path.expanduser, CODEX_SKILLS),
               *(folder for path in skills for folder in (os.path.dirname(path),
                                                          skill_folder(path))),
               *([os.path.expanduser(CODEX_PICTURES)] if IMAGES in args.tools else [])]

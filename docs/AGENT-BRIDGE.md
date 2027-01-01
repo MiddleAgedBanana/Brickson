@@ -331,7 +331,7 @@ and make it yourself after reading it.
 
 | | Codex | agy |
 |---|---|---|
-| Can read | this repository: its checkout and git's own folder; of your other folders only what it works with: git's settings, the skills Codex offers with the plugins that bring them, and the programs Codex brings; and what is at the top of the disk (programs, libraries, Xcode) but for `/Users` and `/Volumes`. Never your sign-in files, another project or your documents | its own clone and the programs its sandbox lets it run; asking for a file elsewhere ends the job (`ended-by-permission`) |
+| Can read | this repository: its checkout and git's own folder; of your other folders only what it works with: git's settings, the folders your own skills are in, the skills Codex offers with the plugins that bring them, and the programs Codex brings; and what is at the top of the disk (programs, libraries, Xcode) but for `/Users` and `/Volumes`. Never your sign-in files, another project or your documents | its own clone and the programs its sandbox lets it run; asking for a file elsewhere ends the job (`ended-by-permission`) |
 | Works in | read-only: your worktree; write: a new worktree `~/code/brickson-codex-<topic>` on `codex/<topic>` | its own clone, `~/code/brickson-agy`, detached at the latest `origin/main`, or on `antigravity/<topic>` for a write job |
 | Read-only | its sandbox refuses every write, temporary files too, so checks that make a temporary folder (many of `scripts/test-*.py`) fail there: ask for those in a write job, or run them yourself | its sandbox refuses writes in the folder; `scripts/test-docs.py` runs |
 | Commits | never: the sandbox keeps git's folder read-only, so the bridge commits its work once it ends | the same, since 2026-12-07 |

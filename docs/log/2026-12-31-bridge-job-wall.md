@@ -16,9 +16,10 @@ which is the line the owner drew for the bridge's limits that day
 - **Each Codex job now runs behind a wall**: a permission profile of
   Codex's own that lists what its commands can reach. That is this
   repository (its checkout, and git's folder to read), git's settings,
-  the skills Codex offers, the programs Codex brings, and what is at the
-  top of the disk, where programs and Xcode are. Every other folder of
-  the owner's stays shut, and none of them is named anywhere.
+  the skills Codex offers and the folders the owner's own are in, the
+  programs Codex brings, and what is at the top of the disk, where
+  programs and Xcode are. Every other folder of the owner's stays shut,
+  and none of them is named anywhere.
 - **The wall is tried before each job, with no model**, and compared
   with Codex's own record after it. Where it does not hold, no job
   starts; where the record shows more, the job ends `unsafe-settings`

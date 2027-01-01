@@ -778,8 +778,9 @@ if entry['tool'] == 'codex':
                 kept = os.path.join(codex_home, 'plugins', 'cache', 'curated')
                 skills = [(f'{name.split("@")[0]}:use', name, 'user', os.path.join(
                     kept, name.split('@')[0], '1.0', 'skills', 'use', 'SKILL.md')) for name in on]
+                own = os.path.join(home, '.agents', 'skills', 'about-the-app')
                 skills += [('about-the-app', None, 'user', os.path.join(
-                    home, '.agents', 'skills', 'about-the-app', 'SKILL.md'))]
+                    os.path.realpath(own) if os.path.islink(own) else own, 'SKILL.md'))]
                 skills += [(name, None, 'system', os.path.join(
                     codex_home, 'skills', '.system', name, 'SKILL.md'))
                     for name in ('imagegen', 'openai-docs')]
@@ -9924,7 +9925,9 @@ class JobWallTests(BridgeFixture):
                         'code/family/notes.md'):
             (self.home / private).parent.mkdir(parents=True, exist_ok=True)
             (self.home / private).write_text('private\n')
-        linked = self.home / 'code' / 'skill-of-mine'  # where a skill's link leads
+        # Where a skill's link leads: Codex lists the skill there, and names
+        # it to its model by the link.
+        linked = self.home / 'code' / 'skill-of-mine'
         linked.mkdir()
         (self.home / '.agents' / 'skills').mkdir(parents=True)
         (self.home / '.agents' / 'skills' / 'about-the-app').symlink_to(linked)
@@ -9940,7 +9943,7 @@ class JobWallTests(BridgeFixture):
         git = str(self.home.parent / 'gitconfig')
         needed = [str(self.bin / 'codex'), str(self.owner / '.git'), git,
                   str(self.home / '.gitconfig'), str(self.home / '.config/git'),
-                  str(self.home / '.agents/skills/about-the-app'), str(linked),
+                  str(self.home / '.agents/skills'), str(self.home / '.codex/skills'), str(linked),
                   str(self.home / '.cache/codex-runtimes/codex-primary-runtime/dependencies'),
                   *(str(self.home / '.codex/skills/.system' / name)
                     for name in ('imagegen', 'openai-docs'))]
@@ -10006,13 +10009,20 @@ class JobWallTests(BridgeFixture):
         for place in (programs, self.home / '.codex/generated_images', kept / 'svg-3d-design/1.0'):
             self.assertEqual(reach.get(str(place)), 'read', place)
         self.assertNotIn(str(kept / 'mail/1.0'), reach)
+        # Without them, and with the owner's skill off: neither its pictures
+        # nor the folder the skill's link leads to.
         self.brief.write_text('List the files.\n')
         self.log.unlink()
-        self.assertEqual(self.bridge(*self.command, env={
-            **plugins, 'STUB_MODE': 'skilloff'}).returncode, 0)
-        reach = self.reach(self.calls()[0])
-        for place in ('.codex/generated_images', '.agents/skills/about-the-app'):
-            self.assertNotIn(str(self.home / place), reach)
+        linked = self.home / 'code' / 'skill-of-mine'
+        linked.mkdir()
+        (self.home / '.agents' / 'skills').mkdir(parents=True)
+        (self.home / '.agents' / 'skills' / 'about-the-app').symlink_to(linked)
+        for mode, read in (('', True), ('skilloff', False)):
+            self.assertEqual(self.bridge(*self.command, env={
+                **plugins, 'STUB_MODE': mode}).returncode, 0)
+            reach = self.reach(self.calls()[-1])
+            self.assertEqual(str(linked) in reach, read)
+            self.assertNotIn(str(self.home / '.codex/generated_images'), reach)
 
     def test_no_job_starts_behind_a_wall_that_does_not_hold(self):
         tried = Path(f'{self.log}-wall')
