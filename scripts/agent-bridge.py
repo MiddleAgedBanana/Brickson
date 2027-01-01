@@ -271,8 +271,8 @@ TOKENS = ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_
 # agy hands its commands all it has (measured with 1.6.7, 2027-01-01), and
 # they reach the websites its brief names. Not *KEY*, which would take
 # git's GIT_CONFIG_KEY_0 too (job_environment).
-JOB_UNTOLD = ('*KEY', '*KEY_ID', '*SECRET*', '*TOKEN*', '*_PAT', '*PASSW*', '*_PWD',
-              '*CREDENTIAL*')
+JOB_UNTOLD = ('*KEY', '*KEY_ID', '*API_KEY*', '*PRIVATE_KEY*', '*SECRET*', '*TOKEN*', '*_PAT',
+              '*PASSW*', '*_PWD', '*CREDENTIAL*')
 # git's own list of the variables that belong to one repository and must
 # not reach git working on another (`git rev-parse --local-env-vars`, git
 # 2.43). git obeys them before -C, so one inherited from whoever starts the

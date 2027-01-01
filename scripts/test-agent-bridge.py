@@ -4947,7 +4947,7 @@ class BridgeTests(BridgeFixture):
         self.install_agy_hook()
         secret = ('GITHUB_PERSONAL_ACCESS_TOKEN', 'OPENAI_API_KEY', 'aws_secret_access_key',
                   'AWS_ACCESS_KEY_ID', 'PGPASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS',
-                  'MYSQL_PWD', 'GITHUB_PAT')
+                  'MYSQL_PWD', 'GITHUB_PAT', 'SERVICE_API_KEY_JSON', 'SSH_PRIVATE_KEY_B64')
         plain = ('MONKEY_BARS', 'EDITOR', 'OLDPWD', 'MANPATH')
         result = self.bridge('agy', '--model', MODELS['agy'], '--brief', str(self.brief),
                              env={'STUB_MODE': 'push',
