@@ -109,7 +109,8 @@ running.
 - 759d3d4: records the pull request and these commits.
 - 419dabb, after the reviews: the keys and passwords, the dot, a test for
   each switch of a room's wall, and the sentences corrected here.
-- One more, after the second look: two more kinds of password variable.
+- 7d00700 and 236f7b0, after the second look: four more ways a variable with
+  a password or key in it is named.
 
 ## Verified
 
