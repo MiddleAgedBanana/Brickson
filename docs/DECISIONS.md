@@ -10122,10 +10122,9 @@ it.
   off, because a Brickson job has no business in mail or files ("a job's
   tools are chosen by name", below); what a brief may name is the owner's
   own decision ("What the job-giver may grant without asking"). A write
-  job's commands cannot reach the network
-  (`sandbox_workspace_write.network_access=false`, which Codex's record
-  must confirm), as a read-only job's cannot, so the sandbox stops a push
-  too, not only the guard; Codex's own web search stays, for Apple's
+  job's commands cannot reach the network (its wall, below, which Codex's
+  record must confirm), as a read-only job's cannot, so the sandbox stops
+  a push too, not only the guard; Codex's own web search stays, for Apple's
   documentation.
 - **agy works in a clone of its own, through a project of its own with
   no standing permissions.** Chose a new clone, `~/code/brickson-agy`,
@@ -10248,12 +10247,46 @@ it.
   line over trusting it, because reading one answer costs less than
   believing a job that did nothing. A write job's work is committed all
   the same, with those words in its message.
+- **A Codex job's commands read this repository and what they work with,
+  and no other folder of the owner's** (2026-12-31,
+  [`log/2026-12-31-bridge-job-wall.md`](log/2026-12-31-bridge-job-wall.md)).
+  The owner's rule for the bridge's limits, given that day: one stays
+  where it stops an obvious, real risk, and none is there for a risk that
+  exists only in theory. This risk was real. Codex's read-only and write
+  sandboxes let a command read the whole Mac, the owner's sign-in files
+  and private files among it, and what a job has read can end in its
+  answer, its commit or a web search. Measured with codex-cli 0.180.0:
+  - **A permission profile of Codex's own**, as a room has, over its
+    older sandbox settings, which cannot shut a folder to reading. `codex
+    exec` and `codex exec review` both keep to one.
+  - **What is open is listed, over what is shut.** A list of private
+    places is out of date with the next app, and would tell a public
+    repository where they are. Everything at the top of the disk is open
+    but the folders people keep their own files in, because that is where
+    programs, libraries and Xcode are. Of the owner's own there are this
+    repository's git folder, git's settings, the skills Codex offers and
+    the programs it brings for them, each found at the time by asking
+    Codex and git.
+  - **git's settings are the owner's own, never a checkout's**, because a
+    job can change a checkout's, and one could name any file for git to
+    read.
+  - **A file from elsewhere is copied into the checkout**, over a line in
+    the brief that opens a folder: no job has needed one, and a thread
+    that copies one file has looked at what it gives.
+  - **The wall is tried before every job and read back after it**, as a
+    room's is, over trusting the switches. What the owner's settings add
+    to a profile of that name is found after the job, over asking Codex
+    for its settings first as a room does: a room has to keep a secret
+    from the start, and nobody has such a profile.
+  - **Commands run without a login shell**, which would look for the
+    owner's own settings and, kept from them, find macOS's python3 before
+    the one the checks are run with.
 - **A room, for a job that must not see the project** (2026-12-30,
   [`log/2026-12-30-bridge-rooms.md`](log/2026-12-30-bridge-rooms.md)).
   `codex --room NAME` runs a job in a folder of its own whose commands
   can read nothing else of the Mac, because a designer who has seen
-  today's screens draws them again ("Design comes first") and Codex's
-  read-only sandbox lets a command read every file. Measured with
+  today's screens draws them again ("Design comes first") and an ordinary
+  job reads the whole repository. Measured with
   codex-cli 0.180.0:
   - **Codex's own permission profile makes the wall**, over a sandbox of
     the bridge's own round Codex, because Codex and its plugins still need
@@ -10923,16 +10956,15 @@ can still propose such a change in words, for a thread to make.
   checks and Codex's hook check now run inside the job's set-up, once the
   copy is registered, for every kind of Codex job: before it, they would
   run the checkout's own code.
-- **Where a job's sandbox may write.** Every Codex job passes
-  `sandbox_workspace_write.writable_roots=[]` beside
-  `network_access=false`, so Codex's own settings cannot add folders its
-  sandbox may write: with codex-cli 0.175.0, the settings Codex resolved
-  lost a folder its settings file added once the override was given
-  (`codex debug prompt-input`, no model call). After the job, the bridge
-  reads where each turn's sandbox let commands write from Codex's record:
-  a turn that could write the copy's folder ends the job
-  `unsafe-settings`, and a write job whose record does not say is not
-  committed. Every turn's settings count, a later one's and a
+- **Where a job's sandbox may write.** Until 2026-12-31 every Codex job
+  passed `sandbox_workspace_write.writable_roots=[]`, so that Codex's own
+  settings could not add a folder; its wall replaces that ("The agent
+  bridge", *A Codex job's commands read this repository and what they
+  work with*), because those settings do not count beside a permission
+  profile. After the job, the bridge reads where each turn's sandbox let
+  commands write from Codex's record: a turn that could write the copy's
+  folder, or anything else its wall does not give, ends the job
+  `unsafe-settings`, as a record that does not say does. Every turn's settings count, a later one's and a
   subagent's as much as the first's: turns that disagree on the model,
   effort, sandbox, network or approvals name every value, which no job
   asks for, so a read job whose later turn could write is not taken for

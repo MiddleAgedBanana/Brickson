@@ -32,7 +32,9 @@ plugin, connected app and MCP server is off but the ones the brief names
 (`plugins:`, `mcp:`, `tools:`), each matched against the agent's own
 lists before the job, and a tool that may change something runs only when
 named. Codex runs with its browser, computer use, memories and, unless
-named, its picture maker off too and its commands off the network, and
+named, its picture maker off too, its commands off the network and kept
+out of every folder of the owner's but this repository and what they work
+with (tried before the job and read back after it), and
 agy with its terminal sandbox, its read-only or write permissions given
 for the job alone, and no AI credits.
 
