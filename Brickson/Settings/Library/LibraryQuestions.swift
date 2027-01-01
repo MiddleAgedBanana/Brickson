@@ -54,7 +54,9 @@ private struct LibraryDeleteContent: View {
     /// and Settings waits to reset.
     @State private var isSaving = false
     /// Names this screen, so the line a late delete leaves on the screen
-    /// above is said there once this one has gone (`LibraryModel.say`).
+    /// above is said there once this one has gone (`LibraryModel.say`), and
+    /// a late refusal is told where the family is
+    /// (`LibraryModel.tellRefusal`).
     @State private var screen = UUID()
 
     var body: some View {
@@ -136,6 +138,7 @@ private struct LibraryDeleteContent: View {
         guard !isDone, !isSaving else { return }
         isSaving = true
         let screen = screen
+        let route = path.last
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
@@ -154,7 +157,7 @@ private struct LibraryDeleteContent: View {
                     library.say(line.words, at: line.place, in: answered.turn, saidOn: screen)
                 }
             case .refused(let reason):
-                answer.answer(reason)
+                library.tellRefusal(reason, askedOn: screen, at: route, front: path.last) { answer.answer($0) }
             }
         }
     }
@@ -213,6 +216,9 @@ private struct LibraryMoveContent: View {
     /// (`LibraryMovePlace.room`). Empty on the page the question opens on,
     /// where every move stays on the page.
     @State private var turnedTo: Set<UUID> = []
+    /// Names this screen, so a move refused after the family left it is
+    /// told where they are (`LibraryModel.tellRefusal`).
+    @State private var screen = UUID()
 
     var body: some View {
         let places = self.places
@@ -276,6 +282,7 @@ private struct LibraryMoveContent: View {
             .frame(maxWidth: .infinity, minHeight: pages.isPaged ? roomUnderTheTurns : nil, alignment: .topLeading)
         }
         .holdsSettingsIdleReset(saving > 0)
+        .showsInLibrary(as: screen)
     }
 
     /// The least height the page's places keep, once the screen knows how
@@ -358,6 +365,8 @@ private struct LibraryMoveContent: View {
         // shows it even when a move chosen just before has not saved yet,
         // and the last choice stands.
         saving += 1
+        let screen = screen
+        let route = path.last
         Task.immediate {
             let outcome = await library.perform(change, in: modelContext.container, restBoard: setup.record.restBoardCategory).outcome
             saving -= 1
@@ -365,7 +374,7 @@ private struct LibraryMoveContent: View {
             case .saved(let plan):
                 answer.answer(plan.changes.isEmpty ? String(localized: "It's already there.") : String(localized: "Moved."))
             case .refused(let reason):
-                answer.answer(reason)
+                library.tellRefusal(reason, askedOn: screen, at: route, front: path.last) { answer.answer($0) }
             }
         }
     }
@@ -440,6 +449,8 @@ private struct LibraryPictureContent: View {
     @State private var answer = LibraryAnswer()
     /// Pictures being saved, as on the Move question.
     @State private var saving = 0
+    /// Names this screen, as on the Move question.
+    @State private var screen = UUID()
 
     var body: some View {
         let category = library.category(categoryID)
@@ -450,14 +461,17 @@ private struct LibraryPictureContent: View {
                     text: Text(verbatim: Self.now(category.symbolName)),
                     alternatives: LibraryRules.symbolChoices.map { Text(verbatim: Self.now($0)) }
                 )
-                LibraryResultLine(
-                    answer: answer,
-                    alternatives: [String(localized: "Saved.")] + [LibraryEditRejection.unknownSymbol.message] + LibraryMessages.anyChange,
-                    identifier: "libraryQuestionResult"
-                )
             } else {
                 SettingsParagraph(verbatim: String(localized: "This isn't in your phrases any more."))
             }
+            // Here either way: a choice refused because the library can no
+            // longer be read leaves no category to show, and why it was
+            // refused is what the family needs then.
+            LibraryResultLine(
+                answer: answer,
+                alternatives: [String(localized: "Saved.")] + [LibraryEditRejection.unknownSymbol.message] + LibraryMessages.anyChange,
+                identifier: "libraryQuestionResult"
+            )
         } back: {
             LibraryWayBack(title: "Keep Picture", path: $path)
         } choices: {
@@ -468,6 +482,7 @@ private struct LibraryPictureContent: View {
             }
         }
         .holdsSettingsIdleReset(saving > 0)
+        .showsInLibrary(as: screen)
     }
 
     private static func now(_ symbolName: String) -> String {
@@ -497,6 +512,8 @@ private struct LibraryPictureContent: View {
     private func choose(_ symbol: String) {
         activity?.recordActivity()
         saving += 1
+        let screen = screen
+        let route = path.last
         // Joins the queue inside the activation, so of two quick choices
         // the last is the one saved and shown (`LibraryStoreQueue`).
         Task.immediate {
@@ -508,7 +525,7 @@ private struct LibraryPictureContent: View {
             case .saved:
                 answer.answer(String(localized: "Saved."))
             case .refused(let reason):
-                answer.answer(reason)
+                library.tellRefusal(reason, askedOn: screen, at: route, front: path.last) { answer.answer($0) }
             }
         }
     }
@@ -619,7 +636,9 @@ private struct LibraryRestoreContent: View {
     /// (`RecoveryPartOutcomes`).
     @State private var parts = RecoveryPartOutcomes()
     /// Names this screen, so the line a late restore leaves on the Library
-    /// is said there once this one has gone (`LibraryModel.say`).
+    /// is said there once this one has gone (`LibraryModel.say`), and a
+    /// late refusal is told where the family is
+    /// (`LibraryModel.tellRefusal`).
     @State private var screen = UUID()
 
     var body: some View {
@@ -818,7 +837,9 @@ private struct LibraryRestoreContent: View {
             // runs away from the main actor; the family may leave while it
             // does, and the Library's line above Restore says what it did,
             // unless a newer line was said there meanwhile, such as why a
-            // backup chosen since cannot be opened (`LibraryModel.say`).
+            // backup chosen since cannot be opened (`LibraryModel.say`). A
+            // save that was refused is told wherever they are
+            // (`LibraryModel.tellRefusal`).
             // The note on a shared name is said only here. Once it saves,
             // the other choice was planned against the library as it was,
             // so both stay dim; a save the store refused wrote nothing, so
@@ -840,11 +861,11 @@ private struct LibraryRestoreContent: View {
             case .refused(let reason):
                 planRequestID = nil
                 outcomes.record(choice, saved: false)
-                answer.answer(reason)
-                library.say(
-                    LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.notRestored),
-                    at: .backup, in: answered.turn, saidOn: screen
-                )
+                let line = LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.notRestored)
+                library.tellRefusal(reason, askedOn: screen, at: .restoreBackup, front: path.last, backupLine: line) {
+                    answer.answer($0)
+                    library.say(line, at: .backup, saidOn: screen)
+                }
             }
         }
     }
@@ -915,11 +936,11 @@ private struct LibraryRestoreContent: View {
             case .refused(let reason):
                 planRequestID = nil
                 parts.record(part, saved: false)
-                answer.answer(reason)
-                library.say(
-                    LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.partNotAdded),
-                    at: .backup, in: answered.turn, saidOn: screen
-                )
+                let line = LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.partNotAdded)
+                library.tellRefusal(reason, askedOn: screen, at: .restoreBackup, front: path.last, backupLine: line) {
+                    answer.answer($0)
+                    library.say(line, at: .backup, saidOn: screen)
+                }
             }
         }
     }

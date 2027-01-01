@@ -557,15 +557,16 @@ private struct MessageText: View {
 /// They sit under the message, in the part of Home the software keyboard
 /// never covers, so they stay visible while typing. They share one line
 /// that is always laid out: it holds invisible copies of "Speaking",
-/// "Sounding", every audio warning and both of the draft's and keeps the
-/// tallest one's height, so nothing moves when one appears. A warning takes
-/// the line over: when something cannot be heard, that is what the person
-/// needs to know. Then the alarm, which sounds until someone chooses Stop,
-/// then speech, then the draft's problem, which lasts until the next save
-/// (`HomeStatusLine`). To keep the line short, it shows each warning's
-/// compact text and gives VoiceOver the full sentence, as the reference app
-/// did. The library warnings sit under the phrase grid instead
-/// (`LibraryWarnings`).
+/// "Sounding", every audio warning, the draft's and "Change not saved" and
+/// keeps the tallest one's height, so nothing moves when one appears. A
+/// warning takes the line over: when something cannot be heard, that is
+/// what the person needs to know. Then the alarm, which sounds until
+/// someone chooses Stop, then speech, then the draft's problem, which lasts
+/// until the next save, then a change to the phrases that was refused after
+/// the family left the Library (`HomeStatusLine`). To keep the line short,
+/// it shows each warning's compact text and gives VoiceOver the full
+/// sentence, as the reference app did. The library warnings sit under the
+/// phrase grid instead (`LibraryWarnings`).
 private struct StatusLines: View {
     @Environment(SpeechService.self) private var speech
     @Environment(AudioSafetyMonitor.self) private var audioSafety
@@ -591,6 +592,10 @@ private struct StatusLines: View {
 
     private var audioIssue: HomeAudioIssue? { audioSafetyPolicy.issue }
 
+    /// The app's one record of the library, which hears of a change refused
+    /// after Settings closed (`LibraryModel.tellRefusal`).
+    private var library: LibraryModel.Kept { .app }
+
     private static let speaking = String(
         localized: "Speaking",
         comment: "Shown under the message while a phrase is being spoken."
@@ -605,6 +610,7 @@ private struct StatusLines: View {
         comment: "What VoiceOver reads for the status line while the Get Attention alarm sounds."
     )
     private static let soundingImage = "bell.and.waves.left.and.right.fill"
+    private static let changeNotSavedImage = "externaldrive.badge.exclamationmark"
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xxSmall) {
@@ -625,8 +631,12 @@ private struct StatusLines: View {
                         .hidden()
                         .accessibilityHidden(true)
                 }
+                FittedLine(text: LibraryMessages.changeNotSaved, systemImage: Self.changeNotSavedImage, font: .status, width: width)
+                    .hidden()
+                    .accessibilityHidden(true)
                 switch HomeStatusLine(
-                    issue: audioIssue, alarmIsSounding: attention.isSounding, isSpeaking: speech.isSpeaking, draftIssue: drafts.issue
+                    issue: audioIssue, alarmIsSounding: attention.isSounding, isSpeaking: speech.isSpeaking, draftIssue: drafts.issue,
+                    changeNotSaved: library.refusalsToTell > 0
                 ) {
                 case .issue(let issue):
                     FittedLine(text: issue.compactMessage, systemImage: issue.systemImage, font: .status, width: width)
@@ -643,6 +653,10 @@ private struct StatusLines: View {
                     FittedLine(text: issue.compactMessage, systemImage: issue.systemImage, font: .status, width: width)
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(issue.message)
+                case .changeNotSaved:
+                    FittedLine(text: LibraryMessages.changeNotSaved, systemImage: Self.changeNotSavedImage, font: .status, width: width)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(LibraryMessages.changeNotSavedSentence)
                 case nil:
                     EmptyView()
                 }
@@ -686,6 +700,15 @@ private struct StatusLines: View {
         }
         .onChange(of: drafts.refusals) {
             AccessibilityNotification.Announcement(drafts.latestRefusal.message).post()
+        }
+        // A change to the phrases refused while no Library screen was in
+        // front to say so, each one a new event. It can come as Settings
+        // closes, so the words wait until VoiceOver has read Home (`.low`).
+        .onChange(of: library.refusalsToTell) { earlier, now in
+            guard now > earlier else { return }
+            var announcement = AttributedString(LibraryMessages.changeNotSavedSentence)
+            announcement.accessibilitySpeechAnnouncementPriority = .low
+            AccessibilityNotification.Announcement(announcement).post()
         }
         .onChange(of: speech.speechInterruptionSequence) {
             guard let issue = AudioAnnouncementPolicy.speechIssueToAnnounce(

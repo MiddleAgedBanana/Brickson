@@ -52,12 +52,16 @@ private struct LibraryPhraseEditorContent: View {
     /// What typing and Save last came to (`LibraryAnswer`).
     @State private var answer = LibraryAnswer()
     @State private var hasLoaded = false
+    /// Names this screen, so a save refused after the family left it is
+    /// told where they are (`LibraryModel.tellRefusal`).
+    @State private var screen = UUID()
     @FocusState private var isFocused: Bool
 
     var body: some View {
         LibraryTextField(label: "Phrase", lines: 4, text: $text, isFocused: $isFocused)
             .accessibilityIdentifier("libraryPhraseField")
             .onAppear(perform: load)
+            .showsInLibrary(as: screen)
             .task {
                 // A new phrase is typed straight away.
                 if phraseID == nil {
@@ -149,6 +153,8 @@ private struct LibraryPhraseEditorContent: View {
             return
         }
         words.isSaving = true
+        let screen = screen
+        let route = path.last
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
@@ -194,7 +200,7 @@ private struct LibraryPhraseEditorContent: View {
                 words.isSaving = false
                 // The reason is there to be read too.
                 isFocused = false
-                answer.answer(reason)
+                library.tellRefusal(reason, askedOn: screen, at: route, front: path.last) { answer.answer($0) }
             }
         }
     }
@@ -242,7 +248,9 @@ private struct LibraryNameEditorContent: View {
     @State private var answer = LibraryAnswer()
     @State private var hasLoaded = false
     /// Names this screen, so a new category's save opens the category
-    /// only while this same screen shows (`LibraryModel.isShowing`).
+    /// only while this same screen shows (`LibraryModel.isShowing`), and a
+    /// save refused after the family left it is told where they are
+    /// (`LibraryModel.tellRefusal`).
     @State private var screen = UUID()
     @FocusState private var isFocused: Bool
 
@@ -325,6 +333,7 @@ private struct LibraryNameEditorContent: View {
             ?? LibraryEdit.addCategory(name: name, symbolName: LibraryRules.newCategorySymbol)
         words.isSaving = true
         let screen = screen
+        let route = path.last
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
@@ -372,7 +381,7 @@ private struct LibraryNameEditorContent: View {
             case .refused(let reason):
                 words.isSaving = false
                 isFocused = false
-                answer.answer(reason)
+                library.tellRefusal(reason, askedOn: screen, at: route, front: path.last) { answer.answer($0) }
             }
         }
     }

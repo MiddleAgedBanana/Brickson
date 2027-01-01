@@ -24,6 +24,23 @@ enum LibraryMessages {
     static var anyChange: [String] {
         [LibraryEditRejection.notFound, .libraryNeedsRepair].map(\.message) + failures
     }
+
+    /// What the line on the Library or a category's screen says of a change
+    /// refused for `reason` after the family left the screen that asked:
+    /// the reason, where it is one both lines keep room for (`anyChange`),
+    /// or else that nothing was changed, so no words can move a control.
+    static func onALine(_ reason: String) -> String {
+        anyChange.contains(reason) ? reason : LibraryEditError.saveFailed.message
+    }
+
+    /// The same on Home's status line (`LibraryModel.Kept.refusalsToTell`),
+    /// short enough for it, like "Message not saved".
+    static var changeNotSaved: String { String(localized: "Change not saved") }
+
+    /// The full sentence, for VoiceOver, which names where to try again.
+    static var changeNotSavedSentence: String {
+        String(localized: "A change to your phrases couldn't be saved, so nothing was changed. Try it again in Settings.")
+    }
 }
 
 /// What the Library's line just above Restore from a Backup can say: short
@@ -78,10 +95,12 @@ struct LibraryResultLine: View {
     let alternatives: [String]
     let identifier: String
     let wordsAtFoot: Bool
-    /// What the model has for VoiceOver to hear of a line it keeps
-    /// (`LibraryModel.lineToSay`); nil for a screen's own answer, which
-    /// comes and goes with the screen.
+    /// What the model has for VoiceOver to hear of a line it keeps, as the
+    /// line changes (`LibraryModel.lineToSay`) and as its screen opens
+    /// (`LibraryModel.lineToSayAsItOpens`); nil for a screen's own answer,
+    /// which comes and goes with the screen.
     private let lineToSay: (() -> String?)?
+    private let lineToSayAsItOpens: (() -> String?)?
 
     /// What a choice came to on this screen: each answer said as it comes,
     /// even one that reads as the last.
@@ -91,6 +110,7 @@ struct LibraryResultLine: View {
         self.identifier = identifier
         self.wordsAtFoot = wordsAtFoot
         lineToSay = nil
+        lineToSayAsItOpens = nil
     }
 
     /// The line the model keeps at `place`, which a change may set while
@@ -108,6 +128,7 @@ struct LibraryResultLine: View {
         self.identifier = identifier
         self.wordsAtFoot = wordsAtFoot
         lineToSay = { library.lineToSay(at: place) }
+        lineToSayAsItOpens = { library.lineToSayAsItOpens(at: place) }
     }
 
     /// Why the control beside the line is dimmed, or nil where it is not:
@@ -137,7 +158,7 @@ struct LibraryResultLine: View {
             // VoiceOver is about to read the screen that opened, so the
             // words are asked to wait for that (`.low`) rather than be cut
             // off by it.
-            if let words = lineToSay?(), !words.isEmpty {
+            if let words = lineToSayAsItOpens?(), !words.isEmpty {
                 var announcement = AttributedString(words)
                 announcement.accessibilitySpeechAnnouncementPriority = .low
                 AccessibilityNotification.Announcement(announcement).post()

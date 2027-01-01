@@ -69,9 +69,10 @@ final class LibraryModel {
     /// How many times a line has been said at each place (`say`), so one
     /// said again in the words it had is a new answer (`answer(at:)`).
     private var timesSaid: [LinePlace: Int] = [:]
-    /// Each place's line as VoiceOver last heard it, from its own screen or
-    /// from the question that left it there (`lineToSay`).
-    @ObservationIgnored private var heard: [LinePlace: LibraryAnswer] = [:]
+    /// Each place's line as it was last handed to VoiceOver, by its own
+    /// screen or by the question that left it there (`lineToSay`). Whether
+    /// VoiceOver then spoke it to the end is not known here.
+    @ObservationIgnored private var handedOver: [LinePlace: LibraryAnswer] = [:]
     /// The backup chosen for the Restore question, with what each choice
     /// would do.
     var restore: RestoreChoices?
@@ -115,10 +116,12 @@ final class LibraryModel {
     /// The read `load` started and has not finished, so a screen that needs
     /// the library waits for it rather than asking the store again.
     @ObservationIgnored private var reading: Task<Void, Never>?
-    /// The New Category screens and questions showing now, each by the name
-    /// it gave itself, so a save that answers after the family left the one
-    /// that asked knows it has gone (`isShowing`).
+    /// The editors and questions showing now, each by the name it gave
+    /// itself, so a save that answers after the family left the one that
+    /// asked knows it has gone (`isShowing`).
     @ObservationIgnored private var screensShowing: Set<UUID> = []
+    /// Back to Talking has closed this visit to Settings (`settingsClosed`).
+    @ObservationIgnored private var hasClosed = false
     /// The Move question's places last built, with the item they are for
     /// and the step of the library kept they were built from
     /// (`movePlaces`).
@@ -224,6 +227,11 @@ final class LibraryModel {
                 if lineTurn(at: .backup) < turn {
                     backupResult = nil
                 }
+                // What a delete did stays true. That a change could not be
+                // saved does not once the next one is.
+                if let line = libraryResult, LibraryMessages.anyChange.contains(line), lineTurn(at: .library) < turn {
+                    libraryResult = nil
+                }
                 categoryResults = categoryResults.filter { turn < lineTurn(at: .category($0.key)) }
             }
             cleared = max(cleared, turn)
@@ -285,8 +293,8 @@ final class LibraryModel {
     ///
     /// `question` names a screen that says what the change did itself, in
     /// full, and leaves `line` on the screen underneath: while it shows,
-    /// VoiceOver has heard the answer from it. Once it has gone nobody has,
-    /// and the line is there to be said (`lineToSay`).
+    /// VoiceOver is given the answer from it. Once it has gone nothing gives
+    /// it, and the line is there to be said (`lineToSay`).
     @discardableResult
     func say(_ line: String, at place: LinePlace, in turn: Turn, saidOn question: UUID? = nil) -> Bool {
         guard lineTurn(at: place) <= turn else { return false }
@@ -302,7 +310,7 @@ final class LibraryModel {
         }
         timesSaid[place, default: 0] += 1
         if let question, isShowing(question) {
-            heard[place] = answer(at: place)
+            handedOver[place] = answer(at: place)
         }
         return true
     }
@@ -316,17 +324,17 @@ final class LibraryModel {
         say(line, at: place, in: nextTurn(), saidOn: question)
     }
 
-    /// The words VoiceOver has yet to hear of the line at `place`, or nil
-    /// where there are none. The line's screen asks as the line changes and
-    /// as the screen opens, since a screen that first shows with its line
-    /// in place shows SwiftUI no change: a category just added, or a
+    /// The words VoiceOver has yet to be given of the line at `place`, or
+    /// nil where there are none. The line's screen asks as the line changes
+    /// and as the screen opens, since a screen that first shows with its
+    /// line in place shows SwiftUI no change: a category just added, or a
     /// restore that finished after the family left the Library. Each answer
     /// is handed out once, whichever comes first, so a later visit never
-    /// repeats it, and one cleared before anyone heard it is never said.
+    /// repeats it, and one cleared before it was handed out is never said.
     func lineToSay(at place: LinePlace) -> String? {
         let line = answer(at: place)
-        guard heard[place] != line else { return nil }
-        heard[place] = line
+        guard handedOver[place] != line else { return nil }
+        handedOver[place] = line
         return line.words
     }
 
@@ -362,9 +370,76 @@ final class LibraryModel {
         speakingFor = nil
     }
 
+    // MARK: Refusals
+
+    /// Tells the family that a change was refused, for `reason`, wherever
+    /// they are as its answer comes, so no failed save is silent (invariant
+    /// 5). A save is usually too quick for anyone to have left the screen
+    /// that asked; a very large library or a busy device makes room for it.
+    ///
+    /// - The screen that asked says `reason` itself (`onScreen`), while it
+    ///   is the one in front.
+    /// - The Library or a category's screen, where one of those is in
+    ///   front, says it on its line, in words that line keeps room for
+    ///   (`LibraryMessages.onALine`), so nothing moves.
+    /// - Anywhere else, Settings closed included, Home's status line says
+    ///   it (`Kept.refusalsToTell`), and so does the next of those two
+    ///   screens to open (`lineToSayAsItOpens`).
+    ///
+    /// The line is the newest at its place whatever has been said or has
+    /// saved since the change was asked, because nobody has been told of it
+    /// yet. A change that saved needs none of this: the screen in front
+    /// shows the library as it now is.
+    ///
+    /// - Parameters:
+    ///   - screen: the name the screen that asked gave itself.
+    ///   - route: the route in front as it asked, which is its own.
+    ///   - front: the route in front now. Going Back changes it at once,
+    ///     while the screen left behind shows until it has slid away.
+    ///   - backupLine: what the line above Restore says instead, where the
+    ///     change was a restore's and the Library is in front.
+    func tellRefusal(
+        _ reason: String,
+        askedOn screen: UUID,
+        at route: SettingsRoute?,
+        front: SettingsRoute?,
+        backupLine: String? = nil,
+        onScreen: (String) -> Void
+    ) {
+        switch hasClosed ? nil : front {
+        case let front? where front == route && isShowing(screen):
+            onScreen(reason)
+        case .library?:
+            say(backupLine ?? LibraryMessages.onALine(reason), at: backupLine == nil ? .library : .backup)
+        case .libraryCategory(let id)?:
+            say(LibraryMessages.onALine(reason), at: .category(id))
+        default:
+            kept.refusalsToTell += 1
+        }
+    }
+
+    /// Back to Talking was chosen: from now on no screen of this visit
+    /// tells the family anything, even while Settings slides away.
+    func settingsClosed() {
+        hasClosed = true
+    }
+
+    /// The words VoiceOver has yet to be given of the line at `place` as its
+    /// screen opens (`lineToSay`). The Library and a category's screen
+    /// first take onto their line a refusal that came while neither was in
+    /// front, so Home's status line says it until the family is back where
+    /// they can try again, and no longer.
+    func lineToSayAsItOpens(at place: LinePlace) -> String? {
+        if !hasClosed, place != .backup, kept.refusalsToTell > 0 {
+            kept.refusalsToTell = 0
+            say(LibraryEditError.saveFailed.message, at: place)
+        }
+        return lineToSay(at: place)
+    }
+
     // MARK: Screens a save may outlast
 
-    /// A New Category screen or a question, named by `screen`, is showing.
+    /// An editor or a question, named by `screen`, is showing.
     func screenAppeared(_ screen: UUID) {
         screensShowing.insert(screen)
     }
@@ -464,6 +539,12 @@ extension LibraryModel {
         /// Changes asked for, from any visit to Settings, that have not
         /// answered yet (`isSaving`).
         fileprivate(set) var changesWaiting = 0
+        /// Changes refused while no screen that could say so was in front,
+        /// such as after Settings closed. Home's status line says so while
+        /// there are any, and VoiceOver hears of each as it is added; the
+        /// next Library or category screen to open takes them onto its
+        /// line (`tellRefusal`, `lineToSayAsItOpens`).
+        fileprivate(set) var refusalsToTell = 0
         /// The queue's step whose library is kept, which also names that
         /// library for what is built from it (`movePlaces`): each library
         /// kept has a later step than the one before.

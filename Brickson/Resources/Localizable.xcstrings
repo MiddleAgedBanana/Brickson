@@ -73,6 +73,9 @@
     "A category's picture name is too long for a backup. Choose its picture again in the Library before exporting." : {
 
     },
+    "A change to your phrases couldn't be saved, so nothing was changed. Try it again in Settings." : {
+
+    },
     "A character in this phrase has too many parts. Remove it, then save." : {
 
     },
@@ -249,6 +252,9 @@
 
     },
     "Change Picture" : {
+
+    },
+    "Change not saved" : {
 
     },
     "Character not added" : {

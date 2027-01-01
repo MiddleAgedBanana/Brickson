@@ -1878,33 +1878,64 @@ Home (invariant 2; "Editing the library").
     `LibraryAnswer`, as the Move question's has since pull request #144;
     the lines on the Library and on a category's screen count in
     `LibraryModel.say`.
-  - **The model remembers what was heard** on those screens' lines
-    (`LibraryModel.lineToSay`). The line asks as it changes and as its
+  - **The model remembers what it has handed to VoiceOver** of those
+    screens' lines (`LibraryModel.lineToSay`), which is not proof that
+    VoiceOver spoke it to the end. The line asks as it changes and as its
     screen opens, and each answer is handed out once, so a later visit
     does not repeat it. One said as a screen opens has Apple's low
     priority, which asks it to wait until VoiceOver has finished reading
     the new screen rather than be cut off by it.
   - **A question that still shows says its own answer.** The line it
-    leaves on the screen underneath, for the way back, counts as heard
-    then (`LibraryScreenPresence`), so it can neither cut the question's
-    fuller words short nor repeat them. Where the question has gone,
-    nobody has said it, and the screen underneath does.
+    leaves on the screen underneath, for the way back, counts as handed
+    over then (`LibraryScreenPresence`), so it can neither cut the
+    question's fuller words short nor repeat them. Where the question has
+    gone, nothing has said it, and the screen underneath does.
   - **Two things do not count as answers**, and are said only as their
     words change: the reason standing beside a dimmed control
     (`LibraryResultLine.init(standing:)`, an initializer of its own so
     that plain words cannot be passed for an answer by accident), and
     words such as "Checking the backup…", which say that something is
     under way.
-  - **Not covered:** an answer kept only on the screen that asked, such as
-    an editor's Saved. or why a save was refused, is lost where the family
-    leaves before it comes, seen and heard alike (docs/HANDOFF.md, *Known
-    gaps*).
   - Chosen *over clearing the line before each answer*, which SwiftUI does
     not see when both happen before it draws again; *over posting the
     announcement from each place that saves*, which would let a line show
     words nobody hears; and *over keeping track of which screen each line
     shows on*, which would rest on when SwiftUI updates a screen that is
     covered, and nothing here can check that.
+- **A change that was refused is told wherever the family is by then.**
+  *2026-12-31, by default: reversible.* An editor or a question kept its
+  answer on its own screen, so a save refused after the family had gone
+  Back told nobody: they could leave believing in a change that was not
+  made, which invariant 5 forbids. A save is usually too quick for that; a
+  very large library or a busy device makes room for it. The route in
+  front as the answer comes decides who tells them
+  (`LibraryModel.tellRefusal`):
+  - The screen that asked, while it is the one in front, gives the reason
+    itself, as before.
+  - The Library or a category's screen says it on its line: the reason
+    where that line already keeps room for it
+    (`LibraryMessages.anyChange`), or else only that the change was not
+    saved, so no words move a control. A refused restore says it above
+    Restore from a Backup, where that line already did.
+  - Anywhere else, Settings closed included, **Home's status line says
+    "Change not saved"**, last of everything it can say, in space that line
+    always kept, and VoiceOver is given the sentence at once. It stays
+    until the next Library or category screen opens, which takes it onto
+    its own line, where they can try again.
+  - The line is the newest in its place even where another change has
+    saved meanwhile, because nobody has been told of it yet; the next
+    change that saves clears it.
+  - **Not told after leaving, on purpose:** a change that saved. The screen
+    in front shows the library as it now is. With a saved phrase goes its
+    note, such as that Yes answers to the same name; the phrase speaks all
+    the same, and no work was lost.
+  - Chosen *over waiting for the next visit to the Library*, since a family
+    that has closed Settings would learn of it days later or never; *over
+    keeping the family on the screen until the save answers*, which takes
+    away the way back; and *over an alert*, which would cover Home's
+    controls.
+  - Change Picture keeps its line, with the reason in it, when its
+    category can no longer be read.
 - **A person's words** (phrases, category names, titles) are shown with
   `Text(verbatim:)` and never translated; `SettingsScreen` gained a
   verbatim title for a category's screen.
@@ -4088,8 +4119,9 @@ ROADMAP R0 item 4 ([`work/get-attention-on-home.md`](work/get-attention-on-home.
   each does, so nothing depends on colour alone.
 - **The status line's order:** an audio problem (which one, when there
   are several: *A newer sound problem takes the line*, below), then
-  "Sounding" while the alarm sounds, then "Speaking"
-  (`HomeStatusLine`). "Sounding" has a
+  "Sounding" while the alarm sounds, then "Speaking", then the message's
+  own problem and, last, "Change not saved" (*Typing on Home*;
+  `HomeStatusLine`). "Sounding" has a
   reserved invisible copy like the others, so nothing moves, and
   VoiceOver reads it as "Get Attention is sounding." Every failed or
   cut-off alarm is announced, a retry that fails again included
@@ -4810,7 +4842,9 @@ plan's places (*Home's slot plan*).
   sounding, then speaking, then the message's own problem ("Message not
   saved", "Message not restored", or "Message full" after a change
   refused at the length limit), which lasts until the next save and so
-  waits behind what is about sound now. Each of those is announced to
+  waits behind what is about sound now, then "Change not saved", a change
+  to the phrases refused after the family left the Library ("The Library
+  in Settings", 2026-12-31). Each of those is announced to
   VoiceOver when it appears (invariants 4 and 5), and "Message full" on
   every refusal, even while "Message not saved" holds the line. While
   typing, a phrase

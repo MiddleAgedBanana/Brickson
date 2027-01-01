@@ -277,8 +277,9 @@ that asked was and the choices well clear of it, and the chain engine
 scores the Library's screens, on the controls each window shows, all
 but three editors that open with Save dimmed (docs/DECISIONS.md, "The
 Library in Settings" and "The Library's question screens").
-"Speaking", "Sounding", audio failures, very low volume and a typed
-message that cannot be saved or restored share one passive status line
+"Speaking", "Sounding", audio failures, very low volume, a typed
+message that cannot be saved or restored and a change to the phrases
+refused after the family left the Library share one passive status line
 under the message, in space always kept for it, and
 VoiceOver announces the warnings, every failed or cut-off alarm
 included. If the
@@ -913,19 +914,13 @@ release in docs/ROADMAP.md when no thread has it yet.
   whether what a delete or a restore did is heard once and not a second
   time from the screen its question covers. docs/DEVICE-CHECKS.md, B2,
   step 4, listens for all three. *(owner, on a device)*
-- An answer that an editor or a question keeps on its own screen is lost
-  if the family goes Back before the change has saved: Saved., and also
-  why a save or a delete was refused, so a family can leave believing in
-  a change that was not made. A save is usually too quick for that; a
-  very large library or a busy device makes room for it. Showing it needs
-  a place on the screen they went back to, where a delete that saved and
-  a restore already leave theirs. *(the next Library thread, in the new
-  design)*
-- Change Picture, when its category can no longer be read, says "This
-  isn't in your phrases any more." and drops the line that says why,
-  though the category may only be unreadable for the moment
-  (`LibraryQuestions.swift`; read in the code, not seen happen). Its line
-  needs to stay in the layout in that state too. *(the same thread)*
+- A change refused after the family went Back or closed Settings is now
+  told where they are: on the Library's or a category's line, or as
+  "Change not saved" on Home's status line (2026-12-31;
+  docs/DECISIONS.md, "The Library in Settings"). Unit tests choose the
+  place; no UI test makes a save fail, so the words on Home have not been
+  seen, and no step on a device can make one fail on purpose. *(a launch
+  argument that refuses saves, with the next UI test work)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
@@ -1146,8 +1141,8 @@ release in docs/ROADMAP.md when no thread has it yet.
   keyboard's top row meets, and Return among the letter keys for dwell
   users (docs/DECISIONS.md, "Return speaks"; the checks in
   [`log/2026-10-21-typing-foundation.md`](log/2026-10-21-typing-foundation.md)).
-  The status line's "Message not saved", "Message not restored" and
-  "Message full" are unit-tested only. The 2026-10-25 keyboard probes
+  The status line's "Message not saved", "Message not restored",
+  "Message full" and "Change not saved" are unit-tested only. The 2026-10-25 keyboard probes
   measured 375×667 and its zoomed 320×568 window, at default and AX5.
   Standard AX5 projects a 3pt keyboard overlap at Again/Get Attention;
   zoomed AX5 projects larger overlaps. Zoomed default clears the keyboard

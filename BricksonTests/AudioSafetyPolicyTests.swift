@@ -373,6 +373,20 @@ struct AudioSafetyPolicyTests {
         #expect(HomeStatusLine(issue: nil, alarmIsSounding: false, isSpeaking: false, draftIssue: nil) == nil)
     }
 
+    /// A change to the phrases refused after the family left the Library
+    /// (docs/DECISIONS.md, "The Library in Settings") shows last: it stays
+    /// until they are back there, and the others are about what the person
+    /// is saying now. Fails if it hides any of them, or does not show when
+    /// nothing else does.
+    @Test func aChangeNotSavedShowsWhenNothingElseDoes() {
+        #expect(HomeStatusLine(issue: .lowOutputVolume, alarmIsSounding: false, isSpeaking: false, changeNotSaved: true) == .issue(.lowOutputVolume))
+        #expect(HomeStatusLine(issue: nil, alarmIsSounding: true, isSpeaking: false, changeNotSaved: true) == .sounding)
+        #expect(HomeStatusLine(issue: nil, alarmIsSounding: false, isSpeaking: true, changeNotSaved: true) == .speaking)
+        #expect(HomeStatusLine(issue: nil, alarmIsSounding: false, isSpeaking: false, draftIssue: .notSaved, changeNotSaved: true) == .draft(.notSaved))
+        #expect(HomeStatusLine(issue: nil, alarmIsSounding: false, isSpeaking: false, changeNotSaved: true) == .changeNotSaved)
+        #expect(HomeStatusLine(issue: nil, alarmIsSounding: false, isSpeaking: false, changeNotSaved: false) == nil)
+    }
+
     /// VoiceOver hears the whole sentence, which names the control to use,
     /// not the short text the warning strip shows.
     @Test func announcementsSayTheFullSentence() {

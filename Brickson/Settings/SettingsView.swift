@@ -73,7 +73,12 @@ struct SettingsView: View {
                 height: stackHeight ?? max(0, space.size.height - space.safeArea.bottom - stackTop)
             )
             VStack(spacing: 0) {
-                SettingsSafetyBar(backToTalking: home.backToTalking, safeArea: space.safeArea, close: close)
+                SettingsSafetyBar(backToTalking: home.backToTalking, safeArea: space.safeArea) {
+                    // First, so a change refused while Settings slides away
+                    // is told on Home.
+                    library.settingsClosed()
+                    close()
+                }
                 NavigationStack(path: screens) {
                     SettingsRootView()
                         .navigationDestination(for: SettingsRoute.self) { route in
