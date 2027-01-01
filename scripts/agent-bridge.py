@@ -5465,10 +5465,11 @@ def disk_reads():
 def git_reads(checkout):
     """What of the owner's own git reads for a command in checkout: their
     settings files, there or not, since git ends where one is kept from it
-    and does not take it for missing; those that these name, which git
-    lists by the settings in them, so one that holds none, or is not there,
-    is asked for by itself (Codex, on #177); and their lists of the files
-    it leaves alone or treats in a way of their own.
+    and does not take it for missing; those that these name, or a variable
+    does, which git lists by the settings in them, so one that holds none,
+    or is not there, is asked for by itself (Codex and CodeRabbit, on
+    #177); and their lists of the files it leaves alone or treats in a way
+    of their own.
     Each by itself and never its folder, where git may keep sign-ins too
     (its credential store). Only as the owner's settings say, in this
     checkout, whose remote may bring one of them in: never as its own do,
@@ -5480,13 +5481,17 @@ def git_reads(checkout):
                 if whose in ('system', 'global')]
 
     def silent(place):
+        """Whether place says nothing to git: is not there, or a file with
+        no setting. Never asked of a pipe, which git would wait for."""
         try:
-            return not os.path.exists(place) or not git(
+            return not os.path.exists(place) or os.path.isfile(place) and not git(
                 checkout, 'config', '--file', place, '--list')
         except Stop:
             return False
     folder = f'{os.environ.get("XDG_CONFIG_HOME") or "~/.config"}/git'
     found = ['~/.gitconfig', *(f'{folder}/{name}' for name in ('config', 'ignore', 'attributes'))]
+    found += [place for name in ('GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM')
+              if (place := os.environ.get(name)) and place != os.devnull]
     found += [origin[len('file:'):] for origin, _name in said('--name-only', '--list')
               if origin.startswith('file:')]
     included = [os.path.join(os.path.dirname(origin[len('file:'):]), named.partition('\n')[2])

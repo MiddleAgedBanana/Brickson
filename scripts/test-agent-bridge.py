@@ -10091,6 +10091,40 @@ class JobWallTests(BridgeFixture):
         for place in (kept, kept / 'not-here', self.home / '.codex/auth.json'):
             self.assertNotIn(str(place), reach)
 
+    def test_a_settings_file_the_owner_names_by_a_variable_is_open_though_it_is_empty(self):
+        # CodeRabbit's review of #177. /dev/null says "none", and is no file.
+        kept = self.home / 'git'
+        kept.mkdir()
+        (kept / 'empty').write_text('')
+        said = self.env['GIT_CONFIG_GLOBAL']
+        self.env['GIT_CONFIG_NOSYSTEM'] = '0'
+        for named in ({'GIT_CONFIG_GLOBAL': str(kept / 'empty'), 'GIT_CONFIG_SYSTEM': said},
+                      {'GIT_CONFIG_SYSTEM': str(kept / 'empty')},
+                      {'GIT_CONFIG_SYSTEM': os.devnull}):
+            with self.subTest(named=named):
+                result = self.bridge(*self.command, env=named)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                reach = self.reach(self.calls()[-1])
+                self.assertEqual(reach.get(str(kept / 'empty')),
+                                 'read' if str(kept / 'empty') in named.values() else None)
+                self.assertNotIn(os.devnull, reach)
+                self.assertNotIn(str(kept), reach)
+
+    def test_a_settings_file_git_passes_by_is_never_waited_for(self):
+        # A pipe gives its reader nothing until something writes to it, and git
+        # opens none that only another branch brings in (CodeRabbit, on #177).
+        pipe, folder = self.home / 'pipe', self.home / 'folder'
+        os.mkfifo(pipe)
+        folder.mkdir()
+        with open(self.env['GIT_CONFIG_GLOBAL'], 'a') as settings:
+            settings.write(''.join(f'[includeIf "onbranch:another"]\n\tpath = {place}\n'
+                                   for place in (pipe, folder)))
+        result = self.bridge(*self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reach = self.reach(self.calls()[0])
+        for place in (pipe, folder):
+            self.assertNotIn(str(place), reach)
+
     def test_a_job_reads_what_its_tools_bring(self):
         plugins = {'STUB_PLUGINS': 'svg-3d-design@curated,mail@curated'}
         programs = self.home / '.cache/codex-runtimes/codex-primary-runtime/dependencies'

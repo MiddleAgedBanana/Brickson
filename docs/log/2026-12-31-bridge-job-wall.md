@@ -22,9 +22,10 @@ which is the line the owner drew for the bridge's limits that day
   and none of them is named anywhere.
   The system's folders for temporary files and caches stay open, and the
   owner's own programs leave some of theirs there.
-- **Its commands are told no variable that is named as a key or password
-  is**, of those the terminal or app the bridge was started from holds.
-  Codex gives its commands all of them unless told otherwise. The names
+- **Its commands are not told the variables whose names the bridge knows
+  for a key's or a password's**, of those the terminal or app it was
+  started from holds. Codex gives its commands all of them unless told
+  otherwise. No list knows every such name (docs/DECISIONS.md). The names
   it goes by, an Antigravity job's too, now take one that goes on after
   the word, such as `SERVICE_SIGNING_KEY_JSON` (CodeRabbit, on #175), and
   `DB_PASS`, `SSH_PASSPHRASE` and the like.
