@@ -107,8 +107,9 @@ running.
   the fix to the bridge's own tests.
 - 8b7e529: `sites:` and `Not done:`.
 - 759d3d4: records the pull request and these commits.
-- One more, after the reviews: the keys and passwords, the dot, a test for
+- 419dabb, after the reviews: the keys and passwords, the dot, a test for
   each switch of a room's wall, and the sentences corrected here.
+- One more, after the second look: two more kinds of password variable.
 
 ## Verified
 
