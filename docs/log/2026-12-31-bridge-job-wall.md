@@ -100,9 +100,14 @@ git's settings bring in only for a checkout with a certain remote was kept
 from git; and that a job whose record is missing did not say that its wall
 could not be read back. Each is mended, with a test that failed first.
 
+With these last three mended too, on the owner's Mac (2027-01-01):
+`JobWallTests` pass there, and a job that reads, one that writes, the same
+one going on, and a review each started, which a job does only once its wall
+has held in the trial, temporary folders included.
+
 ## Not verified
 
-- These last three on the owner's Mac. The next real job there shows them.
+- A job whose record is missing, on the owner's Mac: none has lost it there.
 
 ## Follow-ups
 
