@@ -10274,8 +10274,10 @@ it.
     make a skill lead anywhere, and the owner can have a link there.
   - **git's settings are the owner's own, never a checkout's**, because a
     job can change a checkout's, and one could name any file for git to
-    read. Each file is opened by itself, over the folder they are in,
-    where git's credential store may keep sign-ins.
+    read. git is asked in the checkout, over asking for the owner's file
+    alone, because that file can bring in another for a checkout with a
+    certain remote. Each file is opened by itself, over the folder they
+    are in, where git's credential store may keep sign-ins.
   - **A file from elsewhere is copied into the checkout**, over a line in
     the brief that opens a folder: no job has needed one, and a thread
     that copies one file has looked at what it gives.

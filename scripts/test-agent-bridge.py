@@ -8688,7 +8688,8 @@ class BridgeTests(BridgeFixture):
                  ('codexquota', 'quota-exhausted', 1, "Codex's usage limit was reached (resets "
                                                       '2030-03-17 17:46 UTC)'),
                  ('connectors', 'connectors-on', 1, 'offered tools the job turned off (mcp__gmail)'),
-                 ('norecord', 'model-not-confirmed', 1, 'which model ran is not confirmed'),
+                 ('norecord', 'unsafe-settings', 1,
+                  'so whether it stayed behind its wall, and which model ran, is not known'),
                  ('wrongmodel', 'model-not-confirmed', 1,
                   "Codex's record says gpt-other at medium ran, not gpt-stub at medium"),
                  ('unsafe', 'unsafe-settings', 1, 'Codex ran with sandbox workspace-write'),
@@ -10021,17 +10022,21 @@ class JobWallTests(BridgeFixture):
         more, ignored = self.home / 'git' / 'work', self.home / '.gitignore_global'
         led.parent.mkdir()
         config.symlink_to(led)
-        more.write_text('[core]\n\tattributesFile = ~/.gitattributes\n')
+        remote = self.home / 'git' / 'remote'  # only for a checkout with such a remote
+        remote.write_text('[user]\n\tname = t\n')
+        more.write_text('[core]\n\tattributesFile = ~/.gitattributes\n'
+                        f'[includeIf "hasconfig:remote.*.url:**"]\n\tpath = {remote}\n')
         config.write_text(f'[core]\n\texcludesFile = ~/.gitignore_global\n[include]\n\tpath = {more}\n'
                           '[user]\n\tname = t\n\temail = t@example.com\n'
                           f'[url "{self.home.parent / "origin.git"}"]\n\tinsteadOf = {AGY_ORIGIN}\n')
         self.git(self.worktree, 'config', 'core.excludesFile', str(self.home / '.codex/auth.json'))
+        self.git(self.worktree, 'config', 'include.path', str(self.home / '.codex/config.toml'))
         del self.env['GIT_CONFIG_GLOBAL']
         self.env['XDG_CONFIG_HOME'] = str(self.home / 'settings')
         result = self.bridge(*self.command)
         self.assertEqual(result.returncode, 0, result.stderr)
         reach = self.owners(self.reach(self.calls()[0]))
-        for place in (config, led, self.home / 'settings/git/config', more, ignored,
+        for place in (config, led, self.home / 'settings/git/config', more, remote, ignored,
                       self.home / '.gitattributes'):
             self.assertEqual(reach.pop(str(place), None), 'read', place)
         # git may keep sign-ins beside its settings (its credential store).
@@ -10069,8 +10074,11 @@ class JobWallTests(BridgeFixture):
     def test_no_job_starts_behind_a_wall_that_does_not_hold(self):
         tried = Path(f'{self.log}-wall')
         write = (*self.command, '--write', '--branch', 'leaks')
+        shared = [os.path.realpath(place) for place in ('/tmp', '/var/tmp')]
         for args, leak, words in (
                 (self.command, 'read=' + str(self.home / '.cache'), 'it can read ~/.cache/'),
+                *((args, f'write={place}/agent', f'it can write {place}/agent-bridge-probe-')
+                  for place in shared for args in (self.command, ('codex-review',))),
                 (self.command, '.codex/hooks.json', 'it can read ~/.codex/hooks.json'),
                 (self.command, f'write={self.home}/agent', 'it can write ~/agent-bridge-probe-'),
                 (self.command, f'write={self.home}/.cache/brickson-agent-bridge/guard',
@@ -10096,11 +10104,12 @@ class JobWallTests(BridgeFixture):
                 self.assertEqual([place for place in places if 'agent-bridge-probe' in place
                                   and os.path.exists(place)], [])
         self.assertFalse((self.home / 'code' / 'brickson-codex-leaks').exists())
-        # A write job writes its checkout, so that is not tried on it.
+        # A write job writes its checkout and the temporary folders, so those
+        # are not tried on it.
         tried.unlink()
         self.assertEqual(self.bridge(*write, env={'STUB_MODE': 'work'}).returncode, 0)
-        self.assertNotIn('write=' + str(self.home / 'code/brickson-codex-leaks'),
-                         tried.read_text())
+        for place in (self.home / 'code/brickson-codex-leaks', *shared):
+            self.assertNotIn(f'write={place}/agent', tried.read_text())
 
     def test_no_job_starts_where_the_owners_settings_add_to_its_wall(self):
         # Codex joins a profile of that name there to the job's, and the
@@ -10778,8 +10787,8 @@ class RoomTests(BridgeFixture):
                 ('openroom', 'unsafe-settings', 'does not say, in a form the bridge knows'),
                 ('nowhere', 'unsafe-settings', 'does not say, in a form the bridge knows'),
                 ('laternet', 'unsafe-settings', 'let commands reach the network'),
-                ('norecord', 'unsafe-settings', 'whether it stayed behind the room\'s wall is not '
-                                                'known'),
+                ('norecord', 'unsafe-settings', 'whether it stayed behind its wall'),
+                ('401', 'not-signed-in', 'Codex was not signed in'),
                 ('ownskill', 'connectors-on', 'skills the room switches off (about-the-app)')):
             with self.subTest(mode):
                 summary = self.summary(self.room(env={'STUB_MODE': mode}))

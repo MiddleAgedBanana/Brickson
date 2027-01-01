@@ -4652,8 +4652,9 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
                 .strftime('%Y-%m-%d %H:%M UTC') if isinstance(resets, (int, float)) else 'unknown')
         problems.append(('quota-exhausted', f'Codex\'s usage limit was reached (resets {when})'))
     if record is None and code == 0:
-        problems.append(('model-not-confirmed', 'Codex\'s own record of the session was not found, '
-                                                'so which model ran is not confirmed'))
+        problems.append(('unsafe-settings', 'Codex\'s own record of the session was not found, so '
+                                            'whether it stayed behind its wall, and which model ran, '
+                                            'is not known'))
     elif record is not None:
         extra.update({'record': home_path(path), 'subagent_records': record['subagent_records'],
                       'tool_calls': record['tool_calls'], 'tool_groups': record['tool_groups'],
@@ -5457,16 +5458,20 @@ def git_reads(checkout):
     and does not take it for missing; those that these name; and their
     lists of the files it leaves alone or treats in a way of their own.
     Each by itself and never its folder, where git may keep sign-ins too
-    (its credential store). Only as the owner's settings say: a job can
-    change a checkout's."""
+    (its credential store). Only as the owner's settings say, in this
+    checkout, whose remote may bring one of them in: never as its own do,
+    which a job can change."""
     def said(*words):
-        return git(checkout, 'config', '--global', '--includes', *words, check=False)
+        parts = iter(git(checkout, 'config', '--show-scope', '--show-origin', '-z', *words,
+                         check=False).split('\0'))
+        return [(origin, word) for whose, origin, word in zip(parts, parts, parts)
+                if whose in ('system', 'global')]
     folder = f'{os.environ.get("XDG_CONFIG_HOME") or "~/.config"}/git'
     found = ['~/.gitconfig', *(f'{folder}/{name}' for name in ('config', 'ignore', 'attributes'))]
-    found += [word[len('file:'):] for word in
-              said('--show-origin', '--name-only', '--list', '-z').split('\0')
-              if word.startswith('file:')]
-    found += [said('--type=path', name) for name in ('core.excludesFile', 'core.attributesFile')]
+    found += [origin[len('file:'):] for origin, _name in said('--name-only', '--list')
+              if origin.startswith('file:')]
+    found += [place for name in ('core.excludesFile', 'core.attributesFile')
+              for _origin, place in said('--type=path', '--get-all', name)]
     return [os.path.expanduser(place) for place in found]
 
 
@@ -5616,12 +5621,14 @@ def codex_job_wall_holds(checkout, wall, reads, write):
     they shut: it is tried (codex_wall_tried) on a file in the bridge's
     cache and on Codex's settings; on writing in the owner's home folder,
     where the bridge keeps the clean guard, beside Codex's own program and,
-    for a job that only reads, in the checkout; and git must work there."""
+    for a job that only reads, in the checkout and the temporary folders;
+    and git must work there."""
     name = f'agent-bridge-probe-{secrets.token_hex(8)}'
     kept = Path(os.path.expanduser(CACHE)) / name
     writes = [str(Path(folder) / f'{name}-written') for folder in (
         os.path.expanduser('~'), guard_home(), Path(reads[0]).parent,
-        *([] if write else [checkout]))]
+        *([] if write else dict.fromkeys(map(os.path.realpath, (
+            checkout, *ROOM_SHUT, os.environ.get('TMPDIR') or '/tmp')))))]
     try:
         try:
             # In the cache too: a folder not made yet would pass for shut.
@@ -5667,7 +5674,7 @@ def codex_beyond(given, record):
 def codex_job_ran(args, checkout, reads, record):
     """What Codex's record of a job in checkout says it could reach that
     its wall does not give (codex_beyond), as a problem. Without a record,
-    that is said already (codex_outcome)."""
+    that is said already, where the run did not fail (codex_outcome)."""
     given = {('minimal', 'read'),
              (os.path.realpath(checkout), 'write' if args.write else 'read'),
              *((os.path.realpath(place), 'read') for place in reads),
@@ -5979,10 +5986,10 @@ def codex_room_ran(args, room, reads, record):
     """What Codex's record of a room's job says it had that the room does
     not give, as problems: for every turn, exactly the folders of the wall
     (codex_beyond), and no skill but the plugins' and the picture maker's.
-    No record says neither."""
+    Without a record, that is said already, where the run did not fail
+    (codex_outcome)."""
     if record is None:
-        return [('unsafe-settings', 'Codex left no record of the job that the bridge could read, so '
-                                    'whether it stayed behind the room\'s wall is not known')]
+        return []
     odd = codex_beyond({('minimal', 'read'), (os.path.realpath(room.desk), 'write'),
                         *((os.path.realpath(place), 'deny') for place in ROOM_SHUT),
                         *((os.path.realpath(place), 'read') for place in reads)}, record)

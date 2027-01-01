@@ -43,9 +43,9 @@ In a cloud session (Linux), which cannot run the bridge's real jobs:
 
 - The tests that run a Codex job or a room, by name, as a user who is
   not root: all pass. The new ones are `JobWallTests`.
-- Each part of the wall broken on purpose, 43 ways (a folder more or
+- Each part of the wall broken on purpose, 46 ways (a folder more or
   less open, a trial left out, the record not read): every one fails a
-  test of `JobWallTests`.
+  test.
 - The bridge's own code with the real Codex (codex-cli 0.180.0) and a
   stand-in for its model, in a made-up home folder: a read job, a write
   job and a review, in a clone and in a worktree. The wall's trial held,
@@ -70,7 +70,22 @@ Codex's review of it:
   are shut to a job that reads and cannot be written by one that writes
   (Codex's own sandbox, with the wall's list).
 
-Codex reviewed the change twice on the owner's Mac before the pull
+With the change as it stood before the third review below:
+
+- Two more small jobs, one that reads and one that writes. Of the
+  variables named as keys and passwords are, a command was told git's own
+  `GIT_CONFIG_KEY_0` to `_6` and none of the owner's. The guard refused a
+  command that named a folder it keeps shut, and the job went on. In the
+  job that writes, `test-docs.py` passed and the owner's documents were
+  shut; its work was committed. Both ended `not-done`, as they should:
+  each left out a step its brief asked for, and said so.
+- Each job's own list of folders, tried in Codex's sandbox with no model:
+  the home folder, the documents, the sign-in and settings folders, the
+  other projects and other disks were shut to both, and git worked. The
+  job that reads could write in none of the temporary folders, and the one
+  that writes only in `/tmp` and its own `TMPDIR`.
+
+Codex reviewed the change three times on the owner's Mac before the pull
 request. None of what it found was met by a job. First, three ways round
 the wall: a skill of the checkout's that is a link out of it
 opened what it led to; so did a link at the top of the disk into people's
@@ -78,10 +93,16 @@ folders; and a record that said a reading job's commands had the network
 was not looked at. Then, three more: the folder of git's own settings was
 open whole, where git may keep sign-ins; what the owner's settings add to
 the wall was found only after the job; and a link at the top of the disk
-was known by its letters' size. Each is mended, with a test that failed
-first.
+was known by its letters' size. Last, three points: that a job that only
+reads could write in the temporary folders, which does not happen on the
+owner's Mac (above) and is now tried before every such job; that a file
+git's settings bring in only for a checkout with a certain remote was kept
+from git; and that a job whose record is missing did not say that its wall
+could not be read back. Each is mended, with a test that failed first.
 
 ## Not verified
+
+- These last three on the owner's Mac. The next real job there shows them.
 
 ## Follow-ups
 
