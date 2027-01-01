@@ -133,10 +133,10 @@ MODELS = {'codex': 'gpt-stub', 'codex-review': 'gpt-stub', 'agy': 'gemini-4-neon
 # Variables that hold a key or a password, one at least for each way the
 # bridge knows one by its name (JOB_UNTOLD): no job is told of them.
 KEYS_AND_PASSWORDS = (
-    'OPENAI_API_KEY', 'KEY_JSON', 'SERVICE_SIGNING_KEY_JSON', 'AWS_ACCESS_KEY_ID', 'ACCESSKEY_ID',
-    'API_KEY_2', 'SSH_PRIVATE_KEY_2', 'AWS_SECRET_ACCESS_KEY', 'CLIENT_SECRET', 'NPM_TOKEN',
-    'GITHUB_PERSONAL_ACCESS_TOKEN', 'GITHUB_PAT', 'PGPASSWORD', 'MYSQL_PWD',
-    'GOOGLE_APPLICATION_CREDENTIALS')
+    'SERVICE_KEY', 'SERVICE_KEYS', 'KEY_JSON', 'SERVICE_SIGNING_KEY_JSON', 'AWS_ACCESS_KEY_ID',
+    'ACCESSKEY_ID', 'API_KEY_2', 'SSH_PRIVATE_KEY_2', 'AWS_SECRET_ACCESS_KEY', 'CLIENT_SECRET',
+    'NPM_TOKEN', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'GITHUB_PAT', 'PGPASSWORD', 'SSHPASS', 'DB_PASS',
+    'SSH_PASSPHRASE', 'MYSQL_PWD', 'GOOGLE_APPLICATION_CREDENTIALS')
 # A stand-in for the guard, for the adapter's own tests: it notes where it
 # ran from (GUARD_RAN) and refuses `git add -A` naming the guard's rule, in
 # Claude Code's form, as the guard does. It imports json first, so a

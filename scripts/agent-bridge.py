@@ -286,9 +286,9 @@ TOKENS = ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_
 # has it, which would take git's GIT_CONFIG_KEY_0 too (job_environment): after
 # _KEY_ a letter, as in _KEY_JSON, and no number, each letter by itself since
 # Codex's list takes * and ? only.
-JOB_UNTOLD = ('*KEY', 'KEY_*', *(f'*_KEY_{letter}*' for letter in string.ascii_uppercase),
-              '*KEY_ID', '*API_KEY*', '*PRIVATE_KEY*', '*SECRET*', '*TOKEN*', '*_PAT', '*PASSW*',
-              '*_PWD', '*CREDENTIAL*')
+JOB_UNTOLD = ('*KEY', '*KEYS', 'KEY_*', *(f'*_KEY_{letter}*' for letter in string.ascii_uppercase),
+              '*KEY_ID', '*API_KEY*', '*PRIVATE_KEY*', '*SECRET*', '*TOKEN*', '*_PAT', '*PASS',
+              '*PASSW*', '*PASSPHRASE*', '*_PWD', '*CREDENTIAL*')
 # git's own list of the variables that belong to one repository and must
 # not reach git working on another (`git rev-parse --local-env-vars`, git
 # 2.43). git obeys them before -C, so one inherited from whoever starts the
