@@ -20,11 +20,14 @@ which is the line the owner drew for the bridge's limits that day
   programs Codex brings, and what is at the top of the disk, where
   programs and Xcode are. Every other folder of the owner's stays shut,
   and none of them is named anywhere.
-- **Its commands are told no key or password** that the terminal or app
-  the bridge was started from holds in a variable. Codex gives its
-  commands all of them unless told otherwise. The names it goes by, an
-  Antigravity job's too, now take one that goes on after the word, such
-  as `SERVICE_SIGNING_KEY_JSON` (CodeRabbit, on #175).
+  The system's folders for temporary files and caches stay open, and the
+  owner's own programs leave some of theirs there.
+- **Its commands are told no variable that is named as a key or password
+  is**, of those the terminal or app the bridge was started from holds.
+  Codex gives its commands all of them unless told otherwise. The names
+  it goes by, an Antigravity job's too, now take one that goes on after
+  the word, such as `SERVICE_SIGNING_KEY_JSON` (CodeRabbit, on #175), and
+  `DB_PASS`, `SSH_PASSPHRASE` and the like.
 - **The wall is asked for and tried before each job, with no model**, and
   compared with Codex's own record after it. Where Codex has other
   settings than the bridge gave, or the wall does not hold, no job
@@ -55,8 +58,10 @@ which is the line the owner drew for the bridge's limits that day
 - `d5bbac4` Record the pull request of the job wall and its commits
 - `aaf648e` Let git read its own settings files that say nothing
 - `89e6b1a` Start no Codex job whose commands the owner's settings tell a key
-- The commit that adds this line: what the reviews of #177 found, and what
-  was decided about it
+- `63de4d7` Record what the reviews of the job wall found, and what was
+  decided
+- `41a5be3` Know the names of passwords that end in PASS or PASSPHRASE
+- The commit that adds this line: say no more of the wall than was measured
 
 ## Verified
 
@@ -145,15 +150,27 @@ neither now, and git works with 101 such settings. Every record of the trials
 there, and of the jobs on the owner's Mac, names the checkout by its path, as
 the bridge compares it, and never as `project_roots`.
 
-With those four mends, before they were pushed, on the owner's Mac: the nine
-tests of `JobWallTests` that the pull request had then pass, and a job of the
-real Codex that reads started. Its command was told neither of two made-up
+The bridge with those four mends, before they were pushed, on the owner's Mac:
+the nine tests of `JobWallTests` that the pull request had then pass, and a
+job of the real Codex that reads started. Its command was told neither of two made-up
 keys and both of git's own settings it was asked for, git worked, and the
 owner's documents were shut. It ended `not-done`: it said that it had left
 out two words of its command's output, which the bridge keeps.
 
+A last check of the whole change, by an agent that had not made it, found
+names of passwords that the list did not know (`DB_PASS`, `SSH_PASSPHRASE`).
+It knows them now, with two tests that failed first, and the real Codex in
+the cloud tells a command none of them. It also found four sentences here and
+in docs/DECISIONS.md that said more than was measured; they are mended.
+
 ## Not verified
 
+- On the owner's Mac, with the last mends: a job that writes, a review and a
+  job in a room; that no job starts where Codex's settings there tell every
+  command a key; and git with an empty settings file or more than a hundred
+  settings in variables. These were tried in the cloud only.
+- What the owner's programs leave in the system's folders for temporary files
+  and caches, which a job can read: nobody has looked.
 - A job whose record is missing, on the owner's Mac: none has lost it there.
 
 ## Follow-ups

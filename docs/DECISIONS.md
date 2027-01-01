@@ -10228,8 +10228,9 @@ it.
     beforehand, and one kept back by mistake would fail in a way nobody
     could read. From agy itself, since its documents name no setting that
     keeps one from its commands alone; so an MCP server of agy's that takes
-    its key from one gets none in a job. A name that says nothing of a key
-    is not known for one: a list of names can do no more.
+    its key from one gets none in a job. Such a list does not know every
+    name: not one that says nothing of a key (`DATABASE_URL`), nor a key's
+    with a number after it (`STRIPE_KEY_2`), as git numbers its settings.
   - **A page of another website ends a Codex job `other-website`**
     (2026-12-31), over saying in the guide alone that the list holds. The
     list holds Codex's search; its web tool still opened a page the brief
@@ -10276,9 +10277,10 @@ it.
   - **The system's own folders for temporary files and caches stay open**
     (`/private/tmp`, `/private/var/folders`), though Copilot asked on #177
     for a list of the system's folders that leaves them out. A job that
-    writes must have its own of them, what a person keeps is in none, and a
-    list of what macOS and Xcode read elsewhere under `/private` is out of
-    date with their next version.
+    writes must have its own of them, and a list of what macOS and Xcode
+    read elsewhere under `/private` is out of date with their next version.
+    The owner's own programs leave temporary files and caches there, which
+    a job can so read; what they hold on the owner's Mac was not looked at.
   - **git's settings are the owner's own, never a checkout's**, because a
     job can change a checkout's, and one could name any file for git to
     read. git is asked in the checkout, over asking for the owner's file
@@ -10296,17 +10298,21 @@ it.
     job's, and a trial looks in a few places only. Chose asking over
     finding it in Codex's record after the job, when a command may have
     used what stood open.
-  - **Commands are told no key or password** that the bridge was started
-    with: Codex gives its commands every variable it has unless told
-    otherwise (codex-cli 0.180.0), so a sign-in kept in one was as open as
+  - **Commands are told no variable that is named as a key or password
+    is** (`JOB_UNTOLD`), of those the bridge was started with. Codex gives
+    its commands every variable it has unless told otherwise (codex-cli
+    0.180.0), so a sign-in kept in one was as open as
     one in a file. Chose a list of how such variables are named over one
     of all that a command may have, which a program would miss something
     of; a command has no network to use a key on. Not Codex's own list,
     whose `*KEY*` also takes git's `GIT_CONFIG_KEY_0`, by which the bridge
     keeps a job's git from publishing. Where the owner's own Codex settings
-    give every command a variable with such a name, no job starts, over
-    keeping it back: Codex adds those last and has no switch that takes one
-    out (Copilot and CodeRabbit, on #177).
+    give every command a variable with such a name, no job starts
+    (Copilot and CodeRabbit, on #177). Codex adds those after it has kept
+    the others back, and the one switch that takes them out is the list of
+    all that a command may have, turned down above. Chose stopping over
+    emptying the variable for the job, because every other Codex session's
+    commands are told that key too, and the owner should hear of it.
   - **Commands run without a login shell**, which would look for the
     owner's own settings and, kept from them, find macOS's python3 before
     the one the checks are run with.
