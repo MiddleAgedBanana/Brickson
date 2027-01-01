@@ -571,7 +571,8 @@ struct LibraryModelTests {
     /// it and Home gives VoiceOver the words, until the next Library or
     /// category screen opens and says it in full, once. Fails if nobody is
     /// told, if the screen sliding away with Settings is, if a closed
-    /// visit's screens still take it, or if it is shown for ever.
+    /// visit's screens still take it, if its refusal stays unseen behind
+    /// the next visit's open Library, or if it is shown for ever.
     @Test func aRefusalWithNoLineInFrontIsShownUntilTheLibraryOpens() {
         let asked = SettingsRoute.newPhrase(category: LibraryFixtures.needsID)
         let category = LibraryModel.LinePlace.category(LibraryFixtures.needsID)
@@ -618,6 +619,15 @@ struct LibraryModelTests {
         let next = LibraryModel(kept: kept)
         #expect(next.lineToSayAsItOpens(at: .library) == words)
         #expect(!kept.lateRefusals.stand)
+
+        // The closed visit's answer comes with the next visit's Library
+        // already open, so no screen is about to open and take it.
+        let before = kept.lateRefusals.forHomeToSay
+        closed.tellRefusal(words, askedOn: editor, at: asked, front: asked) { _ in
+            Issue.record("Settings has closed.")
+        }
+        #expect(kept.lateRefusals.stand)
+        #expect(kept.lateRefusals.forHomeToSay == before + 1)
     }
 
     /// A screen the family comes back to can still be scrolled past its

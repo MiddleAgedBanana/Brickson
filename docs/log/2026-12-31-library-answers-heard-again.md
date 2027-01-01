@@ -104,10 +104,13 @@ reason under what it does not cover).
   the family is, Change Picture keeps its line, and the words here and in
   docs/DECISIONS.md say that an answer is handed to VoiceOver, not that it
   was heard.
-- The commit after it, with this line: what they found in that one. The
+- `ff5a057`: what they found in that one. The
   foot of Settings shows a late refusal too, and a later save ends it; the
   test of a save refused after Settings closed now holds the save until it
   has closed.
+- The commit after it, with this line: what CodeRabbit asked. A change
+  refused for a visit that has closed, while the next one's Library is
+  open, shows at the foot of Settings too; a test now says so.
 
 ## Verified
 
@@ -120,7 +123,7 @@ reason under what it does not cover).
   actor runs on the main thread. There it does not, and it fails the same
   way on `main`'s code. The speech and alarm files, with Home's status
   line, compile there too, and all 176 tests of their suites pass.
-- 66 deliberate mistakes were made there one at a time in the Library's
+- 67 deliberate mistakes were made there one at a time in the Library's
   files, and each made at least one test fail. Among them: an answer that does not count, words
   shown that do count, a count started again, a refusal shown and not
   counted or dropped, new words that leave the old answer up, a dimmed

@@ -1922,6 +1922,9 @@ Home (invariant 2; "Editing the library").
     for it (`LibraryMessages.anyChange`), or else only that the change was
     not saved, so no words move a control. A refused restore says it above
     Restore from a Backup, where that line already did.
+    A change asked in a visit to Settings that has closed is not said on
+    the next visit's lines if they are open already: Settings' foot, in
+    sight there, shows it and Home gives VoiceOver the words.
   - VoiceOver is given the words once as the refusal comes: from that
     line, or, where none is in front, from Home, under Settings' cover too,
     as it is for sound. Two refused within one update of the screen are
