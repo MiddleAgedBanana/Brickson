@@ -10273,6 +10273,12 @@ it.
     follow. The checkout's own skills open nothing, and nothing at the top
     of the disk that leads into people's folders is open: a branch could
     make a skill lead anywhere, and the owner can have a link there.
+  - **The system's own folders for temporary files and caches stay open**
+    (`/private/tmp`, `/private/var/folders`), though Copilot asked on #177
+    for a list of the system's folders that leaves them out. A job that
+    writes must have its own of them, what a person keeps is in none, and a
+    list of what macOS and Xcode read elsewhere under `/private` is out of
+    date with their next version.
   - **git's settings are the owner's own, never a checkout's**, because a
     job can change a checkout's, and one could name any file for git to
     read. git is asked in the checkout, over asking for the owner's file
@@ -10297,7 +10303,10 @@ it.
     of all that a command may have, which a program would miss something
     of; a command has no network to use a key on. Not Codex's own list,
     whose `*KEY*` also takes git's `GIT_CONFIG_KEY_0`, by which the bridge
-    keeps a job's git from publishing.
+    keeps a job's git from publishing. Where the owner's own Codex settings
+    give every command a variable with such a name, no job starts, over
+    keeping it back: Codex adds those last and has no switch that takes one
+    out (Copilot and CodeRabbit, on #177).
   - **Commands run without a login shell**, which would look for the
     owner's own settings and, kept from them, find macOS's python3 before
     the one the checks are run with.

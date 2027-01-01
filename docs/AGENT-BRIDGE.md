@@ -123,14 +123,16 @@ The checks before every job:
   (*What each agent can do in a job*). Before the job Codex must say that
   it has the wall's settings just as the bridge gave them, since a
   profile named `bridge-job` in your own Codex settings would add to
-  them. Then the bridge tries the wall, with no model: Codex's own
-  sandbox, given the job's switches, must fail to read a file in the
-  bridge's cache and Codex's settings, to write in your home folder,
-  where the guard's copies are, beside Codex's own program and, for a job
-  that only reads, in the checkout and the temporary folders, and to
-  reach a server on this Mac; and git and Codex's own program must work
-  there. If any of it goes otherwise, no job starts. Afterwards Codex's own record must show the
-  same wall for every turn, or the job ends `unsafe-settings`.
+  them, and so would a key or password there that is set for every
+  command (`shell_environment_policy.set`). Then the bridge tries the
+  wall, with no model: Codex's own sandbox, given the job's switches,
+  must fail to read a file in the bridge's cache and Codex's settings, to
+  write in your home folder, where the guard's copies are, beside Codex's
+  own program and, for a job that only reads, in the checkout and the
+  temporary folders, and to reach a server on this Mac; and git and
+  Codex's own program must work there. If any of it goes otherwise, no
+  job starts. Afterwards Codex's own record must show the same wall for
+  every turn, or the job ends `unsafe-settings`.
 - **Codex runs the hook.** Codex runs a hook only once the owner has
   trusted it, and stops trusting it when `hooks.json` changes; `codex
   exec` then runs without the guard and says nothing. So whenever the
@@ -319,11 +321,12 @@ off again.
 
 What makes a good brief: the goal in a sentence, the files to read or
 change, what done looks like, which checks to run and how, and what not to
-touch. Neither agent can read a file from elsewhere on the Mac, so put
-what the job needs in the brief, or copy the file into `build/` of the
-checkout the job runs in (for a Codex write job, a worktree you give it
-with `--worktree`); the copy stays there, ignored by git, until you
-remove it. Name rules from `AGENTS.md` that the job is likely to meet. A job
+touch. Neither agent can read a file in another folder of yours (the
+table below says what each can read), so put what the job needs in the
+brief, or copy the file into `build/` of the checkout the job runs in
+(for a Codex write job, a worktree you give it with `--worktree`); the
+copy stays there, ignored by git, until you remove it. Name rules from
+`AGENTS.md` that the job is likely to meet. A job
 that changes a file that runs outside the sandbox (anything in
 `.claude/hooks/`, `.githooks/`, `.codex/` or `.agents/`, or Claude Code's
 settings files) is never committed, so ask for such a change in words,

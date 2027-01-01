@@ -32,8 +32,8 @@ which is the line the owner drew for the bridge's limits that day
   and nothing is committed.
 - **A room's wall and a job's are tried and read back by the same code.**
   Before, only a room had one.
-- **What a job may notice:** it cannot read a file elsewhere on the Mac.
-  A thread puts what it needs in the brief, or copies the file into
+- **What a job may notice:** it cannot read a file in another of the
+  owner's folders. A thread puts what it needs in the brief, or copies the file into
   `build/` of the job's checkout (docs/AGENT-BRIDGE.md, "Writing a
   brief"). The job is told so, and says what it lacked.
 - **Room in the decision index.** It had 16 bytes left, so nine of its
@@ -52,6 +52,11 @@ which is the line the owner drew for the bridge's limits that day
 - `76b99e8` Say what the wall's last changes showed on the Mac
 - `7f494a9` Keep back a key whose name goes on after the word, whatever its kind
 - `b313534` Make room in the decision index, with no line lost
+- `d5bbac4` Record the pull request of the job wall and its commits
+- `aaf648e` Let git read its own settings files that say nothing
+- `89e6b1a` Start no Codex job whose commands the owner's settings tell a key
+- The commit that adds this line: what the reviews of #177 found, and what
+  was decided about it
 
 ## Verified
 
@@ -126,6 +131,26 @@ git's own settings bring in, but that is empty or not there, was kept from
 git, which then ends, so no job could have started on such a Mac. It is
 open now, with a test that failed first; one that only another checkout or
 branch would bring in, and that holds a setting, stays shut.
+
+The reviewers of the pull request found three more, each mended with a test
+that failed first (cubic, Copilot and CodeRabbit). Codex adds the variables
+that the owner's own settings name for every command after it takes out those
+a job is not told, so a key set there reached a job: now no job starts, and
+the message names the setting. A name that begins with `KEY_` was not known
+for a key. And the hundredth of git's own settings in variables was taken
+for one, which git answers by ending. All three were tried with the real
+Codex in the cloud (codex-cli 0.180.0, a stand-in for its model), with the
+code before and after: a job was told the two keys before and is told
+neither now, and git works with 101 such settings. Every record of the trials
+there, and of the jobs on the owner's Mac, names the checkout by its path, as
+the bridge compares it, and never as `project_roots`.
+
+With those four mends, before they were pushed, on the owner's Mac: the nine
+tests of `JobWallTests` that the pull request had then pass, and a job of the
+real Codex that reads started. Its command was told neither of two made-up
+keys and both of git's own settings it was asked for, git worked, and the
+owner's documents were shut. It ended `not-done`: it said that it had left
+out two words of its command's output, which the bridge keeps.
 
 ## Not verified
 
