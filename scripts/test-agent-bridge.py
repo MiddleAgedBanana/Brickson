@@ -10046,6 +10046,30 @@ class JobWallTests(BridgeFixture):
                       '.codex/auth.json'):
             self.assertNotIn(str(self.home / place), reach)
 
+    def test_a_settings_file_that_says_nothing_to_git_is_open_too(self):
+        # git names the files its settings are from, so neither an empty one
+        # nor one that is not there. It looks for both, and ends where one is
+        # kept from it: no job would start (Codex's review of #177).
+        kept = self.home / 'git'
+        kept.mkdir()
+        (self.home / '.gitconfig').write_text(
+            '[include]\n\tpath = git/more\n[includeIf "onbranch:another"]\n\tpath = git/not-here\n'
+            '[user]\n\tname = t\n\temail = t@example.com\n'
+            f'[url "{self.home.parent / "origin.git"}"]\n\tinsteadOf = {AGY_ORIGIN}\n')
+        (kept / 'more').write_text('[include]\n\tpath = empty\n\tpath = ~/git/gone\n')
+        (kept / 'empty').write_text('# Nothing yet.\n')
+        (kept / 'not-here').write_text('[http]\n\textraHeader = made-up\n')
+        self.git(self.worktree, 'config', 'include.path', str(self.home / '.codex/auth.json'))
+        del self.env['GIT_CONFIG_GLOBAL']
+        result = self.bridge(*self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reach = self.reach(self.calls()[0])
+        for name in ('more', 'empty', 'gone'):
+            self.assertEqual(reach.get(str(kept / name)), 'read', name)
+        # What another branch alone would bring in may hold a sign-in.
+        for place in (kept, kept / 'not-here', self.home / '.codex/auth.json'):
+            self.assertNotIn(str(place), reach)
+
     def test_a_job_reads_what_its_tools_bring(self):
         plugins = {'STUB_PLUGINS': 'svg-3d-design@curated,mail@curated'}
         programs = self.home / '.cache/codex-runtimes/codex-primary-runtime/dependencies'

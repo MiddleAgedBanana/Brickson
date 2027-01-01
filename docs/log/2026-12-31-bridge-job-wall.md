@@ -121,6 +121,12 @@ With these last three mended too, on the owner's Mac (2027-01-01):
 one going on, and a review each started, which a job does only once its wall
 has held in the trial, temporary folders included.
 
+Codex's review of the pull request found one more: a settings file that
+git's own settings bring in, but that is empty or not there, was kept from
+git, which then ends, so no job could have started on such a Mac. It is
+open now, with a test that failed first; one that only another checkout or
+branch would bring in, and that holds a setting, stays shut.
+
 ## Not verified
 
 - A job whose record is missing, on the owner's Mac: none has lost it there.

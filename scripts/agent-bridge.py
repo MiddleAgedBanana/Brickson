@@ -5457,8 +5457,10 @@ def disk_reads():
 def git_reads(checkout):
     """What of the owner's own git reads for a command in checkout: their
     settings files, there or not, since git ends where one is kept from it
-    and does not take it for missing; those that these name; and their
-    lists of the files it leaves alone or treats in a way of their own.
+    and does not take it for missing; those that these name, which git
+    lists by the settings in them, so one that holds none, or is not there,
+    is asked for by itself (Codex, on #177); and their lists of the files
+    it leaves alone or treats in a way of their own.
     Each by itself and never its folder, where git may keep sign-ins too
     (its credential store). Only as the owner's settings say, in this
     checkout, whose remote may bring one of them in: never as its own do,
@@ -5468,10 +5470,21 @@ def git_reads(checkout):
                          check=False).split('\0'))
         return [(origin, word) for whose, origin, word in zip(parts, parts, parts)
                 if whose in ('system', 'global')]
+
+    def silent(place):
+        try:
+            return not os.path.exists(place) or not git(
+                checkout, 'config', '--file', place, '--list')
+        except Stop:
+            return False
     folder = f'{os.environ.get("XDG_CONFIG_HOME") or "~/.config"}/git'
     found = ['~/.gitconfig', *(f'{folder}/{name}' for name in ('config', 'ignore', 'attributes'))]
     found += [origin[len('file:'):] for origin, _name in said('--name-only', '--list')
               if origin.startswith('file:')]
+    included = [os.path.join(os.path.dirname(origin[len('file:'):]), named.partition('\n')[2])
+                for origin, named in said('--type=path', '--get-regexp',
+                                          r'^include(if\..*)?\.path$')]
+    found += filter(silent, included)
     found += [place for name in ('core.excludesFile', 'core.attributesFile')
               for _origin, place in said('--type=path', '--get-all', name)]
     return [os.path.expanduser(place) for place in found]
