@@ -10269,7 +10269,9 @@ it.
     Codex and git; and the two folders the owner's own skills are in,
     whole, because Codex lists a skill where its files are and names it to
     its model by the link that leads there, which a real job could not
-    follow.
+    follow. The checkout's own skills open nothing, and nothing at the top
+    of the disk that leads into people's folders is open: a branch could
+    make a skill lead anywhere, and the owner can have a link there.
   - **git's settings are the owner's own, never a checkout's**, because a
     job can change a checkout's, and one could name any file for git to
     read.
@@ -10277,10 +10279,11 @@ it.
     the brief that opens a folder: no job has needed one, and a thread
     that copies one file has looked at what it gives.
   - **The wall is tried before every job and read back after it**, as a
-    room's is, over trusting the switches. What the owner's settings add
-    to a profile of that name is found after the job, over asking Codex
-    for its settings first as a room does: a room has to keep a secret
-    from the start, and nobody has such a profile.
+    room's is, over trusting the switches. That includes the network of a
+    job that only reads, whose older sandbox never had one. What the
+    owner's settings add to a profile of that name is found after the
+    job, over asking Codex for its settings first as a room does: a room
+    has to keep a secret from the start, and nobody has such a profile.
   - **Commands run without a login shell**, which would look for the
     owner's own settings and, kept from them, find macOS's python3 before
     the one the checks are run with.

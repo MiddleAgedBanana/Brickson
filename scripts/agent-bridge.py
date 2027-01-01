@@ -4663,9 +4663,11 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
         if record['sandbox'] != sandbox or record['approval'] != 'never':
             problems.append(('unsafe-settings', f'Codex ran with sandbox {record["sandbox"]} and '
                                                 f'approvals {record["approval"]}, not {sandbox} and never'))
-        elif sandbox == 'workspace-write' and record['network'] is not False:
-            problems.append(('unsafe-settings', 'Codex\'s write sandbox let commands reach the '
-                                                'network (its record says network_access '
+        # Of a sandbox that only reads, Codex says so only where it is open.
+        elif record['network'] is not False and not (
+                sandbox == 'read-only' and record['network'] is None):
+            problems.append(('unsafe-settings', 'Codex\'s sandbox let commands reach the network '
+                                                '(its record says network_access '
                                                 f'{record["network"]})'))
         # Where each turn's sandbox let commands write, from every record:
         # never where the bridge keeps the clean copy of the guard. Found
@@ -5407,17 +5409,19 @@ def codex_programs():
 
 def codex_skills(server):
     """Every skill Codex would offer in the server's folder: where it is
-    kept, its name, the plugin that brings it or None, whether it is one
-    of Codex's own, and whether it is on."""
+    kept, its name, the plugin that brings it or None, whose it is
+    (`system` for Codex's own, `repo` for the folder's), and whether it is
+    on."""
     found = []
     try:
         for folder in server.ask('skills/list', {'cwds': [str(server.checkout)],
                                                  'forceReload': True})['data']:
             for skill in folder['skills']:
-                if not isinstance(skill['path'], str) or not isinstance(skill['enabled'], bool):
+                if not (isinstance(skill['path'], str) and isinstance(skill['scope'], str)
+                        and isinstance(skill['enabled'], bool)):
                     raise TypeError
-                found.append((skill['path'], skill['name'], skill['pluginId'],
-                              skill['scope'] == 'system', skill['enabled']))
+                found.append((skill['path'], skill['name'], skill['pluginId'], skill['scope'],
+                              skill['enabled']))
     except (TypeError, KeyError, AttributeError):
         raise odd_answer('skills/list')
     return found
@@ -5432,6 +5436,16 @@ def skill_folder(path):
     if kept in path.parents and len(path.relative_to(kept).parts) > 3:
         return str(kept.joinpath(*path.relative_to(kept).parts[:3]))
     return str(path.parent)
+
+
+def disk_reads():
+    """What is at the top of the disk, where programs, libraries and Xcode
+    are, but for the hidden and the folders people keep their own files in
+    (JOB_SHUT), by those names or by where a link there leads."""
+    def shut(place):
+        return place.split('/')[1] in JOB_SHUT
+    places = [f'/{name}' for name in sorted(os.listdir('/')) if not name.startswith('.')]
+    return [place for place in places if not shut(place) and not shut(os.path.realpath(place))]
 
 
 def git_reads(checkout):
@@ -5458,15 +5472,15 @@ def codex_reads(args, checkout, tools):
     Of the owner's: the repository's own git folder; git's settings; the
     folders their skills are in, since Codex lists a skill where its files
     are and names it to its model by the link that leads there (codex-cli
-    0.180.0), and every skill it would offer; the programs Codex brings for
-    its skills; and its pictures, where the job makes some. Each by its own
-    path and by where that leads, and never one that holds the owner's home
-    folder."""
+    0.180.0), and every skill it would offer, but for the checkout's own,
+    which a branch could make lead to any folder; the programs Codex brings
+    for its skills; and its pictures, where the job makes some. Each by its
+    own path and by where that leads, and never one that holds the owner's
+    home folder."""
     with CodexServer(checkout, codex_tool_set(args, tools)) as server:
-        skills = [skill[0] for skill in codex_skills(server) if skill[4]]
-    places = [*codex_programs(),
-              *(f'/{name}' for name in sorted(os.listdir('/'))
-                if name not in JOB_SHUT and not name.startswith('.')),
+        skills = [path for path, _name, _plugin, whose, on in codex_skills(server)
+                  if on and whose != 'repo']
+    places = [*codex_programs(), *disk_reads(),
               git(checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir'),
               *git_reads(checkout), os.path.expanduser(ROOM_PROGRAMS),
               *map(os.path.expanduser, CODEX_SKILLS),
@@ -5855,9 +5869,9 @@ def codex_room_wall(args, room, tools):
     other hook, for this job alone and by the name Codex gives it, so the
     owner's settings stay as they are."""
     def wanted(skill):
-        _path, name, plugin, system, _on = skill
+        _path, name, plugin, whose, _on = skill
         return plugin in tools.plugins if plugin else (
-            system and name == PICTURE_MAKER_SKILL and IMAGES in args.tools)
+            whose == 'system' and name == PICTURE_MAKER_SKILL and IMAGES in args.tools)
 
     def stranger(hook):
         if not isinstance(hook['key'], str):

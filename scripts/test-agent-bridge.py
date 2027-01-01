@@ -784,6 +784,10 @@ if entry['tool'] == 'codex':
                 skills += [(name, None, 'system', os.path.join(
                     codex_home, 'skills', '.system', name, 'SKILL.md'))
                     for name in ('imagegen', 'openai-docs')]
+                theirs = os.path.join('.agents', 'skills')  # the checkout's
+                skills += [(name, None, 'repo', os.path.realpath(
+                    os.path.join(theirs, name, 'SKILL.md')))
+                    for name in (os.listdir(theirs) if os.path.isdir(theirs) else ())]
                 answer = {'result': {'data': [{'cwd': os.getcwd(), 'errors': [], 'skills': [
                     {'name': name, 'pluginId': plugin, 'scope': scope, 'path': path,
                      'description': 'How to.', 'enabled': json.dumps(path) not in off
@@ -1987,7 +1991,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         summary = self.summary(result)
         self.assertEqual(summary['outcome'], 'unsafe-settings', summary['status'])
-        self.assertIn("Codex's write sandbox let commands reach the network", summary['status'])
+        self.assertIn("Codex's sandbox let commands reach the network", summary['status'])
         self.assertIn('not committed', summary['bridge_commit'])
         self.assertEqual(summary['commits'], [])
         status = subprocess.run(['git', '-C', str(folder), 'status', '--porcelain'],
@@ -9931,6 +9935,9 @@ class JobWallTests(BridgeFixture):
         linked.mkdir()
         (self.home / '.agents' / 'skills').mkdir(parents=True)
         (self.home / '.agents' / 'skills' / 'about-the-app').symlink_to(linked)
+        # A branch can bring such a link too, to any folder: that opens none.
+        (self.worktree / '.agents' / 'skills').mkdir(parents=True)
+        (self.worktree / '.agents' / 'skills' / 'theirs').symlink_to(self.home / 'code/family')
         result = self.bridge(*self.command)
         self.assertEqual(result.returncode, 0, result.stderr)
         [call] = self.calls()
@@ -9957,6 +9964,18 @@ class JobWallTests(BridgeFixture):
             self.assertNotIn(place, reach)
         # And the job is told, so it asks for what it lacks.
         self.assertIn('of the owner\'s own folders they\n  read this repository', call['argv'][-1])
+
+    def test_a_link_at_the_top_of_the_disk_opens_no_folder_people_keep_files_in(self):
+        # macOS makes such links for its owner (synthetic.conf).
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        leads = {'/work': '/Users/you/work', '/disk': '/Volumes/disk', '/tmp': '/private/tmp'}
+        with unittest.mock.patch.object(bridge.os, 'listdir', return_value=[
+                'work', 'disk', 'tmp', 'usr', 'Users', 'Volumes', '.hidden']), \
+                unittest.mock.patch.object(bridge.os.path, 'realpath',
+                                           lambda path: leads.get(path, path)):
+            self.assertEqual(bridge.disk_reads(), ['/tmp', '/usr'])
 
     def test_a_write_job_writes_its_checkout_and_the_temporary_folders_alone(self):
         result = self.bridge(*self.command, '--write', '--branch', 'walled',
@@ -10069,6 +10088,8 @@ class JobWallTests(BridgeFixture):
                 (('codex-review',), 'wideroom', 'unsafe-settings', 'read of ~/code'),
                 (write, 'wideroom', 'unsafe-settings', 'read of ~/code'),
                 (self.command, 'laterwrite', 'unsafe-settings', 'write of ~/code/brickson-thread'),
+                (self.command, 'laternet', 'unsafe-settings', 'let commands reach the network'),
+                (('codex-review',), 'laternet', 'unsafe-settings', 'let commands reach the network'),
                 (self.command, 'openroom', 'unsafe-settings', 'does not say, in a form the bridge'),
                 (self.command, 'nowhere', 'unsafe-settings', 'does not say, in a form the bridge'),
                 (write, 'nowhere', 'unsafe-settings', 'does not say, in a form the bridge'))):

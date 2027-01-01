@@ -54,6 +54,27 @@ In a cloud session (Linux), which cannot run the bridge's real jobs:
   record matched the wall. With a folder added to a profile of the same
   name in Codex's settings, the bridge said `unsafe-settings`.
 
+On the owner's Mac, with the real Codex and the change as it stood before
+Codex's review of it:
+
+- Five small jobs: one that only reads, one of those with a plugin, one
+  that writes, one in a room, and the review. In the first, the home
+  folder, its documents, its sign-in folders, the other projects and the
+  network were shut, and git and python3 worked; the second used its
+  plugin; the third's work was committed.
+- The first showed a fault: it could not open a skill that is only linked
+  into Codex's folder. Codex's own sandbox with the mended list opens one,
+  and the documents stay shut.
+- The same folders by macOS's other path to them, `/System/Volumes/Data`,
+  are shut to a job that reads and cannot be written by one that writes
+  (Codex's own sandbox, with the wall's list).
+
+Codex's review (gpt-6.2-sol, xhigh) found three ways round the wall, none
+of them met by a job: a skill of the checkout's that is a link out of it
+opened what it led to; so did a link at the top of the disk into people's
+folders; and a record that said a reading job's commands had the network
+was not looked at. Each is mended, with a test that failed first.
+
 ## Not verified
 
 ## Follow-ups
