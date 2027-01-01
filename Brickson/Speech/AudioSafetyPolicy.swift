@@ -273,14 +273,23 @@ nonisolated struct AudioSafetyPolicy {
 /// on until someone chooses Stop; otherwise speech in progress; otherwise a
 /// typed message that cannot be kept (invariant 5), which lasts until the
 /// next save and so waits behind what is about sound now
-/// (docs/DECISIONS.md, "Typing on Home").
+/// (docs/DECISIONS.md, "Typing on Home"); otherwise a change to the phrases
+/// refused after the family left the screen that asked, which lasts until
+/// the Library says it or a later change saves (`LibraryModel.LateRefusals`).
 nonisolated enum HomeStatusLine: Equatable {
     case issue(HomeAudioIssue)
     case sounding
     case speaking
     case draft(DraftIssue)
+    case changeNotSaved
 
-    init?(issue: HomeAudioIssue?, alarmIsSounding: Bool, isSpeaking: Bool, draftIssue: DraftIssue? = nil) {
+    init?(
+        issue: HomeAudioIssue?,
+        alarmIsSounding: Bool,
+        isSpeaking: Bool,
+        draftIssue: DraftIssue? = nil,
+        changeNotSaved: Bool = false
+    ) {
         if let issue {
             self = .issue(issue)
         } else if alarmIsSounding {
@@ -289,6 +298,8 @@ nonisolated enum HomeStatusLine: Equatable {
             self = .speaking
         } else if let draftIssue {
             self = .draft(draftIssue)
+        } else if changeNotSaved {
+            self = .changeNotSaved
         } else {
             return nil
         }

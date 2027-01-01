@@ -58,7 +58,7 @@ struct EachWayCover: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .recordsSettingsScrolling()
-                SettingsAudioStatus()
+                SettingsStatusLine()
             }
         }
         .ignoresSafeArea(.keyboard)

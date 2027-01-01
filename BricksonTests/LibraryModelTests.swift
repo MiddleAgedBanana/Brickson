@@ -362,6 +362,484 @@ struct LibraryModelTests {
         }
     }
 
+    /// A line said again in the words it had is a new answer to its screen
+    /// (`LibraryAnswer`), so VoiceOver hears it: two phrases deleted one
+    /// after the other both read "Deleted the phrase.", and a backup's file
+    /// that cannot be opened fails in the same words each time. A change
+    /// clears its place's line as it saves and says the new one before the
+    /// screen draws again, so the empty line between them is never seen.
+    /// Fails if a place's answer is its words alone, as it was, or if a
+    /// line said at one place makes another's say its own again.
+    @Test func aLineSaidAgainIsANewAnswer() throws {
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let places = [LibraryModel.LinePlace.library, .backup, .category(LibraryFixtures.needsID)]
+        for place in places {
+            let model = LibraryModel()
+            #expect(model.answer(at: place) == LibraryAnswer())
+            for other in places where other != place {
+                model.say("Another place's line.", at: other)
+            }
+            let others = places.filter { $0 != place }.map { model.answer(at: $0) }
+
+            let first = model.nextTurn()
+            _ = model.finish(.init(stored: .init(plan.after, step: 1), outcome: .refused("Refused.")), turn: first)
+            #expect(model.say("Deleted the phrase.", at: place, in: first))
+            let heard = model.answer(at: place)
+            #expect(heard.words == "Deleted the phrase.", "at \(place)")
+
+            let second = model.nextTurn()
+            _ = model.finish(.init(stored: .init(plan.after, step: 2), outcome: .refused("Refused.")), turn: second)
+            #expect(model.answer(at: place) == heard, "at \(place)")
+            #expect(model.say("Deleted the phrase.", at: place, in: second))
+            #expect(model.answer(at: place).words == "Deleted the phrase.", "at \(place)")
+            #expect(model.answer(at: place) != heard, "at \(place)")
+            #expect(places.filter { $0 != place }.map { model.answer(at: $0) } == others, "at \(place)")
+
+            // The same after a change that saved, which clears the line.
+            let last = model.answer(at: place)
+            let saved = model.nextTurn()
+            _ = model.finish(.init(stored: .init(plan.after, step: 3), outcome: .saved(plan)), turn: saved)
+            #expect(model.say("Deleted the phrase.", at: place, in: saved))
+            #expect(model.answer(at: place).words == "Deleted the phrase.", "at \(place)")
+            #expect(model.answer(at: place) != last, "at \(place)")
+        }
+    }
+
+    /// The Library's own line, such as a file that cannot be opened, is
+    /// said again in the same words, and is the newest line there: a change
+    /// asked before it neither clears it nor speaks over it. Fails if the
+    /// second is not a new answer, or if the line takes no turn of its own.
+    @Test func aScreensOwnLineSaidAgainIsHeardAndIsTheNewest() throws {
+        let model = LibraryModel()
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let asked = model.nextTurn()
+        model.say(LibraryBackupLines.couldNotOpen, at: .backup)
+        let first = model.answer(at: .backup)
+        model.say(LibraryBackupLines.couldNotOpen, at: .backup)
+        let second = model.answer(at: .backup)
+        #expect(second.words == LibraryBackupLines.couldNotOpen)
+        #expect(second != first)
+
+        _ = model.finish(.init(stored: .init(plan.after, step: 1), outcome: .saved(plan)), turn: asked)
+        #expect(!model.say("Added 3 phrases.", at: .backup, in: asked))
+        #expect(model.answer(at: .backup) == second)
+    }
+
+    /// "Added “Outings”. Add its phrases here." is said before the new
+    /// category's screen is there, and a screen that first shows with its
+    /// line in place shows no change to say. So the screen asks as it
+    /// opens, and says the line once, only while it still stands. Fails if
+    /// the line is not kept for the screen, if coming back to the screen
+    /// says it again, if one place's line counts as another's, or if a line a
+    /// change or Settings' reset cleared, or would not let in, is said.
+    @Test func aLineSaidBeforeItsScreenOpensIsHeardOnceAsItOpens() throws {
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let place = LibraryModel.LinePlace.category(LibraryFixtures.needsID)
+        let model = LibraryModel()
+
+        #expect(model.lineToSay(at: place) == nil)
+        model.say("Added.", at: place, in: model.nextTurn())
+        #expect(model.lineToSay(at: .library) == nil)
+        #expect(model.lineToSay(at: place) == "Added.")
+        #expect(model.lineToSay(at: place) == nil)
+        #expect(model.answer(at: place).words == "Added.")
+
+        // The same words for another answer are said again, and so are
+        // the same words at another place.
+        model.say("Added.", at: .library, in: model.nextTurn())
+        #expect(model.lineToSay(at: .library) == "Added.")
+        model.say("Added.", at: place, in: model.nextTurn())
+        #expect(model.lineToSay(at: place) == "Added.")
+
+        // A change that saves before the screen opens clears the line.
+        model.say("Added.", at: place, in: model.nextTurn())
+        let early = model.nextTurn()
+        let saved = model.nextTurn()
+        _ = model.finish(.init(stored: .init(plan.after, step: 1), outcome: .saved(plan)), turn: saved)
+        #expect(model.lineToSay(at: place) == nil)
+
+        // The line of a change asked before that one comes too late, and
+        // a newer line already heard is not said in its place.
+        model.say("Deleted the phrase.", at: place, in: model.nextTurn())
+        #expect(model.lineToSay(at: place) == "Deleted the phrase.")
+        model.say("Added.", at: place, in: early)
+        #expect(model.lineToSay(at: place) == nil)
+
+        model.say("Added.", at: place, in: model.nextTurn())
+        model.reset()
+        #expect(model.lineToSay(at: place) == nil)
+    }
+
+    /// A delete or a restore leaves what it did on the screen under its
+    /// question, which says it itself while it shows. A large restore can
+    /// answer after the family went Back: then nobody has said it, so the
+    /// screen underneath does, as the line changes or as it next opens.
+    /// Fails if that line stays silent, if one the question said is said
+    /// again behind it or on the way back, or if a question opened since
+    /// counts as the one that asked.
+    @Test func aQuestionsAnswerIsHeardOnceWhereverTheFamilyIs() {
+        for place in [LibraryModel.LinePlace.library, .backup, .category(LibraryFixtures.needsID)] {
+            let model = LibraryModel()
+            let asked = UUID()
+            model.screenAppeared(asked)
+            model.say("Done.", at: place, in: model.nextTurn(), saidOn: asked)
+            #expect(model.answer(at: place).words == "Done.", "at \(place)")
+            #expect(model.lineToSay(at: place) == nil, "at \(place)")
+
+            let late = model.nextTurn()
+            model.screenDisappeared(asked)
+            model.screenAppeared(UUID())
+            model.say("Done.", at: place, in: late, saidOn: asked)
+            #expect(model.lineToSay(at: place) == "Done.", "at \(place)")
+            #expect(model.lineToSay(at: place) == nil, "at \(place)")
+        }
+    }
+
+    /// A refusal the Restore question says in full leaves a shorter line
+    /// on the Library underneath, in no change's turn: the newest line
+    /// there, and not said over the question's. Fails if it is said, or
+    /// does not show.
+    @Test func aRefusalTheQuestionSaysIsNotSaidBehindIt() {
+        let model = LibraryModel()
+        let question = UUID()
+        model.screenAppeared(question)
+        for _ in 1...2 {
+            model.say(LibraryBackupLines.partNotAdded, at: .backup, saidOn: question)
+            #expect(model.answer(at: .backup).words == LibraryBackupLines.partNotAdded)
+            #expect(model.lineToSay(at: .backup) == nil)
+        }
+    }
+
+    /// A change refused while the screen that asked is in front is said
+    /// there, in its own full words, and nowhere else. Fails if the screen
+    /// is left silent, or if a line, Settings' foot or Home says it too.
+    @Test func aRefusalIsSaidByTheScreenThatAskedWhileItIsInFront() {
+        let kept = LibraryModel.Kept()
+        let model = LibraryModel(kept: kept)
+        let editor = UUID()
+        let route = SettingsRoute.newPhrase(category: LibraryFixtures.needsID)
+        let reason = LibraryEditRejection.phraseNamedLikeASafetyControl.message
+        model.screenAppeared(editor)
+        var said: [String] = []
+        model.tellRefusal(reason, askedOn: editor, at: route, front: route) { said.append($0) }
+        #expect(said == [reason])
+        #expect(model.libraryResult == nil)
+        #expect(model.categoryResults.isEmpty)
+        #expect(kept.lateRefusals == .init())
+    }
+
+    /// A save can be refused after the family went Back, and nobody would
+    /// know that their change was not made. So the Library or the category
+    /// they went to says it on its own line, at once, even while the
+    /// screen that asked is still sliding away. That line can be scrolled
+    /// out of sight, so the foot of Settings shows it too, and VoiceOver
+    /// hears it from the line alone. Fails if nobody is told, if the screen
+    /// that has gone is, if nothing shows at the foot, or if Home gives
+    /// VoiceOver the words as well.
+    @Test func aRefusalAfterGoingBackIsToldOnTheScreenInFront() {
+        let fronts: [(SettingsRoute, LibraryModel.LinePlace)] = [
+            (.library, .library),
+            (.libraryCategory(LibraryFixtures.needsID), .category(LibraryFixtures.needsID)),
+            (.libraryCategory(LibraryFixtures.basicsID), .category(LibraryFixtures.basicsID)),
+        ]
+        for (front, place) in fronts {
+            for stillSlidingAway in [true, false] {
+                let kept = LibraryModel.Kept()
+                let model = LibraryModel(kept: kept)
+                let editor = UUID()
+                model.screenAppeared(editor)
+                if !stillSlidingAway {
+                    model.screenDisappeared(editor)
+                }
+                model.tellRefusal(
+                    LibraryEditError.libraryChanged.message, askedOn: editor, at: .phrase(UUID()), front: front
+                ) { _ in Issue.record("The screen that asked has gone.") }
+                #expect(model.lineToSay(at: place) == LibraryEditError.libraryChanged.message, "at \(place)")
+                #expect(kept.lateRefusals.stand, "at \(place)")
+                #expect(kept.lateRefusals.forHomeToSay == 0, "at \(place)")
+            }
+        }
+    }
+
+    /// Anywhere else there is no line to say it on: another editor, one
+    /// opened again like the one that asked, Settings' other screens, or
+    /// no Settings at all, since Back to Talking closes it from any screen
+    /// in one activation. Then Settings' foot and Home's status line show
+    /// it and Home gives VoiceOver the words, until the next Library or
+    /// category screen opens and says it in full, once. Fails if nobody is
+    /// told, if the screen sliding away with Settings is, if a closed
+    /// visit's screens still take it, if its refusal stays unseen behind
+    /// the next visit's open Library, or if it is shown for ever.
+    @Test func aRefusalWithNoLineInFrontIsShownUntilTheLibraryOpens() {
+        let asked = SettingsRoute.newPhrase(category: LibraryFixtures.needsID)
+        let category = LibraryModel.LinePlace.category(LibraryFixtures.needsID)
+        let words = LibraryEditError.saveFailed.message
+        for front in [asked, .phrase(UUID()), .newCategory, .voice, nil] {
+            let kept = LibraryModel.Kept()
+            let model = LibraryModel(kept: kept)
+            let editor = UUID()
+            model.screenAppeared(editor)
+            model.screenDisappeared(editor)
+            model.screenAppeared(UUID())
+            model.tellRefusal(words, askedOn: editor, at: asked, front: front) { _ in
+                Issue.record("The screen that asked has gone.")
+            }
+            #expect(kept.lateRefusals.forHomeToSay == 1, "\(String(describing: front))")
+            #expect(model.lineToSayAsItOpens(at: .backup) == nil)
+            #expect(kept.lateRefusals.stand, "\(String(describing: front))")
+            #expect(model.lineToSayAsItOpens(at: category) == words, "\(String(describing: front))")
+            #expect(model.answer(at: category).words == words)
+            #expect(!kept.lateRefusals.stand)
+            #expect(model.lineToSayAsItOpens(at: category) == nil)
+            #expect(model.lineToSayAsItOpens(at: .library) == nil)
+        }
+
+        // Settings closed: the screen that asked is in front of nothing,
+        // though it shows until Settings has slid away.
+        let kept = LibraryModel.Kept()
+        let closed = LibraryModel(kept: kept)
+        let editor = UUID()
+        closed.screenAppeared(editor)
+        closed.settingsClosed()
+        for count in 1...2 {
+            for front in [asked, .library] {
+                let before = kept.lateRefusals.forHomeToSay
+                closed.tellRefusal(words, askedOn: editor, at: asked, front: front) { _ in
+                    Issue.record("Settings has closed.")
+                }
+                #expect(kept.lateRefusals.forHomeToSay == before + 1, "\(count), \(front)")
+            }
+        }
+        #expect(closed.lineToSayAsItOpens(at: .library) == nil)
+        #expect(kept.lateRefusals.stand)
+
+        let next = LibraryModel(kept: kept)
+        #expect(next.lineToSayAsItOpens(at: .library) == words)
+        #expect(!kept.lateRefusals.stand)
+
+        // The closed visit's answer comes with the next visit's Library
+        // already open, so no screen is about to open and take it.
+        let before = kept.lateRefusals.forHomeToSay
+        closed.tellRefusal(words, askedOn: editor, at: asked, front: asked) { _ in
+            Issue.record("Settings has closed.")
+        }
+        #expect(kept.lateRefusals.stand)
+        #expect(kept.lateRefusals.forHomeToSay == before + 1)
+    }
+
+    /// A screen the family comes back to can still be scrolled past its
+    /// line, so the words at Settings' foot stay until one opens at its
+    /// top: for the first time in a visit, or since Settings went back to
+    /// its first screen. The line takes the refusal either way, and says it
+    /// once. Fails if coming back takes the words down, if a line says a
+    /// refusal it holds again, or if opening at the top leaves them up.
+    @Test func aRefusalStaysAtTheFootUntilAScreenOpensAtItsTop() {
+        let kept = LibraryModel.Kept()
+        let model = LibraryModel(kept: kept)
+        let needs = LibraryModel.LinePlace.category(LibraryFixtures.needsID)
+        let basics = LibraryModel.LinePlace.category(LibraryFixtures.basicsID)
+        let words = LibraryEditError.saveFailed.message
+        func refuse(front: SettingsRoute) {
+            model.tellRefusal(words, askedOn: UUID(), at: .newCategory, front: front) { _ in
+                Issue.record("The screen that asked has gone.")
+            }
+        }
+        #expect(model.lineToSayAsItOpens(at: .library) == nil)
+        #expect(model.lineToSayAsItOpens(at: needs) == nil)
+        refuse(front: .phrase(UUID()))
+        for place in [needs, .library] {
+            #expect(model.lineToSayAsItOpens(at: place) == words, "\(place)")
+            #expect(model.lineToSayAsItOpens(at: place) == nil, "\(place)")
+            #expect(kept.lateRefusals.stand, "\(place)")
+        }
+        #expect(model.lineToSayAsItOpens(at: basics) == words)
+        #expect(!kept.lateRefusals.stand)
+
+        // Said on the line in front, in words of its own, which stay.
+        model.tellRefusal(
+            LibraryEditError.libraryChanged.message, askedOn: UUID(), at: .newCategory,
+            front: .libraryCategory(LibraryFixtures.needsID)
+        ) { _ in Issue.record("The screen that asked has gone.") }
+        #expect(model.lineToSay(at: needs) == LibraryEditError.libraryChanged.message)
+        #expect(model.lineToSayAsItOpens(at: needs) == nil)
+        #expect(model.answer(at: needs).words == LibraryEditError.libraryChanged.message)
+        #expect(kept.lateRefusals.stand)
+
+        // An idle Settings goes back to its first screen, and the Library
+        // opens anew.
+        model.reset()
+        #expect(kept.lateRefusals.stand)
+        #expect(model.lineToSayAsItOpens(at: .library) == words)
+        #expect(!kept.lateRefusals.stand)
+    }
+
+    /// "Change not saved" at Settings' foot beside an editor's "Saved."
+    /// would read as being about that change. So a change that saves ends
+    /// it, but only one asked since: one already waiting as the refusal
+    /// came would take the words down before anyone had read them. Fails if
+    /// the next save leaves them up, if an earlier one, or a change that
+    /// changed nothing, takes them down, or if it brings back any already
+    /// taken down.
+    @Test func aChangeSavedSinceEndsARefusalAtTheFoot() throws {
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let sameName = try #require(LibraryFixtures.library.categories.first { $0.id == LibraryFixtures.needsID }).name
+        let nothing = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: sameName)
+            .plan(in: LibraryFixtures.library)
+        #expect(nothing.changes.isEmpty)
+        let kept = LibraryModel.Kept()
+        let model = LibraryModel(kept: kept)
+        var step = 0
+        func save(_ plan: LibraryPlan, in turn: LibraryModel.Turn) {
+            step += 1
+            _ = model.finish(.init(stored: .init(plan.after, step: step), outcome: .saved(plan)), turn: turn)
+        }
+        let waiting = model.nextTurn()
+        for front in [SettingsRoute.voice, .library] {
+            let before = model.nextTurn()
+            model.tellRefusal(
+                LibraryEditError.saveFailed.message, askedOn: UUID(), at: .newCategory, front: front
+            ) { _ in Issue.record("The screen that asked has gone.") }
+            save(plan, in: before)
+            save(nothing, in: model.nextTurn())
+            #expect(kept.lateRefusals.stand, "\(front)")
+            save(plan, in: model.nextTurn())
+            #expect(!kept.lateRefusals.stand, "\(front)")
+        }
+        save(plan, in: waiting)
+        #expect(!kept.lateRefusals.stand)
+    }
+
+    /// The lines on the Library and a category's screen keep room for the
+    /// words any change can be refused with, and not for a rule's longer
+    /// ones, which would move the rows under them. Fails if a line says
+    /// words it keeps no room for, or hides a reason it has room for.
+    @Test func aRefusalToldOnALineFitsTheRoomItKeeps() {
+        let model = LibraryModel()
+        func told(_ reason: String, in front: SettingsRoute, at place: LibraryModel.LinePlace) -> String? {
+            model.tellRefusal(reason, askedOn: UUID(), at: .newCategory, front: front) { _ in
+                Issue.record("The screen that asked has gone.")
+            }
+            return model.answer(at: place).words
+        }
+        let category = LibraryFixtures.needsID
+        for rule in [LibraryEditRejection.phraseNamedLikeASafetyControl, .duplicatePhrase, .categoryFull] {
+            #expect(told(rule.message, in: .library, at: .library) == LibraryEditError.saveFailed.message)
+            #expect(told(rule.message, in: .libraryCategory(category), at: .category(category)) == LibraryEditError.saveFailed.message)
+        }
+        for reason in LibraryMessages.anyChange {
+            #expect(told(reason, in: .library, at: .library) == reason)
+            #expect(told(reason, in: .libraryCategory(category), at: .category(category)) == reason)
+        }
+        // The words on Home and at Settings' foot, where sound warnings go.
+        #expect(!LibraryMessages.changeNotSaved.isEmpty)
+        #expect(LibraryMessages.changeNotSaved.count <= 20)
+        #expect(LibraryMessages.changeNotSavedSentence.count > LibraryMessages.changeNotSaved.count)
+    }
+
+    /// A restore's refusal is told on the Library's own line for it, just
+    /// above Restore, in that line's words, even where a backup chosen
+    /// since has left its own there: what nobody has been told is newer.
+    /// Fails if the newer line silences it, or if it says words the line
+    /// keeps no room for.
+    @Test func aRestoresRefusalIsToldAboveRestoreOverANewerLine() {
+        let model = LibraryModel()
+        let question = UUID()
+        model.screenAppeared(question)
+        model.screenDisappeared(question)
+        model.say(LibraryBackupLines.couldNotOpen, at: .backup)
+        _ = model.lineToSay(at: .backup)
+        model.tellRefusal(
+            LibraryEditRejection.duplicatePhrase.message, askedOn: question, at: .restoreBackup, front: .library,
+            backupLine: LibraryBackupLines.notRestored
+        ) { _ in Issue.record("The question has gone.") }
+        #expect(model.lineToSay(at: .backup) == LibraryBackupLines.notRestored)
+        #expect(model.libraryResult == nil)
+    }
+
+    /// That a change could not be saved stands on the Library's line until
+    /// one does, and a change asked before the refusal came, which the
+    /// family could have taken for it, does not clear it. What a delete
+    /// did is still true after the next change, and stays. Fails if the
+    /// next save leaves the refusal up, if an earlier one takes it down
+    /// before anyone has read it, or if a save clears what a delete did.
+    @Test func theNextSaveClearsARefusalFromTheLibrarysLine() throws {
+        let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
+            .plan(in: LibraryFixtures.library)
+        let model = LibraryModel()
+        let before = model.nextTurn()
+        model.tellRefusal(
+            LibraryEditError.saveFailed.message, askedOn: UUID(), at: .newCategory, front: .library
+        ) { _ in Issue.record("The screen that asked has gone.") }
+        _ = model.finish(.init(stored: .init(plan.after, step: 1), outcome: .saved(plan)), turn: before)
+        #expect(model.libraryResult == LibraryEditError.saveFailed.message)
+        _ = model.finish(.init(stored: .init(plan.after, step: 2), outcome: .saved(plan)), turn: model.nextTurn())
+        #expect(model.libraryResult == nil)
+
+        model.say("Deleted “Fun”.", at: .library)
+        _ = model.finish(.init(stored: .init(plan.after, step: 3), outcome: .saved(plan)), turn: model.nextTurn())
+        #expect(model.libraryResult == "Deleted “Fun”.")
+    }
+
+    /// The whole way, with a save the store refuses after Settings has
+    /// closed: the change is asked, Back to Talking is chosen while its
+    /// save is held inside its read, and its refusal reaches Home. Fails if
+    /// a visit that closed keeps the refusal to itself.
+    @Test func aSaveRefusedAfterSettingsClosedReachesHome() async throws {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: LibraryFixtures.library)
+        let kept = LibraryModel.Kept()
+        let model = LibraryModel(kept: kept)
+        let editor = UUID()
+        let route = SettingsRoute.newPhrase(category: LibraryFixtures.basicsID)
+        model.screenAppeared(editor)
+        let change = LibraryEdit.addPhrase(text: "Please.", category: LibraryFixtures.basicsID)
+        let held = HeldRead()
+        // Lets the queue's worker go even if the test stops early.
+        defer { held.release() }
+        let asked = Task.immediate {
+            await model.perform(change, in: container, restBoard: nil, read: { (container: ModelContainer) throws(LibraryEditError) -> LibrarySnapshot in
+                _ = try held.read(container)
+                throw .libraryUnreadable
+            }).outcome
+        }
+        try await held.waitUntilHolding()
+        model.settingsClosed()
+        held.release()
+        guard case .refused(let reason) = await asked.value else {
+            Issue.record("The save was not refused.")
+            return
+        }
+        model.tellRefusal(reason, askedOn: editor, at: route, front: route) { _ in
+            Issue.record("Settings has closed.")
+        }
+        #expect(kept.lateRefusals.stand)
+        #expect(kept.lateRefusals.forHomeToSay == 1)
+    }
+
+    /// "Checking the backup…" is progress, not an answer: it is set, and
+    /// heard as it comes, each time a file is chosen; set again while it
+    /// stands, it is not repeated. Fails if setting a line counts as an
+    /// answer, if the words are not said, or if they are not said for the
+    /// next file, once the line has emptied.
+    @Test func wordsShownWhileSomethingIsUnderWayAreNoAnswer() {
+        let model = LibraryModel()
+        for _ in 1...2 {
+            model.backupResult = LibraryBackupLines.checking
+            let shown = model.answer(at: .backup)
+            #expect(shown == LibraryAnswer(words: LibraryBackupLines.checking))
+            #expect(model.lineToSay(at: .backup) == LibraryBackupLines.checking)
+            model.backupResult = LibraryBackupLines.checking
+            #expect(model.answer(at: .backup) == shown)
+            #expect(model.lineToSay(at: .backup) == nil)
+            model.backupResult = nil
+            #expect(model.lineToSay(at: .backup) == nil)
+        }
+    }
+
     /// A change takes its turn as it is asked, not as it answers: a line
     /// said while it waits in the store's queue outlives it. The save is
     /// held inside its read, so the line is said while it waits. Fails if
@@ -759,19 +1237,19 @@ struct LibraryModelTests {
         let first = UUID()
         let second = UUID()
         let third = UUID()
-        model.newCategoryScreenAppeared(first)
-        #expect(model.opensAddedCategory(from: first))
+        model.screenAppeared(first)
+        #expect(model.isShowing(first))
 
-        model.newCategoryScreenDisappeared(first)
-        #expect(!model.opensAddedCategory(from: first))
-        model.newCategoryScreenAppeared(second)
-        #expect(!model.opensAddedCategory(from: first))
-        #expect(model.opensAddedCategory(from: second))
+        model.screenDisappeared(first)
+        #expect(!model.isShowing(first))
+        model.screenAppeared(second)
+        #expect(!model.isShowing(first))
+        #expect(model.isShowing(second))
 
-        model.newCategoryScreenAppeared(third)
-        model.newCategoryScreenDisappeared(second)
-        #expect(model.opensAddedCategory(from: third))
-        #expect(!model.opensAddedCategory(from: second))
+        model.screenAppeared(third)
+        model.screenDisappeared(second)
+        #expect(model.isShowing(third))
+        #expect(!model.isShowing(second))
     }
 
     /// Export is dimmed with its reason exactly when a backup could not be

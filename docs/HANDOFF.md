@@ -277,9 +277,10 @@ that asked was and the choices well clear of it, and the chain engine
 scores the Library's screens, on the controls each window shows, all
 but three editors that open with Save dimmed (docs/DECISIONS.md, "The
 Library in Settings" and "The Library's question screens").
-"Speaking", "Sounding", audio failures, very low volume and a typed
-message that cannot be saved or restored share one passive status line
-under the message, in space always kept for it, and
+"Speaking", "Sounding", audio failures, very low volume, a typed
+message that cannot be saved or restored and a change to the phrases
+refused after the family left the screen that asked share one passive
+status line under the message, in space always kept for it, and
 VoiceOver announces the warnings, every failed or cut-off alarm
 included. If the
 library cannot be saved, the app speaks from a filled in-memory library
@@ -709,9 +710,13 @@ release in docs/ROADMAP.md when no thread has it yet.
   (2026-12-24; docs/DECISIONS.md, "Get Attention and Stop on Home"), but
   not to a message problem: "Message not saved", "Message not restored",
   "Message full" or "Character not added" waits until Get Attention has
-  sounded again and been stopped. *(the next typing thread)* Nor to the
-  cut-off of a phrase that was already being spoken when the alarm went
-  wrong, which is open there. *(owner)* VoiceOver still hears each.
+  sounded again and been stopped. Left on purpose (2026-12-31, same
+  decision): "Message not saved" lasts as long as saving fails, so
+  letting it lead would hide a call for help that went silent for as
+  long. The cure is a place of its own beside the message. *(the new
+  design's build)* Nor to the cut-off of a phrase that was already being
+  spoken when the alarm went wrong, which is open there. *(owner)*
+  VoiceOver still hears each.
 - The rendered-label UI test reads only the quick controls back from
   screenshots, not the categories, whose words now keep 6pt from their
   sides like Emergency's, out of the selection ring's reach
@@ -901,15 +906,22 @@ release in docs/ROADMAP.md when no thread has it yet.
   expected to fail today. The work is R0 item 14 in docs/ROADMAP.md;
   the Move question's opening is the large-library pull request's to
   fix, so that it no longer grows with the category. *(R0 item 14)*
-- VoiceOver hears a Library result only when its words change
-  (`LibraryResultLine`). A picture chosen in Change Picture says Saved.
-  each time, an editor saved twice says Saved. or Added … twice, and a
-  refusal met again reads as before, so the second answer is announced
-  to no one, as a second Moved. was before the large-library pull
-  request. That pull request counts the Move question's answers
-  (`LibraryAnswer`); every other result line takes the same type next
-  (*Next steps, in order*). *(next after the large-library pull
-  request)*
+- VoiceOver now says each answer a Library result line shows, once, even
+  one that reads as the last, and one already in place as its screen
+  opens (2026-12-31; docs/DECISIONS.md, "The Library in Settings"). No
+  test here can hear it, nor whether a line said as its screen opens
+  waits until VoiceOver has read the screen, as it is asked to, nor
+  whether what a delete or a restore did is heard once and not a second
+  time from the screen its question covers. docs/DEVICE-CHECKS.md, B2,
+  step 4, listens for all three. *(owner, on a device)*
+- A change refused after the family went Back or closed Settings is now
+  told where they are: as "Change not saved" at the foot of Settings and
+  on Home's status line, and on the Library's or a category's line where
+  one is in front (2026-12-31; docs/DECISIONS.md, "The Library in
+  Settings"). Unit tests choose the place; no UI test makes a save fail, so
+  those words have not been seen on a screen, and no step on a device can
+  make one fail on purpose. *(a launch argument that refuses saves, with
+  the next UI test work)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
@@ -1130,8 +1142,8 @@ release in docs/ROADMAP.md when no thread has it yet.
   keyboard's top row meets, and Return among the letter keys for dwell
   users (docs/DECISIONS.md, "Return speaks"; the checks in
   [`log/2026-10-21-typing-foundation.md`](log/2026-10-21-typing-foundation.md)).
-  The status line's "Message not saved", "Message not restored" and
-  "Message full" are unit-tested only. The 2026-10-25 keyboard probes
+  The status line's "Message not saved", "Message not restored",
+  "Message full" and "Change not saved" are unit-tested only. The 2026-10-25 keyboard probes
   measured 375×667 and its zoomed 320×568 window, at default and AX5.
   Standard AX5 projects a 3pt keyboard overlap at Again/Get Attention;
   zoomed AX5 projects larger overlaps. Zoomed default clears the keyboard
@@ -2082,12 +2094,10 @@ the bridge was started with
 other half of stage 1, an agent asking for a tool in the middle of a
 job, is still to build.
 
-Next after the large-library pull request (#144), ahead of tooling:
-**every result line says each answer once.** Every `LibraryResultLine`
-takes its words as a counted `LibraryAnswer`, as the Move question's
-does, so Change Picture's Saved., an editor's second save and a
-refusal met again are each announced, with a unit test of each line's
-answers and the UI checks that already read the words (*Known gaps*).
+**Every result line in the Library says each answer it shows** (2026-12-31,
+[`log/2026-12-31-library-answers-heard-again.md`](log/2026-12-31-library-answers-heard-again.md)),
+which followed the large-library pull request (#144): done, but for what
+only a device can tell (*Known gaps*).
 
 ## Checks that need a real device
 
