@@ -48,19 +48,27 @@ a question kept its answer on its own screen, so a save or a delete that
 was refused late was silent, to the eye and the ear, and the family could
 leave believing in a change that was not made. It was so on `main`, and
 was first written down here as a known gap. Codex objected, rightly: no
-failure may be silent (AGENTS.md, invariant 5). Now whichever screen is in
-front as the answer comes says it: the screen that asked, the Library's or
-a category's line, or, where neither shows or Settings has closed, Home's
-status line, "Change not saved", with a full sentence for VoiceOver. Home
-keeps saying it until the family opens the Library or a category, whose
-line takes it over.
+failure may be silent (AGENTS.md, invariant 5). Now the screen that asked
+says it while it is in front. Once the family has left it, the line kept at
+the foot of every Settings screen and Home's status line say "Change not
+saved", and the Library's or a category's line says it in full where one is
+in front. VoiceOver is given the words once, from that line or from Home.
+They stay until the Library or a category opens at its top, whose line
+takes them over, or until a change asked since saves.
+
+The foot of Settings came last. Home's line is hidden while Settings covers
+it, so a refusal that came over another editor was heard and not seen;
+Codex found that. The same hole had a second way in: a long category
+scrolled past its line, which is where one Back from an editor leads.
 
 Change Picture also keeps its line, with the reason in it, when its
 category can no longer be read.
 
 **What changed on a screen.** No look, place or size. The words differ in
-these rare cases only: Home's status line can say "Change not saved", in
-space it always kept; the Library's or a category's line can say that a
+these rare cases only: Home's status line and the line at the foot of
+Settings can say "Change not saved", in space each always kept (Settings'
+foot may keep one line more in the narrowest window at the largest text;
+*Not verified*); the Library's or a category's line can say that a
 change was not saved; Change Picture's line stays when its category cannot
 be read; and if a chosen backup was read and the library itself could then
 not be read, with no reason recorded, the line above Restore says so,
@@ -92,23 +100,27 @@ reason under what it does not cover).
   line again on the next visit, and a delete or a restore that finishes
   after its question has gone. Three sentences in docs/DECISIONS.md that
   claimed more than the code did are corrected.
-- The commit after it, with this line: what Codex and cubic found. A late
-  refusal is told wherever the family is, Change Picture keeps its line,
-  and the words here and in docs/DECISIONS.md say that an answer is handed
-  to VoiceOver, not that it was heard.
+- `73f7768`: what Codex and cubic found. A late refusal is told wherever
+  the family is, Change Picture keeps its line, and the words here and in
+  docs/DECISIONS.md say that an answer is handed to VoiceOver, not that it
+  was heard.
+- The commit after it, with this line: what they found in that one. The
+  foot of Settings shows a late refusal too, and a later save ends it; the
+  test of a save refused after Settings closed now holds the save until it
+  has closed.
 
 ## Verified
 
 - On Linux with Swift 6.4.2, the files without a screen (`LibraryAnswer`,
   `LibraryModel`, `LibraryEditorWords`, `MessageComposer` and what they
   use) with stand-ins for SwiftData and the screens' types: they compile
-  with no warnings under Swift 6, and 52 of the 53 tests of
+  with no warnings under Swift 6, and 54 of the 55 tests of
   `LibraryAnswerTests`, `LibraryModelTests` and `LibraryEditorWordsTests`
   pass. The other, `stepsRunAwayFromTheMainThread`, asks whether the main
   actor runs on the main thread. There it does not, and it fails the same
   way on `main`'s code. The speech and alarm files, with Home's status
   line, compile there too, and all 176 tests of their suites pass.
-- 54 deliberate mistakes were made there one at a time in the Library's
+- 66 deliberate mistakes were made there one at a time in the Library's
   files, and each made at least one test fail. Among them: an answer that does not count, words
   shown that do count, a count started again, a refusal shown and not
   counted or dropped, new words that leave the old answer up, a dimmed
@@ -116,8 +128,10 @@ reason under what it does not cover).
   line never said as its screen opens, said on every visit, or said after
   a change cleared it, and a question's answer said again behind it, or
   by nobody once the question has gone; and a refusal told on a screen
-  that has gone, on no screen, in words the line keeps no room for, on
-  Home for ever, or after Settings closed to the visit that had closed.
+  that has gone, on no screen, in words the line keeps no room for, to
+  VoiceOver twice, or after Settings closed to the visit that had closed;
+  and "Change not saved" shown for ever, taken down by a change asked
+  before it, or taken down by a screen still scrolled past its line.
 - What would make each new test fail is written beside it.
 
 ## Not verified
@@ -129,9 +143,15 @@ reason under what it does not cover).
 - The screens' own side of it. No test fails if a screen stops asking for
   its line as it opens, no longer tells the model that it shows, shows an
   answer without counting it, or keeps a late refusal to itself.
-- "Change not saved" on Home has not been seen: unit tests choose when it
-  shows, and no UI test can make a save fail yet (docs/HANDOFF.md, *Known
-  gaps*).
+- "Change not saved" has not been seen on Home or at the foot of Settings:
+  unit tests choose when it shows, and no UI test can make a save fail yet
+  (docs/HANDOFF.md, *Known gaps*).
+- How tall Settings' foot is in the narrowest window, 320 points, at the
+  largest text. Its room is its tallest words', and "Change not saved" is
+  about as long as the longest sound warning, so the room stays as it was
+  elsewhere; there, by an estimate from typical letter widths, the new
+  words take three lines and the warnings two. The chain tests already
+  reckon with three.
 - Whether a line said as its screen opens waits until VoiceOver has read
   the screen. It is posted with Apple's low priority, which its
   documentation says is queued until other speech has finished, but

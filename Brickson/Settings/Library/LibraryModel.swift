@@ -104,7 +104,7 @@ final class LibraryModel {
     @ObservationIgnored private var lineTurns: [LinePlace: Turn] = [:]
     /// Every line older than this is gone: the turn of the latest change
     /// kept, or of Settings' reset.
-    @ObservationIgnored private var cleared = Turn(number: 0)
+    @ObservationIgnored private var cleared = Turn(number: 0, lateRefusals: 0)
     /// The turn of the change whose lines the model is setting or
     /// clearing, so they are as new as that change and no newer.
     @ObservationIgnored private var speakingFor: Turn?
@@ -122,6 +122,9 @@ final class LibraryModel {
     @ObservationIgnored private var screensShowing: Set<UUID> = []
     /// Back to Talking has closed this visit to Settings (`settingsClosed`).
     @ObservationIgnored private var hasClosed = false
+    /// The lines whose screens have opened since Settings did, or since it
+    /// last reset to its first screen (`lineToSayAsItOpens`).
+    @ObservationIgnored private var placesOpened: Set<LinePlace> = []
     /// The Move question's places last built, with the item they are for
     /// and the step of the library kept they were built from
     /// (`movePlaces`).
@@ -235,6 +238,10 @@ final class LibraryModel {
                 categoryResults = categoryResults.filter { turn < lineTurn(at: .category($0.key)) }
             }
             cleared = max(cleared, turn)
+            // "Change not saved" beside this change's "Saved." would read
+            // as being about it. A change refused since this one was asked
+            // still stands.
+            kept.lateRefusals.settled = max(kept.lateRefusals.settled, turn.lateRefusals)
         }
         return answer.outcome
     }
@@ -255,6 +262,9 @@ final class LibraryModel {
     /// takes the next turn as it is said.
     nonisolated struct Turn: Comparable, Sendable {
         fileprivate let number: Int
+        /// How many late refusals there had been as the turn was taken
+        /// (`LateRefusals.count`), so a change that saves ends only those.
+        fileprivate let lateRefusals: Int
 
         static func < (lhs: Turn, rhs: Turn) -> Bool {
             lhs.number < rhs.number
@@ -275,7 +285,7 @@ final class LibraryModel {
     /// them to hand `finish` answers in the order they were asked.
     func nextTurn() -> Turn {
         turnsTaken += 1
-        return Turn(number: turnsTaken)
+        return Turn(number: turnsTaken, lateRefusals: kept.lateRefusals.count)
     }
 
     /// Says `line` at `place` for the change asked for in `turn`, unless a
@@ -377,16 +387,18 @@ final class LibraryModel {
     /// 5). A save is usually too quick for anyone to have left the screen
     /// that asked; a very large library or a busy device makes room for it.
     ///
-    /// - The screen that asked says `reason` itself (`onScreen`), while it
-    ///   is the one in front.
-    /// - The Library or a category's screen, where one of those is in
-    ///   front, says it on its line, in words that line keeps room for
-    ///   (`LibraryMessages.onALine`), so nothing moves.
-    /// - Anywhere else, Settings closed included, Home's status line says
-    ///   it (`Kept.refusalsToTell`), and so does the next of those two
-    ///   screens to open (`lineToSayAsItOpens`).
+    /// While the screen that asked is the one in front, it says `reason`
+    /// itself (`onScreen`), and nothing else does. Once it is not:
     ///
-    /// The line is the newest at its place whatever has been said or has
+    /// - The line at the foot of Settings and Home's status line say
+    ///   "Change not saved" (`Kept.lateRefusals`), so it is in sight on
+    ///   every screen, wherever that screen is scrolled to.
+    /// - The Library or a category's screen, where one of those is in
+    ///   front, says it on its own line too, in words that line keeps room
+    ///   for (`LibraryMessages.onALine`), so nothing moves, and VoiceOver
+    ///   hears it from there. Anywhere else Home gives VoiceOver the words.
+    ///
+    /// That line is the newest at its place whatever has been said or has
     /// saved since the change was asked, because nobody has been told of it
     /// yet. A change that saved needs none of this: the screen in front
     /// shows the library as it now is.
@@ -406,15 +418,18 @@ final class LibraryModel {
         backupLine: String? = nil,
         onScreen: (String) -> Void
     ) {
-        switch hasClosed ? nil : front {
-        case let front? where front == route && isShowing(screen):
+        if !hasClosed, front == route, isShowing(screen) {
             onScreen(reason)
+            return
+        }
+        kept.lateRefusals.count += 1
+        switch hasClosed ? nil : front {
         case .library?:
             say(backupLine ?? LibraryMessages.onALine(reason), at: backupLine == nil ? .library : .backup)
         case .libraryCategory(let id)?:
             say(LibraryMessages.onALine(reason), at: .category(id))
         default:
-            kept.refusalsToTell += 1
+            kept.lateRefusals.forHomeToSay += 1
         }
     }
 
@@ -426,13 +441,20 @@ final class LibraryModel {
 
     /// The words VoiceOver has yet to be given of the line at `place` as its
     /// screen opens (`lineToSay`). The Library and a category's screen
-    /// first take onto their line a refusal that came while neither was in
-    /// front, so Home's status line says it until the family is back where
-    /// they can try again, and no longer.
+    /// first take a late refusal onto their line, unless it is there
+    /// already: they are where the family can try again. Settings' foot and
+    /// Home then stop saying it, but only as a screen opens for the first
+    /// time, at its top, where its line is: one the family comes back to
+    /// can still be scrolled past it.
     func lineToSayAsItOpens(at place: LinePlace) -> String? {
-        if !hasClosed, place != .backup, kept.refusalsToTell > 0 {
-            kept.refusalsToTell = 0
-            say(LibraryEditError.saveFailed.message, at: place)
+        let opensAtItsTop = placesOpened.insert(place).inserted
+        if !hasClosed, place != .backup, kept.lateRefusals.stand {
+            if opensAtItsTop {
+                kept.lateRefusals.settled = kept.lateRefusals.count
+            }
+            if !LibraryMessages.anyChange.contains(answer(at: place).words ?? "") {
+                say(LibraryEditError.saveFailed.message, at: place)
+            }
         }
         return lineToSay(at: place)
     }
@@ -465,6 +487,7 @@ final class LibraryModel {
         // Newer than every change asked for before it, so none of their
         // lines is said after it.
         cleared = nextTurn()
+        placesOpened = []
         restore = nil
         recovery = nil
         askedFrom = nil
@@ -518,6 +541,24 @@ final class LibraryModel {
 }
 
 extension LibraryModel {
+    /// The changes refused after the family had left the screen that asked
+    /// (`tellRefusal`), from any visit to Settings. The line at the foot of
+    /// Settings and Home's status line say "Change not saved" while any
+    /// `stand`: until the Library or a category opens at its top with the
+    /// words on its line (`lineToSayAsItOpens`), or a change asked for since
+    /// saves (`finish`).
+    nonisolated struct LateRefusals: Equatable {
+        /// How many there have been.
+        fileprivate(set) var count = 0
+        /// How many of them came with no Library line in front to say so.
+        /// Home gives VoiceOver the words as each of these is added.
+        fileprivate(set) var forHomeToSay = 0
+        /// How many of them, the first ones, no longer need telling.
+        fileprivate(set) var settled = 0
+
+        var stand: Bool { settled < count }
+    }
+
     /// The library as last read or written, with the queue's step that
     /// found it and how many changes have yet to answer. The app keeps one
     /// (`app`) for every visit to Settings, since it has one store and one
@@ -539,12 +580,8 @@ extension LibraryModel {
         /// Changes asked for, from any visit to Settings, that have not
         /// answered yet (`isSaving`).
         fileprivate(set) var changesWaiting = 0
-        /// Changes refused while no screen that could say so was in front,
-        /// such as after Settings closed. Home's status line says so while
-        /// there are any, and VoiceOver hears of each as it is added; the
-        /// next Library or category screen to open takes them onto its
-        /// line (`tellRefusal`, `lineToSayAsItOpens`).
-        fileprivate(set) var refusalsToTell = 0
+        /// Changes refused after the family left the screen that asked.
+        fileprivate(set) var lateRefusals = LateRefusals()
         /// The queue's step whose library is kept, which also names that
         /// library for what is built from it (`movePlaces`): each library
         /// kept has a later step than the one before.

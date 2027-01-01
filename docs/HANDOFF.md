@@ -279,8 +279,8 @@ but three editors that open with Save dimmed (docs/DECISIONS.md, "The
 Library in Settings" and "The Library's question screens").
 "Speaking", "Sounding", audio failures, very low volume, a typed
 message that cannot be saved or restored and a change to the phrases
-refused after the family left the Library share one passive status line
-under the message, in space always kept for it, and
+refused after the family left the screen that asked share one passive
+status line under the message, in space always kept for it, and
 VoiceOver announces the warnings, every failed or cut-off alarm
 included. If the
 library cannot be saved, the app speaks from a filled in-memory library
@@ -915,12 +915,13 @@ release in docs/ROADMAP.md when no thread has it yet.
   time from the screen its question covers. docs/DEVICE-CHECKS.md, B2,
   step 4, listens for all three. *(owner, on a device)*
 - A change refused after the family went Back or closed Settings is now
-  told where they are: on the Library's or a category's line, or as
-  "Change not saved" on Home's status line (2026-12-31;
-  docs/DECISIONS.md, "The Library in Settings"). Unit tests choose the
-  place; no UI test makes a save fail, so the words on Home have not been
-  seen, and no step on a device can make one fail on purpose. *(a launch
-  argument that refuses saves, with the next UI test work)*
+  told where they are: as "Change not saved" at the foot of Settings and
+  on Home's status line, and on the Library's or a category's line where
+  one is in front (2026-12-31; docs/DECISIONS.md, "The Library in
+  Settings"). Unit tests choose the place; no UI test makes a save fail, so
+  those words have not been seen on a screen, and no step on a device can
+  make one fail on purpose. *(a launch argument that refuses saves, with
+  the next UI test work)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is

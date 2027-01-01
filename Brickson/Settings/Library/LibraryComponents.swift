@@ -33,13 +33,17 @@ enum LibraryMessages {
         anyChange.contains(reason) ? reason : LibraryEditError.saveFailed.message
     }
 
-    /// The same on Home's status line (`LibraryModel.Kept.refusalsToTell`),
-    /// short enough for it, like "Message not saved".
+    /// The same on Home's status line and at the foot of Settings
+    /// (`LibraryModel.LateRefusals`), short enough for them, like "Message
+    /// not saved".
     static var changeNotSaved: String { String(localized: "Change not saved") }
+
+    /// The picture beside it, as beside "Message not saved".
+    static let changeNotSavedImage = "externaldrive.badge.exclamationmark"
 
     /// The full sentence, for VoiceOver, which names where to try again.
     static var changeNotSavedSentence: String {
-        String(localized: "A change to your phrases couldn't be saved, so nothing was changed. Try it again in Settings.")
+        String(localized: "A change to your phrases couldn't be saved, so nothing was changed. Try it again in Phrases and Categories, in Settings.")
     }
 }
 

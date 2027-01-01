@@ -1909,19 +1909,29 @@ Home (invariant 2; "Editing the library").
   made, which invariant 5 forbids. A save is usually too quick for that; a
   very large library or a busy device makes room for it. The route in
   front as the answer comes decides who tells them
-  (`LibraryModel.tellRefusal`):
-  - The screen that asked, while it is the one in front, gives the reason
-    itself, as before.
-  - The Library or a category's screen says it on its line: the reason
-    where that line already keeps room for it
-    (`LibraryMessages.anyChange`), or else only that the change was not
-    saved, so no words move a control. A refused restore says it above
+  (`LibraryModel.tellRefusal`). The screen that asked, while it is the one
+  in front, gives the reason itself, as before, and nothing else does.
+  Once the family has left it:
+  - **The line at the foot of Settings and Home's status line say "Change
+    not saved"**, last of everything each can say, in space each always
+    kept (`LibraryModel.LateRefusals`). So the words are in sight on every
+    screen of Settings, wherever it is scrolled to, and on Home; only the
+    software keyboard covers Settings' foot, and they are there as it goes.
+  - The Library or a category's screen, where one of those is in front,
+    says it on its line too: the reason where that line already keeps room
+    for it (`LibraryMessages.anyChange`), or else only that the change was
+    not saved, so no words move a control. A refused restore says it above
     Restore from a Backup, where that line already did.
-  - Anywhere else, Settings closed included, **Home's status line says
-    "Change not saved"**, last of everything it can say, in space that line
-    always kept, and VoiceOver is given the sentence at once. It stays
-    until the next Library or category screen opens, which takes it onto
-    its own line, where they can try again.
+  - VoiceOver is given the words once as the refusal comes: from that
+    line, or, where none is in front, from Home, under Settings' cover too,
+    as it is for sound. Two refused within one update of the screen are
+    said once, as they show once.
+  - "Change not saved" ends as the Library or a category opens at its top,
+    with the words on its own line, where the family can try again, or as
+    a change asked since saves. One the family comes back to can still be
+    scrolled past its line, so there the foot keeps them as well. A change
+    already waiting as the refusal came does not end them: they would go
+    before anyone had read them.
   - The line is the newest in its place even where another change has
     saved meanwhile, because nobody has been told of it yet; the next
     change that saves clears it.
@@ -4843,8 +4853,8 @@ plan's places (*Home's slot plan*).
   saved", "Message not restored", or "Message full" after a change
   refused at the length limit), which lasts until the next save and so
   waits behind what is about sound now, then "Change not saved", a change
-  to the phrases refused after the family left the Library ("The Library
-  in Settings", 2026-12-31). Each of those is announced to
+  to the phrases refused after the family left the screen that asked ("The
+  Library in Settings", 2026-12-31). Each of those is announced to
   VoiceOver when it appears (invariants 4 and 5), and "Message full" on
   every refusal, even while "Message not saved" holds the line. While
   typing, a phrase
@@ -5189,7 +5199,10 @@ it moved there from under the bar in *Settings on Home*). It uses `AudioSafetyPo
 with `.dismissThenRepeat`, the words for a screen over Home ("Stopped —
 Back"), and is passive and the same height whether or not it shows
 anything. Home's warnings, still alive under the cover, announce each
-problem to VoiceOver, so the line does not announce it again. A voice
+problem to VoiceOver, so the line does not announce it again. Where no
+sound problem shows, it says "Change not saved" of a change to the
+phrases refused after the family left the screen that asked ("The Library
+in Settings", 2026-12-31). A voice
 sample the system cuts off shows nothing, as on Home: the family hears
 it stop and chooses Hear again.
 

@@ -90,7 +90,7 @@ struct SettingsView: View {
                 .id(activity.resetCount)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stackHeight = $0 }
                 .environment(\.settingsCover, SettingsCover(home: home, stack: stack))
-                SettingsAudioStatus()
+                SettingsStatusLine()
             }
         }
         // As on Home, the window is the space, whatever a keyboard leaves of
@@ -266,14 +266,17 @@ struct SettingsSafetyBar: View {
     }
 }
 
-/// Sound problems while Settings covers Home, as passive text in a line kept
-/// for it at the foot of the cover (and of the guide that covers Settings,
-/// `EachWayCover`), so nothing moves when one appears
-/// (AGENTS.md, invariant 4). The words are `AudioSafetyPolicy`'s for a
-/// screen over Home: they name Back, then Again or Get Attention. Home's own
-/// warnings still announce each problem to VoiceOver under the cover, in
-/// the same words, so this line does not announce them again.
-struct SettingsAudioStatus: View {
+/// What Home's status line would say of a problem while Settings covers
+/// Home, as passive text in a line kept for it at the foot of the cover (and
+/// of the guide that covers Settings, `EachWayCover`), so nothing moves when
+/// one appears (AGENTS.md, invariant 4): a sound problem first, then a
+/// change to the phrases refused after the family left the screen that
+/// asked (`LibraryModel.tellRefusal`). The words for sound are
+/// `AudioSafetyPolicy`'s for a screen over Home: they name Back, then Again
+/// or Get Attention. Home's own warnings still announce each problem to
+/// VoiceOver under the cover, in the same words, and a Library line in front
+/// a refused change, so this line does not announce them again.
+struct SettingsStatusLine: View {
     @Environment(SpeechService.self) private var speech
     @Environment(AudioSafetyMonitor.self) private var audioSafety
     @Environment(AttentionAlertPlayer.self) private var attention
@@ -283,16 +286,26 @@ struct SettingsAudioStatus: View {
             .issue
     }
 
+    private var changeNotSaved: some View {
+        warning(LibraryMessages.changeNotSaved, systemImage: LibraryMessages.changeNotSavedImage)
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(HomeAudioIssue.allCases, id: \.self) { candidate in
-                warning(candidate)
+                warning(candidate.compactMessage, systemImage: candidate.systemImage)
                     .hidden()
                     .accessibilityHidden(true)
             }
+            changeNotSaved
+                .hidden()
+                .accessibilityHidden(true)
             if let issue {
-                warning(issue)
+                warning(issue.compactMessage, systemImage: issue.systemImage)
                     .accessibilityLabel(issue.message)
+            } else if LibraryModel.Kept.app.lateRefusals.stand {
+                changeNotSaved
+                    .accessibilityLabel(LibraryMessages.changeNotSavedSentence)
             }
         }
         .font(.subheadline.weight(.semibold))
@@ -303,8 +316,8 @@ struct SettingsAudioStatus: View {
         .allowsHitTesting(false)
     }
 
-    private func warning(_ issue: HomeAudioIssue) -> some View {
-        Label(issue.compactMessage, systemImage: issue.systemImage)
+    private func warning(_ words: String, systemImage: String) -> some View {
+        Label(words, systemImage: systemImage)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
