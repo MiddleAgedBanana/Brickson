@@ -1,6 +1,6 @@
 # A Codex job reads this repository, and no other folder of the owner's
 
-*December 31, 2026. Pull request #TBD (`claude/project-thread-immkqx`).
+*December 31, 2026. Pull request #177 (`claude/project-thread-immkqx`).
 The thread that finishes the agent bridge, in a cloud session.*
 
 ## What changed and why
@@ -36,11 +36,22 @@ which is the line the owner drew for the bridge's limits that day
   A thread puts what it needs in the brief, or copies the file into
   `build/` of the job's checkout (docs/AGENT-BRIDGE.md, "Writing a
   brief"). The job is told so, and says what it lacked.
-- **Room in the decision index.** It was 8 bytes under its limit, so nine
-  of its lines are shorter now, as docs/DECISIONS.md, "When the index
+- **Room in the decision index.** It had 16 bytes left, so nine of its
+  lines are shorter now, as docs/DECISIONS.md, "When the index
   reaches its limit", has it. None is gone and none says less of a rule.
 
 ## Commits
+
+- `b753e9f` Hold a Codex job's commands to its repository and what it needs
+- `c254fb8` Say what a Codex job can read, and why
+- `e42ed77` Let a Codex job read a skill by the link that leads to it
+- `60fe9cb` Close three ways round the wall of a Codex job
+- `d77b5fa` Ask Codex for the wall before every job, and tell a job no key
+- `65edab0` Try the temporary folders too, and say when a job's wall cannot be
+  read back
+- `76b99e8` Say what the wall's last changes showed on the Mac
+- `7f494a9` Keep back a key whose name goes on after the word, whatever its kind
+- `b313534` Make room in the decision index, with no line lost
 
 ## Verified
 
