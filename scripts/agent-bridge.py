@@ -279,8 +279,10 @@ NO_PUSH = 'no-push://agent-bridge-jobs-never-publish/'
 TOKENS = ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN')
 # Variables named as keys and passwords are. An agy job is not told of any:
 # agy hands its commands all it has (measured with 1.6.7, 2027-01-01), and
-# they reach the websites its brief names. Not *KEY*, which would take
-# git's GIT_CONFIG_KEY_0 too (job_environment).
+# they reach the websites its brief names. Nor are a Codex job's commands,
+# which Codex gives all it has too (codex-cli 0.180.0); Codex itself has them,
+# as a server of its own may need one. Not *KEY*, as Codex's own list for this
+# has it, which would take git's GIT_CONFIG_KEY_0 too (job_environment).
 JOB_UNTOLD = ('*KEY', '*KEY_ID', '*API_KEY*', '*PRIVATE_KEY*', '*SECRET*', '*TOKEN*', '*_PAT',
               '*PASSW*', '*_PWD', '*CREDENTIAL*')
 # git's own list of the variables that belong to one repository and must
@@ -330,10 +332,10 @@ CACHE_VARIABLES = ('PYTHONPYCACHEPREFIX',)
 
 def job_environment(out, untold=()):
     """The agent's environment: this one, without the variables whose names
-    fit untold whatever the size of their letters, and unable to publish. Every push
-    to origin, and to any URL over https, http, ssh or git@, goes to a URL
-    git cannot reach, and gh starts with an empty configuration folder and
-    no token, so it is signed out. The thread that handed the job off
+    fit untold, in large or small letters, and unable to publish. Every
+    push to origin, and to any URL over https, http, ssh or git@, goes to a
+    URL git cannot reach, and gh starts with an empty configuration folder
+    and no token, so it is signed out. The thread that handed the job off
     checks the commits and publishes them. A guard against mistakes, not a
     sandbox: an agent that unsets these variables can still push, and an
     agent's GitHub tool with its own sign-in is not covered. Isolation
@@ -5441,9 +5443,10 @@ def skill_folder(path):
 def disk_reads():
     """What is at the top of the disk, where programs, libraries and Xcode
     are, but for the hidden and the folders people keep their own files in
-    (JOB_SHUT), by those names or by where a link there leads."""
+    (JOB_SHUT), by those names or by where a link there leads, in large or
+    small letters: to macOS /users is /Users."""
     def shut(place):
-        return place.split('/')[1] in JOB_SHUT
+        return place.split('/')[1].lower() in map(str.lower, JOB_SHUT)
     places = [f'/{name}' for name in sorted(os.listdir('/')) if not name.startswith('.')]
     return [place for place in places if not shut(place) and not shut(os.path.realpath(place))]
 
@@ -5453,10 +5456,13 @@ def git_reads(checkout):
     settings files, there or not, since git ends where one is kept from it
     and does not take it for missing; those that these name; and their
     lists of the files it leaves alone or treats in a way of their own.
-    Only as the owner's settings say: a job can change a checkout's."""
+    Each by itself and never its folder, where git may keep sign-ins too
+    (its credential store). Only as the owner's settings say: a job can
+    change a checkout's."""
     def said(*words):
         return git(checkout, 'config', '--global', '--includes', *words, check=False)
-    found = ['~/.gitconfig', f'{os.environ.get("XDG_CONFIG_HOME") or "~/.config"}/git']
+    folder = f'{os.environ.get("XDG_CONFIG_HOME") or "~/.config"}/git'
+    found = ['~/.gitconfig', *(f'{folder}/{name}' for name in ('config', 'ignore', 'attributes'))]
     found += [word[len('file:'):] for word in
               said('--show-origin', '--name-only', '--list', '-z').split('\0')
               if word.startswith('file:')]
@@ -5484,8 +5490,7 @@ def codex_reads(args, checkout, tools):
               git(checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir'),
               *git_reads(checkout), os.path.expanduser(ROOM_PROGRAMS),
               *map(os.path.expanduser, CODEX_SKILLS),
-              *(folder for path in skills for folder in (os.path.dirname(path),
-                                                         skill_folder(path))),
+              *map(skill_folder, skills),
               *([os.path.expanduser(CODEX_PICTURES)] if IMAGES in args.tools else [])]
     home = Path(os.path.realpath(os.path.expanduser('~')))
     return [place for place in dict.fromkeys(
@@ -5494,35 +5499,53 @@ def codex_reads(args, checkout, tools):
         if Path(os.path.realpath(place)) not in (home, *home.parents)]
 
 
-def codex_job_wall(args, checkout, tools):
-    """The switches that hold the commands of a Codex job in checkout, the
-    same with nothing to write, and what they let it read (codex_reads),
-    once tried (codex_job_wall_holds). They read that, the checkout and
-    what the system needs to run a program; a write job's write the
-    checkout and the system's temporary folders; and none reaches the
-    network. A profile of permissions of Codex's own, since its older
-    sandbox lets a command read the whole Mac. Without a login shell,
-    which would look for the owner's own settings, and, kept from them,
-    find macOS's python3 before the owner's (measured 2026-12-31)."""
-    reads = codex_reads(args, checkout, tools)
+def codex_job_settings(reads, write):
+    """The settings Codex has for a job in a checkout, by name: commands
+    that read the checkout, reads and what the system needs to run a
+    program; for a write job, write the checkout and the system's temporary
+    folders; reach no network; and are told no key or password
+    (JOB_UNTOLD). Codex's own profile of permissions, since its older
+    sandbox lets a command read the whole Mac. Without a login shell, which
+    would look for the owner's own settings, and, kept from them, find
+    macOS's python3 before the owner's (measured 2026-12-31)."""
     temporary = {os.path.realpath(place) for place in ('/tmp', os.environ.get('TMPDIR') or '/tmp')}
+    return {
+        'default_permissions': JOB_PROFILE,
+        f'permissions.{JOB_PROFILE}.filesystem': {
+            ':minimal': 'read',
+            **{place: 'read' for place in reads
+               if not write or os.path.realpath(place) not in temporary},
+            **({':tmpdir': 'write', ':slash_tmp': 'write'} if write else {}),
+            ':workspace_roots': {'.': 'write' if write else 'read'}},
+        f'permissions.{JOB_PROFILE}.network.enabled': False,
+        'shell_environment_policy.exclude': list(JOB_UNTOLD),
+        'allow_login_shell': False}
 
-    def switches(write):
-        given = {
-            'default_permissions': JOB_PROFILE,
-            f'permissions.{JOB_PROFILE}.filesystem': {
-                ':minimal': 'read',
-                **{place: 'read' for place in reads
-                   if not write or os.path.realpath(place) not in temporary},
-                **({':tmpdir': 'write', ':slash_tmp': 'write'} if write else {}),
-                ':workspace_roots': {'.': 'write' if write else 'read'}},
-            f'permissions.{JOB_PROFILE}.network.enabled': False,
-            'allow_login_shell': False}
-        return [part for name, value in given.items()
-                for part in ('-c', f'{name}={codex_setting(value)}')]
-    wall, still = switches(args.write), switches(False)
+
+def codex_switched(settings):
+    """Settings by name as the switches that give them to Codex."""
+    return [part for name, value in settings.items()
+            for part in ('-c', f'{name}={codex_setting(value)}')]
+
+
+def codex_job_wall(args, checkout, tools):
+    """The switches that hold the commands of a Codex job in checkout
+    (codex_job_settings), the same with nothing to write, and what they let
+    it read (codex_reads), once a Codex started with them says that it has
+    them as they are, and they are tried (codex_job_wall_holds), which is
+    in a few places only."""
+    reads = codex_reads(args, checkout, tools)
+    settings = codex_job_settings(reads, args.write)
+    wall = codex_switched(settings)
+    with CodexServer(checkout, wall) as server:
+        odd = codex_wall_odd(settings, codex_settings(server))
+    if odd:
+        raise Stop('Codex would have other settings for the job\'s wall than the bridge gave it '
+                   f'({", ".join(odd)}), so no job starts behind it: the owner\'s own settings '
+                   f'({CODEX_CONFIG}) add to them, or this version of Codex needs a change to the '
+                   'bridge')
     codex_job_wall_holds(checkout, wall, reads, args.write)
-    return wall, still, reads
+    return wall, codex_switched(codex_job_settings(reads, False)), reads
 
 
 # Run by Codex's own sandbox, with no model, before each job behind a wall
@@ -5818,11 +5841,12 @@ def codex_setting(value):
 
 
 def codex_wall_odd(wall, settings):
-    """The names of the settings of a room's wall (codex_wall) that are not
-    so in settings, what Codex says it has with them, in order. Codex takes
-    a switch it does not understand without a word, and adds what a table
-    of the owner's holds to what the same table of a switch holds: a
-    profile of permissions there by the room's name could open it."""
+    """The names of the settings of a wall (codex_wall, codex_job_settings)
+    that are not so in settings, what Codex says it has with them, in
+    order. Codex takes a switch it does not understand without a word, and
+    adds what a table of the owner's holds to what the same table of a
+    switch holds: a profile of permissions there by the wall's name could
+    open it."""
     def said(value):  # Codex names all a table can hold, None where nothing is set
         return {name: said(item) for name, item in value.items() if item is not None} \
             if isinstance(value, dict) else value
@@ -5837,10 +5861,11 @@ def codex_wall_odd(wall, settings):
                      if part in settings_table(found)}
         if name != 'skills.config' and found != value:  # its skills say whether it took that
             odd.append(name)
-    profile = settings_table(settings_table(settings.get('permissions')).get(ROOM_PROFILE))
-    if not odd and ({*said(profile)} != {'filesystem', 'network'}
-                    or said(profile)['network'] != {'enabled': False}):
-        odd.append(f'permissions.{ROOM_PROFILE}')
+    name = wall['default_permissions']
+    profile = said(settings_table(settings_table(settings.get('permissions')).get(name)))
+    if not odd and ({*profile} != {'filesystem', 'network'}
+                    or profile['network'] != {'enabled': False}):
+        odd.append(f'permissions.{name}')
     return odd
 
 
@@ -5891,8 +5916,7 @@ def codex_room_wall(args, room, tools):
     reads = list(dict.fromkeys(os.path.realpath(place) for place in reads))
     closed = [skill[0] for skill in skills if not wanted(skill)]
     settings = codex_wall(room.desk, reads, closed)
-    wall, still = [[part for name, value in given.items()
-                    for part in ('-c', f'{name}={codex_setting(value)}')]
+    wall, still = [codex_switched(given)
                    # Of the hooks Codex is asked by itself below: it adds the
                    # owner's own trust to what this sets.
                    + (['-c', f'hooks.state={codex_setting(off)}'] if off else [])

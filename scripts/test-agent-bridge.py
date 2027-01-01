@@ -12,6 +12,7 @@ Google. Each test uses a made-up home folder and
 throwaway repositories, never the machine's own settings.
 """
 import contextlib
+import fnmatch
 import hashlib
 import importlib.util
 import inspect
@@ -1900,7 +1901,7 @@ class BridgeTests(BridgeFixture):
         [call] = self.calls()
         argv = call['argv']
         answer = argv[argv.index('-o') + 1]
-        self.assertEqual(argv[:-1], ['exec', *argv[1:9], '-c',  # its wall (JobWallTests)
+        self.assertEqual(argv[:-1], ['exec', *argv[1:11], '-c',  # its wall (JobWallTests)
                                      'approval_policy="never"', *self.codex_switches(),
                                      '-C', str(self.worktree), '--json', '-o', answer])
         # Codex writes its answer where its sandbox lets the agent write
@@ -2037,7 +2038,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         [call] = self.calls()
         argv = call['argv']
-        self.assertEqual(argv, ['exec', 'review', '--base', 'origin/main', *argv[4:12],  # its wall
+        self.assertEqual(argv, ['exec', 'review', '--base', 'origin/main', *argv[4:14],  # its wall
                                 '-c', 'approval_policy="never"', *self.codex_switches(),
                                 '--json', '-o', argv[-1]])
         self.assertEqual(self.reach(call)[':workspace_roots'], {'.': 'read'})
@@ -9949,7 +9950,9 @@ class JobWallTests(BridgeFixture):
         reach = self.reach(call)
         git = str(self.home.parent / 'gitconfig')
         needed = [str(self.bin / 'codex'), str(self.owner / '.git'), git,
-                  str(self.home / '.gitconfig'), str(self.home / '.config/git'),
+                  str(self.home / '.gitconfig'),
+                  *(str(self.home / '.config/git' / name) for name in ('config', 'ignore',
+                                                                       'attributes')),
                   str(self.home / '.agents/skills'), str(self.home / '.codex/skills'), str(linked),
                   str(self.home / '.cache/codex-runtimes/codex-primary-runtime/dependencies'),
                   *(str(self.home / '.codex/skills/.system' / name)
@@ -9965,12 +9968,29 @@ class JobWallTests(BridgeFixture):
         # And the job is told, so it asks for what it lacks.
         self.assertIn('of the owner\'s own folders they\n  read this repository', call['argv'][-1])
 
+    def test_a_job_is_told_no_key_or_password_the_bridge_was_started_with(self):
+        # Codex gives its commands every variable it was started with.
+        result = self.bridge(*self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        untold = json.loads(self.switches(self.calls()[0])['shell_environment_policy.exclude'])
+
+        def told(name):
+            return not any(fnmatch.fnmatchcase(name, pattern) for pattern in untold)
+        for name in ('OPENAI_API_KEY', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'NPM_TOKEN',
+                     'HOMEBREW_GITHUB_API_TOKEN', 'PGPASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS'):
+            self.assertFalse(told(name), name)
+        # Those that keep its git from publishing stay, or git itself fails.
+        for name in ('PATH', 'HOME', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0',
+                     'GH_CONFIG_DIR', 'BRICKSON_BRIDGE_JOB'):
+            self.assertTrue(told(name), name)
+
     def test_a_link_at_the_top_of_the_disk_opens_no_folder_people_keep_files_in(self):
         # macOS makes such links for its owner (synthetic.conf).
         spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
         bridge = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bridge)
-        leads = {'/work': '/Users/you/work', '/disk': '/Volumes/disk', '/tmp': '/private/tmp'}
+        # There /users is /Users, and a link keeps the letters it was made with.
+        leads = {'/work': '/users/you/work', '/disk': '/Volumes/disk', '/tmp': '/private/tmp'}
         with unittest.mock.patch.object(bridge.os, 'listdir', return_value=[
                 'work', 'disk', 'tmp', 'usr', 'Users', 'Volumes', '.hidden']), \
                 unittest.mock.patch.object(bridge.os.path, 'realpath',
@@ -10011,10 +10031,13 @@ class JobWallTests(BridgeFixture):
         result = self.bridge(*self.command)
         self.assertEqual(result.returncode, 0, result.stderr)
         reach = self.owners(self.reach(self.calls()[0]))
-        for place in (config, led, self.home / 'settings/git', more, ignored,
+        for place in (config, led, self.home / 'settings/git/config', more, ignored,
                       self.home / '.gitattributes'):
             self.assertEqual(reach.pop(str(place), None), 'read', place)
-        self.assertNotIn(str(self.home / '.codex/auth.json'), reach)
+        # git may keep sign-ins beside its settings (its credential store).
+        for place in ('settings/git', 'settings/git/credentials', '.git-credentials',
+                      '.codex/auth.json'):
+            self.assertNotIn(str(self.home / place), reach)
 
     def test_a_job_reads_what_its_tools_bring(self):
         plugins = {'STUB_PLUGINS': 'svg-3d-design@curated,mail@curated'}
@@ -10078,6 +10101,23 @@ class JobWallTests(BridgeFixture):
         self.assertEqual(self.bridge(*write, env={'STUB_MODE': 'work'}).returncode, 0)
         self.assertNotIn('write=' + str(self.home / 'code/brickson-codex-leaks'),
                          tried.read_text())
+
+    def test_no_job_starts_where_the_owners_settings_add_to_its_wall(self):
+        # Codex joins a profile of that name there to the job's, and the
+        # wall is tried in a few places only.
+        for what in ({'filesystem': {'/opt/private': 'write'}},
+                     {'network': {'domains': {'example.com': 'allow'}}}):
+            for args in (self.command, ('codex-review',),
+                         (*self.command, '--write', '--branch', 'added')):
+                with self.subTest(what, args=args):
+                    result = self.bridge(*args, env={'STUB_SETTINGS': json.dumps(
+                        {'permissions': {'bridge-job': what}})})
+                    self.assertEqual(result.returncode, 2, result.stdout)
+                    self.assertIn('Codex would have other settings for the job\'s wall than the '
+                                  'bridge gave it (permissions.bridge-job', result.stderr)
+                    self.assertEqual([call for call in self.calls(every=True)
+                                      if 'exec' in call['argv']], [])
+        self.assertFalse((self.home / 'code' / 'brickson-codex-added').exists())
 
     def test_what_codex_says_a_job_could_reach_is_read_back(self):
         write = (*self.command, '--write', '--branch')

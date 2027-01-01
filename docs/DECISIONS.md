@@ -10274,16 +10274,27 @@ it.
     make a skill lead anywhere, and the owner can have a link there.
   - **git's settings are the owner's own, never a checkout's**, because a
     job can change a checkout's, and one could name any file for git to
-    read.
+    read. Each file is opened by itself, over the folder they are in,
+    where git's credential store may keep sign-ins.
   - **A file from elsewhere is copied into the checkout**, over a line in
     the brief that opens a folder: no job has needed one, and a thread
     that copies one file has looked at what it gives.
-  - **The wall is tried before every job and read back after it**, as a
-    room's is, over trusting the switches. That includes the network of a
-    job that only reads, whose older sandbox never had one. What the
-    owner's settings add to a profile of that name is found after the
-    job, over asking Codex for its settings first as a room does: a room
-    has to keep a secret from the start, and nobody has such a profile.
+  - **The wall is asked for and tried before every job, and read back
+    after it**, as a room's is, over trusting the switches. That includes
+    the network of a job that only reads, whose older sandbox never had
+    one. Codex must say that it has exactly the settings the bridge gave:
+    a profile of the same name in the owner's settings would add to the
+    job's, and a trial looks in a few places only. Chose asking over
+    finding it in Codex's record after the job, when a command may have
+    used what stood open.
+  - **Commands are told no key or password** that the bridge was started
+    with: Codex gives its commands every variable it has unless told
+    otherwise (codex-cli 0.180.0), so a sign-in kept in one was as open as
+    one in a file. Chose a list of how such variables are named over one
+    of all that a command may have, which a program would miss something
+    of; a command has no network to use a key on. Not Codex's own list,
+    whose `*KEY*` also takes git's `GIT_CONFIG_KEY_0`, by which the bridge
+    keeps a job's git from publishing.
   - **Commands run without a login shell**, which would look for the
     owner's own settings and, kept from them, find macOS's python3 before
     the one the checks are run with.

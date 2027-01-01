@@ -20,8 +20,12 @@ which is the line the owner drew for the bridge's limits that day
   programs Codex brings, and what is at the top of the disk, where
   programs and Xcode are. Every other folder of the owner's stays shut,
   and none of them is named anywhere.
-- **The wall is tried before each job, with no model**, and compared
-  with Codex's own record after it. Where it does not hold, no job
+- **Its commands are told no key or password** that the terminal or app
+  the bridge was started from holds in a variable. Codex gives its
+  commands all of them unless told otherwise.
+- **The wall is asked for and tried before each job, with no model**, and
+  compared with Codex's own record after it. Where Codex has other
+  settings than the bridge gave, or the wall does not hold, no job
   starts; where the record shows more, the job ends `unsafe-settings`
   and nothing is committed.
 - **A room's wall and a job's are tried and read back by the same code.**
@@ -31,11 +35,6 @@ which is the line the owner drew for the bridge's limits that day
   `build/` of the job's checkout (docs/AGENT-BRIDGE.md, "Writing a
   brief"). The job is told so, and says what it lacked.
 
-Its first commit holds five small corrections to the websites of a job
-([`2026-12-30-bridge-sites.md`](2026-12-30-bridge-sites.md)) that cubic
-found on #175 after its last push: four sentences, and a website name
-whose last part is longer than a name can be, which is now refused.
-
 ## Commits
 
 ## Verified
@@ -44,15 +43,17 @@ In a cloud session (Linux), which cannot run the bridge's real jobs:
 
 - The tests that run a Codex job or a room, by name, as a user who is
   not root: all pass. The new ones are `JobWallTests`.
-- Each part of the wall broken on purpose, 37 ways (a folder more or
+- Each part of the wall broken on purpose, 43 ways (a folder more or
   less open, a trial left out, the record not read): every one fails a
   test of `JobWallTests`.
 - The bridge's own code with the real Codex (codex-cli 0.180.0) and a
   stand-in for its model, in a made-up home folder: a read job, a write
   job and a review, in a clone and in a worktree. The wall's trial held,
   a private file in the home folder stayed shut, git worked, and Codex's
-  record matched the wall. With a folder added to a profile of the same
-  name in Codex's settings, the bridge said `unsafe-settings`.
+  record matched the wall. With a folder or a website added to a profile
+  of the same name in the owner's Codex settings, no job started. Three
+  made-up keys and passwords in the bridge's environment reached a command
+  before this change and do not now, and git still worked.
 
 On the owner's Mac, with the real Codex and the change as it stood before
 Codex's review of it:
@@ -63,17 +64,22 @@ Codex's review of it:
   network were shut, and git and python3 worked; the second used its
   plugin; the third's work was committed.
 - The first showed a fault: it could not open a skill that is only linked
-  into Codex's folder. Codex's own sandbox with the mended list opens one,
-  and the documents stay shut.
+  into Codex's folder. Mended; a sixth job, which only read, opened that
+  skill, and the same folders and the network were still shut.
 - The same folders by macOS's other path to them, `/System/Volumes/Data`,
   are shut to a job that reads and cannot be written by one that writes
   (Codex's own sandbox, with the wall's list).
 
-Codex's review (gpt-6.2-sol, xhigh) found three ways round the wall, none
-of them met by a job: a skill of the checkout's that is a link out of it
+Codex reviewed the change twice on the owner's Mac before the pull
+request. None of what it found was met by a job. First, three ways round
+the wall: a skill of the checkout's that is a link out of it
 opened what it led to; so did a link at the top of the disk into people's
 folders; and a record that said a reading job's commands had the network
-was not looked at. Each is mended, with a test that failed first.
+was not looked at. Then, three more: the folder of git's own settings was
+open whole, where git may keep sign-ins; what the owner's settings add to
+the wall was found only after the job; and a link at the top of the disk
+was known by its letters' size. Each is mended, with a test that failed
+first.
 
 ## Not verified
 
