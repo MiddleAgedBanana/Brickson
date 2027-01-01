@@ -14,9 +14,10 @@ said `finished`. Two changes, one for each half of that:
 - **`sites:` in a brief** names the websites the job may read beside
   Apple's documentation, for Codex and agy alike (docs/AGENT-BRIDGE.md,
   *Which websites a job may read*).
-- **`Not done:`**, the line every job is asked to end on. The bridge
-  reads it, and a job that left something undone, or does not say, ends
-  `not-done` and never `finished`.
+- **`Not done:`**, the line every job given by a brief is asked to end on.
+  The bridge reads it, and a job that left something undone, or does not
+  say, ends `not-done` and never `finished`. A Codex review has no brief
+  and is not asked.
 
 The choices, with what each was chosen over, are in docs/DECISIONS.md,
 "The agent bridge".
@@ -77,23 +78,37 @@ record counted for nothing where another page of the same call had one. And a
 real job showed two more: the words lost a backtick at their start, and a job
 said that it could not run `git fetch`, which no job can; it is told so now.
 
-Before it comes a smaller change to rooms, in its own commit. A room's
-temporary folder is emptied after each job. A job that left folders nested
-deeper than Python follows ended the bridge there, before it had a summary;
-it is now emptied however deep it goes, and through no link that leads out
-of it. A folder whose permissions a job changed is named in the summary
-even when it is empty.
+A last check before the merge found a claim nobody had tried: that an
+Antigravity job holds no sign-in a command could send to a website. On the
+owner's Mac, with made-up names, a job's command saw no keychain, and neither
+the keychains' folder nor `~/.ssh` was open to it; but it was told a variable
+the bridge had been started with, in the job in which it also reached
+`support.apple.com`. The bridge now keeps back from such a job every variable
+named as keys and passwords are. The same check found that a Codex review was
+said to be asked for `Not done:`, and CodeRabbit that a website written with
+the dot that may end its name counted as another one.
 
-One fix to the bridge's own tests goes with that: a run that is told to stop twice also ends the tests it started where
-`ps` cannot be run, and says what it could not look for. Before, it stopped
-with an error and left them running.
+Before it comes a smaller change to rooms, in its own commit. A room's
+temporary folder is emptied after a job, unless one of the job's programs may
+still be running; then the next job's start empties it. A job that left
+folders nested deeper than Python follows ended the bridge there, before it
+had a summary; the folder is now emptied however deep it goes, and through no
+link that leads out of it. A folder whose permissions a job changed is named
+in the summary even when it is empty.
+
+One fix to the bridge's own tests goes with that: a run that is told to stop
+twice also ends the tests it started where `ps` cannot be run, and says what
+it could not look for. Before, it stopped with an error and left them
+running.
 
 ## Commits
 
 - cec7d47: a room's temporary folder is emptied however deep it goes, and
   the fix to the bridge's own tests.
 - 8b7e529: `sites:` and `Not done:`.
-- One more records the pull request and these commits.
+- 759d3d4: records the pull request and these commits.
+- One more, after the reviews: the keys and passwords, the dot, a test for
+  each switch of a room's wall, and the sentences corrected here.
 
 ## Verified
 
@@ -111,6 +126,9 @@ with an error and left them running.
 - Asked for a page of a website the brief did not name, agy was refused it
   (403) and Codex got it, as said above. A later Codex job on the owner's
   Mac, told to open one on purpose, ended `other-website` and named it.
+- What an Antigravity job's commands can reach, on the owner's Mac on
+  2027-01-01, with made-up names, as said above. It too ran from a later
+  state of the bridge, which makes a job's environment the same way.
 
 ## Not verified
 
@@ -118,8 +136,12 @@ with an error and left them running.
   under the name of a Safari browser, which its brief had not asked for.
   The bridge says nothing of that.
 - A program that goes round agy instead of through it.
+- No real item of the keychain was asked for, only one that does not exist;
+  a job's command was shown no keychain at all, where the owner's own
+  terminal was shown two.
 
 ## Follow-ups
 
-- docs/HANDOFF.md, *Next steps, in order*: an agent asking for a tool, or a website,
-  in the middle of a job.
+- An agent asking for a tool, or a website, in the middle of a job
+  (docs/HANDOFF.md, *Next steps, in order*). *(this thread; the next pull
+  requests of the bridge)*

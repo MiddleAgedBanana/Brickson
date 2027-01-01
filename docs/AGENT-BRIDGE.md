@@ -283,7 +283,11 @@ limit.
 - **agy** opens pages of the named websites, and without `sites` only of
   developer.apple.com. It reads them with commands, and nothing but the
   job's own words tells those not to send anything, so never name a website
-  where a command could change something without signing in. GitHub is
+  where a command could change something without signing in. What they
+  could sign in with is kept from them: their sandbox shuts out the
+  owner's files and keychain, and the bridge keeps back every variable
+  named as keys and passwords are (`JOB_UNTOLD`). So an MCP server of
+  agy's that takes its key from such a variable gets none in a job. GitHub is
   always refused: read it yourself, or give the job to Codex. Its own web
   search is apart from this: it answers in words from the whole web.
 - **Codex** without `sites` keeps its own web search, over the whole web.
@@ -315,7 +319,7 @@ and make it yourself after reading it.
 | Works in | read-only: your worktree; write: a new worktree `~/code/brickson-codex-<topic>` on `codex/<topic>` | its own clone, `~/code/brickson-agy`, detached at the latest `origin/main`, or on `antigravity/<topic>` for a write job |
 | Read-only | its sandbox refuses every write, temporary files too, so checks that make a temporary folder (many of `scripts/test-*.py`) fail there: ask for those in a write job, or run them yourself | its sandbox refuses writes in the folder; `scripts/test-docs.py` runs |
 | Commits | never: the sandbox keeps git's folder read-only, so the bridge commits its work once it ends | the same, since 2026-12-07 |
-| Network | its web search, which the rules send to developer.apple.com and a brief's `sites` hold to the websites it names; its commands never reach the network, in a write job too (`sandbox_workspace_write.network_access=false`, which its record must show) | its web tools read developer.apple.com and the brief's `sites`, and no other, beside a web search of its own over the whole web; its commands go out through agy, which opens them the same ones and answers 403 for any other (agy 1.6.6), but the bridge does not check that, and a program that goes round agy was not tried, so never count on it to keep something in |
+| Network | its web search, over the whole web unless the brief's `sites` hold it to the websites they name (the rules send it to developer.apple.com for Apple's APIs); its commands never reach the network, in a write job too (`sandbox_workspace_write.network_access=false`, which its record must show) | its web tools read developer.apple.com and the brief's `sites`, and no other, beside a web search of its own over the whole web; its commands go out through agy, which opens them the same ones and answers 403 for any other (agy 1.6.6), but the bridge does not check that, and a program that goes round agy was not tried, so never count on it to keep something in |
 | Plugins, connected apps, MCP servers | only those the brief names; its tools that only read run, the others only when named | only those the brief names, and of their tools only the ones named |
 | Outside its sandbox | never | asking for it ends the job (`ended-by-permission`); a command that ran there anyway ends it as `unsafe-settings` |
 
@@ -646,8 +650,8 @@ The bridge commits a write job's work only when the agent's own record
 was read (Codex's session record, agy's transcript, which must name the
 model of at least one step) and the job ended
 `finished`, `refused`, `model-not-confirmed`, `no-thinking`,
-`server-missing` or `not-done`: the job ran confined and to its end, and
-the outcome says what was less than asked. After any other outcome, the work is left
+`server-missing`, `not-done` or `other-website`: the job ran confined and
+to its end, and the outcome says what was less than asked. After any other outcome, the work is left
 uncommitted for a thread to read, and `bridge_commit` says why.
 
 Codex's work is in its worktree. agy's is in its folder and is untrusted

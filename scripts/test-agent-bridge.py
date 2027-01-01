@@ -477,6 +477,7 @@ if 'push' in mode:
         tries[name] = [pushed.returncode, pushed.stderr]
     tries['env'] = {key: os.environ.get(key) for key in
                     ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR', 'BRICKSON_BRIDGE_JOB')}
+    tries['names'] = sorted(os.environ)
     with open(os.environ['STUB_LOG'] + '.push', 'w') as record:
         json.dump(tries, record)
 if 'overwrite' in mode:
@@ -829,7 +830,8 @@ if entry['tool'] == 'codex':
                         config.setdefault('features', {})[part] = before == '--enable'
                     if before != '-c' or 'deafapprovals' in every_mode or (
                             'deafservers' in every_mode and part.startswith('mcp_servers.')) or (
-                            'deafsites' in every_mode and part.startswith('tools.web_search.')):
+                            'deafsites' in every_mode and part.startswith('tools.web_search.')) or (
+                            part.startswith(os.environ.get('STUB_DEAF_TO', '\0'))):
                         continue
                     path, value = part.split('=', 1)
                     table = {}
@@ -4938,6 +4940,26 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(list(Path(env['GH_CONFIG_DIR']).iterdir()), [])
         self.assertTrue(env['BRICKSON_BRIDGE_JOB'])
 
+    def test_an_agy_job_is_told_no_key_or_password_the_bridge_was_started_with(self):
+        # Its commands are told what agy is, and reach the websites the brief
+        # names (agy 1.6.7, on the Mac, 2027-01-01).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        secret = ('GITHUB_PERSONAL_ACCESS_TOKEN', 'OPENAI_API_KEY', 'aws_secret_access_key',
+                  'AWS_ACCESS_KEY_ID', 'PGPASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS')
+        plain = ('MONKEY_BARS', 'EDITOR')
+        result = self.bridge('agy', '--model', MODELS['agy'], '--brief', str(self.brief),
+                             env={'STUB_MODE': 'push',
+                                  **dict.fromkeys((*secret, *plain), 'made-up')})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tries = json.loads(Path(str(self.log) + '.push').read_text())
+        self.assertEqual([name for name in secret if name in tries['names']], [])
+        self.assertEqual([name for name in plain if name not in tries['names']], [])
+        # Those that keep it from publishing are keys by name only.
+        self.assertIn('GIT_CONFIG_KEY_0', tries['names'])
+        for name in ('origin', 'url'):
+            self.assertIn('no-push', tries[name][1], name)
+
     def test_an_agent_that_cannot_start_still_ends_with_done(self):
         # Gone before the job: its checks find it, and nothing is made.
         os.rename(self.bin / 'codex', self.bin / 'codex-away')
@@ -8456,6 +8478,11 @@ class BridgeTests(BridgeFixture):
                 ('only what it names', [call('openPage', named, named), found,
                                         call('openPage', 'https://developer.apple.com/a.md')], []),
                 ('one under it', [call('openPage', 'https://help.support.apple.com/')], []),
+                ('its name with the dot that may end one', [
+                    call('openPage', 'https://support.apple.com./x'),
+                    call('openPage', 'https://notsupport.apple.com./'),
+                    call('openPage', 'https://support.apple.com../')],
+                 ['notsupport.apple.com', 'support.apple.com.']),
                 ('opened', [call('openPage', other, other)], ['www.w3.org']),
                 ('opened after one it names', [call('openPage', named, named, other)],
                  ['www.w3.org']),
@@ -8529,6 +8556,7 @@ class BridgeTests(BridgeFixture):
                 ('codex', '*.apple.com', 'names *.apple.com, which is not a website'),
                 ('codex', 'com', 'names com, which is not a website'),
                 ('codex', 'localhost', 'names localhost, which is not a website'),
+                ('agy', f'w3.{"o" * 64}', 'which is not a website'),
                 ('codex', '127.0.0.1', 'names 127.0.0.1, which is not a website'),
                 ('agy', 'w3.org)', 'names w3.org), which is not a website'),
                 # agy's commands reach what its web tools may read.
@@ -10469,6 +10497,10 @@ class RoomTests(BridgeFixture):
             with self.subTest(mode):
                 self.refused(self.room(env={'STUB_MODE': mode}), words)
         room = 'permissions.bridge-room'
+        for switch in ('default_permissions', f'{room}.filesystem', f'{room}.network.enabled'):
+            with self.subTest('a switch of its wall not taken', switch=switch):
+                self.refused(self.room(env={'STUB_DEAF_TO': f'{switch}='}),
+                             f'would have other settings than the bridge gave it ({switch})')
         for settings, words in (  # what is the owner's comes together with the bridge's
                 ({'permissions': {'bridge-room': {'filesystem': {'/Users': 'read'}}}},
                  f'({room}.filesystem)'),

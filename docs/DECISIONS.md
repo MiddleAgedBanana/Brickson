@@ -10214,10 +10214,22 @@ it.
     a command (agy 1.6.7). Chose to name websites and say so over giving
     agy none, and over a go-between of the bridge's own that lets only
     reading through (`sandboxProxy`), which would have to open every
-    page's encryption: a job's sandbox can read no sign-in, so what a
-    command could send to a website is what any stranger could. This is
-    the owner's to accept, and stands from the merge of the pull request
-    that brings it.
+    page's encryption: a job has nothing to sign in with, so what a
+    command could send to a website is what any stranger could. The owner
+    accepted it on 2026-12-31, told that a job cannot reach their sign-ins
+    or passwords: the bridge is to stop real risks, not give up what a job
+    can do for one that is only possible.
+  - **An agy job is told no key or password** (2027-01-01). What the owner
+    was told was tried on their Mac, with made-up names: a job's command
+    saw no keychain, and neither its folder nor `~/.ssh` was open to it,
+    but it was told a variable the bridge had been started with, in the
+    same job that reached a website. So the bridge keeps back every
+    variable named as keys and passwords are (`JOB_UNTOLD`). By name over a
+    list of the few a job may have: what a program needs is not known
+    beforehand, and one kept back by mistake would fail in a way nobody
+    could read. From agy itself, since its documents name no setting that
+    keeps one from its commands alone; so an MCP server of agy's that takes
+    its key from one gets none in a job.
   - **A page of another website ends a Codex job `other-website`**
     (2026-12-31), over saying in the guide alone that the list holds. The
     list holds Codex's search; its web tool still opened a page the brief
@@ -10227,9 +10239,10 @@ it.
     without `sites` the same job may read any page.
 - **A job says what it left undone, and silence is not "done"**
   (2026-12-30, the same log). That job answered "not found" 31 times and
-  ended `finished`. Every job is now asked to end on a line that begins
-  `Not done:`, and one that names something there, or has no such line,
-  ends `not-done`. Chose a line in the final message over a form the
+  ended `finished`. Every job given by a brief is now asked to end on a
+  line that begins `Not done:`, and one that names something there, or has
+  no such line, ends `not-done`. A Codex review has no brief of ours and is
+  not asked. Chose a line in the final message over a form the
   agent must fill in, because every agent and version can write one and a
   person reads it as it stands; and chose to fail a job that forgot the
   line over trusting it, because reading one answer costs less than

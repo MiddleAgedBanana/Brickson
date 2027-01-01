@@ -113,6 +113,7 @@ import base64
 import contextlib
 import datetime
 import fcntl
+import fnmatch
 import functools
 import hashlib
 import json
@@ -266,6 +267,11 @@ FOLDERS = {}  # each job folder's handle, opened before its agent starts
 # Where a job's pushes go: nowhere. Git refuses a URL with this scheme.
 NO_PUSH = 'no-push://agent-bridge-jobs-never-publish/'
 TOKENS = ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN')
+# Variables named as keys and passwords are. An agy job is not told of any:
+# agy hands its commands all it has (measured with 1.6.7, 2027-01-01), and
+# they reach the websites its brief names. Not *KEY*, which would take
+# git's GIT_CONFIG_KEY_0 too (job_environment).
+JOB_UNTOLD = ('*KEY', '*KEY_ID', '*SECRET*', '*TOKEN*', '*PASSW*', '*CREDENTIAL*')
 # git's own list of the variables that belong to one repository and must
 # not reach git working on another (`git rev-parse --local-env-vars`, git
 # 2.43). git obeys them before -C, so one inherited from whoever starts the
@@ -311,8 +317,9 @@ GUARD_CACHES = ('scripts/__pycache__', '.claude/hooks/__pycache__')
 CACHE_VARIABLES = ('PYTHONPYCACHEPREFIX',)
 
 
-def job_environment(out):
-    """The agent's environment: this one, but unable to publish. Every push
+def job_environment(out, untold=()):
+    """The agent's environment: this one, without the variables whose names
+    fit untold whatever the size of their letters, and unable to publish. Every push
     to origin, and to any URL over https, http, ssh or git@, goes to a URL
     git cannot reach, and gh starts with an empty configuration folder and
     no token, so it is signed out. The thread that handed the job off
@@ -324,7 +331,8 @@ def job_environment(out):
     a bytecode cache folder of its own (CACHE_VARIABLES)."""
     dropped = (TOKENS + CACHE_VARIABLES
                + tuple(name for name in REPOSITORY_VARIABLES if name not in JOB_KEEPS))
-    env = {key: value for key, value in os.environ.items() if key not in dropped}
+    env = {key: value for key, value in os.environ.items() if key not in dropped
+           and not any(fnmatch.fnmatchcase(key.upper(), name) for name in untold)}
     entries = [('remote.origin.pushurl', NO_PUSH)]
     entries += [(f'url.{NO_PUSH}.pushInsteadOf', prefix)
                 for prefix in ('https://', 'http://', 'ssh://', 'git@')]
@@ -2537,7 +2545,7 @@ def due(stopped, now, look_at, deadline):
     return 'wait'
 
 
-def run(command, cwd, out, timeout_minutes, meanwhile=None):
+def run(command, cwd, out, timeout_minutes, meanwhile=None, untold=()):
     """Run command with stdin closed, in a process group of its own,
     writing stdout and stderr to files. A stop the bridge was given before
     the agent starts, up to the moment it is started, means it never
@@ -2550,7 +2558,7 @@ def run(command, cwd, out, timeout_minutes, meanwhile=None):
     given, is called at each look at the agent's processes, with the
     seconds it has before the time limit, and once more when the agent has
     ended; it must not raise, and gives way to a stop and to that limit,
-    as the look does."""
+    as the look does. untold: the variables the agent is not told of."""
     started = time.time()
     if STOPS:
         LEFT_RUNNING[str(out)] = 'none'
@@ -2558,7 +2566,7 @@ def run(command, cwd, out, timeout_minutes, meanwhile=None):
     interrupted = False
     with open(out / 'output.txt', 'w') as stdout, open(out / 'stderr.txt', 'w') as stderr:
         try:
-            environment = job_environment(out)
+            environment = job_environment(out, untold)
             if STOPS:  # noted while the environment was made (Codex, on #142)
                 LEFT_RUNNING[str(out)] = 'none'
                 return None, 0.0, 'not-started'
@@ -2793,7 +2801,7 @@ def write_command(out, command, cwd):
 
 FRONT_MATTER = ('model', 'effort', 'plugins', 'mcp', 'tools', 'sites')
 APPLE_DOCS = 'developer.apple.com'  # the website every job may read
-SITE = re.compile(r'^(?=.{1,253}\Z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]\Z')
+SITE = re.compile(r'^(?=.{1,253}\Z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]\Z')
 # Where this public repository is, for a job that must not see it, and where
 # a command could push, for one whose commands reach what it may read.
 GITHUB = ('github.com', 'githubusercontent.com', 'github.io')
@@ -4497,6 +4505,7 @@ def other_websites(pages, sites):
             host = urllib.parse.urlsplit(page).hostname
         except ValueError:
             host = None
+        host = (host or '').removesuffix('.')  # a full name may end in a dot
         if not host:
             others.add('a page whose website its record does not say')
         elif not any(f'.{host}'.endswith(f'.{site}') for site in sites):
@@ -6697,7 +6706,7 @@ def agy_job(args):
     # A stop is noted (note_stop), never fatal, until done is written, so
     # the put-backs below always run.
     try:
-        result = run(command, checkout, out, seconds / 60 + 1)
+        result = run(command, checkout, out, seconds / 60 + 1, None, JOB_UNTOLD)
         stream = read_agy_stream(out / 'output.txt')
         write_in(out, 'result.md', str((stream['result'] or {}).get('response') or ''))
     finally:  # an error in reading agy's output never skips these
