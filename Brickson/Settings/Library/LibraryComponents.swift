@@ -70,21 +70,44 @@ enum LibraryBackupLines {
 /// it are never translated. A line just above the control it speaks of
 /// keeps its words at its foot, beside that control. VoiceOver hears each
 /// answer once as it comes, even one that reads as the last, because a
-/// screen counts its answers (`LibraryAnswer`); a reason that stands beside
-/// a dimmed control is no answer, and is heard only as it changes.
+/// screen counts its answers (`LibraryAnswer`), and one that came while no
+/// screen was there to say it as its screen opens; a reason that stands
+/// beside a dimmed control is no answer, and is heard only as it changes.
 struct LibraryResultLine: View {
     let answer: LibraryAnswer
     let alternatives: [String]
     let identifier: String
     let wordsAtFoot: Bool
+    /// What the model has for VoiceOver to hear of a line it keeps
+    /// (`LibraryModel.lineToSay`); nil for a screen's own answer, which
+    /// comes and goes with the screen.
+    private let lineToSay: (() -> String?)?
 
-    /// What a choice came to: each answer said as it comes, even one that
-    /// reads as the last.
+    /// What a choice came to on this screen: each answer said as it comes,
+    /// even one that reads as the last.
     init(answer: LibraryAnswer, alternatives: [String], identifier: String = "libraryResult", wordsAtFoot: Bool = false) {
         self.answer = answer
         self.alternatives = alternatives
         self.identifier = identifier
         self.wordsAtFoot = wordsAtFoot
+        lineToSay = nil
+    }
+
+    /// The line the model keeps at `place`, which a change may set while
+    /// another screen shows, or before this one opens: each answer said
+    /// once, as it comes or as the screen opens.
+    init(
+        place: LibraryModel.LinePlace,
+        in library: LibraryModel,
+        alternatives: [String],
+        identifier: String = "libraryResult",
+        wordsAtFoot: Bool = false
+    ) {
+        answer = library.answer(at: place)
+        self.alternatives = alternatives
+        self.identifier = identifier
+        self.wordsAtFoot = wordsAtFoot
+        lineToSay = { library.lineToSay(at: place) }
     }
 
     /// Why the control beside the line is dimmed, or nil where it is not:
@@ -109,23 +132,47 @@ struct LibraryResultLine: View {
         .accessibilityElement(children: .combine)
         .accessibilityHidden(answer.words == nil)
         .accessibilityIdentifier(identifier)
+        .onAppear {
+            // A line its screen first shows with is no change to see below.
+            // VoiceOver is about to read the screen that opened, so the
+            // words are asked to wait for that (`.low`) rather than be cut
+            // off by it.
+            if let words = lineToSay?(), !words.isEmpty {
+                var announcement = AttributedString(words)
+                announcement.accessibilitySpeechAnnouncementPriority = .low
+                AccessibilityNotification.Announcement(announcement).post()
+            }
+        }
         .onChange(of: answer) { _, answer in
             // Said once as it appears, so a VoiceOver user hears what
             // their choice did without hunting for it.
-            if let words = answer.words, !words.isEmpty {
+            let words = if let lineToSay { lineToSay() } else { answer.words }
+            if let words, !words.isEmpty {
                 AccessibilityNotification.Announcement(words).post()
             }
         }
     }
+}
 
-    /// Says a line its screen first shows with, which is no change for the
-    /// line to say (`LibraryModel.lineOnArrival`). VoiceOver is about to
-    /// read the screen that opened, so the words wait until it has finished
-    /// (`.low`) rather than be cut off by it.
-    static func sayOnArrival(_ words: String) {
-        var announcement = AttributedString(words)
-        announcement.accessibilitySpeechAnnouncementPriority = .low
-        AccessibilityNotification.Announcement(announcement).post()
+/// Tells the Library's model while a screen shows, by the name the screen
+/// gave itself, so a save that answers later knows whether the screen that
+/// asked is still there (`LibraryModel.isShowing`).
+private struct LibraryScreenPresence: ViewModifier {
+    let screen: UUID
+    @Environment(LibraryModel.self) private var library
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { library.screenAppeared(screen) }
+            .onDisappear { library.screenDisappeared(screen) }
+    }
+}
+
+extension View {
+    /// Names a screen to the Library's model while it shows
+    /// (`LibraryScreenPresence`).
+    func showsInLibrary(as screen: UUID) -> some View {
+        modifier(LibraryScreenPresence(screen: screen))
     }
 }
 

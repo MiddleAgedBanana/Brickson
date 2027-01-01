@@ -50,7 +50,7 @@ private struct LibraryContent: View {
         // (`LibraryModel.load`), so its rows are in place from the first
         // frame, and every change made here answers with the library as
         // stored after it, so nothing is read again as it shows.
-        LibraryResultLine(answer: library.answer(at: .library), alternatives: deletedLines)
+        LibraryResultLine(place: .library, in: library, alternatives: deletedLines)
         warnings
 
         ForEach(categoryRows, id: \.category.id) { row in
@@ -90,7 +90,8 @@ private struct LibraryContent: View {
         // than above a line's worth of empty room, and the question it
         // opens takes its place there.
         LibraryResultLine(
-            answer: library.answer(at: .backup),
+            place: .backup,
+            in: library,
             alternatives: LibraryBackupLines.every,
             identifier: "libraryBackupResult",
             wordsAtFoot: true

@@ -242,7 +242,7 @@ private struct LibraryNameEditorContent: View {
     @State private var answer = LibraryAnswer()
     @State private var hasLoaded = false
     /// Names this screen, so a new category's save opens the category
-    /// only while this same screen shows (`LibraryModel.opensAddedCategory`).
+    /// only while this same screen shows (`LibraryModel.isShowing`).
     @State private var screen = UUID()
     @FocusState private var isFocused: Bool
 
@@ -253,14 +253,7 @@ private struct LibraryNameEditorContent: View {
             .disabled(words.isSaving && categoryID == nil)
             .accessibilityIdentifier("libraryNameField")
             .onAppear(perform: load)
-            .onAppear {
-                if categoryID == nil {
-                    library.newCategoryScreenAppeared(screen)
-                }
-            }
-            .onDisappear {
-                library.newCategoryScreenDisappeared(screen)
-            }
+            .showsInLibrary(as: screen)
             .task {
                 if categoryID == nil {
                     isFocused = true
@@ -349,7 +342,7 @@ private struct LibraryNameEditorContent: View {
                 words.isSaving = false
                 if categoryID == nil {
                     guard let added = savedID else { return }
-                    library.sayBeforeArrival(
+                    library.say(
                         LibraryRules.savedLine(String(localized: "Added “\(name)”. Add its phrases here."), sharesAName: sharesAName),
                         at: .category(added),
                         in: answered.turn
@@ -358,7 +351,7 @@ private struct LibraryNameEditorContent: View {
                     // Back and opened Add a Category again meanwhile, that
                     // screen keeps its words, and the category waits in
                     // the Library's list with its line.
-                    if library.opensAddedCategory(from: screen),
+                    if library.isShowing(screen),
                        let last = path.indices.last, path[last] == .newCategory {
                         path[last] = .libraryCategory(added)
                     }

@@ -1560,11 +1560,15 @@ Library's question screens" and "Four phrases in every category".*
    add a category, deleting a spare one first if there are four besides
    Emergency: *passes* when Added … is heard once, in full, as its screen
    opens, and not again on going Back and opening it a second time. Then
-   delete a spare phrase: *passes* when what was deleted is heard once. The
-   category's screen underneath keeps the same words for the way back;
-   if VoiceOver says them twice, write that down and it goes to a thread
-   (docs/DECISIONS.md, "The Library in Settings": VoiceOver says every
-   answer).
+   delete a spare phrase: *passes* when what was deleted is heard once,
+   and not again on going Back to the category's screen, which keeps the
+   same words. Last, with the largest backup at hand, choose Add to My
+   Phrases and go Back twice while it says Saving…, wait a minute, then
+   open Phrases and Categories: *passes* when what the restore did is
+   heard once as the screen opens. If it saved before you could leave,
+   write that down instead. Anything else heard, or not heard, goes to a
+   thread (docs/DECISIONS.md, "The Library in Settings": VoiceOver says
+   each answer a line shows).
 5. **Owner:** with Switch Control, then VoiceOver: open New Phrase, add
    a phrase, and once "Added" shows go Back with the keyboard still up,
    then activate the next control at once. Ten times with each, a

@@ -1861,37 +1861,50 @@ Home (invariant 2; "Editing the library").
   unfilled with primary-ink words and edge (`SettingsRowButtonStyle`):
   the system's own dimmed look measured under 4.5:1 in Apple's audit on
   CI (invariant 6).
-- **VoiceOver says every answer, even one that reads as the last.**
-  *2026-12-31, by default: reversible.* The line's words are announced
-  (`AccessibilityNotification.Announcement`) when SwiftUI sees them
-  change, so the second of two equal answers was silent: a second picture
-  chosen (Saved., Saved.), a save or a delete refused again for the same
-  reason, typing refused again at the length limit, two parts of a large
-  backup refused alike, a second file that could not be opened. Someone
-  who cannot see the screen was left not knowing whether the second try
-  did anything. Each line that answers a choice now holds a counted
-  `LibraryAnswer`, as the Move question's has since pull request #144;
-  the Library's own three lines count in `LibraryModel.say`. A category
-  just added is the one answer said before its screen is there: a screen
-  that first shows with its line in place shows SwiftUI no change, so
-  "Added … Add its phrases here." was never announced at all. The model
-  keeps it for that screen (`sayBeforeArrival`), which says it once as it
-  opens and never on a later visit (`lineOnArrival`), with Apple's low
-  priority, so that it waits for VoiceOver to finish reading the new
-  screen rather than be cut off by it. Three things do not count. A
-  reason standing beside a dimmed control answers no choice
-  (`LibraryResultLine.init(standing:)`), and has an initializer of its
-  own so that plain words cannot be passed for an answer by accident.
-  Words such as "Checking the backup…" are always followed by an answer
-  that counts. And where a question refuses, its own screen says why in
-  full, so the short line it leaves on the Library underneath is set
-  without counting, or VoiceOver could cut the reason short with it.
-  Chosen *over clearing the line before each answer*, which SwiftUI does
-  not see when both happen before it draws again, *over posting the
-  announcement from each place that saves*, which would let a line show
-  words nobody hears, and *over silencing the line of a covered screen*,
-  which nothing here can check and which would make a line silent if the
-  guess were wrong.
+- **VoiceOver says each answer a line shows, once, even one that reads as
+  the last.** *2026-12-31, by default: reversible.* The line's words are
+  announced (`AccessibilityNotification.Announcement`) when SwiftUI sees
+  them change, and that missed two kinds of answer. The second of two
+  equal answers was silent: a second picture chosen (Saved., Saved.), a
+  save or a delete refused again for the same reason, typing refused
+  again at the length limit, two parts of a large backup refused alike, a
+  second file that could not be opened. Someone who cannot see the screen
+  was left not knowing whether the second try did anything. And a line
+  already in place as its screen opened was never said at all: "Added …
+  Add its phrases here." on a new category's screen, and what a delete or
+  a slow restore did when the family had gone Back before it finished and
+  opened that screen only later.
+  - **Each answer counts.** A line that answers a choice holds a counted
+    `LibraryAnswer`, as the Move question's has since pull request #144;
+    the lines on the Library and on a category's screen count in
+    `LibraryModel.say`.
+  - **The model remembers what was heard** on those screens' lines
+    (`LibraryModel.lineToSay`). The line asks as it changes and as its
+    screen opens, and each answer is handed out once, so a later visit
+    does not repeat it. One said as a screen opens has Apple's low
+    priority, which asks it to wait until VoiceOver has finished reading
+    the new screen rather than be cut off by it.
+  - **A question that still shows says its own answer.** The line it
+    leaves on the screen underneath, for the way back, counts as heard
+    then (`LibraryScreenPresence`), so it can neither cut the question's
+    fuller words short nor repeat them. Where the question has gone,
+    nobody has said it, and the screen underneath does.
+  - **Two things do not count as answers**, and are said only as their
+    words change: the reason standing beside a dimmed control
+    (`LibraryResultLine.init(standing:)`, an initializer of its own so
+    that plain words cannot be passed for an answer by accident), and
+    words such as "Checking the backup…", which say that something is
+    under way.
+  - **Not covered:** an answer kept only on the screen that asked, such as
+    an editor's Saved. or why a save was refused, is lost where the family
+    leaves before it comes, seen and heard alike (docs/HANDOFF.md, *Known
+    gaps*).
+  - Chosen *over clearing the line before each answer*, which SwiftUI does
+    not see when both happen before it draws again; *over posting the
+    announcement from each place that saves*, which would let a line show
+    words nobody hears; and *over keeping track of which screen each line
+    shows on*, which would rest on when SwiftUI updates a screen that is
+    covered, and nothing here can check that.
 - **A person's words** (phrases, category names, titles) are shown with
   `Text(verbatim:)` and never translated; `SettingsScreen` gained a
   verbatim title for a category's screen.

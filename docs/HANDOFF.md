@@ -905,15 +905,27 @@ release in docs/ROADMAP.md when no thread has it yet.
   expected to fail today. The work is R0 item 14 in docs/ROADMAP.md;
   the Move question's opening is the large-library pull request's to
   fix, so that it no longer grows with the category. *(R0 item 14)*
-- Every Library result line now has VoiceOver say each answer, even one
-  that reads as the last, and a category just added says so as its screen
-  opens (2026-12-31; docs/DECISIONS.md, "The Library in Settings"). Two
-  things no test here can hear: whether that one waits until VoiceOver
-  has read the new screen, as it is asked to; and whether VoiceOver also
-  says the line of a screen the question covers. A delete and a restore
-  leave their outcome there too, for the way back, so the same words may
-  be heard twice. docs/DEVICE-CHECKS.md, B2, step 4, listens for both.
-  *(owner, on a device)*
+- VoiceOver now says each answer a Library result line shows, once, even
+  one that reads as the last, and one already in place as its screen
+  opens (2026-12-31; docs/DECISIONS.md, "The Library in Settings"). No
+  test here can hear it, nor whether a line said as its screen opens
+  waits until VoiceOver has read the screen, as it is asked to, nor
+  whether what a delete or a restore did is heard once and not a second
+  time from the screen its question covers. docs/DEVICE-CHECKS.md, B2,
+  step 4, listens for all three. *(owner, on a device)*
+- An answer that an editor or a question keeps on its own screen is lost
+  if the family goes Back before the change has saved: Saved., and also
+  why a save or a delete was refused, so a family can leave believing in
+  a change that was not made. A save is usually too quick for that; a
+  very large library or a busy device makes room for it. Showing it needs
+  a place on the screen they went back to, where a delete that saved and
+  a restore already leave theirs. *(the next Library thread, in the new
+  design)*
+- Change Picture, when its category can no longer be read, says "This
+  isn't in your phrases any more." and drops the line that says why,
+  though the category may only be unreadable for the moment
+  (`LibraryQuestions.swift`; read in the code, not seen happen). Its line
+  needs to stay in the layout in that state too. *(the same thread)*
 - No typing on Home where the keyboard's room reaches the safety row:
   320pt windows at every size, a 375×667 phone from AX3, and the iPad
   mini and a zoomed 13-inch iPad in landscape from AX3. There Type is
@@ -2081,7 +2093,7 @@ which a Codex job sees nothing of the project; agy has none yet. The other
 half of stage 1, an agent asking for a tool in the middle of a
 job, is still to build.
 
-**Every result line in the Library says each answer** (2026-12-31,
+**Every result line in the Library says each answer it shows** (2026-12-31,
 [`log/2026-12-31-library-answers-heard-again.md`](log/2026-12-31-library-answers-heard-again.md)),
 which followed the large-library pull request (#144): done, but for what
 only a device can tell (*Known gaps*).

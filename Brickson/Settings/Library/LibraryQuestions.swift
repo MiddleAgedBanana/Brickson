@@ -53,6 +53,9 @@ private struct LibraryDeleteContent: View {
     /// The delete is being saved: a repeat on Delete for Good does nothing,
     /// and Settings waits to reset.
     @State private var isSaving = false
+    /// Names this screen, so the line a late delete leaves on the screen
+    /// above is said there once this one has gone (`LibraryModel.say`).
+    @State private var screen = UUID()
 
     var body: some View {
         let refusal = self.refusal
@@ -79,6 +82,7 @@ private struct LibraryDeleteContent: View {
             .holdsSettingsIdleReset(isSaving)
             .accessibilityIdentifier("libraryDeleteForGood")
         }
+        .showsInLibrary(as: screen)
     }
 
     private var backTitle: LocalizedStringKey {
@@ -131,6 +135,7 @@ private struct LibraryDeleteContent: View {
         activity?.recordActivity()
         guard !isDone, !isSaving else { return }
         isSaving = true
+        let screen = screen
         // Started inside the activation, so the change joins the queue
         // before anything asked after it (`LibraryStoreQueue`).
         Task.immediate {
@@ -146,7 +151,7 @@ private struct LibraryDeleteContent: View {
                 // above says them too, once Done returns there.
                 if let line = LibraryDeleteWords.line(deleting: item, in: plan.before) {
                     answer.answer(line.words)
-                    library.say(line.words, at: line.place, in: answered.turn)
+                    library.say(line.words, at: line.place, in: answered.turn, saidOn: screen)
                 }
             case .refused(let reason):
                 answer.answer(reason)
@@ -613,6 +618,9 @@ private struct LibraryRestoreContent: View {
     /// What came of each part's Add This Part on this visit
     /// (`RecoveryPartOutcomes`).
     @State private var parts = RecoveryPartOutcomes()
+    /// Names this screen, so the line a late restore leaves on the Library
+    /// is said there once this one has gone (`LibraryModel.say`).
+    @State private var screen = UUID()
 
     var body: some View {
         LibraryQuestion {
@@ -684,6 +692,7 @@ private struct LibraryRestoreContent: View {
             }
         }
         .holdsSettingsIdleReset(planRequestID != nil)
+        .showsInLibrary(as: screen)
     }
 
     private var backTitle: LocalizedStringKey {
@@ -779,6 +788,7 @@ private struct LibraryRestoreContent: View {
         guard !outcomes.isDone, planRequestID == nil else { return }
         let requestID = UUID()
         planRequestID = requestID
+        let screen = screen
         answer.show(Self.checking)
         Task {
             let planned = await choices.plan(for: choice)
@@ -800,7 +810,7 @@ private struct LibraryRestoreContent: View {
                 // The reason stays here, where it was shown and announced;
                 // the Library's line keeps room only for short words
                 // (`LibraryBackupLines`).
-                library.backupResult = LibraryBackupLines.notRestored
+                library.say(LibraryBackupLines.notRestored, at: .backup, saidOn: screen)
                 return
             }
             // Both stay dim while it saves. `LibraryEditor.apply` makes the
@@ -826,12 +836,15 @@ private struct LibraryRestoreContent: View {
                 planRequestID = nil
                 outcomes.record(choice, saved: true)
                 answer.answer(line)
-                library.say(words, at: .backup, in: answered.turn)
+                library.say(words, at: .backup, in: answered.turn, saidOn: screen)
             case .refused(let reason):
                 planRequestID = nil
                 outcomes.record(choice, saved: false)
                 answer.answer(reason)
-                library.say(LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.notRestored), at: .backup, in: answered.turn)
+                library.say(
+                    LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.notRestored),
+                    at: .backup, in: answered.turn, saidOn: screen
+                )
             }
         }
     }
@@ -844,6 +857,7 @@ private struct LibraryRestoreContent: View {
         guard planRequestID == nil, recovery.backup.position(of: part) != nil else { return }
         let requestID = UUID()
         planRequestID = requestID
+        let screen = screen
         answer.show(Self.checking)
         Task {
             // A failed save whose read back also failed keeps no library,
@@ -858,7 +872,7 @@ private struct LibraryRestoreContent: View {
                 planRequestID = nil
                 let line = library.readFailure ?? LibraryEditError.libraryUnreadable.message
                 answer.answer(line)
-                library.backupResult = line
+                library.say(line, at: .backup, saidOn: screen)
                 return
             }
             let planned = await RestoreChoices.planRecoveryPart(
@@ -884,7 +898,7 @@ private struct LibraryRestoreContent: View {
                 // (`RecoveryPartOutcomes`).
                 parts.refuse(part, because: refusal)
                 answer.answer(refusal.partResultLine)
-                library.backupResult = LibraryBackupLines.partNotAdded
+                library.say(LibraryBackupLines.partNotAdded, at: .backup, saidOn: screen)
                 return
             }
             answer.show(Self.saving)
@@ -897,12 +911,15 @@ private struct LibraryRestoreContent: View {
                 planRequestID = nil
                 parts.record(part, saved: true)
                 answer.answer(line)
-                library.say(words, at: .backup, in: answered.turn)
+                library.say(words, at: .backup, in: answered.turn, saidOn: screen)
             case .refused(let reason):
                 planRequestID = nil
                 parts.record(part, saved: false)
                 answer.answer(reason)
-                library.say(LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.partNotAdded), at: .backup, in: answered.turn)
+                library.say(
+                    LibraryBackupLines.refusedSave(reason, outcome: LibraryBackupLines.partNotAdded),
+                    at: .backup, in: answered.turn, saidOn: screen
+                )
             }
         }
     }

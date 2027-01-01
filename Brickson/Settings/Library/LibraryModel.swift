@@ -69,9 +69,9 @@ final class LibraryModel {
     /// How many times a line has been said at each place (`say`), so one
     /// said again in the words it had is a new answer (`answer(at:)`).
     private var timesSaid: [LinePlace: Int] = [:]
-    /// The places whose line was said before their screen was there to say
-    /// it (`sayBeforeArrival`).
-    @ObservationIgnored private var waitingForArrival: Set<LinePlace> = []
+    /// Each place's line as VoiceOver last heard it, from its own screen or
+    /// from the question that left it there (`lineToSay`).
+    @ObservationIgnored private var heard: [LinePlace: LibraryAnswer] = [:]
     /// The backup chosen for the Restore question, with what each choice
     /// would do.
     var restore: RestoreChoices?
@@ -115,10 +115,10 @@ final class LibraryModel {
     /// The read `load` started and has not finished, so a screen that needs
     /// the library waits for it rather than asking the store again.
     @ObservationIgnored private var reading: Task<Void, Never>?
-    /// The New Category screen showing now, so a save that answers after
-    /// the family left that screen opens the category it added only from
-    /// the screen that asked for it.
-    @ObservationIgnored private var newCategoryScreen: UUID?
+    /// The New Category screens and questions showing now, each by the name
+    /// it gave itself, so a save that answers after the family left the one
+    /// that asked knows it has gone (`isShowing`).
+    @ObservationIgnored private var screensShowing: Set<UUID> = []
     /// The Move question's places last built, with the item they are for
     /// and the step of the library kept they were built from
     /// (`movePlaces`).
@@ -282,8 +282,13 @@ final class LibraryModel {
     /// had it been ready as its save answered, so it never replaces a
     /// newer line or brings back one a later change cleared
     /// (docs/DECISIONS.md, "Large libraries stay responsive").
+    ///
+    /// `question` names a screen that says what the change did itself, in
+    /// full, and leaves `line` on the screen underneath: while it shows,
+    /// VoiceOver has heard the answer from it. Once it has gone nobody has,
+    /// and the line is there to be said (`lineToSay`).
     @discardableResult
-    func say(_ line: String, at place: LinePlace, in turn: Turn) -> Bool {
+    func say(_ line: String, at place: LinePlace, in turn: Turn, saidOn question: UUID? = nil) -> Bool {
         guard lineTurn(at: place) <= turn else { return false }
         speaking(for: turn) {
             switch place {
@@ -296,38 +301,33 @@ final class LibraryModel {
             stamp(place)
         }
         timesSaid[place, default: 0] += 1
-        waitingForArrival.remove(place)
+        if let question, isShowing(question) {
+            heard[place] = answer(at: place)
+        }
         return true
     }
 
-    /// Says `line`, as `say` does, at a place whose screen is not there
-    /// yet: a category just added, whose own screen opens in New
-    /// Category's place, or later from the Library's list where the family
-    /// has gone Back. A screen that first shows with its line in place
-    /// shows SwiftUI no change, so VoiceOver would hear nothing of it; the
-    /// screen says it as it appears instead (`lineOnArrival`).
-    func sayBeforeArrival(_ line: String, at place: LinePlace, in turn: Turn) {
-        if say(line, at: place, in: turn) {
-            waitingForArrival.insert(place)
-        }
+    /// Says a line no change made, such as why a chosen backup cannot be
+    /// opened or used: the newest line at `place`, in a turn of its own.
+    /// Words shown while something is under way, such as "Checking the
+    /// backup…", are set instead (`backupResult`): they answer nothing, and
+    /// VoiceOver hears them only as the words change.
+    func say(_ line: String, at place: LinePlace, saidOn question: UUID? = nil) {
+        say(line, at: place, in: nextTurn(), saidOn: question)
     }
 
-    /// The line the screen at `place` says as it appears: one said before
-    /// it was there, once, and only while it still stands. Nil every other
-    /// time, so coming back to a screen never repeats an old answer.
-    func lineOnArrival(at place: LinePlace) -> String? {
-        guard waitingForArrival.remove(place) != nil else { return nil }
-        return answer(at: place).words
-    }
-
-    /// Says a screen's own line at `place`, one no change made, such as
-    /// why a chosen backup cannot be opened: the newest line there, in a
-    /// turn of its own. Words shown while something is under way, such as
-    /// "Checking the backup…", and a line a question has said in full on
-    /// its own screen are set instead (`backupResult`), which VoiceOver
-    /// hears only as the words change.
-    func say(_ line: String, at place: LinePlace) {
-        say(line, at: place, in: nextTurn())
+    /// The words VoiceOver has yet to hear of the line at `place`, or nil
+    /// where there are none. The line's screen asks as the line changes and
+    /// as the screen opens, since a screen that first shows with its line
+    /// in place shows SwiftUI no change: a category just added, or a
+    /// restore that finished after the family left the Library. Each answer
+    /// is handed out once, whichever comes first, so a later visit never
+    /// repeats it, and one cleared before anyone heard it is never said.
+    func lineToSay(at place: LinePlace) -> String? {
+        let line = answer(at: place)
+        guard heard[place] != line else { return nil }
+        heard[place] = line
+        return line.words
     }
 
     /// The line at `place` as its screen shows it (`LibraryResultLine`):
@@ -362,24 +362,23 @@ final class LibraryModel {
         speakingFor = nil
     }
 
-    // MARK: The New Category screen
+    // MARK: Screens a save may outlast
 
-    /// A New Category screen, named by `screen`, is showing.
-    func newCategoryScreenAppeared(_ screen: UUID) {
-        newCategoryScreen = screen
+    /// A New Category screen or a question, named by `screen`, is showing.
+    func screenAppeared(_ screen: UUID) {
+        screensShowing.insert(screen)
     }
 
     /// That screen has gone; a later one that showed first stays.
-    func newCategoryScreenDisappeared(_ screen: UUID) {
-        if newCategoryScreen == screen {
-            newCategoryScreen = nil
-        }
+    func screenDisappeared(_ screen: UUID) {
+        screensShowing.remove(screen)
     }
 
-    /// The category a New Category screen added may open in its place:
-    /// only while that same screen is showing.
-    func opensAddedCategory(from screen: UUID) -> Bool {
-        newCategoryScreen == screen
+    /// Whether the screen that asked for a change still shows as its save
+    /// answers: only then does New Category open the category it added in
+    /// its place, and only then has a question said its answer itself.
+    func isShowing(_ screen: UUID) -> Bool {
+        screensShowing.contains(screen)
     }
 
     /// Settings went back to its first screen: nothing a Library screen
@@ -391,7 +390,6 @@ final class LibraryModel {
         // Newer than every change asked for before it, so none of their
         // lines is said after it.
         cleared = nextTurn()
-        waitingForArrival = []
         restore = nil
         recovery = nil
         askedFrom = nil

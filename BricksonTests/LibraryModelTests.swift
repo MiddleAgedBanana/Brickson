@@ -429,10 +429,10 @@ struct LibraryModelTests {
 
     /// "Added “Outings”. Add its phrases here." is said before the new
     /// category's screen is there, and a screen that first shows with its
-    /// line in place shows no change to say. So the screen takes the line
-    /// as it appears: once, only while it still stands, and never one said
-    /// while the screen was there. Fails if the line is not kept for the
-    /// screen, if coming back to the screen says it again, or if a line a
+    /// line in place shows no change to say. So the screen asks as it
+    /// opens, and says the line once, only while it still stands. Fails if
+    /// the line is not kept for the screen, if coming back to the screen
+    /// says it again, if one place's line counts as another's, or if a line a
     /// change or Settings' reset cleared, or would not let in, is said.
     @Test func aLineSaidBeforeItsScreenOpensIsHeardOnceAsItOpens() throws {
         let plan = try LibraryEdit.renameCategory(LibraryFixtures.needsID, name: "Wants")
@@ -440,47 +440,97 @@ struct LibraryModelTests {
         let place = LibraryModel.LinePlace.category(LibraryFixtures.needsID)
         let model = LibraryModel()
 
-        #expect(model.lineOnArrival(at: place) == nil)
-        model.sayBeforeArrival("Added.", at: place, in: model.nextTurn())
-        #expect(model.lineOnArrival(at: .library) == nil)
-        #expect(model.lineOnArrival(at: place) == "Added.")
-        #expect(model.lineOnArrival(at: place) == nil)
+        #expect(model.lineToSay(at: place) == nil)
+        model.say("Added.", at: place, in: model.nextTurn())
+        #expect(model.lineToSay(at: .library) == nil)
+        #expect(model.lineToSay(at: place) == "Added.")
+        #expect(model.lineToSay(at: place) == nil)
         #expect(model.answer(at: place).words == "Added.")
 
-        // A line said while the screen is there is heard as it changes.
-        model.sayBeforeArrival("Added.", at: place, in: model.nextTurn())
-        model.say("Deleted the phrase.", at: place, in: model.nextTurn())
-        #expect(model.lineOnArrival(at: place) == nil)
+        // The same words for another answer are said again, and so are
+        // the same words at another place.
+        model.say("Added.", at: .library, in: model.nextTurn())
+        #expect(model.lineToSay(at: .library) == "Added.")
+        model.say("Added.", at: place, in: model.nextTurn())
+        #expect(model.lineToSay(at: place) == "Added.")
 
         // A change that saves before the screen opens clears the line.
-        model.sayBeforeArrival("Added.", at: place, in: model.nextTurn())
+        model.say("Added.", at: place, in: model.nextTurn())
         let early = model.nextTurn()
         let saved = model.nextTurn()
         _ = model.finish(.init(stored: .init(plan.after, step: 1), outcome: .saved(plan)), turn: saved)
-        #expect(model.lineOnArrival(at: place) == nil)
+        #expect(model.lineToSay(at: place) == nil)
 
         // The line of a change asked before that one comes too late, and
         // a newer line already heard is not said in its place.
         model.say("Deleted the phrase.", at: place, in: model.nextTurn())
-        model.sayBeforeArrival("Added.", at: place, in: early)
-        #expect(model.lineOnArrival(at: place) == nil)
+        #expect(model.lineToSay(at: place) == "Deleted the phrase.")
+        model.say("Added.", at: place, in: early)
+        #expect(model.lineToSay(at: place) == nil)
 
-        model.sayBeforeArrival("Added.", at: place, in: model.nextTurn())
+        model.say("Added.", at: place, in: model.nextTurn())
         model.reset()
-        #expect(model.lineOnArrival(at: place) == nil)
+        #expect(model.lineToSay(at: place) == nil)
     }
 
-    /// "Checking the backup…" is progress, not an answer, and a refusal the
-    /// Restore question said in full is only shown on the Library behind
-    /// it: both are set, not said, so the same words set again are not said
-    /// over the question. Fails if setting a line counts as saying it.
-    @Test func aLineSetAgainIsNoNewAnswer() {
+    /// A delete or a restore leaves what it did on the screen under its
+    /// question, which says it itself while it shows. A large restore can
+    /// answer after the family went Back: then nobody has said it, so the
+    /// screen underneath does, as the line changes or as it next opens.
+    /// Fails if that line stays silent, if one the question said is said
+    /// again behind it or on the way back, or if a question opened since
+    /// counts as the one that asked.
+    @Test func aQuestionsAnswerIsHeardOnceWhereverTheFamilyIs() {
+        for place in [LibraryModel.LinePlace.library, .backup, .category(LibraryFixtures.needsID)] {
+            let model = LibraryModel()
+            let asked = UUID()
+            model.screenAppeared(asked)
+            model.say("Done.", at: place, in: model.nextTurn(), saidOn: asked)
+            #expect(model.answer(at: place).words == "Done.", "at \(place)")
+            #expect(model.lineToSay(at: place) == nil, "at \(place)")
+
+            let late = model.nextTurn()
+            model.screenDisappeared(asked)
+            model.screenAppeared(UUID())
+            model.say("Done.", at: place, in: late, saidOn: asked)
+            #expect(model.lineToSay(at: place) == "Done.", "at \(place)")
+            #expect(model.lineToSay(at: place) == nil, "at \(place)")
+        }
+    }
+
+    /// A refusal the Restore question says in full leaves a shorter line
+    /// on the Library underneath, in no change's turn: the newest line
+    /// there, and not said over the question's. Fails if it is said, or
+    /// does not show.
+    @Test func aRefusalTheQuestionSaysIsNotSaidBehindIt() {
         let model = LibraryModel()
-        model.backupResult = LibraryBackupLines.partNotAdded
-        let shown = model.answer(at: .backup)
-        #expect(shown.words == LibraryBackupLines.partNotAdded)
-        model.backupResult = LibraryBackupLines.partNotAdded
-        #expect(model.answer(at: .backup) == shown)
+        let question = UUID()
+        model.screenAppeared(question)
+        for _ in 1...2 {
+            model.say(LibraryBackupLines.partNotAdded, at: .backup, saidOn: question)
+            #expect(model.answer(at: .backup).words == LibraryBackupLines.partNotAdded)
+            #expect(model.lineToSay(at: .backup) == nil)
+        }
+    }
+
+    /// "Checking the backup…" is progress, not an answer: it is set, and
+    /// heard as it comes, each time a file is chosen; set again while it
+    /// stands, it is not repeated. Fails if setting a line counts as an
+    /// answer, if the words are not said, or if they are not said for the
+    /// next file, once the line has emptied.
+    @Test func wordsShownWhileSomethingIsUnderWayAreNoAnswer() {
+        let model = LibraryModel()
+        for _ in 1...2 {
+            model.backupResult = LibraryBackupLines.checking
+            let shown = model.answer(at: .backup)
+            #expect(shown == LibraryAnswer(words: LibraryBackupLines.checking))
+            #expect(model.lineToSay(at: .backup) == LibraryBackupLines.checking)
+            model.backupResult = LibraryBackupLines.checking
+            #expect(model.answer(at: .backup) == shown)
+            #expect(model.lineToSay(at: .backup) == nil)
+            model.backupResult = nil
+            #expect(model.lineToSay(at: .backup) == nil)
+        }
     }
 
     /// A change takes its turn as it is asked, not as it answers: a line
@@ -880,19 +930,19 @@ struct LibraryModelTests {
         let first = UUID()
         let second = UUID()
         let third = UUID()
-        model.newCategoryScreenAppeared(first)
-        #expect(model.opensAddedCategory(from: first))
+        model.screenAppeared(first)
+        #expect(model.isShowing(first))
 
-        model.newCategoryScreenDisappeared(first)
-        #expect(!model.opensAddedCategory(from: first))
-        model.newCategoryScreenAppeared(second)
-        #expect(!model.opensAddedCategory(from: first))
-        #expect(model.opensAddedCategory(from: second))
+        model.screenDisappeared(first)
+        #expect(!model.isShowing(first))
+        model.screenAppeared(second)
+        #expect(!model.isShowing(first))
+        #expect(model.isShowing(second))
 
-        model.newCategoryScreenAppeared(third)
-        model.newCategoryScreenDisappeared(second)
-        #expect(model.opensAddedCategory(from: third))
-        #expect(!model.opensAddedCategory(from: second))
+        model.screenAppeared(third)
+        model.screenDisappeared(second)
+        #expect(model.isShowing(third))
+        #expect(!model.isShowing(second))
     }
 
     /// Export is dimmed with its reason exactly when a backup could not be
