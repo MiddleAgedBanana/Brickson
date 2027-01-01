@@ -1248,10 +1248,11 @@ events = [{'event': 'init', 'conversation_id': conversation, 'init': {
 if 'cutshort' in mode:  # the Mac lost power, say: the bridge gets to do nothing more
     os.kill(os.getppid(), 9)
 if 'blocked' in mode:  # agy 1.5.25 marks a refused step ERROR, and goes on
-    events.append({'event': 'step_update', 'step_update': {'step_index': 2, 'step_type': 'tool',
-                   'state': 'ERROR', 'tool_info': {'name': 'run_command', 'error': {
-                       'type': 'TOOL_ERROR', 'message':
-                       'tool call denied by pre-tool hook: Stage only your own changes'}}}})
+    for number in (2, 2, 3) if 'blocked twice' in mode else (2,):  # one told of twice, and one more
+        events.append({'event': 'step_update', 'step_update': {
+            'step_index': number, 'step_type': 'tool', 'state': 'ERROR', 'tool_info': {
+                'name': 'run_command', 'error': {'type': 'TOOL_ERROR', 'message':
+                    'tool call denied by pre-tool hook: Stage only your own changes'}}}})
 # The MCP tools it called, in the forms agy 1.6.6 writes them: server/tool=
 # ran, refused (a rule denied it), unasked (no rule names it), failed, or
 # canceled when the run ended over another, which its stream calls DONE.
@@ -2157,6 +2158,20 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(len(summary['refusals']), 1)
         self.assertIn('denied by pre-tool hook', summary['refusals'][0])
         self.assertEqual((out / 'result.md').read_text(), 'agy final answer\nNot done: nothing')
+
+    def test_every_step_agy_was_refused_counts(self):
+        # Two steps refused in the same words counted as one, so a sealed
+        # folder's trial that asked five times read as three (a real job).
+        self.point_agy_at(self.agy_folder)
+        self.install_agy_hook()
+        said = 'run_command: tool call denied by pre-tool hook: Stage only your own changes'
+        for mode, count in (('blocked twice', 2), ('blocked twice helper helperhooked', 3),
+                            ('helper helperhooked', 1)):
+            with self.subTest(mode):
+                summary = self.summary(self.bridge('agy', '--brief', str(self.brief),
+                                                   env={'STUB_MODE': mode}))
+                self.assertEqual(summary['refusals'], [said] * count)
+                self.assertIn(f"refused {count} of agy's steps", summary['status'])
 
     def test_agy_in_the_wrong_folder_is_reported(self):
         self.point_agy_at(self.agy_folder)

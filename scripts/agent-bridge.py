@@ -6596,7 +6596,7 @@ def read_agy_stream(path):
     it called (count_agy_call), the helper agents it started, by their
     conversations, and its result."""
     found = {'conversation': None, 'ran_in': None, 'permission_mode': None, 'model': None,
-             'steps': {}, 'refusals': [], 'tools_used': {}, 'helpers': [], 'result': None}
+             'steps': {}, 'refusals': {}, 'tools_used': {}, 'helpers': [], 'result': None}
     for line in read_answer(path).splitlines():
         try:
             event = json.loads(line)
@@ -6623,8 +6623,8 @@ def read_agy_stream(path):
             error = info.get('error') if isinstance(info.get('error'), dict) else {}
             message = str(error.get('message') or '')
             refusal = agy_refusal(info.get('name'), message)
-            if refusal:
-                found['refusals'].append(refusal)
+            if refusal:  # by its step: a step can be told of twice, two refused in the same words
+                found['refusals'][update.get('step_index')] = refusal
             elif info.get('name') == 'call_mcp_tool':
                 # A call cancelled as the run ended says DONE here too, with
                 # neither an answer nor an error (agy 1.6.6).
@@ -6633,7 +6633,7 @@ def read_agy_stream(path):
         elif kind == 'result' and isinstance(event.get('result'), dict):
             found['result'] = event['result']
             found['conversation'] = event['result'].get('conversation_id') or found['conversation']
-    found['refusals'] = list(dict.fromkeys(found['refusals']))
+    found['refusals'] = list(found['refusals'].values())
     return found
 
 
@@ -6775,7 +6775,7 @@ def agy_outcome(checkout, slug, level, tools, stream, transcript, helpers, stder
              'agy_error': result.get('error'), 'finished_reason': result.get('finished_reason'),
              'denied_actions': denied, 'ran_in': stream['ran_in'],
              'permission_mode': stream['permission_mode'], 'tool_steps': len(stream['steps']),
-             'refusals': list(dict.fromkeys(refusals))}
+             'refusals': refusals}
     problems = []
     if stream['ran_in'] and Path(stream['ran_in']).resolve() != checkout:
         problems.append(('wrong-folder', f'ran in the wrong folder ({stream["ran_in"]})'))
@@ -6835,7 +6835,7 @@ def agy_outcome(checkout, slug, level, tools, stream, transcript, helpers, stder
                 transcript and transcript['thinking_steps']):
             problems.append(('no-thinking', f'{slug} used no thinking tokens'))
     if refusals:
-        problems.append(('refused', f'the guard or a permission refused {len(extra["refusals"])} '
+        problems.append(('refused', f'the guard or a permission refused {len(refusals)} '
                                     'of agy\'s steps (refusals lists them)'))
     return extra, problems
 
