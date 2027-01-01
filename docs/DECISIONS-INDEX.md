@@ -6,7 +6,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Waiting on the owner": Only the owner settles name, bundle id, price, pronunciation and EU trader status.
 - "Design comes first": Owner's call. Today's screens and drawings are the old look, never extended or copied; the new design keeps the invariants and every decision but the six it names.
 - "Brickson's code is all rights reserved": Chose all rights reserved over an open-source licence, so the owner controls reuse.
-- "Decided by default on 2026-10-21": Choices the owner left to the project, each reversible and recorded with its reason.
+- "Decided by default on 2026-10-21": Choices the owner left to the project, each reversible, with its reason.
 - "Brand name and founder story": Chose the name Brickson and a short founder note over a longer backstory.
 - "Price not decided": No price is stated anywhere until the owner decides.
 - "App Store category": Chose Utilities over Medical, which asks for a regulated-device declaration.
@@ -95,7 +95,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "The late-stage profile": Chose Yes/No mode and the rest board as one profile of the layout engine over new screens.
 - "Items 8 and 9 come before the first App Review build": Owner's call. Sizes by reach and the late-stage profile ship in that build.
 - "Every release passes the quality bar": Owner's call. Every roadmap quality gate passes, with a log record, before App Review; the owner's yes is last.
-- "The queued dwell checks run before sound": The queued real-device dwell checks run first, because they settle open design questions.
+- "The queued dwell checks run before sound": Run first, on real devices: they settle open design questions.
 
 ## Privacy and website
 - "The privacy policy ships inside the app": Chose showing the site's policy page in the app, so copies never differ, and the live page in an in-app sheet.
@@ -111,7 +111,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 - "Personal Voice is never written to a file": Chose live speech over audio files, which could leave the device.
 
 ## Accessibility and look
-- "Accessibility API coverage": One row per API in docs/ACCESSIBILITY.md; Assistive Access runs full-screen, never in its own scene.
+- "Accessibility API coverage": One row per API in docs/ACCESSIBILITY.md; Assistive Access full-screen, never its own scene.
 - "Solid fills on Home, system glass elsewhere": Chose measured solid fills on Home over Liquid Glass, whose contrast cannot be promised.
 - "Colour tokens in four appearances": Chose asset-catalog colour sets over code colours, whose provider runs off the main thread.
 - "Concentric corners": One CornerRule over computing window radii; Home keeps a fixed 12pt corner until the owner picks; Settings rows: one-line row's corner, words clear of it.
@@ -123,7 +123,7 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 ## Tests and checks
 - "Tests": Swift Testing; XCTest for UI only; launchedApp stops animations and draws new text sizes first; Python checks: own job, the bridge's side by side; slow UI tests get idle limits of a day; a test closes the app after Back with the keyboard up; long questions are swiped back; slow guard answers are timed again.
 - "A check for code the app must never contain": Chose a script for rules a script can decide over reviewers remembering them.
-- "A probe app for the experiments, kept out of Brickson": Chose a separate BricksonProbe target on public API that CI builds.
+- "A probe app for the experiments, kept out of Brickson": A separate BricksonProbe target on public API, built by CI.
 - "A design review sheet in debug builds": A debug-only sheet rendering the real Palette, for checking a fix to today's blocks.
 
 ## Privacy and personal details
@@ -132,16 +132,16 @@ What each decision in docs/DECISIONS.md chose, over what, and why. Before decidi
 
 ## Reviews and GitHub
 - "Code review": Several reviewers, each set in its file; Greptile on open; cubic on open and each push; CodeRabbit on request, once an hour; Copilot once per code pull request, asked by `scripts/request-copilot-review.py`.
-- "Code scanning": Chose CodeQL default setup for actions and Python over a Swift scan, which needs a Mac runner.
-- "SonarQube Cloud's alerts": Its alerts' verdicts and how a script hands a value to another program; answering them ended on 2026-12-08.
-- "SonarQube Cloud and Graphify removed": Owner's call: both removed, unused; CodeQL, the compiler's strict checks, the tests and the other reviewers cover the ground.
+- "Code scanning": Chose CodeQL's default setup (actions, Python) over a Swift scan, which needs a Mac.
+- "SonarQube Cloud's alerts": Its verdicts, and how a script hands a value to another program; answering ended on 2026-12-08.
+- "SonarQube Cloud and Graphify removed": Owner's call: both unused; CodeQL, the compiler, the tests and the other reviewers cover the ground.
 - "Security review context": A root SECURITY.md summarising boundaries for reviewers; it adds no accepted risk.
 - "`main` ruleset": A pull request, merge commits, "Unit tests" and "UI tests" passing, resolved conversations, no force pushes.
 
 ## Instructions for agents
 - "AGENTS.md puts first what Codex reads": Chose one rules file under 32 KiB, reasons elsewhere, over nested files cloud threads miss.
-- "A one-line index of every decision": Chose this index, which AGENTS.md sends every agent to before deciding, over loading it into every session or reading all of DECISIONS.md.
-- "When the index reaches its limit": Chose moving lines to an archive index, superseded then oldest, over raising the 15 KiB limit.
+- "A one-line index of every decision": Chose this index, read before deciding, over loading it into every session or reading all of DECISIONS.md.
+- "When the index reaches its limit": Chose shorter lines, then an archive index (superseded, then oldest), over a limit above 15 KiB.
 - "The agent bridge": Chose pre-job checks, per-job settings and tools, walled Codex jobs, rooms, outcomes from each agent's record and integrating only reviewed commits, over inherited settings, exit codes and unreviewed merges.
 - "The guard from a clean copy": Chose a read-only copy of `origin/main`'s guard from the owner's own clone, which the bridge registers for each Codex job, picked by the folder Codex started in, over permission profiles or a variable, which never reach the hook; agy write jobs paused until agy's hook moves.
 - "What the job-giver may grant without asking": Owner's call: switching on, for one job, a tool already added to an app; anything new, a new sign-in, or a tool's irreversible action off the Mac asks the owner.

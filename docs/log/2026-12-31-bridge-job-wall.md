@@ -36,6 +36,9 @@ which is the line the owner drew for the bridge's limits that day
   A thread puts what it needs in the brief, or copies the file into
   `build/` of the job's checkout (docs/AGENT-BRIDGE.md, "Writing a
   brief"). The job is told so, and says what it lacked.
+- **Room in the decision index.** It was 8 bytes under its limit, so nine
+  of its lines are shorter now, as docs/DECISIONS.md, "When the index
+  reaches its limit", has it. None is gone and none says less of a rule.
 
 ## Commits
 
