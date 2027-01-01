@@ -128,6 +128,7 @@ import shutil
 import signal
 import socket
 import stat
+import string
 import subprocess
 import sys
 import tempfile
@@ -282,11 +283,12 @@ TOKENS = ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_
 # they reach the websites its brief names. Nor are a Codex job's commands,
 # which Codex gives all it has too (codex-cli 0.180.0); Codex itself has them,
 # as a server of its own may need one. Not *KEY*, as Codex's own list for this
-# has it, which would take git's GIT_CONFIG_KEY_0 too (job_environment):
-# after _KEY_ three letters or more, as in _KEY_JSON, and so none of git's
-# first hundred (Codex's list takes * and ? only).
-JOB_UNTOLD = ('*KEY', '*KEY_ID', '*_KEY_???*', '*API_KEY*', '*PRIVATE_KEY*', '*SECRET*',
-              '*TOKEN*', '*_PAT', '*PASSW*', '*_PWD', '*CREDENTIAL*')
+# has it, which would take git's GIT_CONFIG_KEY_0 too (job_environment): after
+# _KEY_ a letter, as in _KEY_JSON, and no number, each letter by itself since
+# Codex's list takes * and ? only.
+JOB_UNTOLD = ('*KEY', 'KEY_*', *(f'*_KEY_{letter}*' for letter in string.ascii_uppercase),
+              '*KEY_ID', '*API_KEY*', '*PRIVATE_KEY*', '*SECRET*', '*TOKEN*', '*_PAT', '*PASSW*',
+              '*_PWD', '*CREDENTIAL*')
 # git's own list of the variables that belong to one repository and must
 # not reach git working on another (`git rev-parse --local-env-vars`, git
 # 2.43). git obeys them before -C, so one inherited from whoever starts the
@@ -332,9 +334,15 @@ GUARD_CACHES = ('scripts/__pycache__', '.claude/hooks/__pycache__')
 CACHE_VARIABLES = ('PYTHONPYCACHEPREFIX',)
 
 
+def named_as(names, variable):
+    """Whether a variable's name fits one of names, in large or small
+    letters, as Codex compares them too."""
+    return any(fnmatch.fnmatchcase(variable.upper(), name) for name in names)
+
+
 def job_environment(out, untold=()):
     """The agent's environment: this one, without the variables whose names
-    fit untold, in large or small letters, and unable to publish. Every
+    fit untold (named_as), and unable to publish. Every
     push to origin, and to any URL over https, http, ssh or git@, goes to a
     URL git cannot reach, and gh starts with an empty configuration folder
     and no token, so it is signed out. The thread that handed the job off
@@ -346,8 +354,8 @@ def job_environment(out, untold=()):
     a bytecode cache folder of its own (CACHE_VARIABLES)."""
     dropped = (TOKENS + CACHE_VARIABLES
                + tuple(name for name in REPOSITORY_VARIABLES if name not in JOB_KEEPS))
-    env = {key: value for key, value in os.environ.items() if key not in dropped
-           and not any(fnmatch.fnmatchcase(key.upper(), name) for name in untold)}
+    env = {key: value for key, value in os.environ.items()
+           if key not in dropped and not named_as(untold, key)}
     entries = [('remote.origin.pushurl', NO_PUSH)]
     entries += [(f'url.{NO_PUSH}.pushInsteadOf', prefix)
                 for prefix in ('https://', 'http://', 'ssh://', 'git@')]
@@ -5868,7 +5876,8 @@ def codex_wall_odd(wall, settings):
     order. Codex takes a switch it does not understand without a word, and
     adds what a table of the owner's holds to what the same table of a
     switch holds: a profile of permissions there by the wall's name could
-    open it."""
+    open it, and a variable it sets for every command comes after those the
+    wall keeps back."""
     def said(value):  # Codex names all a table can hold, None where nothing is set
         return {name: said(item) for name, item in value.items() if item is not None} \
             if isinstance(value, dict) else value
@@ -5883,6 +5892,9 @@ def codex_wall_odd(wall, settings):
                      if part in settings_table(found)}
         if name != 'skills.config' and found != value:  # its skills say whether it took that
             odd.append(name)
+    told = settings_table(settings_table(settings.get('shell_environment_policy')).get('set'))
+    odd += [f'shell_environment_policy.set.{variable}' for variable in told
+            if named_as(wall.get('shell_environment_policy.exclude', ()), variable)]
     name = wall['default_permissions']
     profile = said(settings_table(settings_table(settings.get('permissions')).get(name)))
     if not odd and ({*profile} != {'filesystem', 'network'}

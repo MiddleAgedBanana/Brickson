@@ -130,6 +130,13 @@ with open(notes, 'a') as log:
                           'cache': Path('scripts/__pycache__').exists()}) + '\\n')
 '''
 MODELS = {'codex': 'gpt-stub', 'codex-review': 'gpt-stub', 'agy': 'gemini-4-neon-high'}
+# Variables that hold a key or a password, one at least for each way the
+# bridge knows one by its name (JOB_UNTOLD): no job is told of them.
+KEYS_AND_PASSWORDS = (
+    'OPENAI_API_KEY', 'KEY_JSON', 'SERVICE_SIGNING_KEY_JSON', 'AWS_ACCESS_KEY_ID', 'ACCESSKEY_ID',
+    'API_KEY_2', 'SSH_PRIVATE_KEY_2', 'AWS_SECRET_ACCESS_KEY', 'CLIENT_SECRET', 'NPM_TOKEN',
+    'GITHUB_PERSONAL_ACCESS_TOKEN', 'GITHUB_PAT', 'PGPASSWORD', 'MYSQL_PWD',
+    'GOOGLE_APPLICATION_CREDENTIALS')
 # A stand-in for the guard, for the adapter's own tests: it notes where it
 # ran from (GUARD_RAN) and refuses `git add -A` naming the guard's rule, in
 # Claude Code's form, as the guard does. It imports json first, so a
@@ -4915,11 +4922,8 @@ class BridgeTests(BridgeFixture):
         # names (agy 1.6.7, on the Mac, 2027-01-01).
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook()
-        secret = ('GITHUB_PERSONAL_ACCESS_TOKEN', 'OPENAI_API_KEY', 'aws_secret_access_key',
-                  'AWS_ACCESS_KEY_ID', 'PGPASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS',
-                  'MYSQL_PWD', 'GITHUB_PAT', 'SERVICE_API_KEY_JSON', 'SSH_PRIVATE_KEY_B64',
-                  'SERVICE_SIGNING_KEY_JSON')
-        plain = ('MONKEY_BARS', 'EDITOR', 'OLDPWD', 'MANPATH')
+        secret = (*KEYS_AND_PASSWORDS, 'aws_secret_access_key')
+        plain = ('MONKEY_BARS', 'EDITOR', 'OLDPWD', 'MANPATH', 'GIT_CONFIG_KEY_100')
         result = self.bridge('agy', '--model', MODELS['agy'], '--brief', str(self.brief),
                              env={'STUB_MODE': 'push',
                                   **dict.fromkeys((*secret, *plain), 'made-up')})
@@ -9978,14 +9982,31 @@ class JobWallTests(BridgeFixture):
 
         def told(name):
             return not any(fnmatch.fnmatchcase(name, pattern) for pattern in untold)
-        for name in ('OPENAI_API_KEY', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'NPM_TOKEN',
-                     'HOMEBREW_GITHUB_API_TOKEN', 'PGPASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS',
-                     'SERVICE_SIGNING_KEY_JSON'):
+        for name in KEYS_AND_PASSWORDS:
             self.assertFalse(told(name), name)
         # Those that keep its git from publishing stay, or git itself fails.
         for name in ('PATH', 'HOME', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_KEY_10',
-                     'GIT_CONFIG_VALUE_0', 'GH_CONFIG_DIR', 'BRICKSON_BRIDGE_JOB'):
+                     'GIT_CONFIG_KEY_100', 'GIT_CONFIG_VALUE_0', 'GH_CONFIG_DIR',
+                     'BRICKSON_BRIDGE_JOB'):
             self.assertTrue(told(name), name)
+
+    def test_no_job_starts_where_the_owners_settings_tell_its_commands_a_key(self):
+        # Codex adds what they tell every command after it takes out what the
+        # job's wall keeps back.
+        for args in (self.command, ('codex-review',)):
+            with self.subTest(args=args):
+                result = self.bridge(*args, env={'STUB_SETTINGS': json.dumps(
+                    {'shell_environment_policy': {'set': {'Service_Key': 'made-up',
+                                                          'EDITOR': 'vi'}}})})
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn('than the bridge gave it (shell_environment_policy.set.Service_Key)',
+                              result.stderr)
+                self.assertNotIn('made-up', result.stderr)
+                self.assertEqual([call for call in self.calls(every=True)
+                                  if 'exec' in call['argv']], [])
+        result = self.bridge(*self.command, env={'STUB_SETTINGS': json.dumps(
+            {'shell_environment_policy': {'set': {'EDITOR': 'vi'}}})})
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_a_link_at_the_top_of_the_disk_opens_no_folder_people_keep_files_in(self):
         # macOS makes such links for its owner (synthetic.conf).
