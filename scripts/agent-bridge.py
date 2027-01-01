@@ -282,9 +282,11 @@ TOKENS = ('GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_
 # they reach the websites its brief names. Nor are a Codex job's commands,
 # which Codex gives all it has too (codex-cli 0.180.0); Codex itself has them,
 # as a server of its own may need one. Not *KEY*, as Codex's own list for this
-# has it, which would take git's GIT_CONFIG_KEY_0 too (job_environment).
-JOB_UNTOLD = ('*KEY', '*KEY_ID', '*API_KEY*', '*PRIVATE_KEY*', '*SECRET*', '*TOKEN*', '*_PAT',
-              '*PASSW*', '*_PWD', '*CREDENTIAL*')
+# has it, which would take git's GIT_CONFIG_KEY_0 too (job_environment):
+# after _KEY_ three letters or more, as in _KEY_JSON, and so none of git's
+# first hundred (Codex's list takes * and ? only).
+JOB_UNTOLD = ('*KEY', '*KEY_ID', '*_KEY_???*', '*API_KEY*', '*PRIVATE_KEY*', '*SECRET*',
+              '*TOKEN*', '*_PAT', '*PASSW*', '*_PWD', '*CREDENTIAL*')
 # git's own list of the variables that belong to one repository and must
 # not reach git working on another (`git rev-parse --local-env-vars`, git
 # 2.43). git obeys them before -C, so one inherited from whoever starts the

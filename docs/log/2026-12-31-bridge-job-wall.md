@@ -22,7 +22,9 @@ which is the line the owner drew for the bridge's limits that day
   and none of them is named anywhere.
 - **Its commands are told no key or password** that the terminal or app
   the bridge was started from holds in a variable. Codex gives its
-  commands all of them unless told otherwise.
+  commands all of them unless told otherwise. The names it goes by, an
+  Antigravity job's too, now take one that goes on after the word, such
+  as `SERVICE_SIGNING_KEY_JSON` (CodeRabbit, on #175).
 - **The wall is asked for and tried before each job, with no model**, and
   compared with Codex's own record after it. Where Codex has other
   settings than the bridge gave, or the wall does not hold, no job

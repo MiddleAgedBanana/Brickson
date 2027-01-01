@@ -10228,7 +10228,8 @@ it.
     beforehand, and one kept back by mistake would fail in a way nobody
     could read. From agy itself, since its documents name no setting that
     keeps one from its commands alone; so an MCP server of agy's that takes
-    its key from one gets none in a job.
+    its key from one gets none in a job. A name that says nothing of a key
+    is not known for one: a list of names can do no more.
   - **A page of another website ends a Codex job `other-website`**
     (2026-12-31), over saying in the guide alone that the list holds. The
     list holds Codex's search; its web tool still opened a page the brief

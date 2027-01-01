@@ -4917,7 +4917,8 @@ class BridgeTests(BridgeFixture):
         self.install_agy_hook()
         secret = ('GITHUB_PERSONAL_ACCESS_TOKEN', 'OPENAI_API_KEY', 'aws_secret_access_key',
                   'AWS_ACCESS_KEY_ID', 'PGPASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS',
-                  'MYSQL_PWD', 'GITHUB_PAT', 'SERVICE_API_KEY_JSON', 'SSH_PRIVATE_KEY_B64')
+                  'MYSQL_PWD', 'GITHUB_PAT', 'SERVICE_API_KEY_JSON', 'SSH_PRIVATE_KEY_B64',
+                  'SERVICE_SIGNING_KEY_JSON')
         plain = ('MONKEY_BARS', 'EDITOR', 'OLDPWD', 'MANPATH')
         result = self.bridge('agy', '--model', MODELS['agy'], '--brief', str(self.brief),
                              env={'STUB_MODE': 'push',
@@ -9978,11 +9979,12 @@ class JobWallTests(BridgeFixture):
         def told(name):
             return not any(fnmatch.fnmatchcase(name, pattern) for pattern in untold)
         for name in ('OPENAI_API_KEY', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'NPM_TOKEN',
-                     'HOMEBREW_GITHUB_API_TOKEN', 'PGPASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS'):
+                     'HOMEBREW_GITHUB_API_TOKEN', 'PGPASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS',
+                     'SERVICE_SIGNING_KEY_JSON'):
             self.assertFalse(told(name), name)
         # Those that keep its git from publishing stay, or git itself fails.
-        for name in ('PATH', 'HOME', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0',
-                     'GH_CONFIG_DIR', 'BRICKSON_BRIDGE_JOB'):
+        for name in ('PATH', 'HOME', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_KEY_10',
+                     'GIT_CONFIG_VALUE_0', 'GH_CONFIG_DIR', 'BRICKSON_BRIDGE_JOB'):
             self.assertTrue(told(name), name)
 
     def test_a_link_at_the_top_of_the_disk_opens_no_folder_people_keep_files_in(self):
