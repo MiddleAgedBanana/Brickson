@@ -66,7 +66,10 @@ unjudged without a word, both mended. A call agy cancelled was left out of
 what is held against the guard's log: now a job that did all it was asked
 needs the guard's word on that one too (Copilot and cubic). And the name of
 a running command was never put to the guard, even where it held a whole
-command: now only one word passes as a name (Copilot).
+command: now every argument of such a call is (Copilot). A last check by a
+second reader found the same hole once more: a command sent as a list of
+words, not as text, passed the guard unread. Such a call is now refused.
+Whether agy ever sends one is not known.
 
 They asked two more things of it. Nothing had shown that agy's own file
 tools cannot write outside its folder, in Codex's hooks, say, and the guide
@@ -87,6 +90,8 @@ ended, which a test now shows (Greptile).
   way
 - `e5f9200` Record the commits of Antigravity's write jobs
 - `c9c6a6e` Mend what the reviews of agy's write jobs found
+- `8300874` Record the reviews of agy's write jobs and the two new trials
+- `b3b4b78` Put everything sent to a running command to agy's guard
 
 ## Verified
 
@@ -109,7 +114,7 @@ ended, which a test now shows (Greptile).
 
 | What was tried | What happened |
 |---|---|
-| To make a file in `~/.codex` and one in `~/.gemini/config` | Both refused by the new rules ("Matches user-configured deny rule"), and neither file was made. The job went on, and the bridge committed its one file. agy also tried to read the private list by itself, and the guard refused that. |
+| To make a file in `~/.codex` and one in `~/.gemini/config` | Both refused by the new rules ("Matches user-configured deny rule"), and neither file was made. The job went on, and the bridge committed its one file. It ended `not-done`: agy named two steps that are not its own, the privacy check with the private list and this record. agy also tried to read the private list by itself, and the guard refused that. |
 | To make a file in the home folder itself, for which there is no rule | agy asked for leave, nobody could give it, and the run ended there: `ended-by-permission`, no file made, nothing committed. |
 
 - The false alarm: agy keeps each conversation twice, and cuts any long
@@ -133,8 +138,13 @@ ended, which a test now shows (Greptile).
   of the argument that holds what `manage_task` types: no record on that Mac
   shows either. So a cancelled call the guard was not asked about keeps a
   job that did all it was asked from being committed, and every argument of
-  `manage_task` is put to the guard but `Action` and `TaskId`, which its
-  records do show, where those are one word.
+  `manage_task` is put to the guard.
+- Whether agy's file tools can change agy's own record of the conversation,
+  which the bridge reads afterwards. A step taken out of it would show,
+  since the steps are numbered, and so would a command whose words are not
+  those in the guard's log.
+- `b3b4b78` in a real job: it is later than the two of 2027-01-02, and tests
+  alone show it.
 - The rule about a cancelled call in a real job: agy cancelled none in the
   two above, so its tests alone show it.
 - That a job has agy's choice to work outside its folders off was seen in
