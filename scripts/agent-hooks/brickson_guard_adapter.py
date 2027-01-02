@@ -92,7 +92,8 @@ PATH_KEYS = ('Path', 'AbsolutePath', 'TargetFile', 'File', 'FilePath', 'Notebook
              'DirectoryPath', 'SearchPath', 'SearchDirectory')
 SEARCH_KEYS = ('SearchPath', 'SearchDirectory', 'DirectoryPath')
 # Tools whose text may run in a shell, a command or input to a running one,
-# and the arguments that do not hold it (None: only CommandLine does).
+# and the arguments that do not hold it, being a name of one word (None:
+# only CommandLine holds it).
 ANTIGRAVITY_SHELL = {'run_command': None, 'send_command_input': (),
                      'manage_task': ('Action', 'TaskId')}
 PATCH_PATH = re.compile(r'^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$',
@@ -189,7 +190,8 @@ def antigravity_checks(call):
     if name in ANTIGRAVITY_SHELL:
         other = ANTIGRAVITY_SHELL[name]
         texts = [args.get('CommandLine')] if other is None else \
-            [value for key, value in args.items() if key not in other]
+            [value for key, value in args.items()
+             if key not in other or len(str(value).split()) > 1]
         # What is sent to a running command is run where that command is,
         # which no call says. So it is asked from the top folder too, where a
         # file named from any other is not found, and the guard refuses what

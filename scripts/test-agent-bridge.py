@@ -2433,6 +2433,10 @@ class BridgeTests(BridgeFixture):
                 ('never asked', {'STUB_MODE': 'unjudged helper'},
                  'agy made 5 calls its guard never allowed (ls docs)',
                  {'asked': 0, 'refused': 0}),
+                ('never asked, about one it then cancelled either',
+                 {'STUB_MODE': 'unjudged helper', 'STUB_TOOL_CALLS': 'gone/old=canceled'},
+                 'agy made 6 calls its guard never allowed (call_mcp_tool)',
+                 {'asked': 0, 'refused': 0}),
                 # The whole record stops short of what the other one, the
                 # stream or the guard's log has, so what it leaves out is
                 # not known to have been judged.
@@ -5479,6 +5483,11 @@ class BridgeTests(BridgeFixture):
                   f'see file://{self.home}/c.md and [the page](https://www.w3.org/WAI/).\n',
                   'Correct guide.md',
                   'Changed `a.md` and b, see ~/c.md and [the page](https://www.w3.org/WAI/).'),
+                 # A file's name can hold brackets of its own (CodeRabbit, on
+                 # #178); one left open ends at the first that closes.
+                 ('links to names with brackets', 'Correct [a (1).md](file:///x/a (1).md)\n\n'
+                  '([b](<file:///x/b (2).md>), [c](file:///c(d).md "C")) and [e](file:///e(.md), '
+                  '(so)\n', 'Correct a (1).md', '(b, c) and e, (so)'),
                  ('the word itself', 'Keep the file:// scheme\n\nBoth `file://` and file:///b.md.\n',
                   'Keep the file:// scheme', 'Both `file://` and /b.md.')]
         for number, (case, answer, subject, body) in enumerate(cases):
@@ -9791,15 +9800,18 @@ class BridgeTests(BridgeFixture):
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 argv = self.calls()[-1]['argv']
                 settings = json.loads(argv[argv.index('--settings') + 1])
-                # The bridge's own files, and in a write job the folders of
-                # agy's that hold what runs outside any sandbox.
-                shut = [self.home / '.cache' / 'brickson-agent-bridge', *(
+                # The bridge's own files, what the owner's agents run and
+                # obey, and in a write job the folders of agy's that hold
+                # what runs outside any sandbox.
+                shut = [*(self.home / name for name in (
+                    '.cache/brickson-agent-bridge', '.agents', '.claude', '.codex',
+                    '.gemini/config')), *(
                     [f'{folder}/{name}' for name in ('.agents', '.claude', '.codex', '.githooks')]
                     if write else [folder])]
                 self.assertEqual(settings, {
                     'agentMode': 'accept-edits' if write else '',
                     'toolPermission': 'proceed-in-sandbox', 'enableTerminalSandbox': True,
-                    'useG1Credits': False, 'permissions': {
+                    'useG1Credits': False, 'allowNonWorkspaceAccess': False, 'permissions': {
                         'allow': ['read_url(developer.apple.com)'], 'ask': [],
                         'deny': ['mcp(*)', 'execute_url(*)', 'download_url(*)',
                                  *(f'write_file({place})' for place in shut)]}})
@@ -12600,6 +12612,16 @@ class AgyHookTests(unittest.TestCase):
                 # once the hook was gone (Codex, before the pull request).
                 ('its twin allowed', noted('allow', 2),
                  [record(('ran', 4))], True, never),
+                # One agy cancelled is never known to have stayed unrun, so
+                # a job that did all it was asked needs the guard's word on
+                # it too; one that ended over something else commits nothing
+                # (Copilot and cubic, on #178).
+                ('cancelled, and asked', noted('deny'), [record(('canceled',))], DONE, None),
+                ('cancelled, and never asked', [], [record(('canceled',))], DONE, never),
+                ('the same of a job that ended over something else', [], [record(('canceled',))],
+                 True, None),
+                ('cancelled, and another command asked', noted('allow', command='touch two'),
+                 [record(('canceled',))], True, never),
                 ('a helper\'s twin allowed', noted('allow', talk='helper'), [record(())], True, never),
                 ('a helper\'s own', noted('allow') + noted('allow', talk='helper'),
                  [record(()), record((), talk='helper')], True, None),
@@ -12656,6 +12678,13 @@ class AgyHookTests(unittest.TestCase):
             fields, problems = hook.judged(out, [self.record(())], {}, ended=True, done=True)
             self.assertEqual(self.bridge.keep_agy_words(out, {'answer': 'x', 'said_before': ''})[0],
                              'unreadable')
+        # Its end is found all the same, without words of agy's: only an
+        # answer nobody can vouch for hides it (Greptile, on #178).
+        self.bridge.write_in(out, 'summary.json', '{}')
+        self.bridge.note_end(out, '{}')
+        self.assertEqual(self.bridge.ended_files(out), (b'{}', None))
+        (out / 'result.md').write_text('not the bridge\'s')
+        self.assertIsNone(self.bridge.ended_files(out))
         self.assertEqual(fields, {'guard_calls': {'asked': 1, 'refused': 0}})
         [(kind, words)] = problems
         self.assertEqual(kind, 'unreadable')
@@ -12682,7 +12711,10 @@ class AgyHookTests(unittest.TestCase):
         # agy's settings for a job keep its commands and its file tools out
         # of the guard store, and of every folder of its own that holds what
         # runs outside a sandbox, whole: a file denied alone could still be
-        # moved aside with the folder it is in.
+        # moved aside with the folder it is in. So are the places where the
+        # owner's agents keep what they run: a job that changed Codex's copy
+        # of the adapter and its own would make the two agree (Greptile, on
+        # #178). agy's record of a conversation stays open to its own tools.
         checkout = self.home / 'code' / 'brickson-agy'
         for write in (False, True):
             with self.subTest(write=write):
@@ -12695,10 +12727,16 @@ class AgyHookTests(unittest.TestCase):
                               *(checkout / name / 'x' for name in self.bridge.HOOK_FILES
                                 if name.endswith('/')),
                               *(checkout / name for name in self.bridge.HOOK_FILES
-                                if not name.endswith('/'))):
+                                if not name.endswith('/')),
+                              *(Path(os.path.expanduser(name)) for name in (
+                                  self.bridge.CODEX_ADAPTER, self.bridge.CODEX_HOOKS,
+                                  '~/.claude/settings.json', '~/.agents/skills/x/SKILL.md',
+                                  self.bridge.AGY_SERVERS, '~/.gemini/config/hooks.json'))):
                     self.assertTrue(any(folder in place.parents for folder in shut), place)
                 self.assertEqual(any(folder in (checkout / 'docs' / 'x').parents
                                      for folder in shut), not write)
+                self.assertFalse(any(folder in Path(os.path.expanduser(
+                    self.bridge.AGY_BRAIN), 'x').parents for folder in shut))
 
 
 class GuardAdapterTests(unittest.TestCase):
@@ -12929,7 +12967,11 @@ class GuardAdapterTests(unittest.TestCase):
                 ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': 'git add -A\n'}, True),
                 ({'Action': 'send_input', 'TaskId': 'task-1', 'Words': 'git add -A'}, True),
                 ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': 'git status\n'}, False),
-                ({'Action': 'kill', 'TaskId': 'git add -A'}, False), ({'Action': 'list'}, False)):
+                ({'Action': 'kill', 'TaskId': 'task-1'}, False), ({'Action': 'list'}, False),
+                # A name is one word: more than that may be a command
+                # (Copilot, on #178).
+                ({'Action': 'send_input', 'TaskId': 'git add -A'}, True),
+                ({'Action': 'git add -A', 'TaskId': 'task-1'}, True)):
             with self.subTest(args=args):
                 said = self.ask_agy(args, 'manage_task', workspacePaths=spaces)
                 self.assertEqual(said['decision'], 'deny' if refused else 'allow', said)

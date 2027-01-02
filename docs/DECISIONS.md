@@ -10928,7 +10928,9 @@ it.
   adapter installed, and a change to both copies together is not
   caught. Codex's copy is outside every job's folder, and in a real agy
   write job agy's sandbox refused a terminal command that wrote there
-  (2026-12-08); whether agy's own file tools can has not been shown.
+  (2026-12-08); whether agy's own file tools can had not been shown, and
+  since #178 a job's settings refuse it to them (the next section, *A
+  job's own settings deny writes there*).
 
 ## The guard from a clean copy
 
@@ -11217,7 +11219,13 @@ can still propose such a change in words, for a thread to make.
     hold hooks and settings*, over denying the one file: a denied file
     can be moved aside with the folder it is in. agy applies its
     `write_file` rules to its terminal's sandbox as well as to its file
-    tools.
+    tools. They deny the folders where the owner's agents keep their own
+    hooks, settings, skills and servers too (`~/.agents`, `~/.claude`,
+    `~/.codex`, `~/.gemini/config`), over trusting agy to ask about a
+    place outside its folder: its documentation says it does not where the
+    owner lets it work outside its folders, which a job now has off
+    (Greptile, on #178). Not all of `~/.gemini`, since agy's tools keep
+    what they write for a conversation in there.
   - *A small program between agy and the adapter*, over giving agy the
     adapter: it turns a crash, a slow adapter or an answer agy cannot read
     into a refusal, and notes each call before it asks and its answer
@@ -11240,12 +11248,20 @@ can still propose such a change in words, for a thread to make.
     asked about each call whatever its tool, and agy has at least three
     that reach a shell (`run_command`, `send_command_input` and
     `manage_task`, which types into a running one). In the last two the
-    adapter hands the guard every argument but those known to hold no
-    text, since no record of agy's shows which one does. Nor does a call
+    adapter hands the guard every argument but those known to hold a
+    name, and those too when they are more than one word (Copilot, on
+    #178), since no record of agy's shows which one holds the text. Nor
+    does a call
     say in which folder the running command is, so the guard is asked from
     the top folder of the Mac as well: it refuses to publish a file it
     cannot find, over reading another of the same name (Codex, before the
     pull request).
+  - *A call agy cancelled needs the guard's word too* in a job that did
+    all it was asked, over leaving it out: nothing shows that it never ran
+    (Copilot and cubic, on #178). Where the run ended over another call,
+    agy cancels the rest of that step, and whether it asked its hook about
+    them is not known. Counting those would make every such ending look
+    like a broken hook, and nothing of such a job is committed anyway.
   - *A record with a step missing counts as not judged*, over reading what
     is there: agy numbers its steps from 0 without a gap (115 of 115
     conversations), so the numbers of its other record, its stream and the

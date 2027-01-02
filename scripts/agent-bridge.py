@@ -305,6 +305,10 @@ INSTALL_ADAPTER = ('install the adapter from scripts/agent-hooks/ (docs/AGENT-BR
 HOOK_FILES = ('.claude/hooks/', '.claude/settings.json', '.claude/settings.local.json',
               '.githooks/', '.codex/', '.agents/')
 HOOK_FOLDERS = tuple(sorted({name.split('/')[0] for name in HOOK_FILES}))
+# And where the owner's agents keep the same for every folder: the hooks,
+# settings, skills and servers they start. agy's own record of a
+# conversation, which its tools write, is beside the last, not in it.
+AGENT_HOMES = ('~/.agents', '~/.claude', '~/.codex', '~/.gemini/config')
 GUARD_CALLS = 'guard-calls.jsonl'  # in an agy job's folder: each call its guard hook judged
 HOOK_CHECK = 'agent-bridge hook check'  # names the bridge's check in its prompt to Codex
 HOOK_CHECK_MINUTES = 3
@@ -4672,8 +4676,11 @@ def without_home(text):
     asks: an agent names files by their full path. A link to a file here
     keeps its words alone: it opens nothing where the text is read (agy
     links every file it names). Its address keeps its path, and `file://`
-    with no path after it is a word like any other."""
-    text = re.sub(r'\[([^\]\n]+)\]\(<?file://[^\n)]*\)', r'\1', text)
+    with no path after it is a word like any other. A name can hold
+    brackets in pairs; one left open ends the link at the first that
+    closes."""
+    text = re.sub(r'\[([^\]\n]+)\]\((?:<file://[^>\n]*>[^()\n]*|'
+                  r'file://(?:[^()\n]|\([^()\n]*\))*|<?file://[^\n)]*)\)', r'\1', text)
     text = re.sub(r'file://(?=/)', '', text)
     home = os.path.expanduser('~')
     for place in sorted({home, os.path.realpath(home)}, key=len, reverse=True):
@@ -6607,7 +6614,7 @@ class AgyHook:
         for record in records:
             judged = asked[record['conversation']]
             never += [call['command'] or call['tool'] for call in record['calls']
-                      if not self.allowed(call, judged.get(call['step'], []), ended)]
+                      if not self.allowed(call, judged.get(call['step'], []), ended, done)]
             told = seen.get(record['conversation'], {})
             open_calls = set() if done else {
                 call['step'] for call in record['calls'] if call['ended'] == 'unfinished'
@@ -6632,20 +6639,25 @@ class AgyHook:
                 problems)
 
     @staticmethod
-    def allowed(call, asked, ended):
+    def allowed(call, asked, ended, done):
         """Whether the guard was asked about a call in agy's record (asked:
         what its log has under that number) and, when it ran, let it. One
         agy's record says was refused must have been asked about too: those
         words could be a command's own. One without a result was cut short
         by the job's end, before the hook was asked in a job that was
-        stopped (ended)."""
+        stopped (ended). One agy cancelled must have been asked about in a
+        job that did all it was asked (done), since nothing shows that it
+        never ran; where the run ended over another call, agy cancels what
+        it had not begun, and such a job's work is never committed (Copilot
+        and cubic, on #178)."""
         same = [said for one, said in asked if one.get('tool') == call['tool']
                 and call['command'] in (None, one.get('command'))]
         if len(same) != len(asked):
             return False
         if call['ended'] == 'ran':
             return set(same) == {'allow'}
-        return bool(same) or (call['ended'] == 'unfinished' and not ended)
+        return (bool(same) or (call['ended'] == 'unfinished' and not ended)
+                or (call['ended'] == 'canceled' and not done))
 
 
 def agy_preflight(args, checkout):
@@ -6672,20 +6684,24 @@ def agy_settings(checkout, write, tools, sites):
     MCP tools but the ones the brief names (tools, AgyTools), no browser
     pages opened or files downloaded, the job's websites readable (which
     opens them to its commands too), and no writes where the bridge keeps
-    its own files, the guard its hook runs among them, nor in the folder in
-    a read-only job (proven 2026-12-07: the sandbox then refuses them), or
-    in a write job in the folders of it that hold what runs outside any
-    sandbox (HOOK_FILES), whole, so none can be moved aside and made anew.
+    its own files, the guard its hook runs among them, or the owner's agents
+    theirs (AGENT_HOMES), nor in the folder in a read-only job (proven
+    2026-12-07: the sandbox then refuses them), or in a write job in the
+    folders of it that hold what runs outside any sandbox (HOOK_FILES),
+    whole, so none can be moved aside and made anew. Anywhere else outside
+    its folder agy asks first, which nobody answers in a job, unless the
+    owner let it work outside its folders: that is off here.
     A read-only job names agy's Default mode with an empty agentMode (a
     missing one means Auto since agy 1.5.4) and a write job accept-edits,
     never Auto, which would let it judge commands outside the sandbox for
     itself."""
     allow, deny = tools.rules()
-    kept = [os.path.expanduser(CACHE)]
+    kept = [os.path.expanduser(place) for place in (CACHE, *AGENT_HOMES)]
     kept += [checkout / name for name in HOOK_FOLDERS] if write else [checkout]
     deny += ['execute_url(*)', 'download_url(*)', *(f'write_file({place})' for place in kept)]
     return {'agentMode': 'accept-edits' if write else '', 'toolPermission': 'proceed-in-sandbox',
             'enableTerminalSandbox': True, 'useG1Credits': False,
+            'allowNonWorkspaceAccess': False,
             'permissions': {'allow': [*(f'read_url({site})' for site in sites), *allow], 'ask': [],
                             'deny': deny}}
 
@@ -6862,8 +6878,8 @@ def agy_transcript(conversation):
     asking (2026-12-07), so one that ran means the job did not get the mode
     it was given.
 
-    Also each call it made, of any tool, but one the end of the run
-    cancelled (calls); the numbers of its steps, and those it should have
+    Also each call it made, of any tool, with how it ended, one it
+    cancelled too (calls); the numbers of its steps, and those it should have
     (steps and expected, for AgyHook.judged); each MCP tool it called
     (tools_used); the steps the guard or a permission refused
     (agy_refusal); each picture it made, as (where agy saved it or None,
@@ -6927,7 +6943,7 @@ def agy_transcript(conversation):
     # A command agy cut in the short record is not known word for word.
     found['calls'] = [{'step': call['step'], 'tool': call['tool'], 'ended': call['ended'],
                        'command': call['args'].get('CommandLine') if whole else None}
-                      for call in calls.values() if call['ended'] != 'canceled']
+                      for call in calls.values()]
     found['steps'] = {*steps}
     found['expected'] = {*range(max(steps, default=-1) + 1),
                          *(number for other in paths[1:] for number in agy_steps(other))}

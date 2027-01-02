@@ -1711,7 +1711,8 @@ release in docs/ROADMAP.md when no thread has it yet.
   runs, and one whose hook failed all the same ends `guard-changed`
   (docs/AGENT-BRIDGE.md, "agy's guard hook"). An agy session started by
   hand in agy's folder has the same hook but none of a job's limits, so it
-  can write its hook folder. *(accepted: the owner is there)*
+  can write its hook folder. Nothing but the person at the keyboard stops
+  that. *(a known limit, no decision recorded)*
 - Six of the guard's timed commands (braces and long words, the middle
   loop of `test_a_long_word_or_many_folders_are_read_in_time` in
   `scripts/test-hooks.py`) are checked for a quick answer and no crash,

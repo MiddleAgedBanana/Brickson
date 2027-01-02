@@ -78,10 +78,10 @@ The checks before every job:
   a fork's say, even when the job runs in a worktree of one: it uses
   `~/code/brickson` only when that is your own clone of the public
   repository, not a link and not a worktree of another clone. A write
-  job fetches `main` first (its checkout is a worktree of that clone); a
-  read job or a review uses `main` as last fetched there; `status`
-  fetches it, within 20 seconds, so run `status` first for `main`'s
-  newest guard. Its `clean copies of the guard` line names the clone and
+  job fetches `main` first (its checkout is a worktree of that clone), and
+  so does every agy job, a read job too; a Codex read job or a review uses
+  `main` as last fetched there; `status` fetches it, within 20 seconds,
+  so run `status` first for `main`'s newest guard. Its `clean copies of the guard` line names the clone and
   the commit, and says whether it fetched just now or could not (when
   offline, say), in which case the copies come from `main` as last
   fetched. Codex's hook then
@@ -901,11 +901,18 @@ write, and the bridge checks afterwards that every call was judged.
   next job, with nothing to copy. The guard code in agy's own folder is
   never run.
 - **A job cannot write either.** Its settings (`--settings`, for that run
-  alone) refuse every write to the guard store and, in a write job, to
-  `.agents/`, `.claude/`, `.codex/` and `.githooks/` in agy's folder, each
-  whole, so a file in one cannot be moved aside with its folder either; a
-  read job may write nothing in agy's folder. agy holds its own file tools
-  and its terminal's sandbox to those rules alike.
+  alone) refuse every write to the guard store, to the folders where your
+  agents keep the hooks, settings, skills and servers they start
+  (`~/.agents`, `~/.claude`, `~/.codex` and `~/.gemini/config`) and, in a
+  write job, to `.agents/`, `.claude/`, `.codex/` and `.githooks/` in agy's
+  folder, each whole, so a file in one cannot be moved aside with its
+  folder either; a read job may write nothing in agy's folder. agy holds
+  its own file tools and its terminal's sandbox to those rules alike.
+  Anywhere else outside its folder its terminal cannot write, and its file
+  tools ask first, which ends the job `ended-by-permission`, since nobody
+  is there to answer. That holds where you let agy work outside its
+  folders (`allowNonWorkspaceAccess`) too: a job has it off. Only a rule of
+  your own that allows such a write would open a place for a job.
 - **A call the guard could not judge is refused.** The program refuses
   when the adapter crashes, takes longer than 25 seconds or answers with
   anything but one decision, and when it cannot note the call; the line
@@ -915,9 +922,10 @@ write, and the bridge checks afterwards that every call was judged.
   as `guard-calls.jsonl` in the job's folder and holds agy's own records
   against it, its helper agents' too, each call of any tool by its
   conversation and its number there: a call the guard never allowed that
-  ran, a call with no answer, or a step missing from agy's record, or the
-  record itself, ends the job `guard-changed`: nothing of a write job is
-  committed, and what agy committed itself cannot be integrated.
+  ran, one agy cancelled that the guard was never asked about in a job that
+  did all it was asked, a call with no answer, or a step missing from agy's
+  record, or the record itself, ends the job `guard-changed`: nothing of a
+  write job is committed, and what agy committed itself cannot be integrated.
   `guard_calls` in `summary.json` counts the calls asked about and
   refused.
 - **What the job changed never stays in use.** If the program, the guard
