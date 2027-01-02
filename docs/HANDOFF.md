@@ -2090,7 +2090,11 @@ brief could name the websites its job may read, and a job given by a
 brief that left something undone, or does not say, no longer ends
 `finished`; and an agy job is no longer told the keys and passwords that
 the bridge was started with
-([`log/2026-12-30-bridge-sites.md`](log/2026-12-30-bridge-sites.md)). The
+([`log/2026-12-30-bridge-sites.md`](log/2026-12-30-bridge-sites.md)). Then
+a Codex job's commands were held to this repository and what they work
+with, out of every other folder of the owner's, and told none of those
+either, as far as a variable's name tells that it holds one
+([`log/2026-12-31-bridge-job-wall.md`](log/2026-12-31-bridge-job-wall.md)). The
 other half of stage 1, an agent asking for a tool in the middle of a
 job, is still to build.
 

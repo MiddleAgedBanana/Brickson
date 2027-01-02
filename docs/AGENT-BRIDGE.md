@@ -118,6 +118,21 @@ The checks before every job:
   from the commit it names, in your clone, or, where it cannot, says the
   hook is not ready until the next Codex job there makes and registers
   its own.
+- **The job's wall** (Codex). Every Codex job runs behind a permission
+  profile of Codex's own that says which folders its commands can reach
+  (*What each agent can do in a job*). Before the job Codex must say that
+  it has the wall's settings just as the bridge gave them, since a
+  profile named `bridge-job` in your own Codex settings would add to
+  them, and so would a key or password there that is set for every
+  command (`shell_environment_policy.set`). Then the bridge tries the
+  wall, with no model: Codex's own sandbox, given the job's switches,
+  must fail to read a file in the bridge's cache and Codex's settings, to
+  write in your home folder, where the guard's copies are, beside Codex's
+  own program and, for a job that only reads, in the checkout and the
+  temporary folders, and to reach a server on this Mac; and git and
+  Codex's own program must work there. If any of it goes otherwise, no
+  job starts. Afterwards Codex's own record must show the same wall for
+  every turn, or the job ends `unsafe-settings`.
 - **Codex runs the hook.** Codex runs a hook only once the owner has
   trusted it, and stops trusting it when `hooks.json` changes; `codex
   exec` then runs without the guard and says nothing. So whenever the
@@ -306,7 +321,12 @@ off again.
 
 What makes a good brief: the goal in a sentence, the files to read or
 change, what done looks like, which checks to run and how, and what not to
-touch. Name rules from `AGENTS.md` that the job is likely to meet. A job
+touch. Neither agent can read a file in another folder of yours (the
+table below says what each can read), so put what the job needs in the
+brief, or copy the file into `build/` of the checkout the job runs in
+(for a Codex write job, a worktree you give it with `--worktree`); the
+copy stays there, ignored by git, until you remove it. Name rules from
+`AGENTS.md` that the job is likely to meet. A job
 that changes a file that runs outside the sandbox (anything in
 `.claude/hooks/`, `.githooks/`, `.codex/` or `.agents/`, or Claude Code's
 settings files) is never committed, so ask for such a change in words,
@@ -316,10 +336,11 @@ and make it yourself after reading it.
 
 | | Codex | agy |
 |---|---|---|
+| Can read | this repository: its checkout and git's own folder; of your other folders only what it works with: git's settings, the folders your own skills are in, the skills Codex offers with the plugins that bring them, and the programs Codex brings; and what is at the top of the disk (programs, libraries, Xcode) but for `/Users` and `/Volumes`. Never your sign-in files, another project or your documents; nor is a command told a key or password that the bridge was started with, by the way such variables are named (`JOB_UNTOLD`) | its own clone and the programs its sandbox lets it run; asking for a file elsewhere ends the job (`ended-by-permission`) |
 | Works in | read-only: your worktree; write: a new worktree `~/code/brickson-codex-<topic>` on `codex/<topic>` | its own clone, `~/code/brickson-agy`, detached at the latest `origin/main`, or on `antigravity/<topic>` for a write job |
 | Read-only | its sandbox refuses every write, temporary files too, so checks that make a temporary folder (many of `scripts/test-*.py`) fail there: ask for those in a write job, or run them yourself | its sandbox refuses writes in the folder; `scripts/test-docs.py` runs |
 | Commits | never: the sandbox keeps git's folder read-only, so the bridge commits its work once it ends | the same, since 2026-12-07 |
-| Network | its web search, over the whole web unless the brief's `sites` hold it to the websites they name (the rules send it to developer.apple.com for Apple's APIs); its commands never reach the network, in a write job too (`sandbox_workspace_write.network_access=false`, which its record must show) | its web tools read developer.apple.com and the brief's `sites`, and no other, beside a web search of its own over the whole web; its commands go out through agy, which opens them the same ones and answers 403 for any other (agy 1.6.6), but the bridge does not check that, and a program that goes round agy was not tried, so never count on it to keep something in |
+| Network | its web search, over the whole web unless the brief's `sites` hold it to the websites they name (the rules send it to developer.apple.com for Apple's APIs); its commands never reach the network, in a write job too, which its record must show | its web tools read developer.apple.com and the brief's `sites`, and no other, beside a web search of its own over the whole web; its commands go out through agy, which opens them the same ones and answers 403 for any other (agy 1.6.6), but the bridge does not check that, and a program that goes round agy was not tried, so never count on it to keep something in |
 | Plugins, connected apps, MCP servers | only those the brief names; its tools that only read run, the others only when named | only those the brief names, and of their tools only the ones named |
 | Outside its sandbox | never | asking for it ends the job (`ended-by-permission`); a command that ran there anyway ends it as `unsafe-settings` |
 
@@ -332,9 +353,9 @@ your home folder written `~`.
 
 Some work is only worth having from someone who has not seen ours: a
 design drawn without knowing today's screens, or a second opinion from
-the question alone. An ordinary job cannot give that. Codex's read-only
-sandbox lets a command read the whole Mac, and the bridge tells every job
-to read `AGENTS.md`. A room can (Codex only, for now):
+the question alone. An ordinary job cannot give that: it reads the whole
+repository, and the bridge tells it to read `AGENTS.md`. A room can (Codex
+only, for now):
 
 ```sh
 python3 scripts/agent-bridge.py codex --room clock-designs --brief build/brief.md
@@ -623,7 +644,7 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `wrong-folder` | agy ran somewhere other than its folder. | Read what it did; check agy's project. |
 | `changed-read-only` | A read-only job changed files. | Read the change; nothing is committed. |
 | `privacy-check` | The privacy check found personal details in agy's commits, could not run, or ran but its report could not be kept (`privacy_check` is then `not kept`, and the status says why). | Read `privacy-check-branch.txt` (place and kind only), fix before any push; where there is none, or `privacy_check` is `not kept`, run the check on the commits again before any push, whatever file is there. |
-| `unsafe-settings` | The agent ran with settings the bridge does not allow, in any turn, a subagent's too: another sandbox or permission mode, a Codex sandbox that let commands write where the bridge keeps the clean copy of the guard, or an agy command outside its sandbox. Nothing is committed. | Read what ran; check the agent's settings, including any managed Codex settings on the Mac. |
+| `unsafe-settings` | The agent ran with settings the bridge does not allow, in any turn, a subagent's too: another sandbox or permission mode, a Codex job that could reach more than its wall gives or whose record is missing or does not say what it could reach, or an agy command outside its sandbox. Nothing is committed. | Read what ran; check the agent's settings, including any managed Codex settings on the Mac. |
 | `left-running` | Something the agent started may still be running: `left_running` names it, or says the process list could not be read. The bridge commits nothing; any commits `commits` lists stay as they are. | Find it with `ps` on the Mac and stop it before another job there; read the job's changes with that in mind. |
 | `not-signed-in` | The agent lost its sign-in. | The owner signs in on the Mac; a thread never does. |
 | `quota-exhausted` | The agent's usage limit was reached. | Wait for the reset `status` shows, or use the other agent. |
@@ -637,7 +658,7 @@ job was refused before it started (nothing ran), and 3 from `result` or
 | `tool-refused` | The agent's own permissions refused it tools the brief does not let the job use (`tools_used` counts the calls). A service's own refusal of a tool the brief names is counted there as `failed`, and does not change the outcome. | Name the ones it needs in `tools:` and hand the job off again, or do that step yourself. |
 | `picture-missing` | A picture the agent set out to make was not made, or could not be copied into the job's folder. | Read the status for which one; ask again for that picture alone. |
 | `server-missing` | A server the brief named never reached Codex, so the job ran without it and the answer may guess. | Check `codex mcp list`; a server that talks to an app needs that app open. |
-| `not-committed` | The agent finished, but the bridge did not commit its work (it found personal details, could not read or stage it, or Codex's record does not say where its sandbox let commands write). | Read the status; the work is uncommitted in the folder. |
+| `not-committed` | The agent finished, but the bridge did not commit its work (it found personal details, or could not read or stage it). | Read the status; the work is uncommitted in the folder. |
 | `empty-answer` | No final message. | Read `output.txt`. |
 | `model-not-confirmed` | The agent's records do not show the model asked for, or the record of a helper agy started was not found, so what ran there is not known (no command of that helper's is in `unsandboxed_commands`, which then says nothing of whether one left the sandbox). | Treat the result as from an unknown model; the status says which it was. |
 | `no-thinking` | A Gemini model used no thinking. | Run it again; a mid-November fault looked like this. |
@@ -1021,6 +1042,11 @@ true.
   the Mac's administrator sets) outranks the bridge's switches; a
   sandbox one gives that could write the clean copy is found after the
   job, from Codex's record, not prevented.
+- A Codex job's wall holds the commands the job runs. Codex itself, the
+  plugins, apps and MCP servers the brief names and the hooks run outside
+  it, as they do in the Codex app. What stands open at the top of the disk
+  (`/Library`, `/opt`, the system's temporary folders) is there for the
+  programs in it, and a file another program leaves there can be read.
 - On 2026-12-07 a Codex job that named the `xcode` server got none of its
   tools, though Xcode was open; why is not known. The job now ends
   `server-missing` instead of `finished`.

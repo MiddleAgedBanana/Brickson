@@ -12,6 +12,7 @@ Google. Each test uses a made-up home folder and
 throwaway repositories, never the machine's own settings.
 """
 import contextlib
+import fnmatch
 import hashlib
 import importlib.util
 import inspect
@@ -129,6 +130,13 @@ with open(notes, 'a') as log:
                           'cache': Path('scripts/__pycache__').exists()}) + '\\n')
 '''
 MODELS = {'codex': 'gpt-stub', 'codex-review': 'gpt-stub', 'agy': 'gemini-4-neon-high'}
+# Variables that hold a key or a password, one at least for each way the
+# bridge knows one by its name (JOB_UNTOLD): no job is told of them.
+KEYS_AND_PASSWORDS = (
+    'SERVICE_KEY', 'SERVICE_KEYS', 'KEY_JSON', 'SERVICE_SIGNING_KEY_JSON', 'AWS_ACCESS_KEY_ID',
+    'ACCESSKEY_ID', 'API_KEY_2', 'SSH_PRIVATE_KEY_2', 'AWS_SECRET_ACCESS_KEY', 'CLIENT_SECRET',
+    'NPM_TOKEN', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'GITHUB_PAT', 'PGPASSWORD', 'SSHPASS', 'DB_PASS',
+    'SSH_PASSPHRASE', 'MYSQL_PWD', 'GOOGLE_APPLICATION_CREDENTIALS')
 # A stand-in for the guard, for the adapter's own tests: it notes where it
 # ran from (GUARD_RAN) and refuses `git add -A` naming the guard's rule, in
 # Claude Code's form, as the guard does. It imports json first, so a
@@ -675,8 +683,8 @@ if entry['tool'] == 'codex':
     brought = {name: [server for server in plugins[name] if setting(
         f'plugins.{name}.mcp_servers.{server}.enabled') != 'false'] for name in on}
     if args[:1] == ['sandbox']:
-        # Codex's own sandbox with no model, in a room: the bridge's check
-        # is run as it is, with what a wall keeps out put out of its reach,
+        # Codex's own sandbox with no model: the bridge's check of a wall is
+        # run as it is, with what the wall keeps out put out of its reach,
         # but for what STUB_LEAK names.
         import subprocess
         if 'nosandbox' in every_mode:
@@ -688,7 +696,7 @@ if entry['tool'] == 'codex':
             tried.writelines(f'{probe}\n' for probe in command[tries:])
         for number, probe in enumerate(command[tries:], tries):
             kind, place = probe.split('=', 1)
-            walled = f'{kind}=' in leaks if kind in ('desk', 'start') else not any(
+            walled = f'{kind}=' in leaks if kind in ('desk', 'git', 'start') else not any(
                 leak and leak in probe for leak in leaks)
             if walled:
                 command[number] = f'{kind}=' + ('http://127.0.0.1:1/' if kind == 'net'
@@ -778,14 +786,20 @@ if entry['tool'] == 'codex':
                 kept = os.path.join(codex_home, 'plugins', 'cache', 'curated')
                 skills = [(f'{name.split("@")[0]}:use', name, 'user', os.path.join(
                     kept, name.split('@')[0], '1.0', 'skills', 'use', 'SKILL.md')) for name in on]
+                own = os.path.join(home, '.agents', 'skills', 'about-the-app')
                 skills += [('about-the-app', None, 'user', os.path.join(
-                    home, '.agents', 'skills', 'about-the-app', 'SKILL.md'))]
+                    os.path.realpath(own) if os.path.islink(own) else own, 'SKILL.md'))]
                 skills += [(name, None, 'system', os.path.join(
                     codex_home, 'skills', '.system', name, 'SKILL.md'))
                     for name in ('imagegen', 'openai-docs')]
+                theirs = os.path.join('.agents', 'skills')  # the checkout's
+                skills += [(name, None, 'repo', os.path.realpath(
+                    os.path.join(theirs, name, 'SKILL.md')))
+                    for name in (os.listdir(theirs) if os.path.isdir(theirs) else ())]
                 answer = {'result': {'data': [{'cwd': os.getcwd(), 'errors': [], 'skills': [
                     {'name': name, 'pluginId': plugin, 'scope': scope, 'path': path,
-                     'description': 'How to.', 'enabled': json.dumps(path) not in off}
+                     'description': 'How to.', 'enabled': json.dumps(path) not in off
+                     and not (name == 'about-the-app' and 'skilloff' in every_mode)}
                     for name, plugin, scope, path in skills]}]}}
                 if 'oddskills' in every_mode:
                     answer = {'result': {'data': [{'skills': [{'name': 'use'}]}]}}
@@ -892,13 +906,12 @@ if entry['tool'] == 'codex':
                  {'type': 'turn_context', 'payload': {
                      'model': opt('-m'), 'effort': setting('model_reasoning_effort'),
                      'approval_policy': setting('approval_policy'),
-                     # A room's profile, which here only reads, by the name
-                     # codex-cli 0.180.0 gives one that writes nowhere.
-                     'sandbox_policy': {'type': 'workspace-write' if 'widecheck' in every_mode
-                                        else opt('--sandbox') or (
-                         'read-only' if '":workspace_roots"={"."="read"}' in (setting(
+                     # By the name codex-cli 0.180.0 gives a profile that
+                     # writes nowhere.
+                     'sandbox_policy': {'type': 'read-only' if (
+                         '":workspace_roots"={"."="read"}' in (setting(
                              f'permissions.{setting("default_permissions")}.filesystem') or '')
-                         else 'workspace-write')}}}]
+                         and 'widecheck' not in every_mode) else 'workspace-write'}}}]
         there = [*own_on, *(server for servers in brought.values() for server in servers)]
         if 'deafcheck' in every_mode:  # a Codex that leaves a plugin's servers on all the same
             there = [server for name in on for server in plugins[name]]
@@ -993,21 +1006,23 @@ if entry['tool'] == 'codex':
     if 'norecord' not in mode:  # Codex's own record of the session
         folder = os.path.join(codex_home, 'sessions', '2026', '12', '07')
         os.makedirs(folder, exist_ok=True)
-        room = setting('default_permissions')  # a profile, which Codex records as this sandbox
-        sandbox = 'workspace-write' if 'unsafe' in mode or room else \
-            opt('--sandbox') or setting('sandbox_mode')
+        # The job's profile of permissions, which Codex records as one of
+        # its older sandboxes too.
+        profile = f'permissions.{setting("default_permissions")}'
+        given = json.loads(setting(f'{profile}.filesystem').replace('"=', '":'))
+        sandbox = 'workspace-write' if 'unsafe' in mode or \
+            given[':workspace_roots']['.'] == 'write' else 'read-only'
 
-        def what_the_profile_gives():
-            """Where a room's profile let commands reach, as codex-cli
-            0.180.0 records it: each folder of the profile, the folder it
-            runs in, and one of Codex's own."""
-            given = json.loads(setting(f'permissions.{room}.filesystem').replace('"=', '":'))
+        def what_the_profile_gives(wide='widewrite' in mode, write=False):
+            """Where the profile let commands reach, as codex-cli 0.180.0
+            records it: each folder of the profile, the folder it runs in,
+            and one of Codex's own."""
             entries = [{'path': {'type': 'special', 'value': {'kind': place[1:]}}
                         if place.startswith(':') else {'type': 'path', 'path': place},
                         'access': access} for place, access in given.items()
                        if place != ':workspace_roots']
-            entries += [{'path': {'type': 'path', 'path': opt('-C')},
-                         'access': given[':workspace_roots']['.']},
+            entries += [{'path': {'type': 'path', 'path': opt('-C') or os.getcwd()},
+                         'access': 'write' if write else given[':workspace_roots']['.']},
                         {'path': {'type': 'path', 'path': os.path.join(
                             codex_home, 'tmp', 'arg0', 'codex-arg0x')}, 'access': 'read'}]
             if 'wideroom' in mode:
@@ -1018,34 +1033,9 @@ if entry['tool'] == 'codex':
             if 'narrowroom' in mode:  # /var/tmp not shut after all
                 entries = [entry for entry in entries
                            if entry['path'].get('path') != '/var/tmp']
-            return {'kind': 'open' if 'openroom' in mode else 'restricted', 'entries': entries}
-
-        def where_it_writes(wide=False, write=False):
-            """Where the sandbox let commands read and write, as codex-cli
-            0.175.0 records it: a write sandbox writes the folder it runs
-            in, /tmp and $TMPDIR, never the folders Codex protects."""
-            def special(kind):
-                return {'type': 'special', 'value': {'kind': kind}}
-            access = 'write' if write or sandbox == 'workspace-write' else 'read'
-            folder = opt('-C') or os.getcwd()
-            entries = [{'path': special('root'), 'access': 'read'}]
-            if access == 'write':
-                entries.append({'path': {'type': 'path', 'path': folder}, 'access': 'write'})
-            entries += [{'path': special('slash_tmp'), 'access': access},
-                        {'path': special('tmpdir'), 'access': access}]
-            entries += [{'path': {'type': 'path', 'path': os.path.join(folder, name)},
-                         'access': 'read', 'missing_path_behavior': 'skip'}
-                        for name in ('.git', '.agents', '.codex', '.aws')]
-            if 'widewrite' in mode or wide:  # a setting let it write the home
+            if wide:  # the home folder, to write
                 entries.append({'path': {'type': 'path', 'path': home}, 'access': 'write'})
-            if ('configroot' in mode and access == 'write'
-                    and setting('sandbox_workspace_write.writable_roots') != '[]'):
-                # Codex's own settings add a folder (writable_roots), which
-                # an empty list given with -c takes away, as codex-cli
-                # 0.175.0 resolves it (docs/log, the record of this test).
-                entries.append({'path': {'type': 'path', 'path': os.path.join(home, '.cache')},
-                                'access': 'write'})
-            return {'kind': 'restricted', 'entries': entries}
+            return {'kind': 'open' if 'openroom' in mode else 'restricted', 'entries': entries}
         lines = [{'type': 'session_meta', 'payload': {'id': thread}},
                  {'type': 'turn_context', 'payload': {
                      'model': 'gpt-other' if 'wrongmodel' in mode else opt('-m'),
@@ -1053,25 +1043,24 @@ if entry['tool'] == 'codex':
                      'approval_policy': setting('approval_policy'),
                      'sandbox_policy': {'type': sandbox} if sandbox != 'workspace-write' else {
                          # as codex-cli 0.174.0 records a write sandbox
-                         'type': sandbox, 'network_access': 'network' in mode or setting(
-                             'sandbox_workspace_write.network_access') != 'false'},
+                         'type': sandbox, 'network_access': 'network' in mode
+                         or setting(f'{profile}.network.enabled') != 'false'},
                      **({} if 'nowhere' in mode else {'permission_profile': {
                             'type': 'managed', 'file_system': {
                                 'type': (gives := what_the_profile_gives())['kind'],
                                 'entries': gives['entries']}, 'network': 'restricted'}}
-                        if room and 'profileonly' in mode else
-                        {'file_system_sandbox_policy': what_the_profile_gives() if room
-                         else where_it_writes()})}},
+                        if 'profileonly' in mode else
+                        {'file_system_sandbox_policy': what_the_profile_gives()})}},
                  {'type': 'response_item', 'payload': {'type': 'custom_tool_call', 'name': 'exec'}}]
         if 'laterwide' in mode:  # a later turn, run with wider settings than the first
             later = json.loads(json.dumps(lines[1]))
-            later['payload']['file_system_sandbox_policy'] = where_it_writes(wide=True)
+            later['payload']['file_system_sandbox_policy'] = what_the_profile_gives(wide=True)
             lines.append(later)
         if 'laterwrite' in mode:  # a later turn whose sandbox writes the folder it runs in alone
             later = json.loads(json.dumps(lines[1]))
             later['payload']['sandbox_policy'] = {'type': 'workspace-write',
                                                   'network_access': False}
-            later['payload']['file_system_sandbox_policy'] = where_it_writes(write=True)
+            later['payload']['file_system_sandbox_policy'] = what_the_profile_gives(write=True)
             lines.append(later)
         if any(word in mode for word in ('laternet', 'laterapproval', 'granularapproval')):
             later = json.loads(json.dumps(lines[1]))  # a later turn, looser than the first
@@ -1673,15 +1662,24 @@ class BridgeFixture(unittest.TestCase):
     def codex_switches(self, effort='medium', servers=('xcode', 'playwright')):
         """The switches a Codex job passes for the stand-in's model: its
         effort, everything CODEX_OFF names off, and each server off."""
-        switches = ['-m', 'gpt-stub', '-c', f'model_reasoning_effort="{effort}"',
-                    '-c', 'sandbox_workspace_write.network_access=false',
-                    '-c', 'sandbox_workspace_write.writable_roots=[]']
+        switches = ['-m', 'gpt-stub', '-c', f'model_reasoning_effort="{effort}"']
         for feature in ('apps', 'computer_use', 'browser_use', 'in_app_browser',
                         'image_generation', 'memories', 'plugins'):
             switches += ['--disable', feature]
         for name in servers:
             switches += ['-c', f'mcp_servers.{name}.enabled=false']
         return switches
+
+    def switches(self, call):
+        """What a call's `-c` switches set, by name."""
+        argv = call['argv']
+        return dict(after.split('=', 1) for part, after in zip(argv, argv[1:]) if part == '-c')
+
+    def reach(self, call):
+        """What a call's wall lets commands reach, by place."""
+        switches = self.switches(call)
+        profile = json.loads(switches['default_permissions'])
+        return json.loads(switches[f'permissions.{profile}.filesystem'].replace('"=', '":'))
 
     def summary(self, result):
         return json.loads((self.job_folder(result) / 'summary.json').read_text())
@@ -1910,7 +1908,7 @@ class BridgeTests(BridgeFixture):
         [call] = self.calls()
         argv = call['argv']
         answer = argv[argv.index('-o') + 1]
-        self.assertEqual(argv[:-1], ['exec', '--sandbox', 'read-only', '-c',
+        self.assertEqual(argv[:-1], ['exec', *argv[1:11], '-c',  # its wall (JobWallTests)
                                      'approval_policy="never"', *self.codex_switches(),
                                      '-C', str(self.worktree), '--json', '-o', answer])
         # Codex writes its answer where its sandbox lets the agent write
@@ -1968,7 +1966,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         folder = (self.home / 'code' / 'brickson-codex-tests').resolve()
         [call] = self.calls()
-        self.assertEqual(call['argv'][1:3], ['--sandbox', 'workspace-write'])
+        self.assertEqual(self.reach(call)[':workspace_roots'], {'.': 'write'})
         self.assertEqual(Path(call['cwd']).resolve(), folder)
         self.assertIn('branch codex/tests', call['argv'][-1])
         self.assertIn('Do not push', call['argv'][-1])
@@ -1982,30 +1980,16 @@ class BridgeTests(BridgeFixture):
                                 capture_output=True, text=True).stdout.strip()
         self.assertEqual(branch, 'codex/tests')
 
-    def test_a_codex_write_job_writes_only_where_the_bridge_chose(self):
-        # Codex's own settings can name more folders a write sandbox may
-        # write (sandbox_workspace_write.writable_roots), the bridge's clean
-        # copy of the guard among them: the job names none.
-        self.install_codex_hook()
-        result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'roots',
-                             env={'STUB_MODE': 'work configroot'})
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        [call] = [call for call in self.calls() if not self.hook_check(call)]
-        self.assertIn('sandbox_workspace_write.writable_roots=[]', call['argv'])
-        summary = self.summary(result)
-        self.assertEqual(summary['outcome'], 'finished', summary['status'])
-        self.assertTrue(summary['bridge_commit'].startswith('committed '), summary['bridge_commit'])
-
     def test_a_codex_write_job_keeps_commands_off_the_network(self):
         # Codex's own settings may let a write sandbox reach the network
-        # (the owner's do): the job turns it off, and Codex's record must
+        # (the owner's do): the job's wall does not, and Codex's record must
         # say it was off, or the work is left uncommitted.
         self.install_codex_hook()
         result = self.bridge('codex', '--brief', str(self.brief), '--write', '--branch', 'tests',
                              env={'STUB_MODE': 'work'})
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         [call] = self.calls()
-        self.assertIn('sandbox_workspace_write.network_access=false', call['argv'])
+        self.assertEqual(self.switches(call)['permissions.bridge-job.network.enabled'], 'false')
         summary = self.summary(result)
         self.assertEqual(summary['outcome'], 'finished', summary['status'])
         self.assertTrue(summary['bridge_commit'].startswith('committed '), summary['bridge_commit'])
@@ -2015,7 +1999,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
         summary = self.summary(result)
         self.assertEqual(summary['outcome'], 'unsafe-settings', summary['status'])
-        self.assertIn("Codex's write sandbox let commands reach the network", summary['status'])
+        self.assertIn("Codex's sandbox let commands reach the network", summary['status'])
         self.assertIn('not committed', summary['bridge_commit'])
         self.assertEqual(summary['commits'], [])
         status = subprocess.run(['git', '-C', str(folder), 'status', '--porcelain'],
@@ -2061,9 +2045,10 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         [call] = self.calls()
         argv = call['argv']
-        self.assertEqual(argv, ['exec', 'review', '--base', 'origin/main', *self.codex_switches(),
-                                '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"',
+        self.assertEqual(argv, ['exec', 'review', '--base', 'origin/main', *argv[4:14],  # its wall
+                                '-c', 'approval_policy="never"', *self.codex_switches(),
                                 '--json', '-o', argv[-1]])
+        self.assertEqual(self.reach(call)[':workspace_roots'], {'.': 'read'})
         self.assertTrue(call['stdin_closed'])
         summary = self.summary(result)
         self.assertEqual(summary['outcome'], 'finished', summary['status'])
@@ -4457,9 +4442,8 @@ class BridgeTests(BridgeFixture):
     def test_a_write_jobs_sandbox_must_not_reach_the_clean_copy(self):
         # Codex's record says where its sandbox let commands write; a
         # write entry that reaches the bridge's clean copies is unsafe, and
-        # a write job whose record does not say is not committed. Found
-        # after the job, from Codex's own record: the copy check above is
-        # what shows nothing changed.
+        # its work is not committed. Found after the job, from Codex's own
+        # record: the copy check above is what shows nothing changed.
         self.real_guard()
         brief = ('--brief', str(self.brief))
         result = self.bridge('codex', *brief, '--write', '--branch', 'wide',
@@ -4488,13 +4472,6 @@ class BridgeTests(BridgeFixture):
                 self.assertEqual(summary['outcome'], 'unsafe-settings', summary['status'])
                 self.assertIn(words, summary['status'])
                 self.assertIn('not committed', summary['bridge_commit'])
-        result = self.bridge('codex', *brief, '--write', '--branch', 'unsaid',
-                             env={'STUB_MODE': 'work nowhere'})
-        summary = self.summary(result)
-        self.assertEqual(summary['outcome'], 'not-committed', summary['status'])
-        self.assertIn('does not say where its sandbox let it write', summary['status'])
-        result = self.bridge('codex', *brief, env={'STUB_MODE': 'nowhere'})
-        self.assertEqual(self.summary(result)['outcome'], 'finished', result.stderr)
 
     def test_a_write_job_whose_sandbox_would_reach_the_clean_copy_never_starts(self):
         # A write sandbox lets commands write the folder Codex runs in,
@@ -4945,10 +4922,8 @@ class BridgeTests(BridgeFixture):
         # names (agy 1.6.7, on the Mac, 2027-01-01).
         self.point_agy_at(self.agy_folder)
         self.install_agy_hook()
-        secret = ('GITHUB_PERSONAL_ACCESS_TOKEN', 'OPENAI_API_KEY', 'aws_secret_access_key',
-                  'AWS_ACCESS_KEY_ID', 'PGPASSWORD', 'GOOGLE_APPLICATION_CREDENTIALS',
-                  'MYSQL_PWD', 'GITHUB_PAT', 'SERVICE_API_KEY_JSON', 'SSH_PRIVATE_KEY_B64')
-        plain = ('MONKEY_BARS', 'EDITOR', 'OLDPWD', 'MANPATH')
+        secret = (*KEYS_AND_PASSWORDS, 'aws_secret_access_key')
+        plain = ('MONKEY_BARS', 'EDITOR', 'OLDPWD', 'MANPATH', 'GIT_CONFIG_KEY_100')
         result = self.bridge('agy', '--model', MODELS['agy'], '--brief', str(self.brief),
                              env={'STUB_MODE': 'push',
                                   **dict.fromkeys((*secret, *plain), 'made-up')})
@@ -7259,7 +7234,7 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         [check] = checks()
         argv = check['argv']
-        self.assertEqual(argv[argv.index('--sandbox') + 1], 'read-only')
+        self.assertEqual(self.reach(check)[':workspace_roots'], {'.': 'read'})
         self.assertEqual(argv[argv.index('-m') + 1], 'gpt-stub')
         self.assertIn('model_reasoning_effort="low"', argv)  # the model's lowest
         self.assertIn('approval_policy="never"', argv)
@@ -8718,7 +8693,8 @@ class BridgeTests(BridgeFixture):
                  ('codexquota', 'quota-exhausted', 1, "Codex's usage limit was reached (resets "
                                                       '2030-03-17 17:46 UTC)'),
                  ('connectors', 'connectors-on', 1, 'offered tools the job turned off (mcp__gmail)'),
-                 ('norecord', 'model-not-confirmed', 1, 'which model ran is not confirmed'),
+                 ('norecord', 'unsafe-settings', 1,
+                  'so whether it stayed behind its wall, and which model ran, is not known'),
                  ('wrongmodel', 'model-not-confirmed', 1,
                   "Codex's record says gpt-other at medium ran, not gpt-stub at medium"),
                  ('unsafe', 'unsafe-settings', 1, 'Codex ran with sandbox workspace-write'),
@@ -9939,6 +9915,291 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(self.bridge('wait', str(out), '--minutes', '1').returncode, 0)
 
 
+class JobWallTests(BridgeFixture):
+    """What the commands of an ordinary Codex job reach: its repository, and
+    of the owner's own folders nothing but what it needs."""
+
+    def setUp(self):
+        super().setUp()
+        self.command = ('codex', '--brief', str(self.brief))
+
+    def owners(self, reach):
+        """The places in reach that are in the fixture's own folder, where
+        the made-up home folder is, with what may be done there."""
+        base = str(self.home.parent)
+        return {place: access for place, access in reach.items() if place.startswith(base)}
+
+    def test_a_job_reads_its_repository_and_what_it_needs_and_no_other_folder(self):
+        # The owner's sign-ins and their family's files are in the home
+        # folder too, and in other folders of ~/code.
+        for private in ('.ssh/id_ed25519', '.codex/auth.json', 'Documents/letter.txt',
+                        'code/family/notes.md'):
+            (self.home / private).parent.mkdir(parents=True, exist_ok=True)
+            (self.home / private).write_text('private\n')
+        # Where a skill's link leads: Codex lists the skill there, and names
+        # it to its model by the link.
+        linked = self.home / 'code' / 'skill-of-mine'
+        linked.mkdir()
+        (self.home / '.agents' / 'skills').mkdir(parents=True)
+        (self.home / '.agents' / 'skills' / 'about-the-app').symlink_to(linked)
+        # A branch can bring such a link too, to any folder: that opens none.
+        (self.worktree / '.agents' / 'skills').mkdir(parents=True)
+        (self.worktree / '.agents' / 'skills' / 'theirs').symlink_to(self.home / 'code/family')
+        result = self.bridge(*self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [call] = self.calls()
+        settings = self.switches(call)
+        self.assertEqual((settings['default_permissions'], settings['allow_login_shell'],
+                          settings['permissions.bridge-job.network.enabled']),
+                         ('"bridge-job"', 'false', 'false'))
+        self.assertNotIn('--sandbox', call['argv'])  # which lets a command read the whole Mac
+        reach = self.reach(call)
+        git = str(self.home.parent / 'gitconfig')
+        needed = [str(self.bin / 'codex'), str(self.owner / '.git'), git,
+                  str(self.home / '.gitconfig'),
+                  *(str(self.home / '.config/git' / name) for name in ('config', 'ignore',
+                                                                       'attributes')),
+                  str(self.home / '.agents/skills'), str(self.home / '.codex/skills'), str(linked),
+                  str(self.home / '.cache/codex-runtimes/codex-primary-runtime/dependencies'),
+                  *(str(self.home / '.codex/skills/.system' / name)
+                    for name in ('imagegen', 'openai-docs'))]
+        self.assertEqual(self.owners(reach), dict.fromkeys(needed, 'read'))
+        self.assertEqual((reach[':minimal'], reach[':workspace_roots']), ('read', {'.': 'read'}))
+        # The rest of the Mac is open, but for where people keep their files.
+        above = {str(folder) for folder in self.home.parents}
+        for place in ('/usr', '/etc', '/opt', '/tmp'):
+            self.assertEqual(reach.get(place), None if place in above else 'read', place)
+        for place in ('/', '/home', '/root', '/Users', '/Volumes', '/dev', *above):
+            self.assertNotIn(place, reach)
+        # And the job is told, so it asks for what it lacks.
+        self.assertIn('of the owner\'s own folders they\n  read this repository', call['argv'][-1])
+
+    def test_a_job_is_told_no_key_or_password_the_bridge_was_started_with(self):
+        # Codex gives its commands every variable it was started with.
+        result = self.bridge(*self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        untold = json.loads(self.switches(self.calls()[0])['shell_environment_policy.exclude'])
+
+        def told(name):
+            return not any(fnmatch.fnmatchcase(name, pattern) for pattern in untold)
+        for name in KEYS_AND_PASSWORDS:
+            self.assertFalse(told(name), name)
+        # Those that keep its git from publishing stay, or git itself fails.
+        for name in ('PATH', 'HOME', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_KEY_10',
+                     'GIT_CONFIG_KEY_100', 'GIT_CONFIG_VALUE_0', 'GH_CONFIG_DIR',
+                     'BRICKSON_BRIDGE_JOB'):
+            self.assertTrue(told(name), name)
+
+    def test_no_job_starts_where_the_owners_settings_tell_its_commands_a_key(self):
+        # Codex adds what they tell every command after it takes out what the
+        # job's wall keeps back.
+        for args in (self.command, ('codex-review',)):
+            with self.subTest(args=args):
+                result = self.bridge(*args, env={'STUB_SETTINGS': json.dumps(
+                    {'shell_environment_policy': {'set': {'Service_Key': 'made-up',
+                                                          'EDITOR': 'vi'}}})})
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn('than the bridge gave it (shell_environment_policy.set.Service_Key)',
+                              result.stderr)
+                self.assertNotIn('made-up', result.stderr)
+                self.assertEqual([call for call in self.calls(every=True)
+                                  if 'exec' in call['argv']], [])
+        result = self.bridge(*self.command, env={'STUB_SETTINGS': json.dumps(
+            {'shell_environment_policy': {'set': {'EDITOR': 'vi'}}})})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_link_at_the_top_of_the_disk_opens_no_folder_people_keep_files_in(self):
+        # macOS makes such links for its owner (synthetic.conf).
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        # There /users is /Users, and a link keeps the letters it was made with.
+        leads = {'/work': '/users/you/work', '/disk': '/Volumes/disk', '/tmp': '/private/tmp'}
+        with unittest.mock.patch.object(bridge.os, 'listdir', return_value=[
+                'work', 'disk', 'tmp', 'usr', 'Users', 'Volumes', '.hidden']), \
+                unittest.mock.patch.object(bridge.os.path, 'realpath',
+                                           lambda path: leads.get(path, path)):
+            self.assertEqual(bridge.disk_reads(), ['/tmp', '/usr'])
+
+    def test_a_write_job_writes_its_checkout_and_the_temporary_folders_alone(self):
+        result = self.bridge(*self.command, '--write', '--branch', 'walled',
+                             env={'STUB_MODE': 'work'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'finished', summary['status'])
+        self.assertTrue(summary['bridge_commit'].startswith('committed '), summary['bridge_commit'])
+        reach = self.reach(self.calls()[0])
+        self.assertEqual({place: access for place, access in reach.items() if access != 'read'},
+                         {':tmpdir': 'write', ':slash_tmp': 'write',
+                          ':workspace_roots': {'.': 'write'}})
+        self.assertNotIn('/tmp', reach)  # never two words on one folder
+        # Codex's look at its own hook, just before, had nothing to write.
+        [check] = [call for call in self.calls(every=True) if self.hook_check(call)]
+        reach = self.reach(check)
+        self.assertEqual(reach[':workspace_roots'], {'.': 'read'})
+        self.assertEqual({access for access in reach.values() if access != {'.': 'read'}}, {'read'})
+
+    def test_what_the_owners_git_reads_is_open_and_no_checkouts_own_word_opens_more(self):
+        # The owner's settings are often a link into a folder of their own.
+        config, led = self.home / '.gitconfig', self.home / 'git' / 'config'
+        more, ignored = self.home / 'git' / 'work', self.home / '.gitignore_global'
+        led.parent.mkdir()
+        config.symlink_to(led)
+        remote = self.home / 'git' / 'remote'  # only for a checkout with such a remote
+        remote.write_text('[user]\n\tname = t\n')
+        more.write_text('[core]\n\tattributesFile = ~/.gitattributes\n'
+                        f'[includeIf "hasconfig:remote.*.url:**"]\n\tpath = {remote}\n')
+        config.write_text(f'[core]\n\texcludesFile = ~/.gitignore_global\n[include]\n\tpath = {more}\n'
+                          '[user]\n\tname = t\n\temail = t@example.com\n'
+                          f'[url "{self.home.parent / "origin.git"}"]\n\tinsteadOf = {AGY_ORIGIN}\n')
+        self.git(self.worktree, 'config', 'core.excludesFile', str(self.home / '.codex/auth.json'))
+        self.git(self.worktree, 'config', 'include.path', str(self.home / '.codex/config.toml'))
+        del self.env['GIT_CONFIG_GLOBAL']
+        self.env['XDG_CONFIG_HOME'] = str(self.home / 'settings')
+        result = self.bridge(*self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reach = self.owners(self.reach(self.calls()[0]))
+        for place in (config, led, self.home / 'settings/git/config', more, remote, ignored,
+                      self.home / '.gitattributes'):
+            self.assertEqual(reach.pop(str(place), None), 'read', place)
+        # git may keep sign-ins beside its settings (its credential store).
+        for place in ('settings/git', 'settings/git/credentials', '.git-credentials',
+                      '.codex/auth.json'):
+            self.assertNotIn(str(self.home / place), reach)
+
+    def test_a_settings_file_that_says_nothing_to_git_is_open_too(self):
+        # git names the files its settings are from, so neither an empty one
+        # nor one that is not there. It looks for both, and ends where one is
+        # kept from it: no job would start (Codex's review of #177).
+        kept = self.home / 'git'
+        kept.mkdir()
+        (self.home / '.gitconfig').write_text(
+            '[include]\n\tpath = git/more\n[includeIf "onbranch:another"]\n\tpath = git/not-here\n'
+            '[user]\n\tname = t\n\temail = t@example.com\n'
+            f'[url "{self.home.parent / "origin.git"}"]\n\tinsteadOf = {AGY_ORIGIN}\n')
+        (kept / 'more').write_text('[include]\n\tpath = empty\n\tpath = ~/git/gone\n')
+        (kept / 'empty').write_text('# Nothing yet.\n')
+        (kept / 'not-here').write_text('[http]\n\textraHeader = made-up\n')
+        self.git(self.worktree, 'config', 'include.path', str(self.home / '.codex/auth.json'))
+        del self.env['GIT_CONFIG_GLOBAL']
+        result = self.bridge(*self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reach = self.reach(self.calls()[0])
+        for name in ('more', 'empty', 'gone'):
+            self.assertEqual(reach.get(str(kept / name)), 'read', name)
+        # What another branch alone would bring in may hold a sign-in.
+        for place in (kept, kept / 'not-here', self.home / '.codex/auth.json'):
+            self.assertNotIn(str(place), reach)
+
+    def test_a_job_reads_what_its_tools_bring(self):
+        plugins = {'STUB_PLUGINS': 'svg-3d-design@curated,mail@curated'}
+        programs = self.home / '.cache/codex-runtimes/codex-primary-runtime/dependencies'
+        programs.mkdir(parents=True)
+        self.brief.write_text('---\nplugins: svg-3d-design\ntools: images\n---\nDraw a lamp.\n')
+        result = self.bridge(*self.command, env={**plugins, 'STUB_SKILLS': 'svg-3d-design:use'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        reach = self.reach(self.calls()[0])
+        kept = self.home / '.codex/plugins/cache/curated'
+        for place in (programs, self.home / '.codex/generated_images', kept / 'svg-3d-design/1.0'):
+            self.assertEqual(reach.get(str(place)), 'read', place)
+        self.assertNotIn(str(kept / 'mail/1.0'), reach)
+        # Without them, and with the owner's skill off: neither its pictures
+        # nor the folder the skill's link leads to.
+        self.brief.write_text('List the files.\n')
+        self.log.unlink()
+        linked = self.home / 'code' / 'skill-of-mine'
+        linked.mkdir()
+        (self.home / '.agents' / 'skills').mkdir(parents=True)
+        (self.home / '.agents' / 'skills' / 'about-the-app').symlink_to(linked)
+        for mode, read in (('', True), ('skilloff', False)):
+            self.assertEqual(self.bridge(*self.command, env={
+                **plugins, 'STUB_MODE': mode}).returncode, 0)
+            reach = self.reach(self.calls()[-1])
+            self.assertEqual(str(linked) in reach, read)
+            self.assertNotIn(str(self.home / '.codex/generated_images'), reach)
+
+    def test_no_job_starts_behind_a_wall_that_does_not_hold(self):
+        tried = Path(f'{self.log}-wall')
+        write = (*self.command, '--write', '--branch', 'leaks')
+        shared = [os.path.realpath(place) for place in ('/tmp', '/var/tmp')]
+        for args, leak, words in (
+                (self.command, 'read=' + str(self.home / '.cache'), 'it can read ~/.cache/'),
+                *((args, f'write={place}/agent', f'it can write {place}/agent-bridge-probe-')
+                  for place in shared for args in (self.command, ('codex-review',))),
+                (self.command, '.codex/hooks.json', 'it can read ~/.codex/hooks.json'),
+                (self.command, f'write={self.home}/agent', 'it can write ~/agent-bridge-probe-'),
+                (self.command, f'write={self.home}/.cache/brickson-agent-bridge/guard',
+                 'it can write ~/.cache/brickson-agent-bridge/guard/agent-bridge-probe-'),
+                (self.command, f'write={self.bin}', f'it can write {self.bin}/agent-bridge-probe-'),
+                (self.command, f'write={self.worktree}',
+                 'it can write ~/code/brickson-thread/agent-bridge-probe-'),
+                (('codex-review',), f'write={self.worktree}',
+                 'it can write ~/code/brickson-thread/agent-bridge-probe-'),
+                (self.command, 'git=', 'git does not work in /walled'),
+                (self.command, 'start=', 'it cannot start /walled'),
+                (self.command, 'net=', 'it can reach the network'),
+                (write, f'write={self.home}/agent', 'it can write ~/agent-bridge-probe-')):
+            with self.subTest(leak, args=args):
+                tried.unlink(missing_ok=True)
+                result = self.bridge(*args, env={'STUB_LEAK': leak})
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn('the job\'s wall does not hold, so no job starts behind it: '
+                              + words, result.stderr)
+                self.assertEqual(self.calls(every=True) and [
+                    call for call in self.calls(every=True) if 'exec' in call['argv']], [])
+                places = [probe.split('=', 1)[1] for probe in tried.read_text().splitlines()]
+                self.assertEqual([place for place in places if 'agent-bridge-probe' in place
+                                  and os.path.exists(place)], [])
+        self.assertFalse((self.home / 'code' / 'brickson-codex-leaks').exists())
+        # A write job writes its checkout and the temporary folders, so those
+        # are not tried on it.
+        tried.unlink()
+        self.assertEqual(self.bridge(*write, env={'STUB_MODE': 'work'}).returncode, 0)
+        for place in (self.home / 'code/brickson-codex-leaks', *shared):
+            self.assertNotIn(f'write={place}/agent', tried.read_text())
+
+    def test_no_job_starts_where_the_owners_settings_add_to_its_wall(self):
+        # Codex joins a profile of that name there to the job's, and the
+        # wall is tried in a few places only.
+        for what in ({'filesystem': {'/opt/private': 'write'}},
+                     {'network': {'domains': {'example.com': 'allow'}}}):
+            for args in (self.command, ('codex-review',),
+                         (*self.command, '--write', '--branch', 'added')):
+                with self.subTest(what, args=args):
+                    result = self.bridge(*args, env={'STUB_SETTINGS': json.dumps(
+                        {'permissions': {'bridge-job': what}})})
+                    self.assertEqual(result.returncode, 2, result.stdout)
+                    self.assertIn('Codex would have other settings for the job\'s wall than the '
+                                  'bridge gave it (permissions.bridge-job', result.stderr)
+                    self.assertEqual([call for call in self.calls(every=True)
+                                      if 'exec' in call['argv']], [])
+        self.assertFalse((self.home / 'code' / 'brickson-codex-added').exists())
+
+    def test_what_codex_says_a_job_could_reach_is_read_back(self):
+        write = (*self.command, '--write', '--branch')
+        for number, (args, mode, outcome, words) in enumerate((
+                (self.command, 'profileonly', 'finished', 'finished'),
+                (write, 'profileonly', 'finished', 'finished'),
+                (self.command, 'wideroom', 'unsafe-settings', 'read of ~/code'),
+                (('codex-review',), 'wideroom', 'unsafe-settings', 'read of ~/code'),
+                (write, 'wideroom', 'unsafe-settings', 'read of ~/code'),
+                (self.command, 'laterwrite', 'unsafe-settings', 'write of ~/code/brickson-thread'),
+                (self.command, 'laternet', 'unsafe-settings', 'let commands reach the network'),
+                (('codex-review',), 'laternet', 'unsafe-settings', 'let commands reach the network'),
+                (self.command, 'openroom', 'unsafe-settings', 'does not say, in a form the bridge'),
+                (self.command, 'nowhere', 'unsafe-settings', 'does not say, in a form the bridge'),
+                (write, 'nowhere', 'unsafe-settings', 'does not say, in a form the bridge'))):
+            with self.subTest(mode, args=args):
+                args = (*args, f'back-{number}') if args is write else args
+                result = self.bridge(*args, env={'STUB_MODE': f'work {mode}' if '--write' in args
+                                                 else mode})
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], outcome, summary['status'])
+                self.assertIn(words, summary['status'])
+                if '--write' in args and outcome != 'finished':
+                    self.assertIn('not committed', summary['bridge_commit'])
+
+
 class RoomTests(BridgeFixture):
     """`codex --room`: a job in a folder of its own that sees nothing else
     of the Mac."""
@@ -9960,11 +10221,6 @@ class RoomTests(BridgeFixture):
     def skill(self, *parts):
         return str(self.home.joinpath(*parts, 'SKILL.md'))
 
-    def switches(self, call):
-        """What a call's `-c` switches set, by name."""
-        argv = call['argv']
-        return dict(after.split('=', 1) for part, after in zip(argv, argv[1:]) if part == '-c')
-
     def refused(self, result, words):
         self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
         self.assertIn(words, result.stderr)
@@ -9980,7 +10236,7 @@ class RoomTests(BridgeFixture):
         self.assertNotIn('--sandbox', call['argv'])
         set_to = self.switches(call)
         self.assertEqual(set_to['default_permissions'], '"bridge-room"')
-        reads = json.loads(set_to['permissions.bridge-room.filesystem'].replace('"=', '":'))
+        reads = self.reach(call)
         for place in ('/System/Library/Fonts',
                       '/System/Library/CoreServices/SystemAppearance.bundle'):
             self.assertEqual(reads.pop(place, None), 'read' if os.path.isdir(place) else None)
@@ -10376,7 +10632,7 @@ class RoomTests(BridgeFixture):
                 ('desk=', 'it cannot use /walled'))):
             with self.subTest(leak):
                 result = self.room(env={'STUB_LEAK': leak})
-                self.refused(result, 'the room\'s wall does not hold, so no job starts in it: '
+                self.refused(result, 'the room\'s wall does not hold, so no job starts behind it: '
                                      + words)
                 # Nothing it tried with is left, but in the desk's own
                 # temporary folder, which is emptied before a job.
@@ -10399,7 +10655,8 @@ class RoomTests(BridgeFixture):
         with self.subTest('a write that nothing said'):
             self.refused(self.room(env={'STUB_LEAK': f'write={self.top}',
                                         'STUB_MODE': 'saysnothing'}),
-                         'so no job starts in it: it can write ~/code/agent-rooms/look/agent-bridge-')
+                         'so no job starts behind it: it can write ~/code/agent-rooms/look/agent-'
+                         'bridge-')
         with self.subTest('a check that stops half way'):
             writer = self.bin / 'codex'
             writer.write_text(writer.read_text().replace(
@@ -10577,8 +10834,8 @@ class RoomTests(BridgeFixture):
                 ('openroom', 'unsafe-settings', 'does not say, in a form the bridge knows'),
                 ('nowhere', 'unsafe-settings', 'does not say, in a form the bridge knows'),
                 ('laternet', 'unsafe-settings', 'let commands reach the network'),
-                ('norecord', 'unsafe-settings', 'whether it stayed behind the room\'s wall is not '
-                                                'known'),
+                ('norecord', 'unsafe-settings', 'whether it stayed behind its wall'),
+                ('401', 'not-signed-in', 'Codex was not signed in'),
                 ('ownskill', 'connectors-on', 'skills the room switches off (about-the-app)')):
             with self.subTest(mode):
                 summary = self.summary(self.room(env={'STUB_MODE': mode}))
