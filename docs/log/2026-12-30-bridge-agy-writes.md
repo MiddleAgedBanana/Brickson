@@ -61,24 +61,26 @@ waiting, never a wall with a hole: a Codex job was refused where
 `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_SYSTEM` names an empty file, and the
 bridge waited without end for a named pipe that git itself passes by.
 
-The reviews of the pull request found two places where a call could pass
-unjudged without a word, both mended. A call agy cancelled was left out of
+The reviews of the pull request found three places where a call could pass
+unjudged without a word, all mended. A call agy cancelled was left out of
 what is held against the guard's log: now a job that did all it was asked
-needs the guard's word on that one too (Copilot and cubic). And the name of
-a running command was never put to the guard, even where it held a whole
-command: now every argument of such a call is (Copilot). A last check by a
-second reader found the same hole once more: a command sent as a list of
-words, not as text, passed the guard unread. Such a call is now refused.
-Whether agy ever sends one is not known.
+needs the guard's word on that one too (Copilot and cubic; `c9c6a6e`). The
+name of a running command was never put to the guard, even where it held a
+whole command: now every argument of such a call is (Copilot; `b3b4b78`).
+And a call whose command was no text, a list of words (a last check by a
+second reader; `b3b4b78`) or a number, say, or was not where agy puts it
+(cubic), passed unread, as did the name of a file or a folder of that kind:
+each is now refused (`9bdbc51`). Whether agy ever sends one is not known.
 
 They asked two more things of it. Nothing had shown that agy's own file
 tools cannot write outside its folder, in Codex's hooks, say, and the guide
 no longer said so (Greptile). A job's settings now refuse every write where
 the owner's agents keep what they run, and turn off agy's own choice to work
-outside its folders. And a link to a file whose name holds brackets left a
-piece of itself in the commit message (CodeRabbit): mended. One finding did
-not hold: a job whose final message could not be written is still found
-ended, which a test now shows (Greptile).
+outside its folders (`c9c6a6e`). And a link to a file whose name holds
+brackets left a piece of itself in the commit message, and so did one with a
+backslash before a bracket (CodeRabbit): mended (`c9c6a6e`, `9bdbc51`). One
+finding did not hold: a job whose final message could not be written is still
+found ended, which a test now shows (Greptile; `c9c6a6e`).
 
 ## Commits
 
@@ -92,6 +94,8 @@ ended, which a test now shows (Greptile).
 - `c9c6a6e` Mend what the reviews of agy's write jobs found
 - `8300874` Record the reviews of agy's write jobs and the two new trials
 - `b3b4b78` Put everything sent to a running command to agy's guard
+- `d262636` Record the last check of agy's write jobs
+- `9bdbc51` Refuse an agy call whose command, file or folder is no text
 
 ## Verified
 
@@ -142,9 +146,10 @@ ended, which a test now shows (Greptile).
 - Whether agy's file tools can change agy's own record of the conversation,
   which the bridge reads afterwards. A step taken out of it would show,
   since the steps are numbered, and so would a command whose words are not
-  those in the guard's log.
-- `b3b4b78` in a real job: it is later than the two of 2027-01-02, and tests
-  alone show it.
+  those in the guard's log. A call taken out of a step that stays would not
+  (CodeRabbit): the guide now says so beside its promise.
+- `b3b4b78` and `9bdbc51` in a real job: they are later than the two of
+  2027-01-02, and tests alone show them.
 - The rule about a cancelled call in a real job: agy cancelled none in the
   two above, so its tests alone show it.
 - That a job has agy's choice to work outside its folders off was seen in
@@ -156,3 +161,6 @@ ended, which a test now shows (Greptile).
 
 - The gaps left in Codex's adapter (docs/HANDOFF.md, *Next steps, in
   order*).
+- agy's own record of a conversation: let its hook refuse a write there,
+  and try that on the owner's Mac (the Bridge's thread, in a later pull
+  request).
