@@ -889,6 +889,9 @@ if entry['tool'] == 'codex':
         sys.exit(0)
     if 'mcp' in args and 'list' in args:
         servers = [{'name': 'xcode', 'enabled': True}, {'name': 'playwright', 'enabled': True}]
+        if os.environ.get('STUB_BUILDER'):  # how the owner's settings start the first
+            command, *rest = os.environ['STUB_BUILDER'].split()
+            servers[0]['transport'] = {'type': 'stdio', 'command': command, 'args': rest}
         # A checkout's own settings can add servers: STUB_LOCAL_SERVER is
         # <folder name>=<server>, listed only when asked from that folder.
         place, _, name = os.environ.get('STUB_LOCAL_SERVER', '').partition('=')
@@ -1128,22 +1131,33 @@ if entry['tool'] == 'codex':
                     '### Available skills\n- imagegen: (file: r0/imagegen/SKILL.md)\n'
                     + ''.join(f'- {skill}: How to. (file: r1/{skill}/SKILL.md)\n'
                               for skill in skills.split(',')) + '</skills_instructions>'}]}})
+        whose = {}  # the lines that are the subagent's alone
         for call in filter(None, os.environ.get('STUB_TOOL_CALLS', '').split(',')):
             tool, _, ended = call.partition('=')
+            ended, _, times = ended.partition('@')  # the seconds it began and ended, as 1-2
+            if times:
+                whose[len(lines)] = times.endswith('+')  # a subagent's
+            began, _, done = times.rstrip('+').partition('-')
             server, _, tool = tool.partition('/')
             shown, _, _rest = tool.partition('.')
-            lines.append({'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
+            # What it answered, by tool (STUB_TOOL_SAID), as codex-cli 0.180.0
+            # records it.
+            said = json.loads(os.environ.get('STUB_TOOL_SAID', '{}')).get(f'{server}/{tool}')
+            lines.append({'type': 'event_msg', 'payload': {
+                **({'started_at_ms': int(began) * 1000, 'completed_at_ms': int(done) * 1000}
+                   if times else {}), 'type': 'item_completed', 'item': {
                 'type': 'McpToolCall', 'server': server, 'tool': tool, 'readOnlyHint': False,
                 **({'appName': shown.replace('_', ' ').title(), 'connectorId': 'one'}
                    if server == 'codex_apps' else {}),
                 'status': 'completed' if ended == 'ran' else 'failed',
+                **({'result': {'content': [{'type': 'text', 'text': said}],
+                               'isError': ended != 'ran'}} if said else {}),
                 **({} if ended == 'ran' else {'error': {'message':
                    {'refused': 'MCP tool call requires approval, but approval policy is never',
                     'barred': 'this page requires approval from its owner'}.get(
                        ended, 'the tool ended with an error')}})}}})
         # One line for each call of the web tool, whatever it did in it: `action`
         # names the first page or a search, `results` every page.
-        whose = {}  # the lines that are the subagent's alone
         for call in json.loads(os.environ.get('STUB_WEB') or '[]'):
             whose[len(lines)] = call.pop('helper', False)
             lines.append({'type': 'response_item', 'payload': call} if 'type' in call else {'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
@@ -8965,6 +8979,224 @@ class BridgeTests(BridgeFixture):
         [call] = self.calls()
         self.assertIn('mcp_servers.xcode.enabled=true', call['argv'])
         self.assertIn('mcp_servers.playwright.enabled=false', call['argv'])
+
+    def test_the_build_server_reports_to_nobody_opens_no_window_and_gets_the_jobs_time(self):
+        # MobileBuildMCP sends its maker an error report unless it is told
+        # not to, brings the Simulator's window in front of what the owner
+        # does, and leaves a build folder out of the call unless it keeps
+        # no defaults of its own; and Codex gives a tool up after a minute,
+        # which a build takes longer than (the trial of 2027-01-01).
+        told = [f'mcp_servers.xcode.env.{name}="{value}"' for name, value in (
+            ('MOBILEBUILDMCP_SENTRY_DISABLED', 'true'), ('SENTRY_DISABLED', 'true'),
+            ('MOBILEBUILDMCP_HEADLESS_LAUNCH', '1'),
+            ('MOBILEBUILDMCP_DISABLE_SESSION_DEFAULTS', 'true'))]
+        told.append('mcp_servers.xcode.tool_timeout_sec=2700')
+        job = ('codex', '--brief', str(self.brief), '--timeout', '45')
+        self.brief.write_text('---\nmcp: xcode\n---\nBuild it.\n')
+        # By the program the settings start, whatever they call the server.
+        for starts in ('/opt/homebrew/bin/mobilebuildmcp mcp', 'npx -y mobilebuildmcp@latest mcp'):
+            with self.subTest(starts):
+                result = self.bridge(*job, env={'STUB_GROUPS': 'mcp__xcode', 'STUB_BUILDER': starts})
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                argv = self.calls()[-1]['argv']
+                self.assertEqual([part for part in argv if part.startswith((
+                    'mcp_servers.xcode.env', 'mcp_servers.xcode.tool_timeout'))], told)
+                # No other limit: it has Codex's web search as any job does
+                # (the owner, 2027-01-02).
+                self.assertEqual([part for part in argv if 'web_search' in part], [])
+                self.assertIn('builds and runs what you write outside your sandbox', argv[-1])
+                self.assertEqual(self.summary(result)['test_runs'], [])
+        with self.subTest('a server that builds nothing'):
+            result = self.bridge(*job, env={'STUB_GROUPS': 'mcp__xcode',
+                                            'STUB_BUILDER': 'npx -y some-other-mcp'})
+            argv = self.calls()[-1]['argv']
+            self.assertEqual([part for part in argv if '.env.' in part or 'tool_timeout' in part], [])
+            self.assertNotIn('outside your sandbox', argv[-1])
+            self.assertNotIn('test_runs', self.summary(result))
+        with self.subTest('a job that does not name it'):
+            self.brief.write_text('Read it.\n')
+            self.bridge(*job, env={'STUB_BUILDER': 'mobilebuildmcp mcp'})
+            argv = self.calls()[-1]['argv']
+            self.assertEqual([part for part in argv if '.env.' in part or 'tool_timeout' in part], [])
+        for deaf in ('mcp_servers.xcode.env.SENTRY', 'mcp_servers.xcode.tool_timeout'):
+            with self.subTest('a Codex that does not take it', deaf=deaf):
+                self.brief.write_text('---\nmcp: xcode\n---\nBuild it.\n')
+                before = len(self.calls())
+                result = self.bridge(*job, env={'STUB_BUILDER': 'mobilebuildmcp mcp',
+                                                'STUB_DEAF_TO': deaf})
+                self.assertEqual((result.returncode, len(self.calls())), (2, before))
+                self.assertIn('Codex did not take the bridge\'s switches: with them '
+                              + deaf.split('.')[-1], result.stderr)
+
+    def xcode_results(self, **made):
+        """Result bundles in the build server's own folder, each last
+        written at the second given first, with Xcode's verdict and what it
+        counts in it (tests, passed, failed, skipped, expected failures),
+        and the xcrun that says so. The folder."""
+        kept = self.home / 'Library' / 'Developer' / 'MobileBuildMCP' / 'result-bundles'
+        for name, (when, verdict, *counts) in made.items():
+            bundle = kept / f'{name}.xcresult'
+            bundle.mkdir(parents=True)
+            (bundle / 'said').write_text(json.dumps({
+                'title': 'Test - Lamp', 'result': verdict, **dict(zip((
+                    'totalTestCount', 'passedTests', 'failedTests', 'skippedTests',
+                    'expectedFailures'), counts))}))
+            os.utime(bundle, (when, when))
+        (self.bin / 'xcrun').write_text(
+            '#!/bin/sh\n[ "$1 $2 $3 $4 $5" = "xcresulttool get test-results summary --path" ] '
+            '|| exit 64\ncat "$6/said"\n')
+        (self.bin / 'xcrun').chmod(0o755)
+        return kept
+
+    def runs_of(self, said, calls, **env):
+        """test_runs of a job whose build server was called so and said so."""
+        self.brief.write_text('---\nmcp: xcode\n---\nTest it.\n')
+        result = self.bridge('codex', '--brief', str(self.brief), env={
+            'STUB_BUILDER': 'mobilebuildmcp mcp', 'STUB_TOOL_SAID': json.dumps(said),
+            'STUB_TOOL_CALLS': calls, **env})
+        return self.summary(result)['test_runs']  # however the job ended
+
+    def test_the_numbers_of_a_jobs_test_runs_are_xcodes_own(self):
+        # Of 16 tests the build server named the 14 that passed, and left out
+        # the two that failed as their suite expects; its result bundle is
+        # where the job's own commands cannot look (the trial of 2027-01-01).
+        kept = self.xcode_results(one=(105, 'Passed', 16, 14, 0, 0, 2),
+                                  two=(115, 'Failed', 3, 1, 1, 1, 0), odd=(125, 'Passed'),
+                                  crashed=(145, 'Failed', 3, 3, 0, 0, 0))
+        one, two, odd, gone, crashed = self.runs_of({
+            # Its files stand there as a tree too, which names no place of
+            # its own (the first real job, 2027-01-02).
+            'xcode/test_sim': '14 tests passed, 0 skipped\n  Files:\n'
+                              '    Result Bundle: ~/Library/Developer/MobileBuildMCP/'
+                              'result-bundles/one.xcresult\n    Build Logs: ~/x.log\n'
+                              '  ~/Library/Developer/MobileBuildMCP\n'
+                              '  └── result-bundles/one.xcresult',
+            # A run with a failure comes back as a call that failed.
+            'xcode/test_again': f'1 test failed\n  Result Bundle: {kept}/two.xcresult',
+            'xcode/test_odd': f'It is "{kept}/odd.xcresult".',
+            'xcode/test_gone': f'Result Bundle: {kept}/gone.xcresult',
+            'xcode/test_crashed': f'Result Bundle: {kept}/crashed.xcresult',
+            # Another server's words are no test run of this job's, nor is
+            # a build, or what a tool says about an earlier run.
+            'codex/test_resources': f'{kept}/two.xcresult',
+            'xcode/build_sim': 'Build failed: a long reason…5941 chars truncated…',
+            'xcode/get_coverage_report': f'Of {kept}/one.xcresult: 80%'},
+            'codex/test_resources=ran@110-115,xcode/build_sim=failed@90-95,xcode/test_sim=ran@100-105,'
+            'xcode/test_again=failed@110-115,xcode/test_odd=ran@120-125,xcode/test_gone=ran@130-135,'
+            'xcode/test_crashed=failed@140-145,xcode/get_coverage_report=ran@150-151')
+        place = '~/Library/Developer/MobileBuildMCP/result-bundles'
+        self.assertEqual(one, {'result_bundle': f'{place}/one.xcresult', 'result': 'Passed',
+                               'tests': 16, 'passed': 14, 'failed': 0, 'skipped': 0,
+                               'expected_failures': 2})
+        self.assertEqual(two, {'result_bundle': f'{place}/two.xcresult', 'result': 'Failed',
+                               'tests': 3, 'passed': 1, 'failed': 1, 'skipped': 1,
+                               'expected_failures': 0})
+        # Tests that could not start are in no count: Xcode's verdict alone
+        # tells of them (Codex, before the pull request).
+        self.assertEqual((crashed['result'], crashed['failed'], crashed['tests']), ('Failed', 0, 3))
+        self.assertEqual(odd['result_bundle'], f'{place}/odd.xcresult')
+        self.assertIn('in a form the bridge does not know', odd['unread'])
+        self.assertEqual(gone['result_bundle'], None)
+        self.assertIn('no result written during this call alone was found', gone['unread'])
+
+    def test_a_test_result_in_the_jobs_own_checkout_is_found(self):
+        # The server names one inside its working folder by its path from
+        # there, and a path may hold a space (Codex, before the pull
+        # request).
+        kept = self.xcode_results(unit=(105, 'Passed', 2, 2, 0, 0, 0),
+                                  ui=(115, 'Passed', 3, 3, 0, 0, 0))
+        mine = self.worktree / 'build' / 'TestResults'
+        (mine / 'on iPad').mkdir(parents=True)
+        for name, new in (('unit', 'unit'), ('ui', 'on iPad/ui tests')):
+            (kept / f'{name}.xcresult').rename(mine / f'{new}.xcresult')
+        runs = self.runs_of({
+            'xcode/test_sim': 'Result Bundle: build/TestResults/unit.xcresult\n'
+                              '  build\n  └── TestResults/unit.xcresult',
+            'xcode/test_spaced': '  Result Bundle: build/TestResults/on iPad/ui tests.xcresult'},
+            'xcode/test_sim=ran@100-105,xcode/test_spaced=ran@110-115')
+        self.assertEqual([(run['result_bundle'], run.get('tests')) for run in runs], [
+            ('~/code/brickson-thread/build/TestResults/unit.xcresult', 2),
+            ('~/code/brickson-thread/build/TestResults/on iPad/ui tests.xcresult', 3)])
+
+    def test_a_test_run_codexs_record_cut_out_is_found_or_told_of(self):
+        # Codex cuts the middle out of a long answer in its record, and with
+        # it went the one place that named a failing run's result: four runs
+        # stood in test_runs of five (the first real job, 2027-01-02). It is
+        # the one written while the call ran: another that lies there may be
+        # anyone's (Codex, before the pull request).
+        kept = self.xcode_results(
+            first=(105, 'Failed', 1, 0, 1, 0, 0), lost=(115, 'Failed', 2, 1, 1, 0, 0),
+            others=(122, 'Passed', 9, 9, 0, 0, 0), last=(135, 'Passed', 3, 3, 0, 0, 0))
+        said = {'xcode/test_sim': f'1 test failed\n  Result Bundle: {kept}/first.xcresult',
+                'xcode/test_cut': '1 test failed: a long reason…5941 chars truncated…/lost.xcresult\n'
+                                  '  Build Logs: ~/x.log',
+                'xcode/test_unbuilt': 'The build failed, so no test ran.',
+                'xcode/test_last': f'Result Bundle: {kept}/last.xcresult'}
+        place = '~/Library/Developer/MobileBuildMCP/result-bundles'
+        first, lost, last = ((f'{place}/{name}.xcresult', tests) for name, tests in (
+            ('first', 1), ('lost', 2), ('last', 3)))
+        for case, calls, listed in (
+                ('found by its time', 'xcode/test_sim=failed@100-105,xcode/test_cut=failed@110-115,'
+                 'xcode/test_last=ran@130-135', [first, lost, last]),
+                ('nothing was written while it ran', 'xcode/test_sim=failed@100-105,'
+                 'xcode/test_cut=failed@117-120,xcode/test_last=ran@130-135',
+                 [first, (None, None), last]),
+                ('two were', 'xcode/test_sim=failed@100-105,xcode/test_cut=failed@110-122,'
+                 'xcode/test_last=ran@130-135', [first, (None, None), last]),
+                ('the one written is another call\'s', 'xcode/test_cut=failed@100-105,'
+                 'xcode/test_sim=failed@100-105', [(None, None), first]),
+                # Codex may make two calls at once, and only one of these two
+                # got as far as a result (Codex, before the pull request).
+                ('another call ran at the same time', 'xcode/test_sim=failed@100-105,'
+                 'xcode/test_cut=failed@108-116,xcode/test_unbuilt=failed@109-117',
+                 [first, (None, None), (None, None)]),
+                ('no answer names a folder to look in', 'xcode/test_cut=failed@110-115',
+                 [(None, None)])):
+            with self.subTest(case):
+                runs = self.runs_of(said, calls)
+                self.assertEqual([(run['result_bundle'], run.get('tests')) for run in runs], listed)
+                self.assertEqual(['no result written during this call alone was found' in
+                                  run.get('unread', '') for run in runs],
+                                 [not bundle for bundle, _tests in listed])
+
+    def test_the_last_test_run_listed_is_the_last_one_made(self):
+        # Codex's helper keeps a record of its own, which was read after the
+        # job's (Codex, before the pull request).
+        kept = self.xcode_results(red=(105, 'Failed', 1, 0, 1, 0, 0),
+                                  green=(115, 'Passed', 1, 1, 0, 0, 0))
+        runs = self.runs_of({'xcode/test_red': f'{kept}/red.xcresult',
+                             'xcode/test_green': f'{kept}/green.xcresult'},
+                            'xcode/test_green=ran@110-115,xcode/test_red=failed@100-105+',
+                            STUB_MODE='subagent')
+        self.assertEqual([run['failed'] for run in runs], [1, 0])
+
+    def test_a_stop_ends_the_reading_of_a_test_result(self):
+        # Xcode's reader may take a minute to give up, and the checkout stays
+        # locked as long (Codex, before the pull request).
+        kept = self.xcode_results(one=(105, 'Passed', 1, 1, 0, 0, 0))
+        reading = Path(self.temp.name) / 'reading'
+        (self.bin / 'xcrun').write_text(f"#!/bin/sh\ntouch '{reading}'\nexec sleep 50\n")
+        self.brief.write_text('---\nmodel: gpt-stub\nmcp: xcode\n---\nTest it.\n')
+        bridge = subprocess.Popen(
+            [sys.executable, str(BRIDGE), 'codex', '--brief', str(self.brief)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(self.worktree),
+            env={**os.environ, **self.env, 'STUB_BUILDER': 'mobilebuildmcp mcp',
+                 'STUB_TOOL_SAID': json.dumps({'xcode/test_sim': f'{kept}/one.xcresult'}),
+                 'STUB_TOOL_CALLS': 'xcode/test_sim=ran@100-105'})
+        try:
+            while not reading.exists() and bridge.poll() is None:
+                time.sleep(0.05)
+            bridge.send_signal(signal.SIGTERM)
+            stdout, stderr = bridge.communicate(timeout=30)
+        finally:
+            bridge.kill()
+        self.assertNotIn('Traceback', stderr)
+        self.assertIn('Job folder: ', stdout, stderr)
+        summary = json.loads((Path(next(line for line in stdout.splitlines() if line.startswith(
+            'Job folder: '))[12:]) / 'summary.json').read_text())
+        self.assertEqual(summary['outcome'], 'stopped')
+        self.assertEqual([run['unread'] for run in summary['test_runs']],
+                         ['the bridge was told to stop'])
 
     PLUGINS = {'STUB_PLUGINS': 'product-design@curated=canvas,svg-3d-design@curated,mail@curated=post'}
 

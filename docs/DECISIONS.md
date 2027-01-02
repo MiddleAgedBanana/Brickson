@@ -10420,6 +10420,46 @@ it.
   - **Commands run without a login shell**, which would look for the
     owner's own settings and, kept from them, find macOS's python3 before
     the one the checks are run with.
+- **A Codex job may build and test the app, with no limit of its own for
+  it** (2027-01-02,
+  [`log/2027-01-02-codex-builds-the-app.md`](log/2027-01-02-codex-builds-the-app.md)).
+  The owner's decision, made knowing what a trial had shown: the build
+  server runs beside the wall, and so does the code it builds, which read
+  a made-up file that the job's own commands were refused. It is no looser
+  than a Claude session on the same Mac, and the owner trusts neither
+  agent less than the other. Chosen over a Claude thread reading each
+  change before it is built, which costs a round for every error Codex
+  cannot see; over keeping the web from such a job, so that no page could
+  talk it into using the way round; and over a Mac account of its own for
+  such jobs, with Xcode's simulators set up twice. The wall above stays as
+  it is for the job's own commands, and a job whose brief does not name
+  the server never builds.
+  - **The server is told to report to nobody and to open no window**, for
+    the job alone, over changing the owner's settings. It sends its maker
+    an error report unless told not to, which could hold this Mac's paths
+    and our code. Codex must say that it took this, as it must of every
+    switch. The bridge knows the server by the program it starts, over its
+    name, which the owner can change.
+  - **Codex waits for a build as long as the job may take**, over the
+    minute it gives any other server's tool, after which it would go on
+    without the result.
+  - **A job's test numbers are Xcode's own**, read by the bridge from each
+    run's result bundle, over the agent's words or the server's: that
+    server named 14 passing tests of a run of 16 and left out the two that
+    fail as their suite expects. Xcode's verdict on the run stands beside
+    them, because tests that could not start are in no number. Chose the
+    bridge's reading over opening the server's folder to the job's
+    commands. Only a result last written while a call to run tests ran,
+    and no other call with it, is that call's, over trusting any result an
+    answer names, or any new one in the server's folder, which could be an
+    earlier run's or another job's (Codex, before the pull request).
+  - **The server's own word for which of its tools only read counts here
+    as it does for every server**, over holding this one to the tools the
+    brief names (Codex, before the pull request): with more of it switched
+    on in the owner's settings, tools that type into the simulator or
+    change its looks count as reading. They reach the simulator and nothing
+    else, and the owner wants no limit here that a Claude session does not
+    have.
 - **A room, for a job that must not see the project** (2026-12-30,
   [`log/2026-12-30-bridge-rooms.md`](log/2026-12-30-bridge-rooms.md)).
   `codex --room NAME` runs a job in a folder of its own whose commands

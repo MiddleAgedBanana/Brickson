@@ -2088,7 +2088,10 @@ the bridge was started with
 a Codex job's commands were held to this repository and what they work
 with, out of every other folder of the owner's, and told none of those
 either, as far as a variable's name tells that it holds one
-([`log/2026-12-31-bridge-job-wall.md`](log/2026-12-31-bridge-job-wall.md)). The
+([`log/2026-12-31-bridge-job-wall.md`](log/2026-12-31-bridge-job-wall.md)). Since
+2027-01-02 a Codex job can build and test the app itself, outside that
+wall, as the owner decided
+([`log/2027-01-02-codex-builds-the-app.md`](log/2027-01-02-codex-builds-the-app.md)). The
 other half of stage 1, an agent asking for a tool in the middle of a
 job, is still to build.
 

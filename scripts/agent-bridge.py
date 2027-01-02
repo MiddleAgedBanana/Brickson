@@ -480,6 +480,14 @@ CODEX_SITES = """
   no page of another website: nothing would stop you, but the job would not
   count as finished. If it needs one, say which in your final message, and for
   what."""
+CODEX_BUILDS = """
+- {server} builds and runs what you write outside your sandbox, where
+  it could read and reach all that the owner's own programs can: keep what you
+  build to this repository and its simulator. A call may take as long as this
+  job. Build for testing into a new folder each time: a second build into
+  one leaves the old list of tests there, and the next test run could be of
+  the old code. Your sandbox cannot open the result bundle of a test run:
+  the bridge reads its numbers when you end."""
 CODEX_TOOLS_REFUSED = """
 - Of the tools of those servers and apps you may use the ones marked as only
   reading, and {allowed}. Codex refuses any other
@@ -3002,13 +3010,18 @@ def codex_servers(args, checkout=None, named=True):
     turns off the ones apps and plugins bring). Asked in the checkout the
     job runs in, whose own settings can add servers; with named False,
     the servers the brief names are looked for later, in the checkout the
-    job runs in (CodeRabbit, on #140)."""
+    job runs in (CodeRabbit, on #140). By name, the command each is started
+    with, or '' for one on the web."""
     off = [part for feature in ('apps', 'plugins') for part in ('--disable', feature)]
     said = run_quiet(['codex', *off, 'mcp', 'list', '--json'], cwd=checkout)
     try:
         if said.returncode != 0:  # a list that parses may still leave servers out (Copilot, on #140)
             raise ValueError(said.returncode)
-        names = [server.get('name') for server in json.loads(said.stdout)]
+        names = {}
+        for server in json.loads(said.stdout):
+            start = server.get('transport') or {}
+            names[server.get('name')] = ' '.join(
+                map(str, [start.get('command') or '', *(start.get('args') or [])]))
     except (ValueError, TypeError, AttributeError):
         raise Stop(f'could not read Codex\'s MCP servers (`codex mcp list --json`, exit '
                    f'{said.returncode}): {first_line(said.stderr)}')
@@ -3310,13 +3323,23 @@ def codex_plugin_switches(named, installed):
     return switches
 
 
+# The program that builds and tests the app for an agent, and what it is told
+# for a job alone: to send its maker no error report, to keep the
+# Simulator's window closed, and to keep no defaults of its own, without
+# which it leaves a build folder named in a call out (MobileBuildMCP 2.7.1).
+BUILD_SERVER = 'mobilebuildmcp'
+BUILD_SERVER_TOLD = {'MOBILEBUILDMCP_SENTRY_DISABLED': 'true', 'SENTRY_DISABLED': 'true',
+                     'MOBILEBUILDMCP_HEADLESS_LAUNCH': '1',
+                     'MOBILEBUILDMCP_DISABLE_SESSION_DEFAULTS': 'true'}
+
+
 class CodexTools:
     """What decides which tools one Codex job has: the MCP servers Codex's
-    own settings start (servers), its installed plugins (installed), the
-    ones on for the job, each with the names of the MCP servers and
-    connected apps it brings (plugins), every app connected to Codex, by
-    id, and whether it is on for the job (apps), and, for each name of one
-    that is, its id and its tools' own names (connected). For each server
+    own settings start, each with its command (servers), its installed
+    plugins (installed), the ones on for the job, each with the names of the
+    MCP servers and connected apps it brings (plugins), every app connected
+    to Codex, by id, and whether it is on for the job (apps), and, for each
+    name of one that is, its id and its tools' own names (connected). For each server
     and app of the job, the own names of the tools Codex offers or its
     settings name (known), and the connections those name (links). The
     hooks the job's plugins bring (hooks), as Codex lists them."""
@@ -3335,6 +3358,11 @@ class CodexTools:
 
     def servers_on(self, args):
         return [name for name in self.on(args) if name not in self.connected]
+
+    def builders(self, args):
+        """The servers of the job that build the app (BUILD_SERVER), by the
+        program they start, whatever the settings call them."""
+        return [name for name in args.mcp if BUILD_SERVER in self.servers.get(name, '')]
 
     def group(self, name):
         """The group a session's record lists name's tools under."""
@@ -3502,6 +3530,7 @@ def codex_place(args, tools, room=False):
     return ((ROOM_PLACE.format(tools=words, sites=', '.join(args.sites)) if room
              else CODEX_PLACE.format(tools=words) + (
                  CODEX_SITES.format(sites=', '.join(args.sites)) if args.sites else ''))
+            + ''.join(CODEX_BUILDS.format(server=name) for name in tools.builders(args))
             + (CODEX_TOOLS_REFUSED.format(allowed=allowed) + SERVICE_NOTICES
                if tools.on(args) else '')
             + (pictures if images else ''))
@@ -3528,12 +3557,28 @@ def codex_tool_set(args, tools):
             switches += ['-c', f'apps.{app}.enabled={"true" if on else "false"}']
     for name in tools.servers:
         switches += ['-c', f'mcp_servers.{name}.enabled={"true" if name in args.mcp else "false"}']
+    for home, value in codex_builder_told(args, tools).items():
+        switches += ['-c', f'{".".join(home)}={json.dumps(value)}']
     if args.sites:
         switches += ['-c', 'web_search="live"',
                      '-c', f'tools.web_search.allowed_domains={json.dumps(args.sites)}']
     elif args.sites is not None:  # none at all, where None is Codex's own search as it is
         switches += ['-c', 'web_search="disabled"']
     return switches
+
+
+def codex_builder_told(args, tools):
+    """What each build server of the job is told (BUILD_SERVER_TOLD), and
+    how long Codex waits for a call of it, each by where Codex's settings
+    keep it: as long as the job may take, over the minute a build takes
+    longer than (codex-cli 0.180.0). What the owner's settings tell it
+    besides stays."""
+    told = {}
+    for name in tools.builders(args):
+        told.update({('mcp_servers', name, 'env', variable): value
+                     for variable, value in BUILD_SERVER_TOLD.items()})
+        told['mcp_servers', name, 'tool_timeout_sec'] = round(args.timeout * 60)
+    return told
 
 
 def codex_search_held(args, settings):
@@ -3596,8 +3641,16 @@ def codex_tool_switches(args, tools):
 def codex_held(args, tools, settings):
     """Stop unless settings, from a Codex started with all of the job's
     switches, say of every server, app, tool and connection of the job what
-    codex_modes does: what Codex is told and what it goes by are two
-    things."""
+    codex_modes does, and of its build server what codex_builder_told does:
+    what Codex is told and what it goes by are two things."""
+    for home, value in codex_builder_told(args, tools).items():
+        found = settings
+        for part in home:
+            found = settings_table(found).get(part)
+        if found != value:
+            raise Stop(f'Codex did not take the bridge\'s switches: with them {home[-1]} of '
+                       f'{home[1]} is {found or "not set"}, not {value}; this version of Codex '
+                       'needs a change to the bridge')
     odd = []
     for name, home in tools.homes(args).items():
         default, own, links = codex_modes(args, tools)[name]
@@ -4374,7 +4427,7 @@ def read_codex_records(path, thread):
             total = merged['tools_used'].setdefault(tool, dict.fromkeys(calls, 0))
             for ended, count in calls.items():
                 total[ended] += count
-    for key in ('refusals', 'pictures', 'pages'):
+    for key in ('refusals', 'pictures', 'pages', 'test_calls'):
         merged[key] = [entry for record in records for entry in record[key]]
     merged['writes'] = [policy for record in records for policy in record['writes']]
     merged['limits'] = next((record['limits'] for record in reversed(records)
@@ -4392,7 +4445,7 @@ NEEDS_APPROVAL = 'tool call requires approval, but approval policy is never'
 def count_tool_call(tools, item):
     """Count one finished MCP tool call from Codex's record in tools, under
     server/tool (app/tool for a connected app's): whether it ran, was
-    refused for want of an approval, or failed."""
+    refused for want of an approval, or failed, which it returns."""
     error = item.get('error')
     words = str(error.get('message') if isinstance(error, dict) else error or '')
     ended = ('refused' if NEEDS_APPROVAL in words.lower()
@@ -4402,6 +4455,14 @@ def count_tool_call(tools, item):
         server, tool = app_name(item['appName']), app_tool(tool)
     calls = tools.setdefault(f'{server}/{tool}', {'ran': 0, 'refused': 0, 'failed': 0})
     calls[ended] += 1
+    return ended
+
+
+def strings_in(value):
+    """Every text in a JSON value, however deep."""
+    inner = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return [value] if isinstance(value, str) else [text for part in inner
+                                                   for text in strings_in(part)]
 
 
 # What the action of a call of Codex's web tool is called when it opened a
@@ -4470,13 +4531,15 @@ def read_codex_record(path):
     the --json events leave out; the MCP and connector tool groups it was
     offered; the plugins whose skills it was offered (listed as
     plugin:skill), and the skills no plugin brings; each MCP tool it called
-    (count_tool_call); each picture its picture maker made, as (where Codex
-    saved it or None, why it was not made or None, when); the pages its web
-    tool gave it (web_pages); the calls the guard refused, from their
-    outputs; and its last usage limits."""
+    (count_tool_call), and each such call to run tests, by the tool's name:
+    its server, what it said, and when it began and ended; each picture its
+    picture maker made, as (where Codex saved it or None, why it was not
+    made or None, when); the pages its web tool gave it (web_pages); the
+    calls the guard refused, from their outputs; and its last usage
+    limits."""
     found = {'settings': [], 'tool_calls': 0, 'tool_groups': [], 'skill_plugins': [],
              'skills': [], 'tools_used': {}, 'pictures': [], 'pages': [], 'refusals': [],
-             'limits': None, 'writes': []}
+             'test_calls': [], 'limits': None, 'writes': []}
     if path is None or not path.is_file():
         return None
     for line in read_answer(path).splitlines():
@@ -4525,7 +4588,13 @@ def read_codex_record(path):
                 isinstance(payload.get('item'), dict):
             item = payload['item']
             if item.get('type') == 'McpToolCall':
-                count_tool_call(found['tools_used'], item)
+                if count_tool_call(found['tools_used'], item) != 'refused' and \
+                        'test' in str(item.get('tool')):
+                    began, ended = (when / 1000 if isinstance(when, (int, float)) else 0 for when
+                                    in map(payload.get, ('started_at_ms', 'completed_at_ms')))
+                    found['test_calls'].append({
+                        'server': item.get('server'), 'began': began, 'ended': ended,
+                        'said': strings_in([item.get('result'), item.get('error')])})
             elif item.get('kind') == 'web.search':
                 found['pages'] += web_pages(item)
             elif item.get('kind') == 'image_gen.generation':
@@ -4538,6 +4607,83 @@ def read_codex_record(path):
                     (None, str(failure or 'Codex did not say why')[:200])),
                     str(entry.get('timestamp') or '')))
     return found
+
+
+# What `xcrun xcresulttool get test-results summary` calls what it counts.
+XCODE_COUNTS = {'tests': 'totalTestCount', 'passed': 'passedTests', 'failed': 'failedTests',
+                'skipped': 'skippedTests', 'expected_failures': 'expectedFailures'}
+
+
+def named_bundles(said, checkout):
+    """Every result bundle that a server's words name and that is there. It
+    names one inside the folder it works in, the job's checkout, by its path
+    from there. A path may hold spaces: what counts is the longest end of
+    the line, up to the name's, that leads to one. A line of a tree of files
+    (`result-bundles/x.xcresult`) leads nowhere."""
+    for line in (line for text in said for line in text.splitlines()):
+        for name in re.finditer(r'\.xcresult\b', line):
+            words = line[:name.end()]
+            for start in [0] + [gap.end() for gap in re.finditer(r'[\s"\'`(=:]', words)]:
+                path = os.path.normpath(os.path.join(checkout, os.path.expanduser(words[start:])))
+                if os.path.isdir(path):
+                    yield path
+                    break
+
+
+def written_during(call, bundles):
+    """The one of these result bundles last written while the call ran, or
+    None: Xcode ends writing as the call ends (measured on the owner's Mac,
+    2027-01-02)."""
+    found = set()
+    for path in bundles:
+        with contextlib.suppress(OSError):
+            if call['began'] <= os.stat(path).st_mtime <= call['ended'] + 1:
+                found.add(path)
+    return found.pop() if len(found) == 1 else None
+
+
+def test_runs(calls, checkout):
+    """What Xcode counts in the result of each call to run tests, and its
+    own verdict, for summary.json, or why that is not known, in the order
+    the calls ended. Tests that could not start stand in the verdict alone.
+    The numbers are Xcode's, neither the agent's nor the build server's:
+    MobileBuildMCP 2.7.1 said 14 passed of a run of 16 tests, two of which
+    fail as their suite expects, and the job's own commands cannot open the
+    bundle (2027-01-01). Codex cuts the middle out of a long answer in its
+    record, so a call may name no bundle: it is then looked for, by the
+    time, beside those the job's other calls named. One that two calls lead
+    to is given to neither: whose it is, nobody knows."""
+    runs, named = [], [list(named_bundles(call['said'], checkout)) for call in calls]
+    known = {path for paths in named for path in paths}
+    others = [str(path) for folder in {Path(path).parent for path in known}
+              for path in folder.glob('*.xcresult') if str(path) not in known]
+    found = [(call['ended'], written_during(call, paths) or written_during(call, others))
+             for call, paths in zip(calls, named)]
+    alone = collections.Counter(bundle for _, bundle in found)
+    for _, bundle in sorted(found, key=lambda one: one[0]):
+        bundle = bundle if alone[bundle] == 1 else None
+        run = {'result_bundle': bundle and home_path(Path(bundle))}
+        runs.append(run)
+        if not bundle:
+            run['unread'] = ('no result written during this call alone was found: nothing was '
+                             'tested, another call ran at the same time, or Codex\'s record left '
+                             'out where it is (look in the server\'s own folder)')
+            continue
+        try:
+            said = child_run(['xcrun', 'xcresulttool', 'get', 'test-results', 'summary', '--path',
+                              bundle], timeout=60, env=plain_environment())
+            if said.returncode != 0:
+                raise ValueError(first_line(said.stderr)[:200] or f'exit {said.returncode}')
+            counted = json.loads(said.stdout)
+            run.update({'result': str(counted['result']),
+                        **{ours: int(counted[theirs]) for ours, theirs in XCODE_COUNTS.items()}})
+        except Stopped:
+            run['unread'] = 'the bridge was told to stop'
+        except (KeyError, TypeError, json.JSONDecodeError):
+            run['unread'] = 'xcresulttool answered in a form the bridge does not know'
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            run['unread'] = str(error)
+    return runs
 
 
 def limits_shown(limits):
@@ -4588,6 +4734,10 @@ def codex_outcome(args, model, effort, sandbox, stream, record, path, answer, re
                       'tool_calls': record['tool_calls'], 'tool_groups': record['tool_groups'],
                       'skill_plugins': record['skill_plugins'], 'tools_used': record['tools_used'],
                       'sandbox_ran': record['sandbox'], 'usage_limits': limits_shown(limits)})
+        builders = tools.builders(args)
+        if builders:
+            extra['test_runs'] = test_runs([call for call in record['test_calls']
+                                            if call['server'] in builders], checkout)
         if (record['model'], record['effort']) != (model, effort):
             problems.append(('model-not-confirmed', f'Codex\'s record says {record["model"]} at '
                                                     f'{record["effort"]} ran, not {model} at {effort}'))
