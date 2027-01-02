@@ -33,11 +33,12 @@ with one picture in both places nobody would see it replaced.
 Two helpers, a store with a library in it and the count of what it holds,
 moved from `LibraryEditorTests` to `LibraryFixtures`, and the made-up
 backup from `RestoreChoicesTests`, so that the new tests share them
-instead of holding copies.
+instead of holding copies. That backup was also cut from 513 phrases to
+129: two full parts, and one phrase over the length limit.
 
 ## Commits
 
-- The pull request's own.
+- `08bd60a` Test that each part of a large backup is saved whole.
 
 ## Verified
 

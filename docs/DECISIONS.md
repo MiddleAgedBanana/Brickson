@@ -10460,6 +10460,28 @@ it.
     change its looks count as reading. They reach the simulator and nothing
     else, and the owner wants no limit here that a Claude session does not
     have.
+- **On a Mac the bridge asks macOS for each process by itself**
+  (2027-01-02,
+  [`log/2027-01-02-codex-builds-the-app.md`](log/2027-01-02-codex-builds-the-app.md)),
+  over `ps`. `ps` asks for all of them at once, and that answer stands
+  still while a simulator starts: a good job lost its commit to one look
+  that took 16 seconds. The simulators' watcher left `ps` for the same
+  reason on 2026-11-04. Chosen over letting a look that fails count for
+  nothing when a later one works, which was tried and taken back: helpers
+  do start while `ps` stands still, and one that moved away then would
+  have been missed with no word about it (Codex, before the pull
+  request). The rule stays: one look that could not be taken, and the
+  bridge commits nothing. Chosen, too, over one question to the kernel
+  for its whole list, which stood still with `ps`. macOS also says which
+  process started each, and remembers it once that one has ended, so most
+  helpers that leave their group are now found. A process is asked for its
+  own number before and after the rest, over taking two answers for one
+  process's: its pid could have gone to another in between, which a stop
+  would then reach (Codex, before the pull request). The list is read by a
+  small program of its own, because a stop or the job's time limit can
+  end a program and cannot end a question inside the bridge. There is no
+  way back to `ps` on a Mac: a list this program does not understand fails
+  loudly, and the strict rule then holds.
 - **A room, for a job that must not see the project** (2026-12-30,
   [`log/2026-12-30-bridge-rooms.md`](log/2026-12-30-bridge-rooms.md)).
   `codex --room NAME` runs a job in a folder of its own whose commands
@@ -10623,8 +10645,8 @@ it.
   it, then stops whatever is left and reports it (`left_running`), over
   stopping only the agent's process group, because Codex runs each
   command in a session of its own and a real timed-out job left one
-  running. A command that moves to a group of its own between two looks,
-  after its parent ended, can still be missed
+  running. One in a group of its own whose starter came and went between
+  two looks can still be missed
   ([`docs/AGENT-BRIDGE.md`](AGENT-BRIDGE.md), *Known limits*); a job
   where something may still run ends `left-running` (below).
 - **A named MCP server that never arrived is a problem.** A brief's

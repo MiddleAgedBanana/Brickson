@@ -1013,9 +1013,10 @@ write, and the bridge checks afterwards that every call was judged.
   instants need the Mac's process number counter, which gives numbers
   out in order and skips any still in use, to come round to exactly
   that number in that moment; the owner accepted both on 2026-12-08
-  (docs/DECISIONS.md, "The agent bridge"). A command
-  started and moved to a group of its own between two looks, after its
-  parent ended, can still be missed: `left_running` then calls
+  (docs/DECISIONS.md, "The agent bridge"). A command that moved to a
+  group of its own between two looks, and whose parent has ended, is
+  found by who started it, which macOS still knows. It is missed when its
+  parent, too, came and went between two looks: `left_running` then calls
   everything stopped. After TERM and KILL, KILL is sent at most three
   more times, each to what no signal has reached yet, so a command that
   keeps starting helpers can leave the last one running; `may_still_run`
@@ -1036,7 +1037,7 @@ write, and the bridge checks afterwards that every call was judged.
   also lets finish: about a tenth of a second, and at most 60 s.
 - After KILL, the bridge waits with no limit for a check it started (a
   fetch, a question to the guard or to an agent's own command, a look at
-  `ps`) to end. KILL cannot be refused, but a process held inside the
+  what runs) to end. KILL cannot be refused, but a process held inside the
   system (a disk or network read that cannot be interrupted) ends only
   when that read returns. Ending the wait sooner would let the take-back
   run, or the checkout be given up, while that command may still hold

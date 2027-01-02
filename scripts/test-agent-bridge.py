@@ -1934,6 +1934,9 @@ class BridgeFixture(unittest.TestCase):
                           'sys.exit(bridge.main(sys.argv[2:]))\n')
         return driver
 
+    # For a driver, so a stand-in for ps is asked on a Mac too.
+    BY_PS = 'bridge.LISTED_BY = bridge.BY_PS\n'
+
     def drive(self, driver, *args, env=None, closed_output=False):
         """Run the bridge through driver, as bridge() runs it."""
         if args and args[0] in MODELS and '--model' not in args:
@@ -3217,6 +3220,236 @@ class BridgeTests(BridgeFixture):
             except OSError:
                 pass
 
+    @staticmethod
+    def loaded():
+        """The bridge as a module, loaded afresh."""
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        return bridge
+
+    def told_by_macos(self, others, me=(os.getppid(), os.getpgrp(), 2, 900, 800), listed=None,
+                      size=None):
+        """What the bridge's own program for a Mac prints, as a table, with
+        macOS's library stood in for, which knows this process (me), the one
+        that started it, and others: for each number (parent, group, state,
+        own number, starter's number), or the error asking for it ends in,
+        or a list of these, one for each time it is asked for.
+        listed is how many the first list says there are, and size what
+        each answer says its size is, when not the real one."""
+        import ctypes
+        import errno
+        import struct
+        asked = []
+        processes = {os.getppid(): (1, os.getppid(), 2, 800, 1), **others}
+        if me:
+            processes[os.getpid()] = me
+
+        def proc_listallpids(buffer, length):
+            if buffer is None:
+                return listed or len(processes)
+            asked.append(len(buffer))
+            fits = list(processes)[:length // 4]
+            buffer[:len(fits)] = fits
+            return len(fits)
+
+        def proc_pidinfo(pid, kind, ended_too, buffer, length):
+            answer = processes.get(pid, errno.ESRCH)
+            if isinstance(answer, list):
+                answer = answer.pop(0)
+            if isinstance(answer, int):
+                ctypes.set_errno(answer)
+                return 0
+            parent, group, state, number, starter = answer
+            self.assertEqual(ended_too, 1)
+            said = {13: struct.pack('=IIII16s8I', pid, parent, group, state, b'lamp', *[7] * 8),
+                    17: struct.pack('=16sQQIIQQ', b'u' * 16, number, starter, 7, 7, 7, 7)}[kind]
+            self.assertEqual(length, len(said))
+            buffer.raw = said
+            return size or length
+
+        system = unittest.mock.Mock(**{'proc_listallpids': proc_listallpids,
+                                       'proc_pidinfo': proc_pidinfo})
+        with unittest.mock.patch.object(ctypes, 'CDLL', return_value=system), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            exec(self.loaded().MAC_PROCESSES, {'__name__': '__main__'})
+        return self.loaded().macos_table(said.getvalue()), asked
+
+    def test_macos_is_asked_for_each_process_by_itself(self):
+        # ps asks macOS for every process at once, and that answer stands
+        # still while a simulator starts, for 18 seconds on the owner's Mac;
+        # lsof asks for each by itself, and is answered (2027-01-02).
+        import errno
+        table, asked = self.told_by_macos({
+            1: (0, 1, 2, 1, 0), 70001: (os.getpid(), 70001, 5, 901, 900), 70002: errno.ESRCH})
+        self.assertEqual(table, {
+            1: (0, 1, 'R', 1, 'lamp', 0),
+            os.getppid(): (1, os.getppid(), 'R', 800, 'lamp', 1),
+            os.getpid(): (os.getppid(), os.getpgrp(), 'R', 900, 'lamp', 800),
+            # Ended, and not reaped: it still holds its group's number.
+            70001: (os.getpid(), 70001, 'Z', 901, 'lamp', 900)})
+        self.assertEqual(len(asked), 1)
+        # More of them than there was room for: asked again, for them all.
+        many = {70000 + n: (1, 1, 2, n, 1) for n in range(500)}
+        table, asked = self.told_by_macos(many, listed=3)
+        self.assertEqual(table.keys(), {os.getpid(), os.getppid(), *many})
+        self.assertGreater(len(asked), 1)
+
+    def test_a_pid_given_to_another_process_as_macos_is_asked_is_no_row(self):
+        # What is listed of a process takes more than one question. When it
+        # ends between two, and its pid goes to another, a row with the
+        # group of the one and the number of the other could have a stop
+        # sent to a process of the owner's (Codex, before the pull request).
+        import errno
+        job, owners = (os.getpid(), 500, 2, 901, 900), (1, 70001, 2, 950, 1)
+        for case, answers in (('after the first question', [job, owners, owners, owners]),
+                              ('after the second', [job, job, owners, owners]),
+                              ('and it ends too', [job, job, errno.ESRCH, errno.ESRCH])):
+            with self.subTest(case):
+                table, _ = self.told_by_macos({70001: answers})
+                self.assertEqual(table.keys(), {os.getpid(), os.getppid()})
+
+    def test_a_name_with_a_line_break_is_shown_on_one_line(self):
+        # ps shows a control character in a name as an escape; macOS gives
+        # it as it is, and the bridge prints names (Codex, before the pull
+        # request).
+        table = self.loaded().macos_table(
+            '{"600": [1, 600, "R", 902, "a\\nb\\u001b[2J \\u00e9", 901]}')
+        self.assertEqual(table, {600: (1, 600, 'R', 902, r'a\nb\x1b[2J é', 901)})
+
+    def test_an_answer_of_macos_the_bridge_does_not_know_is_no_list(self):
+        # What a new macOS says another way must fail, never be read wrong.
+        import errno
+        for case, others, changed in (
+                ('an error that is not "no such process"', {70001: errno.EPERM}, {}),
+                ('an answer of another size', {}, {'size': 60}),
+                ('this process is not in it', {}, {'me': None}),
+                ('this process has another parent in it', {},
+                 {'me': (1, os.getpgrp(), 2, 900, 800)}),
+                ('this process is in another group in it', {},
+                 {'me': (os.getppid(), 1, 2, 900, 800)}),
+                ('another than its parent started this process in it', {},
+                 {'me': (os.getppid(), os.getpgrp(), 2, 900, 801)})):
+            with self.subTest(case):
+                with self.assertRaises((OSError, SystemExit)) as raised:
+                    self.told_by_macos(others, **changed)
+                self.assertNotEqual(getattr(raised.exception, 'code', 1), 0)
+
+    def test_a_list_by_macos_is_read_as_one_by_ps_is(self):
+        bridge = self.loaded()
+        says, one = [sys.executable, '-c'], 'print(\'{"600": [500, 600, "R", 902, "sleep", 901]}\')'
+        bridge.LISTED_BY = ([*says, one], bridge.macos_table)
+        self.assertEqual(bridge.process_table(), {600: (500, 600, 'R', 902, 'sleep', 901)})
+        self.assertFalse(bridge.group_ended(600))
+        for case, code in (('it fails', f'{one}; raise SystemExit(1)'),
+                           ('it lists nothing', 'print("{}")'), ('it says nothing', ''),
+                           ('it says something else', 'print("[1]")')):
+            with self.subTest(case):
+                bridge.LISTED_BY = ([*says, code], bridge.macos_table)
+                self.assertIsNone(bridge.process_table())
+
+    def test_a_helper_is_found_by_the_process_that_started_it(self):
+        # macOS keeps with each process the number of the one that started
+        # it, once that one has ended too: a helper that moved to a group of
+        # its own before any look saw it, and whose starter has ended, was
+        # missed until 2027-01-02.
+        bridge = self.loaded()
+        agent = (1, 500, 'R', 900, 'codex', 800)
+        command = (500, 600, 'R', 901, 'sh', 900)
+        helper, its_own = (1, 700, 'R', 902, 'lamp', 901), (700, 700, 'R', 903, 'bulb', 902)
+        others = {800: (1, 800, 'R', 950, 'another', 1), 801: (1, 801, 'R', 951, 'one', 950)}
+        for case, tables, found in (
+                ('its starter was seen', [{500: agent, 600: command}, {700: helper, 701: its_own}],
+                 {500, 600, 700, 701}),
+                ('the agent started it, and has ended',
+                 [{500: agent}, {700: (1, 700, 'R', 902, 'lamp', 900)}], {500, 700}),
+                # What a look never saw leads nowhere: this one still is missed.
+                ('its starter came and went between two looks', [{500: agent}, {700: helper}],
+                 {500})):
+            with self.subTest(case):
+                readings = iter(tables)
+                bridge.process_table = lambda _give_way=False, _within=10: {
+                    **others, **next(readings)}
+                processes = bridge.AgentProcesses(500)
+                for _ in tables:
+                    processes.look()
+                self.assertEqual(processes.seen.keys(), found)
+
+    def row_once(self, bridge, pid, fits):
+        """What the list says of a process once that fits, or after 20
+        seconds: a busy Mac can take its time (Codex, before the pull
+        request)."""
+        deadline = time.monotonic() + 20
+        while True:
+            row = bridge.process_table()[pid]
+            if fits(row) or time.monotonic() > deadline:
+                return row
+            time.sleep(0.05)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'only macOS is asked this way')
+    def test_on_a_mac_the_list_says_what_ps_says(self):
+        bridge = self.loaded()
+        self.assertEqual(bridge.LISTED_BY, bridge.BY_MACOS)
+        ended = subprocess.Popen(['true'])  # not reaped before the list is read
+        self.addCleanup(ended.wait)
+        self.row_once(bridge, ended.pid, lambda row: row[2] == 'Z')
+        for left in range(9, -1, -1):  # ps can stand still while others come and go
+            said = []
+            for way in (bridge.BY_PS, bridge.BY_MACOS) * 2:
+                bridge.LISTED_BY = way
+                said.append(bridge.process_table())
+            before, first, by_ps, last = said
+            if before and by_ps:
+                break
+            self.assertTrue(left, 'ps never answered')
+        # What one way said twice the other must say in between: neither
+        # shows a process that the other leaves out, or shows another way.
+        steady = [pid for pid in first if last.get(pid) == first[pid]]
+        self.assertIn(os.getpid(), steady)
+        self.assertIn(1, steady)  # launchd, another user's
+        self.assertGreater(len(steady), 50)
+        self.assertEqual([pid for pid in steady if pid not in by_ps or (
+            first[pid][:2], first[pid][2] == 'Z') != (by_ps[pid][:2], by_ps[pid][2][0] == 'Z')],
+            [])
+        self.assertEqual([pid for pid in before if pid and pid not in first
+                          and by_ps.get(pid, ('',) * 4)[3] == before[pid][3]], [])
+        self.assertEqual(first[ended.pid][2], 'Z')
+        self.assertEqual(first[ended.pid][5], first[os.getpid()][3])
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'only macOS gives each process a number')
+    def test_on_a_mac_a_process_keeps_its_number_as_another_program(self):
+        bridge = self.loaded()
+        shell = subprocess.Popen(['sh', '-c', 'read line; exec sleep 60'], stdin=subprocess.PIPE)
+        try:
+            before = bridge.process_table()[shell.pid]
+            shell.stdin.write(b'now\n')
+            shell.stdin.close()
+            after = self.row_once(bridge, shell.pid, lambda row: row[4] == 'sleep')
+        finally:
+            shell.kill()
+            shell.wait()
+        self.assertNotEqual(before[4], 'sleep')
+        self.assertEqual(after[4], 'sleep')
+        self.assertEqual(after[3], before[3])
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'only macOS says who started a process')
+    def test_on_a_mac_a_helper_no_look_saw_start_is_stopped(self):
+        bridge = self.loaded()
+        agent = subprocess.Popen(
+            [sys.executable, '-c', 'import subprocess, sys; sys.stdin.readline(); '
+             'print(subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL, '
+             'start_new_session=True).pid)'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True)
+        processes = bridge.AgentProcesses(agent.pid)
+        processes.look()
+        helper = int(agent.communicate('now\n')[0])
+        try:
+            self.assertIn('were stopped: sleep', processes.stop())
+            self.assertTrue(self.ended(helper))
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(helper, signal.SIGKILL)
+
     def test_a_group_left_only_with_ended_processes_counts_as_gone(self):
         # A process of the group that has ended but that its parent, still
         # running, never reaps holds the group's number and nothing else,
@@ -3738,8 +3971,7 @@ class BridgeTests(BridgeFixture):
                     note = processes.stop(grace=0)
                     self.assertEqual(sent, signals)
                     self.assertIn(words, note)
-                    self.assertIn('could not read the process list at some point (ps failed)',
-                                  note)
+                    self.assertIn('could not read the process list at some point', note)
                     self.assertTrue(processes.may_still_run)
                     if case == 'ps fails for good':
                         self.assertNotIn('were stopped', note)
@@ -6412,6 +6644,7 @@ class BridgeTests(BridgeFixture):
                                              'its guard hook')
         # When ps cannot be read either, what the check started may still
         # run: the refusal says so, stop or no stop (review of 8048d42).
+        driver.write_text(driver.read_text().replace('original =', self.BY_PS + 'original ='))
         (self.bin / 'ps').write_text('#!/bin/sh\necho "ps: a stand-in that fails" >&2\nexit 1\n')
         (self.bin / 'ps').chmod(0o755)
         result = subprocess.run(
@@ -7055,8 +7288,8 @@ class BridgeTests(BridgeFixture):
                                      'fi\n'
                                      'exec /bin/ps "$@"\n')
         (self.bin / 'ps').chmod(0o755)
-        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
-                                   '--brief', str(self.brief)],
+        bridge = subprocess.Popen([sys.executable, str(self.driver('ps', self.BY_PS)), str(BRIDGE),
+                                   'codex', '--model', 'gpt-stub', '--brief', str(self.brief)],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                   start_new_session=True, cwd=str(self.worktree),
                                   env={**os.environ, **self.env, 'STUB_MODE': 'sleep',
@@ -7143,7 +7376,7 @@ class BridgeTests(BridgeFixture):
                 ('a Codex read-only job', ('codex', *brief), ''),
                 ('an agy write job', ('agy', *brief, '--write', '--branch', 'left'), 'work')):
             with self.subTest(case):
-                result = self.bridge(*args, env={'STUB_MODE': mode})
+                result = self.drive(self.driver('ps', self.BY_PS), *args, env={'STUB_MODE': mode})
                 self.assertEqual(result.returncode, 1, result.stderr)
                 summary = self.summary(result)
                 self.assertEqual(summary['outcome'], 'left-running', summary['status'])
@@ -7163,8 +7396,9 @@ class BridgeTests(BridgeFixture):
             # this pull request).
             import signal
             self.log.unlink()
-            bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
-                                       *brief], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            bridge = subprocess.Popen([sys.executable, str(self.driver('ps', self.BY_PS)),
+                                       str(BRIDGE), 'codex', '--model', 'gpt-stub', *brief],
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       text=True, cwd=str(self.worktree),
                                       env={**os.environ, **self.env, 'STUB_MODE': 'sleep',
                                            'STUB_SLEEP': '100'})
@@ -7185,7 +7419,7 @@ class BridgeTests(BridgeFixture):
         for entry in (self.home / '.cache' / 'brickson-agent-bridge' / 'guard' /
                       'checkouts').iterdir():
             entry.unlink()  # none left by the jobs above, so this job's own is judged
-        result = self.bridge('codex', *brief)
+        result = self.drive(self.driver('ps', self.BY_PS), 'codex', *brief)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('Codex\'s guard hook check may have left something running', result.stderr)
         self.assertNotIn('Job folder', result.stdout)
@@ -12239,6 +12473,7 @@ class IntegrationTests(BridgeFixture):
         review, shown = self.review_agy_job(out)
         self.assertIn(r'Change the shared file\x1b[2J', shown.stdout)
         self.assertNotIn('\x1b', shown.stdout)
+        self.assertIn('\n@@ -', shown.stdout)  # and still one line for each line
         self.git(self.worktree, 'config', 'core.hooksPath', '.githooks')
         merge_hook = Path(self.temp.name) / 'initial-merge-hook-ran'
         commit_hook = Path(self.temp.name) / 'continued-commit-hook-ran'

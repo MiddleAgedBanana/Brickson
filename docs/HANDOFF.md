@@ -2484,8 +2484,8 @@ settings, date) and summarise it here.
   and that ended confined and to its end; a Codex write job's commands
   stay off the network; Codex itself is seen running its guard whenever
   the hook's settings change; and commands an agent leaves running are
-  stopped, except one that moves to a process group of its own after
-  whatever started it has ended, which the bridge cannot find, and the
+  stopped, except one in a process group of its own whose starter came
+  and went between two looks, which the bridge cannot find, and the
   last of a chain of helpers that outlasts three more KILLs. Since
   2026-12-08 a job whose stop may have left something running, or that
   could not read the process list, ends `left-running` and the bridge
