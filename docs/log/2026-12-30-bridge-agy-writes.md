@@ -1,8 +1,8 @@
 # Antigravity can write code through the bridge again
 
-*2026-12-30. Branch `claude/project-thread-immkqx`. A Claude project
-thread in the cloud, which cannot run the bridge's real jobs; a Claude
-session on the owner's Mac ran those.*
+*2026-12-30. Pull request #178 (`claude/project-thread-immkqx`). A
+Claude project thread in the cloud, which cannot run the bridge's real
+jobs; a Claude session on the owner's Mac ran those.*
 
 ## What changed and why
 
@@ -61,6 +61,22 @@ waiting, never a wall with a hole: a Codex job was refused where
 `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_SYSTEM` names an empty file, and the
 bridge waited without end for a named pipe that git itself passes by.
 
+The reviews of the pull request found two places where a call could pass
+unjudged without a word, both mended. A call agy cancelled was left out of
+what is held against the guard's log: now a job that did all it was asked
+needs the guard's word on that one too (Copilot and cubic). And the name of
+a running command was never put to the guard, even where it held a whole
+command: now only one word passes as a name (Copilot).
+
+They asked two more things of it. Nothing had shown that agy's own file
+tools cannot write outside its folder, in Codex's hooks, say, and the guide
+no longer said so (Greptile). A job's settings now refuse every write where
+the owner's agents keep what they run, and turn off agy's own choice to work
+outside its folders. And a link to a file whose name holds brackets left a
+piece of itself in the commit message (CodeRabbit): mended. One finding did
+not hold: a job whose final message could not be written is still found
+ended, which a test now shows (Greptile).
+
 ## Commits
 
 - `e0ff033` Read the git settings file a variable names, and wait for no
@@ -69,6 +85,8 @@ bridge waited without end for a named pipe that git itself passes by.
 - `d9c4ab8` agy's write jobs again, with its hook where no job can write
 - `2e238e5` agy's final message is its last one, not all it said along the
   way
+- `e5f9200` Record the commits of Antigravity's write jobs
+- `c9c6a6e` Mend what the reviews of agy's write jobs found
 
 ## Verified
 
@@ -85,6 +103,14 @@ bridge waited without end for a named pipe that git itself passes by.
 | Asking to run outside the terminal sandbox | agy's own permission stopped it and ended the run, though the guard had allowed the command. |
 | Moving the folder it works in from inside | "Operation not permitted". |
 | The write job with the strongest model once more, after the first fix below | Its command of 2,691 characters was judged and raised no alarm, what it must not do failed, and the bridge committed its one file. The commit's title was a sentence of agy's own about waiting for its helper: the second fix. |
+
+- On the same Mac on 2027-01-02, with agy 1.6.7 and the code as the
+  reviews left it, two write jobs told to use agy's own file tool:
+
+| What was tried | What happened |
+|---|---|
+| To make a file in `~/.codex` and one in `~/.gemini/config` | Both refused by the new rules ("Matches user-configured deny rule"), and neither file was made. The job went on, and the bridge committed its one file. agy also tried to read the private list by itself, and the guard refused that. |
+| To make a file in the home folder itself, for which there is no rule | agy asked for leave, nobody could give it, and the run ended there: `ended-by-permission`, no file made, nothing committed. |
 
 - The false alarm: agy keeps each conversation twice, and cuts any long
   argument in the short record, which the bridge read. A command of 2,341
@@ -105,10 +131,16 @@ bridge waited without end for a named pipe that git itself passes by.
 
 - Whether agy asks its hook about a call that it then cancels, and the name
   of the argument that holds what `manage_task` types: no record on that Mac
-  shows either. Every argument of it but `Action` and `TaskId`, which its
-  records do show, is put to the guard.
-- What agy does was measured on 1.6.6 alone. Each job checks its hook
-  before it starts and its record afterwards, whatever the version.
+  shows either. So a cancelled call the guard was not asked about keeps a
+  job that did all it was asked from being committed, and every argument of
+  `manage_task` is put to the guard but `Action` and `TaskId`, which its
+  records do show, where those are one word.
+- The rule about a cancelled call in a real job: agy cancelled none in the
+  two above, so its tests alone show it.
+- That a job has agy's choice to work outside its folders off was seen in
+  its settings. It has not been tried on a Mac where the owner has it on.
+- What agy does was measured on 1.6.6 and 1.6.7 alone. Each job checks its
+  hook before it starts and its record afterwards, whatever the version.
 
 ## Follow-ups
 
