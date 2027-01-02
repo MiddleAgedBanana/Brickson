@@ -11248,14 +11248,13 @@ can still propose such a change in words, for a thread to make.
     asked about each call whatever its tool, and agy has at least three
     that reach a shell (`run_command`, `send_command_input` and
     `manage_task`, which types into a running one). In the last two the
-    adapter hands the guard every argument but those known to hold a
-    name, and those too when they are more than one word (Copilot, on
-    #178), since no record of agy's shows which one holds the text. Nor
-    does a call
-    say in which folder the running command is, so the guard is asked from
-    the top folder of the Mac as well: it refuses to publish a file it
-    cannot find, over reading another of the same name (Codex, before the
-    pull request).
+    adapter hands the guard every argument, since no record of agy's shows
+    which one holds the text, over leaving out those seen to hold a name
+    (Copilot, on #178): the guard lets a name through. One that is no plain
+    text, a list of words, say, is refused. Nor does a call say in which
+    folder the running command is, so the guard is asked from the top
+    folder of the Mac as well: it refuses to publish a file it cannot find,
+    over reading another of the same name (Codex, before the pull request).
   - *A call agy cancelled needs the guard's word too* in a job that did
     all it was asked, over leaving it out: nothing shows that it never ran
     (Copilot and cubic, on #178). Where the run ended over another call,

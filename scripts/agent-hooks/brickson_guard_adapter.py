@@ -91,11 +91,9 @@ ANTIGRAVITY_FILES = {
 PATH_KEYS = ('Path', 'AbsolutePath', 'TargetFile', 'File', 'FilePath', 'NotebookPath',
              'DirectoryPath', 'SearchPath', 'SearchDirectory')
 SEARCH_KEYS = ('SearchPath', 'SearchDirectory', 'DirectoryPath')
-# Tools whose text may run in a shell, a command or input to a running one,
-# and the arguments that do not hold it, being a name of one word (None:
-# only CommandLine holds it).
-ANTIGRAVITY_SHELL = {'run_command': None, 'send_command_input': (),
-                     'manage_task': ('Action', 'TaskId')}
+# Tools that send text to a running command, a shell among them, in an
+# argument nothing of Antigravity's names: each is judged as a command.
+ANTIGRAVITY_INPUT = ('send_command_input', 'manage_task')
 PATCH_PATH = re.compile(r'^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$',
                         re.MULTILINE)
 
@@ -187,16 +185,15 @@ def antigravity_checks(call):
         [p for p in dict.fromkeys(folders) if os.path.isdir(p)]
     places = places or [os.getcwd()]
     checks = []
-    if name in ANTIGRAVITY_SHELL:
-        other = ANTIGRAVITY_SHELL[name]
-        texts = [args.get('CommandLine')] if other is None else \
-            [value for key, value in args.items()
-             if key not in other or len(str(value).split()) > 1]
+    if name == 'run_command' or name in ANTIGRAVITY_INPUT:
+        texts = [args.get('CommandLine')] if name == 'run_command' else list(args.values())
+        if any(isinstance(text, (dict, list)) for text in texts):
+            raise Refuse('what the call would run is not plain text')
         # What is sent to a running command is run where that command is,
         # which no call says. So it is asked from the top folder too, where a
         # file named from any other is not found, and the guard refuses what
         # it cannot read.
-        spots = places if other is None else [*places, os.sep]
+        spots = places if name == 'run_command' else [*places, os.sep]
         for text in texts:
             if isinstance(text, str) and text:
                 checks += [('Bash', {'command': text}, place) for place in spots]

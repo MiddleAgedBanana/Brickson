@@ -6610,11 +6610,13 @@ class AgyHook:
         asked = collections.defaultdict(dict)  # by conversation: each number's calls and answers
         for call, said in calls:
             asked[call.get('conversation')].setdefault(call.get('step'), []).append((call, said))
-        never, gaps = [], 0
+        never, gaps, cancelled = [], 0, 0
         for record in records:
             judged = asked[record['conversation']]
-            never += [call['command'] or call['tool'] for call in record['calls']
-                      if not self.allowed(call, judged.get(call['step'], []), ended, done)]
+            unasked = [call for call in record['calls']
+                       if not self.allowed(call, judged.get(call['step'], []), ended, done)]
+            never += [call['command'] or call['tool'] for call in unasked]
+            cancelled += sum(call['ended'] == 'canceled' for call in unasked)
             told = seen.get(record['conversation'], {})
             open_calls = set() if done else {
                 call['step'] for call in record['calls'] if call['ended'] == 'unfinished'
@@ -6623,8 +6625,11 @@ class AgyHook:
         if never:
             problems.append(('guard-changed', f'agy made {len(never)} '
                              f'call{"s" if len(never) > 1 else ""} its guard never allowed '
-                             f'({first_line(str(never[0]))[:120]}), as it does when its hook fails '
-                             f'({GUARD_CALLS} has every call the guard judged)'))
+                             f'({first_line(str(never[0]))[:120]}), as it does when its hook fails'
+                             + (f'; agy says it cancelled {cancelled} of these, so whether '
+                                f'{"they" if cancelled > 1 else "it"} ran is not known'
+                                if cancelled else '') +
+                             f' ({GUARD_CALLS} has every call the guard judged)'))
         if gaps and ended:
             problems.append(('guard-changed', f'{gaps} step{"s" if gaps > 1 else ""} of the job '
                              f'{"are" if gaps > 1 else "is"} missing from agy\'s own record of it, '

@@ -2435,7 +2435,7 @@ class BridgeTests(BridgeFixture):
                  {'asked': 0, 'refused': 0}),
                 ('never asked, about one it then cancelled either',
                  {'STUB_MODE': 'unjudged helper', 'STUB_TOOL_CALLS': 'gone/old=canceled'},
-                 'agy made 6 calls its guard never allowed (call_mcp_tool)',
+                 'agy says it cancelled 1 of these, so whether it ran is not known',
                  {'asked': 0, 'refused': 0}),
                 # The whole record stops short of what the other one, the
                 # stream or the guard's log has, so what it leaves out is
@@ -12617,7 +12617,9 @@ class AgyHookTests(unittest.TestCase):
                 # it too; one that ended over something else commits nothing
                 # (Copilot and cubic, on #178).
                 ('cancelled, and asked', noted('deny'), [record(('canceled',))], DONE, None),
-                ('cancelled, and never asked', [], [record(('canceled',))], DONE, never),
+                ('cancelled, and never asked', [], [record(('canceled',))], DONE,
+                 f'{never} (touch one), as it does when its hook fails; agy says it cancelled 1 of '
+                 'these, so whether it ran is not known'),
                 ('the same of a job that ended over something else', [], [record(('canceled',))],
                  True, None),
                 ('cancelled, and another command asked', noted('allow', command='touch two'),
@@ -12959,25 +12961,33 @@ class GuardAdapterTests(unittest.TestCase):
 
     def test_what_agy_sends_a_running_command_is_judged(self):
         # agy's manage_task can send words to a command that is running, a
-        # shell among them; its other arguments (seen on the owner's Mac,
-        # 2026-12-31) are no command. An argument this adapter does not know
-        # is read as one.
+        # shell among them. Nothing of agy's says which argument holds them,
+        # so each is read as a command, a name too, which the guard lets
+        # through (Copilot, on #178), and a call with one that is no plain
+        # text is refused (the check before its last push).
         spaces = [str(self.checkout)]
         for args, refused in (
                 ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': 'git add -A\n'}, True),
                 ({'Action': 'send_input', 'TaskId': 'task-1', 'Words': 'git add -A'}, True),
                 ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': 'git status\n'}, False),
                 ({'Action': 'kill', 'TaskId': 'task-1'}, False), ({'Action': 'list'}, False),
-                # A name is one word: more than that may be a command
-                # (Copilot, on #178).
+                ({'Action': 'status', 'TaskId': '0d1e4f56-8a9b/task-12', 'WaitMs': 500,
+                  'Quiet': True, 'Note': None}, False),
                 ({'Action': 'send_input', 'TaskId': 'git add -A'}, True),
-                ({'Action': 'git add -A', 'TaskId': 'task-1'}, True)):
+                ({'Action': 'git add -A', 'TaskId': 'task-1'}, True),
+                ({'Action': 'send_input', 'TaskId': 'printenv'}, True),
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': ['git', 'add', '-A']}, True),
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': {'Text': 'ls'}}, True)):
             with self.subTest(args=args):
                 said = self.ask_agy(args, 'manage_task', workspacePaths=spaces)
                 self.assertEqual(said['decision'], 'deny' if refused else 'allow', said)
-        said = self.ask_agy({'Input': 'git add -A', 'TaskId': 'x'}, 'send_command_input',
-                            workspacePaths=spaces)
-        self.assertEqual(said['decision'], 'deny', said)
+        for tool, args in (('send_command_input', {'Input': 'git add -A', 'TaskId': 'x'}),
+                           ('send_command_input', {'Input': ['git add -A'], 'TaskId': 'x'}),
+                           ('run_command', {'CommandLine': ['git', 'add', '-A']}),
+                           ('run_command', {'CommandLine': {'Text': 'git status'}})):
+            with self.subTest(tool, args=args):
+                said = self.ask_agy(args, tool, workspacePaths=spaces)
+                self.assertEqual(said['decision'], 'deny', said)
 
     def test_an_agy_call_that_names_no_folder_is_judged_where_agy_runs(self):
         # The guard is run in the folder the call is in: agy's own when the
@@ -13006,7 +13016,8 @@ class GuardAdapterTests(unittest.TestCase):
                 said = self.ask_agy({**args, 'Input': 'git commit -F words.txt'}, tool,
                                     adapter=adapter, workspacePaths=[here])
                 self.assertEqual(said['decision'], 'allow', said)
-                self.assertEqual(where.read_text().splitlines(), [f'{here} {here}', '/ /'])
+                self.assertEqual(where.read_text().splitlines(),
+                                 [f'{here} {here}', '/ /'] * (len(args) + 1))  # each argument
 
     def test_a_call_never_chooses_the_guard(self):
         # Codex tells the hook the folder a command runs in, which the agent
