@@ -176,7 +176,9 @@ def antigravity_checks(call):
     if not isinstance(args, dict):
         raise Refuse('the tool call has no readable arguments')
     folders = [p for p in call.get('workspacePaths') or [] if isinstance(p, str) and p]
-    explicit = args.get('Cwd') if isinstance(args.get('Cwd'), str) and args.get('Cwd') else None
+    explicit = args.get('Cwd')
+    if explicit is not None and not isinstance(explicit, str):
+        raise Refuse('the folder the call names is not plain text')
     # A command with no Cwd runs in a workspace folder the hook is not told
     # (on 2026-11-08 the CLI ran one in the first of two); check it against
     # every one and refuse if any refuses. With none, the folder agy runs
@@ -187,7 +189,8 @@ def antigravity_checks(call):
     checks = []
     if name == 'run_command' or name in ANTIGRAVITY_INPUT:
         texts = [args.get('CommandLine')] if name == 'run_command' else list(args.values())
-        if any(isinstance(text, (dict, list)) for text in texts):
+        if any(isinstance(text, (dict, list)) for text in texts) or (
+                name == 'run_command' and not isinstance(texts[0], str)):
             raise Refuse('what the call would run is not plain text')
         # What is sent to a running command is run where that command is,
         # which no call says. So it is asked from the top folder too, where a
@@ -216,7 +219,9 @@ def antigravity_checks(call):
         checks += [('Grep', {}, place) for place in places]  # searches its folder
     for key in PATH_KEYS:
         value = args.get(key)
-        if isinstance(value, str) and value:
+        if value is not None and not isinstance(value, str):
+            raise Refuse('the file the call names is not plain text')
+        if value:
             kind = claude or 'Read'
             if kind in ('Grep', 'Glob') or key in SEARCH_KEYS:
                 kind = 'Grep' if kind == 'Grep' else 'Glob'

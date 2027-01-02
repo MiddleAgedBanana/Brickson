@@ -5488,6 +5488,9 @@ class BridgeTests(BridgeFixture):
                  ('links to names with brackets', 'Correct [a (1).md](file:///x/a (1).md)\n\n'
                   '([b](<file:///x/b (2).md>), [c](file:///c(d).md "C")) and [e](file:///e(.md), '
                   '(so)\n', 'Correct a (1).md', '(b, c) and e, (so)'),
+                 ('links to names with escaped brackets', 'Correct [a](file:///x/a\\)b.md)\n\n'
+                  '([b](file:///x/\\(b.md), [c](file:///c(\\)d).md)) too\n', 'Correct a',
+                  '(b, c) too'),
                  ('the word itself', 'Keep the file:// scheme\n\nBoth `file://` and file:///b.md.\n',
                   'Keep the file:// scheme', 'Both `file://` and /b.md.')]
         for number, (case, answer, subject, body) in enumerate(cases):
@@ -12984,7 +12987,15 @@ class GuardAdapterTests(unittest.TestCase):
         for tool, args in (('send_command_input', {'Input': 'git add -A', 'TaskId': 'x'}),
                            ('send_command_input', {'Input': ['git add -A'], 'TaskId': 'x'}),
                            ('run_command', {'CommandLine': ['git', 'add', '-A']}),
-                           ('run_command', {'CommandLine': {'Text': 'git status'}})):
+                           ('run_command', {'CommandLine': {'Text': 'git status'}}),
+                           # Nothing there the guard can read (cubic, on #178).
+                           ('run_command', {'CommandLine': 42}),
+                           ('run_command', {'CommandLine': None}),
+                           ('run_command', {'Command': 'git status'}),
+                           ('run_command', {'CommandLine': 'git status', 'Cwd': ['x']}),
+                           ('view_file', {'AbsolutePath': ['notes.md']}),
+                           ('write_to_file', {'TargetFile': {'Path': 'notes.md'}}),
+                           ('new_tool', {'Path': 42})):
             with self.subTest(tool, args=args):
                 said = self.ask_agy(args, tool, workspacePaths=spaces)
                 self.assertEqual(said['decision'], 'deny', said)

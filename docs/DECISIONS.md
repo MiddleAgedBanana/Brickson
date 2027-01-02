@@ -10928,8 +10928,8 @@ it.
   adapter installed, and a change to both copies together is not
   caught. Codex's copy is outside every job's folder, and in a real agy
   write job agy's sandbox refused a terminal command that wrote there
-  (2026-12-08); whether agy's own file tools can had not been shown, and
-  since #178 a job's settings refuse it to them (the next section, *A
+  (2026-12-08). What agy's own file tools could do there had not been
+  tried; since #178 a job's settings refuse them (the next section, *A
   job's own settings deny writes there*).
 
 ## The guard from a clean copy
@@ -11250,11 +11250,14 @@ can still propose such a change in words, for a thread to make.
     `manage_task`, which types into a running one). In the last two the
     adapter hands the guard every argument, since no record of agy's shows
     which one holds the text, over leaving out those seen to hold a name
-    (Copilot, on #178): the guard lets a name through. One that is no plain
-    text, a list of words, say, is refused. Nor does a call say in which
-    folder the running command is, so the guard is asked from the top
-    folder of the Mac as well: it refuses to publish a file it cannot find,
-    over reading another of the same name (Codex, before the pull request).
+    (Copilot, on #178): the guard lets a name through. A list of words
+    there is refused, and so is a command, or the name of a file or folder,
+    that is no text, or a command that is not where agy puts it, over asking
+    the guard about nothing, or about another place, and taking that for a
+    yes (cubic, on #178). Nor does a call say in which folder the running
+    command is, so the guard is asked from the top folder of the Mac as
+    well: it refuses to publish a file it cannot find, over reading another
+    of the same name (Codex, before the pull request).
   - *A call agy cancelled needs the guard's word too* in a job that did
     all it was asked, over leaving it out: nothing shows that it never ran
     (Copilot and cubic, on #178). Where the run ended over another call,

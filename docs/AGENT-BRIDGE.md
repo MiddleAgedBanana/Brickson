@@ -929,7 +929,9 @@ write, and the bridge checks afterwards that every call was judged.
   record, or the record itself, ends the job `guard-changed`: nothing of a
   write job is committed, and what agy committed itself cannot be integrated.
   `guard_calls` in `summary.json` counts the calls asked about and
-  refused.
+  refused. One limit: that record is agy's to write, and whether its file
+  tools can change it has not been tried. A call taken out of a step that
+  stays there would not show.
 - **What the job changed never stays in use.** If the program, the guard
   or its adapter is not as the bridge made it when the job ends, the hook
   left for a session you start there refuses every call, and says that

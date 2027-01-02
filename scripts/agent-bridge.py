@@ -4677,10 +4677,11 @@ def without_home(text):
     keeps its words alone: it opens nothing where the text is read (agy
     links every file it names). Its address keeps its path, and `file://`
     with no path after it is a word like any other. A name can hold
-    brackets in pairs; one left open ends the link at the first that
-    closes."""
+    brackets in pairs, or any behind a backslash; one left open ends the
+    link at the first that closes."""
     text = re.sub(r'\[([^\]\n]+)\]\((?:<file://[^>\n]*>[^()\n]*|'
-                  r'file://(?:[^()\n]|\([^()\n]*\))*|<?file://[^\n)]*)\)', r'\1', text)
+                  r'file://(?:\\.|[^()\\\n]|\((?:\\.|[^()\\\n])*\))*|<?file://[^\n)]*)\)',
+                  r'\1', text)
     text = re.sub(r'file://(?=/)', '', text)
     home = os.path.expanduser('~')
     for place in sorted({home, os.path.realpath(home)}, key=len, reverse=True):
