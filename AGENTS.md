@@ -422,10 +422,10 @@ UI_TEST_PART=2 SIMULATOR_FAMILY=ipad scripts/test.sh ui  # one part, as CI runs 
   `Brickson.xcodeproj` (full path), scheme `Brickson`, a simulator id from
   `list_sims`, `derivedDataPath` under the worktree's `build/` and
   `persist: false`; `build_sim` with `buildForTesting: true`, then
-  `test_sim` with its `testProductsPath`. A run with no tests is not a
-  pass; for a run past its 60-second wait, read the result bundle with
-  `xcrun xcresulttool get test-results summary`. Run the Python checks
-  yourself.
+  `test_sim` with its `testProductsPath`, a new folder for every build. A
+  run with no tests is no pass; past its 60-second wait, read the result
+  with `xcrun xcresulttool get test-results summary`. Run the Python
+  checks yourself.
 - **Pushing to an open PR.** At most three review rounds from opening, one
   push each, never while CI runs; then one final push for what is left.
   Push only for failing CI, a real bug or rule violation, or a moved

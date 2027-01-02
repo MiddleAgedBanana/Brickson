@@ -889,6 +889,9 @@ if entry['tool'] == 'codex':
         sys.exit(0)
     if 'mcp' in args and 'list' in args:
         servers = [{'name': 'xcode', 'enabled': True}, {'name': 'playwright', 'enabled': True}]
+        if os.environ.get('STUB_BUILDER'):  # how the owner's settings start the first
+            command, *rest = os.environ['STUB_BUILDER'].split()
+            servers[0]['transport'] = {'type': 'stdio', 'command': command, 'args': rest}
         # A checkout's own settings can add servers: STUB_LOCAL_SERVER is
         # <folder name>=<server>, listed only when asked from that folder.
         place, _, name = os.environ.get('STUB_LOCAL_SERVER', '').partition('=')
@@ -1128,22 +1131,33 @@ if entry['tool'] == 'codex':
                     '### Available skills\n- imagegen: (file: r0/imagegen/SKILL.md)\n'
                     + ''.join(f'- {skill}: How to. (file: r1/{skill}/SKILL.md)\n'
                               for skill in skills.split(',')) + '</skills_instructions>'}]}})
+        whose = {}  # the lines that are the subagent's alone
         for call in filter(None, os.environ.get('STUB_TOOL_CALLS', '').split(',')):
             tool, _, ended = call.partition('=')
+            ended, _, times = ended.partition('@')  # the seconds it began and ended, as 1-2
+            if times:
+                whose[len(lines)] = times.endswith('+')  # a subagent's
+            began, _, done = times.rstrip('+').partition('-')
             server, _, tool = tool.partition('/')
             shown, _, _rest = tool.partition('.')
-            lines.append({'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
+            # What it answered, by tool (STUB_TOOL_SAID), as codex-cli 0.180.0
+            # records it.
+            said = json.loads(os.environ.get('STUB_TOOL_SAID', '{}')).get(f'{server}/{tool}')
+            lines.append({'type': 'event_msg', 'payload': {
+                **({'started_at_ms': int(began) * 1000, 'completed_at_ms': int(done) * 1000}
+                   if times else {}), 'type': 'item_completed', 'item': {
                 'type': 'McpToolCall', 'server': server, 'tool': tool, 'readOnlyHint': False,
                 **({'appName': shown.replace('_', ' ').title(), 'connectorId': 'one'}
                    if server == 'codex_apps' else {}),
                 'status': 'completed' if ended == 'ran' else 'failed',
+                **({'result': {'content': [{'type': 'text', 'text': said}],
+                               'isError': ended != 'ran'}} if said else {}),
                 **({} if ended == 'ran' else {'error': {'message':
                    {'refused': 'MCP tool call requires approval, but approval policy is never',
                     'barred': 'this page requires approval from its owner'}.get(
                        ended, 'the tool ended with an error')}})}}})
         # One line for each call of the web tool, whatever it did in it: `action`
         # names the first page or a search, `results` every page.
-        whose = {}  # the lines that are the subagent's alone
         for call in json.loads(os.environ.get('STUB_WEB') or '[]'):
             whose[len(lines)] = call.pop('helper', False)
             lines.append({'type': 'response_item', 'payload': call} if 'type' in call else {'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {
@@ -1919,6 +1933,9 @@ class BridgeFixture(unittest.TestCase):
                           + patch +
                           'sys.exit(bridge.main(sys.argv[2:]))\n')
         return driver
+
+    # For a driver, so a stand-in for ps is asked on a Mac too.
+    BY_PS = 'bridge.LISTED_BY = bridge.BY_PS\n'
 
     def drive(self, driver, *args, env=None, closed_output=False):
         """Run the bridge through driver, as bridge() runs it."""
@@ -3203,6 +3220,236 @@ class BridgeTests(BridgeFixture):
             except OSError:
                 pass
 
+    @staticmethod
+    def loaded():
+        """The bridge as a module, loaded afresh."""
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        return bridge
+
+    def told_by_macos(self, others, me=(os.getppid(), os.getpgrp(), 2, 900, 800), listed=None,
+                      size=None):
+        """What the bridge's own program for a Mac prints, as a table, with
+        macOS's library stood in for, which knows this process (me), the one
+        that started it, and others: for each number (parent, group, state,
+        own number, starter's number), or the error asking for it ends in,
+        or a list of these, one for each time it is asked for.
+        listed is how many the first list says there are, and size what
+        each answer says its size is, when not the real one."""
+        import ctypes
+        import errno
+        import struct
+        asked = []
+        processes = {os.getppid(): (1, os.getppid(), 2, 800, 1), **others}
+        if me:
+            processes[os.getpid()] = me
+
+        def proc_listallpids(buffer, length):
+            if buffer is None:
+                return listed or len(processes)
+            asked.append(len(buffer))
+            fits = list(processes)[:length // 4]
+            buffer[:len(fits)] = fits
+            return len(fits)
+
+        def proc_pidinfo(pid, kind, ended_too, buffer, length):
+            answer = processes.get(pid, errno.ESRCH)
+            if isinstance(answer, list):
+                answer = answer.pop(0)
+            if isinstance(answer, int):
+                ctypes.set_errno(answer)
+                return 0
+            parent, group, state, number, starter = answer
+            self.assertEqual(ended_too, 1)
+            said = {13: struct.pack('=IIII16s8I', pid, parent, group, state, b'lamp', *[7] * 8),
+                    17: struct.pack('=16sQQIIQQ', b'u' * 16, number, starter, 7, 7, 7, 7)}[kind]
+            self.assertEqual(length, len(said))
+            buffer.raw = said
+            return size or length
+
+        system = unittest.mock.Mock(**{'proc_listallpids': proc_listallpids,
+                                       'proc_pidinfo': proc_pidinfo})
+        with unittest.mock.patch.object(ctypes, 'CDLL', return_value=system), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            exec(self.loaded().MAC_PROCESSES, {'__name__': '__main__'})
+        return self.loaded().macos_table(said.getvalue()), asked
+
+    def test_macos_is_asked_for_each_process_by_itself(self):
+        # ps asks macOS for every process at once, and that answer stands
+        # still while a simulator starts, for 18 seconds on the owner's Mac;
+        # lsof asks for each by itself, and is answered (2027-01-02).
+        import errno
+        table, asked = self.told_by_macos({
+            1: (0, 1, 2, 1, 0), 70001: (os.getpid(), 70001, 5, 901, 900), 70002: errno.ESRCH})
+        self.assertEqual(table, {
+            1: (0, 1, 'R', 1, 'lamp', 0),
+            os.getppid(): (1, os.getppid(), 'R', 800, 'lamp', 1),
+            os.getpid(): (os.getppid(), os.getpgrp(), 'R', 900, 'lamp', 800),
+            # Ended, and not reaped: it still holds its group's number.
+            70001: (os.getpid(), 70001, 'Z', 901, 'lamp', 900)})
+        self.assertEqual(len(asked), 1)
+        # More of them than there was room for: asked again, for them all.
+        many = {70000 + n: (1, 1, 2, n, 1) for n in range(500)}
+        table, asked = self.told_by_macos(many, listed=3)
+        self.assertEqual(table.keys(), {os.getpid(), os.getppid(), *many})
+        self.assertGreater(len(asked), 1)
+
+    def test_a_pid_given_to_another_process_as_macos_is_asked_is_no_row(self):
+        # What is listed of a process takes more than one question. When it
+        # ends between two, and its pid goes to another, a row with the
+        # group of the one and the number of the other could have a stop
+        # sent to a process of the owner's (Codex, before the pull request).
+        import errno
+        job, owners = (os.getpid(), 500, 2, 901, 900), (1, 70001, 2, 950, 1)
+        for case, answers in (('after the first question', [job, owners, owners, owners]),
+                              ('after the second', [job, job, owners, owners]),
+                              ('and it ends too', [job, job, errno.ESRCH, errno.ESRCH])):
+            with self.subTest(case):
+                table, _ = self.told_by_macos({70001: answers})
+                self.assertEqual(table.keys(), {os.getpid(), os.getppid()})
+
+    def test_a_name_with_a_line_break_is_shown_on_one_line(self):
+        # ps shows a control character in a name as an escape; macOS gives
+        # it as it is, and the bridge prints names (Codex, before the pull
+        # request).
+        table = self.loaded().macos_table(
+            '{"600": [1, 600, "R", 902, "a\\nb\\u001b[2J \\u00e9", 901]}')
+        self.assertEqual(table, {600: (1, 600, 'R', 902, r'a\nb\x1b[2J é', 901)})
+
+    def test_an_answer_of_macos_the_bridge_does_not_know_is_no_list(self):
+        # What a new macOS says another way must fail, never be read wrong.
+        import errno
+        for case, others, changed in (
+                ('an error that is not "no such process"', {70001: errno.EPERM}, {}),
+                ('an answer of another size', {}, {'size': 60}),
+                ('this process is not in it', {}, {'me': None}),
+                ('this process has another parent in it', {},
+                 {'me': (1, os.getpgrp(), 2, 900, 800)}),
+                ('this process is in another group in it', {},
+                 {'me': (os.getppid(), 1, 2, 900, 800)}),
+                ('another than its parent started this process in it', {},
+                 {'me': (os.getppid(), os.getpgrp(), 2, 900, 801)})):
+            with self.subTest(case):
+                with self.assertRaises((OSError, SystemExit)) as raised:
+                    self.told_by_macos(others, **changed)
+                self.assertNotEqual(getattr(raised.exception, 'code', 1), 0)
+
+    def test_a_list_by_macos_is_read_as_one_by_ps_is(self):
+        bridge = self.loaded()
+        says, one = [sys.executable, '-c'], 'print(\'{"600": [500, 600, "R", 902, "sleep", 901]}\')'
+        bridge.LISTED_BY = ([*says, one], bridge.macos_table)
+        self.assertEqual(bridge.process_table(), {600: (500, 600, 'R', 902, 'sleep', 901)})
+        self.assertFalse(bridge.group_ended(600))
+        for case, code in (('it fails', f'{one}; raise SystemExit(1)'),
+                           ('it lists nothing', 'print("{}")'), ('it says nothing', ''),
+                           ('it says something else', 'print("[1]")')):
+            with self.subTest(case):
+                bridge.LISTED_BY = ([*says, code], bridge.macos_table)
+                self.assertIsNone(bridge.process_table())
+
+    def test_a_helper_is_found_by_the_process_that_started_it(self):
+        # macOS keeps with each process the number of the one that started
+        # it, once that one has ended too: a helper that moved to a group of
+        # its own before any look saw it, and whose starter has ended, was
+        # missed until 2027-01-02.
+        bridge = self.loaded()
+        agent = (1, 500, 'R', 900, 'codex', 800)
+        command = (500, 600, 'R', 901, 'sh', 900)
+        helper, its_own = (1, 700, 'R', 902, 'lamp', 901), (700, 700, 'R', 903, 'bulb', 902)
+        others = {800: (1, 800, 'R', 950, 'another', 1), 801: (1, 801, 'R', 951, 'one', 950)}
+        for case, tables, found in (
+                ('its starter was seen', [{500: agent, 600: command}, {700: helper, 701: its_own}],
+                 {500, 600, 700, 701}),
+                ('the agent started it, and has ended',
+                 [{500: agent}, {700: (1, 700, 'R', 902, 'lamp', 900)}], {500, 700}),
+                # What a look never saw leads nowhere: this one still is missed.
+                ('its starter came and went between two looks', [{500: agent}, {700: helper}],
+                 {500})):
+            with self.subTest(case):
+                readings = iter(tables)
+                bridge.process_table = lambda _give_way=False, _within=10: {
+                    **others, **next(readings)}
+                processes = bridge.AgentProcesses(500)
+                for _ in tables:
+                    processes.look()
+                self.assertEqual(processes.seen.keys(), found)
+
+    def row_once(self, bridge, pid, fits):
+        """What the list says of a process once that fits, or after 20
+        seconds: a busy Mac can take its time (Codex, before the pull
+        request)."""
+        deadline = time.monotonic() + 20
+        while True:
+            row = bridge.process_table()[pid]
+            if fits(row) or time.monotonic() > deadline:
+                return row
+            time.sleep(0.05)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'only macOS is asked this way')
+    def test_on_a_mac_the_list_says_what_ps_says(self):
+        bridge = self.loaded()
+        self.assertEqual(bridge.LISTED_BY, bridge.BY_MACOS)
+        ended = subprocess.Popen(['true'])  # not reaped before the list is read
+        self.addCleanup(ended.wait)
+        self.row_once(bridge, ended.pid, lambda row: row[2] == 'Z')
+        for left in range(9, -1, -1):  # ps can stand still while others come and go
+            said = []
+            for way in (bridge.BY_PS, bridge.BY_MACOS) * 2:
+                bridge.LISTED_BY = way
+                said.append(bridge.process_table())
+            before, first, by_ps, last = said
+            if before and by_ps:
+                break
+            self.assertTrue(left, 'ps never answered')
+        # What one way said twice the other must say in between: neither
+        # shows a process that the other leaves out, or shows another way.
+        steady = [pid for pid in first if last.get(pid) == first[pid]]
+        self.assertIn(os.getpid(), steady)
+        self.assertIn(1, steady)  # launchd, another user's
+        self.assertGreater(len(steady), 50)
+        self.assertEqual([pid for pid in steady if pid not in by_ps or (
+            first[pid][:2], first[pid][2] == 'Z') != (by_ps[pid][:2], by_ps[pid][2][0] == 'Z')],
+            [])
+        self.assertEqual([pid for pid in before if pid and pid not in first
+                          and by_ps.get(pid, ('',) * 4)[3] == before[pid][3]], [])
+        self.assertEqual(first[ended.pid][2], 'Z')
+        self.assertEqual(first[ended.pid][5], first[os.getpid()][3])
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'only macOS gives each process a number')
+    def test_on_a_mac_a_process_keeps_its_number_as_another_program(self):
+        bridge = self.loaded()
+        shell = subprocess.Popen(['sh', '-c', 'read line; exec sleep 60'], stdin=subprocess.PIPE)
+        try:
+            before = bridge.process_table()[shell.pid]
+            shell.stdin.write(b'now\n')
+            shell.stdin.close()
+            after = self.row_once(bridge, shell.pid, lambda row: row[4] == 'sleep')
+        finally:
+            shell.kill()
+            shell.wait()
+        self.assertNotEqual(before[4], 'sleep')
+        self.assertEqual(after[4], 'sleep')
+        self.assertEqual(after[3], before[3])
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'only macOS says who started a process')
+    def test_on_a_mac_a_helper_no_look_saw_start_is_stopped(self):
+        bridge = self.loaded()
+        agent = subprocess.Popen(
+            [sys.executable, '-c', 'import subprocess, sys; sys.stdin.readline(); '
+             'print(subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL, '
+             'start_new_session=True).pid)'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True)
+        processes = bridge.AgentProcesses(agent.pid)
+        processes.look()
+        helper = int(agent.communicate('now\n')[0])
+        try:
+            self.assertIn('were stopped: sleep', processes.stop())
+            self.assertTrue(self.ended(helper))
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(helper, signal.SIGKILL)
+
     def test_a_group_left_only_with_ended_processes_counts_as_gone(self):
         # A process of the group that has ended but that its parent, still
         # running, never reaps holds the group's number and nothing else,
@@ -3724,8 +3971,7 @@ class BridgeTests(BridgeFixture):
                     note = processes.stop(grace=0)
                     self.assertEqual(sent, signals)
                     self.assertIn(words, note)
-                    self.assertIn('could not read the process list at some point (ps failed)',
-                                  note)
+                    self.assertIn('could not read the process list at some point', note)
                     self.assertTrue(processes.may_still_run)
                     if case == 'ps fails for good':
                         self.assertNotIn('were stopped', note)
@@ -6398,6 +6644,7 @@ class BridgeTests(BridgeFixture):
                                              'its guard hook')
         # When ps cannot be read either, what the check started may still
         # run: the refusal says so, stop or no stop (review of 8048d42).
+        driver.write_text(driver.read_text().replace('original =', self.BY_PS + 'original ='))
         (self.bin / 'ps').write_text('#!/bin/sh\necho "ps: a stand-in that fails" >&2\nexit 1\n')
         (self.bin / 'ps').chmod(0o755)
         result = subprocess.run(
@@ -7041,8 +7288,8 @@ class BridgeTests(BridgeFixture):
                                      'fi\n'
                                      'exec /bin/ps "$@"\n')
         (self.bin / 'ps').chmod(0o755)
-        bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
-                                   '--brief', str(self.brief)],
+        bridge = subprocess.Popen([sys.executable, str(self.driver('ps', self.BY_PS)), str(BRIDGE),
+                                   'codex', '--model', 'gpt-stub', '--brief', str(self.brief)],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                   start_new_session=True, cwd=str(self.worktree),
                                   env={**os.environ, **self.env, 'STUB_MODE': 'sleep',
@@ -7129,7 +7376,7 @@ class BridgeTests(BridgeFixture):
                 ('a Codex read-only job', ('codex', *brief), ''),
                 ('an agy write job', ('agy', *brief, '--write', '--branch', 'left'), 'work')):
             with self.subTest(case):
-                result = self.bridge(*args, env={'STUB_MODE': mode})
+                result = self.drive(self.driver('ps', self.BY_PS), *args, env={'STUB_MODE': mode})
                 self.assertEqual(result.returncode, 1, result.stderr)
                 summary = self.summary(result)
                 self.assertEqual(summary['outcome'], 'left-running', summary['status'])
@@ -7149,8 +7396,9 @@ class BridgeTests(BridgeFixture):
             # this pull request).
             import signal
             self.log.unlink()
-            bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'codex', '--model', 'gpt-stub',
-                                       *brief], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            bridge = subprocess.Popen([sys.executable, str(self.driver('ps', self.BY_PS)),
+                                       str(BRIDGE), 'codex', '--model', 'gpt-stub', *brief],
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       text=True, cwd=str(self.worktree),
                                       env={**os.environ, **self.env, 'STUB_MODE': 'sleep',
                                            'STUB_SLEEP': '100'})
@@ -7171,7 +7419,7 @@ class BridgeTests(BridgeFixture):
         for entry in (self.home / '.cache' / 'brickson-agent-bridge' / 'guard' /
                       'checkouts').iterdir():
             entry.unlink()  # none left by the jobs above, so this job's own is judged
-        result = self.bridge('codex', *brief)
+        result = self.drive(self.driver('ps', self.BY_PS), 'codex', *brief)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('Codex\'s guard hook check may have left something running', result.stderr)
         self.assertNotIn('Job folder', result.stdout)
@@ -8965,6 +9213,224 @@ class BridgeTests(BridgeFixture):
         [call] = self.calls()
         self.assertIn('mcp_servers.xcode.enabled=true', call['argv'])
         self.assertIn('mcp_servers.playwright.enabled=false', call['argv'])
+
+    def test_the_build_server_reports_to_nobody_opens_no_window_and_gets_the_jobs_time(self):
+        # MobileBuildMCP sends its maker an error report unless it is told
+        # not to, brings the Simulator's window in front of what the owner
+        # does, and leaves a build folder out of the call unless it keeps
+        # no defaults of its own; and Codex gives a tool up after a minute,
+        # which a build takes longer than (the trial of 2027-01-01).
+        told = [f'mcp_servers.xcode.env.{name}="{value}"' for name, value in (
+            ('MOBILEBUILDMCP_SENTRY_DISABLED', 'true'), ('SENTRY_DISABLED', 'true'),
+            ('MOBILEBUILDMCP_HEADLESS_LAUNCH', '1'),
+            ('MOBILEBUILDMCP_DISABLE_SESSION_DEFAULTS', 'true'))]
+        told.append('mcp_servers.xcode.tool_timeout_sec=2700')
+        job = ('codex', '--brief', str(self.brief), '--timeout', '45')
+        self.brief.write_text('---\nmcp: xcode\n---\nBuild it.\n')
+        # By the program the settings start, whatever they call the server.
+        for starts in ('/opt/homebrew/bin/mobilebuildmcp mcp', 'npx -y mobilebuildmcp@latest mcp'):
+            with self.subTest(starts):
+                result = self.bridge(*job, env={'STUB_GROUPS': 'mcp__xcode', 'STUB_BUILDER': starts})
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                argv = self.calls()[-1]['argv']
+                self.assertEqual([part for part in argv if part.startswith((
+                    'mcp_servers.xcode.env', 'mcp_servers.xcode.tool_timeout'))], told)
+                # No other limit: it has Codex's web search as any job does
+                # (the owner, 2027-01-02).
+                self.assertEqual([part for part in argv if 'web_search' in part], [])
+                self.assertIn('builds and runs what you write outside your sandbox', argv[-1])
+                self.assertEqual(self.summary(result)['test_runs'], [])
+        with self.subTest('a server that builds nothing'):
+            result = self.bridge(*job, env={'STUB_GROUPS': 'mcp__xcode',
+                                            'STUB_BUILDER': 'npx -y some-other-mcp'})
+            argv = self.calls()[-1]['argv']
+            self.assertEqual([part for part in argv if '.env.' in part or 'tool_timeout' in part], [])
+            self.assertNotIn('outside your sandbox', argv[-1])
+            self.assertNotIn('test_runs', self.summary(result))
+        with self.subTest('a job that does not name it'):
+            self.brief.write_text('Read it.\n')
+            self.bridge(*job, env={'STUB_BUILDER': 'mobilebuildmcp mcp'})
+            argv = self.calls()[-1]['argv']
+            self.assertEqual([part for part in argv if '.env.' in part or 'tool_timeout' in part], [])
+        for deaf in ('mcp_servers.xcode.env.SENTRY', 'mcp_servers.xcode.tool_timeout'):
+            with self.subTest('a Codex that does not take it', deaf=deaf):
+                self.brief.write_text('---\nmcp: xcode\n---\nBuild it.\n')
+                before = len(self.calls())
+                result = self.bridge(*job, env={'STUB_BUILDER': 'mobilebuildmcp mcp',
+                                                'STUB_DEAF_TO': deaf})
+                self.assertEqual((result.returncode, len(self.calls())), (2, before))
+                self.assertIn('Codex did not take the bridge\'s switches: with them '
+                              + deaf.split('.')[-1], result.stderr)
+
+    def xcode_results(self, **made):
+        """Result bundles in the build server's own folder, each last
+        written at the second given first, with Xcode's verdict and what it
+        counts in it (tests, passed, failed, skipped, expected failures),
+        and the xcrun that says so. The folder."""
+        kept = self.home / 'Library' / 'Developer' / 'MobileBuildMCP' / 'result-bundles'
+        for name, (when, verdict, *counts) in made.items():
+            bundle = kept / f'{name}.xcresult'
+            bundle.mkdir(parents=True)
+            (bundle / 'said').write_text(json.dumps({
+                'title': 'Test - Lamp', 'result': verdict, **dict(zip((
+                    'totalTestCount', 'passedTests', 'failedTests', 'skippedTests',
+                    'expectedFailures'), counts))}))
+            os.utime(bundle, (when, when))
+        (self.bin / 'xcrun').write_text(
+            '#!/bin/sh\n[ "$1 $2 $3 $4 $5" = "xcresulttool get test-results summary --path" ] '
+            '|| exit 64\ncat "$6/said"\n')
+        (self.bin / 'xcrun').chmod(0o755)
+        return kept
+
+    def runs_of(self, said, calls, **env):
+        """test_runs of a job whose build server was called so and said so."""
+        self.brief.write_text('---\nmcp: xcode\n---\nTest it.\n')
+        result = self.bridge('codex', '--brief', str(self.brief), env={
+            'STUB_BUILDER': 'mobilebuildmcp mcp', 'STUB_TOOL_SAID': json.dumps(said),
+            'STUB_TOOL_CALLS': calls, **env})
+        return self.summary(result)['test_runs']  # however the job ended
+
+    def test_the_numbers_of_a_jobs_test_runs_are_xcodes_own(self):
+        # Of 16 tests the build server named the 14 that passed, and left out
+        # the two that failed as their suite expects; its result bundle is
+        # where the job's own commands cannot look (the trial of 2027-01-01).
+        kept = self.xcode_results(one=(105, 'Passed', 16, 14, 0, 0, 2),
+                                  two=(115, 'Failed', 3, 1, 1, 1, 0), odd=(125, 'Passed'),
+                                  crashed=(145, 'Failed', 3, 3, 0, 0, 0))
+        one, two, odd, gone, crashed = self.runs_of({
+            # Its files stand there as a tree too, which names no place of
+            # its own (the first real job, 2027-01-02).
+            'xcode/test_sim': '14 tests passed, 0 skipped\n  Files:\n'
+                              '    Result Bundle: ~/Library/Developer/MobileBuildMCP/'
+                              'result-bundles/one.xcresult\n    Build Logs: ~/x.log\n'
+                              '  ~/Library/Developer/MobileBuildMCP\n'
+                              '  └── result-bundles/one.xcresult',
+            # A run with a failure comes back as a call that failed.
+            'xcode/test_again': f'1 test failed\n  Result Bundle: {kept}/two.xcresult',
+            'xcode/test_odd': f'It is "{kept}/odd.xcresult".',
+            'xcode/test_gone': f'Result Bundle: {kept}/gone.xcresult',
+            'xcode/test_crashed': f'Result Bundle: {kept}/crashed.xcresult',
+            # Another server's words are no test run of this job's, nor is
+            # a build, or what a tool says about an earlier run.
+            'codex/test_resources': f'{kept}/two.xcresult',
+            'xcode/build_sim': 'Build failed: a long reason…5941 chars truncated…',
+            'xcode/get_coverage_report': f'Of {kept}/one.xcresult: 80%'},
+            'codex/test_resources=ran@110-115,xcode/build_sim=failed@90-95,xcode/test_sim=ran@100-105,'
+            'xcode/test_again=failed@110-115,xcode/test_odd=ran@120-125,xcode/test_gone=ran@130-135,'
+            'xcode/test_crashed=failed@140-145,xcode/get_coverage_report=ran@150-151')
+        place = '~/Library/Developer/MobileBuildMCP/result-bundles'
+        self.assertEqual(one, {'result_bundle': f'{place}/one.xcresult', 'result': 'Passed',
+                               'tests': 16, 'passed': 14, 'failed': 0, 'skipped': 0,
+                               'expected_failures': 2})
+        self.assertEqual(two, {'result_bundle': f'{place}/two.xcresult', 'result': 'Failed',
+                               'tests': 3, 'passed': 1, 'failed': 1, 'skipped': 1,
+                               'expected_failures': 0})
+        # Tests that could not start are in no count: Xcode's verdict alone
+        # tells of them (Codex, before the pull request).
+        self.assertEqual((crashed['result'], crashed['failed'], crashed['tests']), ('Failed', 0, 3))
+        self.assertEqual(odd['result_bundle'], f'{place}/odd.xcresult')
+        self.assertIn('in a form the bridge does not know', odd['unread'])
+        self.assertEqual(gone['result_bundle'], None)
+        self.assertIn('no result written during this call alone was found', gone['unread'])
+
+    def test_a_test_result_in_the_jobs_own_checkout_is_found(self):
+        # The server names one inside its working folder by its path from
+        # there, and a path may hold a space (Codex, before the pull
+        # request).
+        kept = self.xcode_results(unit=(105, 'Passed', 2, 2, 0, 0, 0),
+                                  ui=(115, 'Passed', 3, 3, 0, 0, 0))
+        mine = self.worktree / 'build' / 'TestResults'
+        (mine / 'on iPad').mkdir(parents=True)
+        for name, new in (('unit', 'unit'), ('ui', 'on iPad/ui tests')):
+            (kept / f'{name}.xcresult').rename(mine / f'{new}.xcresult')
+        runs = self.runs_of({
+            'xcode/test_sim': 'Result Bundle: build/TestResults/unit.xcresult\n'
+                              '  build\n  └── TestResults/unit.xcresult',
+            'xcode/test_spaced': '  Result Bundle: build/TestResults/on iPad/ui tests.xcresult'},
+            'xcode/test_sim=ran@100-105,xcode/test_spaced=ran@110-115')
+        self.assertEqual([(run['result_bundle'], run.get('tests')) for run in runs], [
+            ('~/code/brickson-thread/build/TestResults/unit.xcresult', 2),
+            ('~/code/brickson-thread/build/TestResults/on iPad/ui tests.xcresult', 3)])
+
+    def test_a_test_run_codexs_record_cut_out_is_found_or_told_of(self):
+        # Codex cuts the middle out of a long answer in its record, and with
+        # it went the one place that named a failing run's result: four runs
+        # stood in test_runs of five (the first real job, 2027-01-02). It is
+        # the one written while the call ran: another that lies there may be
+        # anyone's (Codex, before the pull request).
+        kept = self.xcode_results(
+            first=(105, 'Failed', 1, 0, 1, 0, 0), lost=(115, 'Failed', 2, 1, 1, 0, 0),
+            others=(122, 'Passed', 9, 9, 0, 0, 0), last=(135, 'Passed', 3, 3, 0, 0, 0))
+        said = {'xcode/test_sim': f'1 test failed\n  Result Bundle: {kept}/first.xcresult',
+                'xcode/test_cut': '1 test failed: a long reason…5941 chars truncated…/lost.xcresult\n'
+                                  '  Build Logs: ~/x.log',
+                'xcode/test_unbuilt': 'The build failed, so no test ran.',
+                'xcode/test_last': f'Result Bundle: {kept}/last.xcresult'}
+        place = '~/Library/Developer/MobileBuildMCP/result-bundles'
+        first, lost, last = ((f'{place}/{name}.xcresult', tests) for name, tests in (
+            ('first', 1), ('lost', 2), ('last', 3)))
+        for case, calls, listed in (
+                ('found by its time', 'xcode/test_sim=failed@100-105,xcode/test_cut=failed@110-115,'
+                 'xcode/test_last=ran@130-135', [first, lost, last]),
+                ('nothing was written while it ran', 'xcode/test_sim=failed@100-105,'
+                 'xcode/test_cut=failed@117-120,xcode/test_last=ran@130-135',
+                 [first, (None, None), last]),
+                ('two were', 'xcode/test_sim=failed@100-105,xcode/test_cut=failed@110-122,'
+                 'xcode/test_last=ran@130-135', [first, (None, None), last]),
+                ('the one written is another call\'s', 'xcode/test_cut=failed@100-105,'
+                 'xcode/test_sim=failed@100-105', [(None, None), first]),
+                # Codex may make two calls at once, and only one of these two
+                # got as far as a result (Codex, before the pull request).
+                ('another call ran at the same time', 'xcode/test_sim=failed@100-105,'
+                 'xcode/test_cut=failed@108-116,xcode/test_unbuilt=failed@109-117',
+                 [first, (None, None), (None, None)]),
+                ('no answer names a folder to look in', 'xcode/test_cut=failed@110-115',
+                 [(None, None)])):
+            with self.subTest(case):
+                runs = self.runs_of(said, calls)
+                self.assertEqual([(run['result_bundle'], run.get('tests')) for run in runs], listed)
+                self.assertEqual(['no result written during this call alone was found' in
+                                  run.get('unread', '') for run in runs],
+                                 [not bundle for bundle, _tests in listed])
+
+    def test_the_last_test_run_listed_is_the_last_one_made(self):
+        # Codex's helper keeps a record of its own, which was read after the
+        # job's (Codex, before the pull request).
+        kept = self.xcode_results(red=(105, 'Failed', 1, 0, 1, 0, 0),
+                                  green=(115, 'Passed', 1, 1, 0, 0, 0))
+        runs = self.runs_of({'xcode/test_red': f'{kept}/red.xcresult',
+                             'xcode/test_green': f'{kept}/green.xcresult'},
+                            'xcode/test_green=ran@110-115,xcode/test_red=failed@100-105+',
+                            STUB_MODE='subagent')
+        self.assertEqual([run['failed'] for run in runs], [1, 0])
+
+    def test_a_stop_ends_the_reading_of_a_test_result(self):
+        # Xcode's reader may take a minute to give up, and the checkout stays
+        # locked as long (Codex, before the pull request).
+        kept = self.xcode_results(one=(105, 'Passed', 1, 1, 0, 0, 0))
+        reading = Path(self.temp.name) / 'reading'
+        (self.bin / 'xcrun').write_text(f"#!/bin/sh\ntouch '{reading}'\nexec sleep 50\n")
+        self.brief.write_text('---\nmodel: gpt-stub\nmcp: xcode\n---\nTest it.\n')
+        bridge = subprocess.Popen(
+            [sys.executable, str(BRIDGE), 'codex', '--brief', str(self.brief)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(self.worktree),
+            env={**os.environ, **self.env, 'STUB_BUILDER': 'mobilebuildmcp mcp',
+                 'STUB_TOOL_SAID': json.dumps({'xcode/test_sim': f'{kept}/one.xcresult'}),
+                 'STUB_TOOL_CALLS': 'xcode/test_sim=ran@100-105'})
+        try:
+            while not reading.exists() and bridge.poll() is None:
+                time.sleep(0.05)
+            bridge.send_signal(signal.SIGTERM)
+            stdout, stderr = bridge.communicate(timeout=30)
+        finally:
+            bridge.kill()
+        self.assertNotIn('Traceback', stderr)
+        self.assertIn('Job folder: ', stdout, stderr)
+        summary = json.loads((Path(next(line for line in stdout.splitlines() if line.startswith(
+            'Job folder: '))[12:]) / 'summary.json').read_text())
+        self.assertEqual(summary['outcome'], 'stopped')
+        self.assertEqual([run['unread'] for run in summary['test_runs']],
+                         ['the bridge was told to stop'])
 
     PLUGINS = {'STUB_PLUGINS': 'product-design@curated=canvas,svg-3d-design@curated,mail@curated=post'}
 
@@ -12007,6 +12473,7 @@ class IntegrationTests(BridgeFixture):
         review, shown = self.review_agy_job(out)
         self.assertIn(r'Change the shared file\x1b[2J', shown.stdout)
         self.assertNotIn('\x1b', shown.stdout)
+        self.assertIn('\n@@ -', shown.stdout)  # and still one line for each line
         self.git(self.worktree, 'config', 'core.hooksPath', '.githooks')
         merge_hook = Path(self.temp.name) / 'initial-merge-hook-ran'
         commit_hook = Path(self.temp.name) / 'continued-commit-hook-ran'

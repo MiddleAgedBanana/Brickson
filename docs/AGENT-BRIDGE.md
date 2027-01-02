@@ -338,12 +338,66 @@ and make it yourself after reading it.
 | Commits | never: the sandbox keeps git's folder read-only, so the bridge commits its work once it ends | the same, since 2026-12-07 |
 | Network | its web search, over the whole web unless the brief's `sites` hold it to the websites they name (the rules send it to developer.apple.com for Apple's APIs); its commands never reach the network, in a write job too, which its record must show | its web tools read developer.apple.com and the brief's `sites`, and no other, beside a web search of its own over the whole web; its commands go out through agy, which opens them the same ones and answers 403 for any other (agy 1.6.6), but the bridge does not check that, and a program that goes round agy was not tried, so never count on it to keep something in |
 | Plugins, connected apps, MCP servers | only those the brief names; its tools that only read run, the others only when named | only those the brief names, and of their tools only the ones named |
-| Outside its sandbox | never | asking for it ends the job (`ended-by-permission`); a command that ran there anyway ends it as `unsafe-settings` |
+| Outside its sandbox | a command, never; what it builds, in a job whose brief names the build server (*Codex builds and tests the app*) | asking for it ends the job (`ended-by-permission`); a command that ran there anyway ends it as `unsafe-settings` |
 
 For a write job, ask the agent to begin its final message with one line of
 at most 72 characters saying what the change does (the bridge's own text
 asks too): it becomes the commit's subject, and the rest its body, with
 your home folder written `~`.
+
+### Codex builds and tests the app
+
+A Codex job whose brief names the build server in your Codex settings,
+MobileBuildMCP, builds and tests the app itself, and mends what its own
+build shows it:
+
+```markdown
+---
+model: gpt-6.2-sol
+mcp: MobileBuildMCP
+tools: MobileBuildMCP/build_sim, MobileBuildMCP/test_sim
+---
+
+Goal: ...
+Run `xcodegen generate` first, then build the scheme Brickson of this
+checkout's own Brickson.xcodeproj (its full path) for the simulator
+<id>, with derivedDataPath below this checkout's build/.
+```
+
+- **Name the two tools.** The server's other tools that only read
+  (`list_sims`) need no naming; any other is refused. Codex takes the
+  server's own word for which only read: switch more of it on in your
+  settings, and some of those type into the simulator or change its looks.
+- **Give it a simulator of its own**, by its id, since two jobs in one
+  spoil each other's tests, and look first whether the Mac is building
+  something already. `--timeout` is the job's time in minutes, 30 when not
+  given, and Codex waits for one build or test run as long.
+- **A job that only reads cannot make the project**: run `xcodegen
+  generate` in its checkout before it.
+- The bridge knows the server by the program it starts, whatever your
+  settings call it, and tells it three things for the job alone: to send
+  its maker no error report, to keep the Simulator's window closed, and to
+  take what to build from each call. Your settings stay as they are.
+- **Read the numbers in `test_runs`**, never the agent's: the bridge takes
+  them from Xcode's own result of each call to run tests (`tests`,
+  `passed`, `failed`, `skipped`, `expected_failures`), in the order the
+  calls ended, with Xcode's verdict on the whole run (`result`). The
+  server's own summary leaves expected failures out. `unread` says why
+  there are no numbers: with no `result_bundle`, that no result written
+  during that call alone was found, as when the build failed before any
+  test, or when two calls ran at once and it could be either's. An empty
+  list says that no tests were asked for. A run is a pass only when
+  `result` is `Passed` and its tests are more than 0: tests that could not
+  start are in none of the numbers.
+- **This is the one part of a Codex job that its wall does not hold.** The
+  server runs beside the wall, as every MCP server does, and so does what
+  it builds: a build step and a test each read a file the job's own
+  commands were refused (2027-01-01, with a made-up file). Whether such
+  code could also send something out was not tried; take it that it can.
+  The owner chose this over narrower ways, because a Claude session on the
+  Mac may do as much (docs/DECISIONS.md, "The agent bridge"). So name the
+  server only in a job that must build, and read what the job changed
+  before it lands, as always.
 
 ### A room: a job that must see nothing of the project
 
@@ -618,10 +672,11 @@ and show what they checked. Read `summary.json` first:
   sent a stop but did not see end, any it could not send a stop, and any
   it saw still running that no stop reached, "were not stopped"; it also
   says when the process list could not be read, so a command may still
-  run). When something may still run, the bridge commits nothing (any
-  commits `commits` lists stay as they are) and `may_still_run` is
-  true: find it with `ps` on the Mac, stop it before the next job
-  there, and read the job's changes with that in mind. The
+  run), and, for a job that builds the app, `test_runs` (*Codex builds
+  and tests the app*). When something may still run, the bridge commits
+  nothing (any commits `commits` lists stay as they are) and
+  `may_still_run` is true: find it with `ps` on the Mac, stop it before
+  the next job there, and read the job's changes with that in mind. The
   job then ends `left-running`, unless an outcome listed above it in the
   table below applies (`stopped`, `guard-changed`, `wrong-folder`,
   `changed-read-only`, `privacy-check` or `unsafe-settings`); `jobs` and
@@ -958,9 +1013,10 @@ write, and the bridge checks afterwards that every call was judged.
   instants need the Mac's process number counter, which gives numbers
   out in order and skips any still in use, to come round to exactly
   that number in that moment; the owner accepted both on 2026-12-08
-  (docs/DECISIONS.md, "The agent bridge"). A command
-  started and moved to a group of its own between two looks, after its
-  parent ended, can still be missed: `left_running` then calls
+  (docs/DECISIONS.md, "The agent bridge"). A command that moved to a
+  group of its own between two looks, and whose parent has ended, is
+  found by who started it, which macOS still knows. It is missed when its
+  parent, too, came and went between two looks: `left_running` then calls
   everything stopped. After TERM and KILL, KILL is sent at most three
   more times, each to what no signal has reached yet, so a command that
   keeps starting helpers can leave the last one running; `may_still_run`
@@ -981,7 +1037,7 @@ write, and the bridge checks afterwards that every call was judged.
   also lets finish: about a tenth of a second, and at most 60 s.
 - After KILL, the bridge waits with no limit for a check it started (a
   fetch, a question to the guard or to an agent's own command, a look at
-  `ps`) to end. KILL cannot be refused, but a process held inside the
+  what runs) to end. KILL cannot be refused, but a process held inside the
   system (a disk or network read that cannot be interrupted) ends only
   when that read returns. Ending the wait sooner would let the take-back
   run, or the checkout be given up, while that command may still hold

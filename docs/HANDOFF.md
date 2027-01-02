@@ -2088,7 +2088,10 @@ the bridge was started with
 a Codex job's commands were held to this repository and what they work
 with, out of every other folder of the owner's, and told none of those
 either, as far as a variable's name tells that it holds one
-([`log/2026-12-31-bridge-job-wall.md`](log/2026-12-31-bridge-job-wall.md)). The
+([`log/2026-12-31-bridge-job-wall.md`](log/2026-12-31-bridge-job-wall.md)). Since
+2027-01-02 a Codex job can build and test the app itself, outside that
+wall, as the owner decided
+([`log/2027-01-02-codex-builds-the-app.md`](log/2027-01-02-codex-builds-the-app.md)). The
 other half of stage 1, an agent asking for a tool in the middle of a
 job, is still to build.
 
@@ -2481,8 +2484,8 @@ settings, date) and summarise it here.
   and that ended confined and to its end; a Codex write job's commands
   stay off the network; Codex itself is seen running its guard whenever
   the hook's settings change; and commands an agent leaves running are
-  stopped, except one that moves to a process group of its own after
-  whatever started it has ended, which the bridge cannot find, and the
+  stopped, except one in a process group of its own whose starter came
+  and went between two looks, which the bridge cannot find, and the
   last of a chain of helpers that outlasts three more KILLs. Since
   2026-12-08 a job whose stop may have left something running, or that
   could not read the process list, ends `left-running` and the bridge
