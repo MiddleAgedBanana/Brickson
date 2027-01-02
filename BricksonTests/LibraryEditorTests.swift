@@ -10,27 +10,12 @@ struct LibraryEditorTests {
     private typealias F = LibraryFixtures
     private struct SaveFailed: Error {}
 
-    private func store(with library: LibrarySnapshot = LibraryFixtures.library) throws -> ModelContainer {
-        let container = try PhraseLibraryStore.makeInMemoryContainer()
-        container.mainContext.autosaveEnabled = false
-        try PhraseLibrarySeeder.seedIfEmpty(container, with: library)
-        return container
-    }
-
     private func makePlan(_ edit: LibraryEdit, in container: ModelContainer, starter: LibrarySnapshot? = nil) throws -> LibraryPlan {
         try edit.plan(in: LibraryEditor.read(container), starter: starter, makeID: SequentialIDs().make)
     }
 
-    private func counts(_ container: ModelContainer) throws -> (categories: Int, phrases: Int) {
-        let context = ModelContext(container)
-        return (
-            try context.fetchCount(FetchDescriptor<PhraseCategory>()),
-            try context.fetchCount(FetchDescriptor<Phrase>())
-        )
-    }
-
     @Test func readingGivesTheLibraryThatWasStored() throws {
-        let container = try store()
+        let container = try F.store()
         #expect(try LibraryEditor.read(container) == F.library)
     }
 
@@ -38,7 +23,7 @@ struct LibraryEditorTests {
     /// misses a field, an order or a delete.
     @Test(arguments: LibraryEdit.Kind.allCases)
     func everyKindOfEditIsWritten(kind: LibraryEdit.Kind) throws {
-        let container = try store(with: F.sampleLibrary(kind))
+        let container = try F.store(with: F.sampleLibrary(kind))
         // Measured against the starter, the fixture library holds none of
         // the person's own words, so a replace may run without a safety copy.
         let plan = try makePlan(F.sampleEdit(kind), in: container, starter: F.library)
@@ -48,7 +33,7 @@ struct LibraryEditorTests {
 
         #expect(written == plan.after)
         #expect(try LibraryEditor.read(container) == plan.after)
-        let stored = try counts(container)
+        let stored = try F.counts(container)
         // Nothing is left behind: no phrase without a category.
         #expect(stored.categories == plan.after.categories.count)
         #expect(stored.phrases == plan.after.phraseCount)
@@ -60,7 +45,7 @@ struct LibraryEditorTests {
     @Test(arguments: LibraryEdit.Kind.allCases)
     func aFailedSaveChangesNothing(kind: LibraryEdit.Kind) throws {
         let library = F.sampleLibrary(kind)
-        let container = try store(with: library)
+        let container = try F.store(with: library)
         let plan = try makePlan(F.sampleEdit(kind), in: container, starter: F.library)
 
         #expect(throws: LibraryEditError.saveFailed) {
@@ -68,7 +53,7 @@ struct LibraryEditorTests {
         }
 
         #expect(try LibraryEditor.read(container) == library)
-        let stored = try counts(container)
+        let stored = try F.counts(container)
         #expect(stored.categories == library.categories.count)
         #expect(stored.phrases == library.phraseCount)
         #expect(!container.mainContext.hasChanges)
@@ -107,7 +92,7 @@ struct LibraryEditorTests {
     /// A plan made before another edit landed is refused. Fails if apply
     /// stops comparing the store with the plan's starting point.
     @Test func aStalePlanIsRefused() throws {
-        let container = try store()
+        let container = try F.store()
         let first = try makePlan(.deletePhrase(F.id(101)), in: container)
         let second = try makePlan(.editPhrase(F.id(102), text: "Thanks."), in: container)
         try LibraryEditor.apply(first, to: container)
@@ -122,7 +107,7 @@ struct LibraryEditorTests {
     /// words cannot run (invariant 7; docs/DECISIONS.md, "Replacing the
     /// library"). Fails if apply ignores the plan's flag.
     @Test func aReplaceThatNeedsASafetyCopyIsRefused() throws {
-        let container = try store()
+        let container = try F.store()
         let plan = try makePlan(F.sampleEdit(.replace), in: container, starter: nil)
         #expect(plan.needsSafetyCopy)
 
@@ -136,7 +121,7 @@ struct LibraryEditorTests {
     /// relationship does not cascade. Fails if the writer deletes only the
     /// category, which would leave invisible phrases behind.
     @Test func deletingACategoryLeavesNoPhrasesBehind() throws {
-        let container = try store(with: F.libraryOfFour)
+        let container = try F.store(with: F.libraryOfFour)
         try LibraryEditor.apply(makePlan(.deleteCategory(F.basicsID), in: container), to: container)
 
         let phrases = try ModelContext(container).fetch(FetchDescriptor<Phrase>())
@@ -147,7 +132,7 @@ struct LibraryEditorTests {
     /// A phrase that belongs to no category is not part of the library and
     /// is never touched, so no edit can delete it (invariant 7).
     @Test func phrasesOutsideTheLibraryAreNeverTouched() throws {
-        let container = try store(with: F.libraryOfFour)
+        let container = try F.store(with: F.libraryOfFour)
         let context = ModelContext(container)
         context.insert(Phrase(text: "Kept.", sortOrder: 0, category: nil, uuid: F.id(999)))
         try context.save()
@@ -162,7 +147,7 @@ struct LibraryEditorTests {
     /// Sort orders become each item's place, so tied orders from an older
     /// store are settled by the first edit and can never reorder later.
     @Test func anEditSettlesTiedSortOrders() throws {
-        let container = try store(with: .empty)
+        let container = try F.store(with: .empty)
         let context = ModelContext(container)
         let category = PhraseCategory(name: "Tied", symbolName: "star.fill", sortOrder: 0, uuid: F.id(100))
         context.insert(category)
@@ -188,7 +173,7 @@ struct LibraryEditorTests {
     /// the store trims, normalizes or reorders a word.
     @Test func aBackupRoundTripsThroughTheStoreByteForByte() throws {
         let exported = try BackupCodec.encode(BackupCodecTests.hardLibrary)
-        let container = try store(with: .empty)
+        let container = try F.store(with: .empty)
         let imported = try BackupCodec.decode(exported)
         let plan = try LibraryEdit.replace(imported).plan(in: LibraryEditor.read(container))
         #expect(!plan.needsSafetyCopy)
@@ -214,7 +199,7 @@ struct LibraryEditorTests {
                 }
             ),
         ])
-        let container = try store()
+        let container = try F.store()
         let first = try makePlan(.merge(incoming), in: container)
         try LibraryEditor.apply(first, to: container)
         let reopened = try LibraryEditor.read(container)
@@ -249,7 +234,7 @@ struct LibraryEditorTests {
             ),
         ])
         #expect(try BackupCodec.decode(BackupCodec.encode(incoming)) == incoming)
-        let container = try store()
+        let container = try F.store()
         let plan = try makePlan(.merge(incoming), in: container)
         _ = try LibraryEditor.apply(plan, to: container)
         let reopened = try LibraryEditor.read(container)

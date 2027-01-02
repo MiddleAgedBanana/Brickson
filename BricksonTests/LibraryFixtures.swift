@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 @testable import Brickson
 
 /// Small libraries with readable, fixed identities, shared by the library
@@ -82,6 +83,50 @@ enum LibraryFixtures {
     /// `library` with four everyday categories, so deleting one leaves the
     /// three Home needs.
     static let libraryOfFour = LibrarySnapshot(categories: [basics, emergency, needs, friends, trips])
+
+    static func store(with library: LibrarySnapshot = LibraryFixtures.library) throws -> ModelContainer {
+        let container = try PhraseLibraryStore.makeInMemoryContainer()
+        container.mainContext.autosaveEnabled = false
+        try PhraseLibrarySeeder.seedIfEmpty(container, with: library)
+        return container
+    }
+
+    static func counts(_ container: ModelContainer) throws -> (categories: Int, phrases: Int) {
+        let context = ModelContext(container)
+        return (
+            try context.fetchCount(FetchDescriptor<PhraseCategory>()),
+            try context.fetchCount(FetchDescriptor<Phrase>())
+        )
+    }
+
+    /// Two saveable parts followed by an isolated overlong phrase, which
+    /// sends the v1 file through recovery. One phrase repeats across the
+    /// first two parts, and another is already in the starting library.
+    /// Its picture is not the one Basics has here, which Add must keep.
+    static let repeatingRecoverySource: LibrarySnapshot = {
+        let partSize = BackupRecovery.maximumPhrasesPerPart
+        let phrases: [LibrarySnapshot.Phrase] = (0...(2 * partSize)).map { number in
+            let text = switch number {
+            case 0, partSize: "Repeat."
+            case 1: basics.phrases[0].text
+            case 2 * partSize: String(repeating: "a", count: MessageComposer.maximumLength + 1)
+            default: "Recovered \(number)."
+            }
+            return .init(id: id(30_000 + number), text: text)
+        }
+        return LibrarySnapshot(categories: [
+            .init(id: basicsID, name: basics.name, symbolName: "star.fill", isEmergency: false, phrases: phrases),
+        ])
+    }()
+
+    static func repeatingRecovery() throws -> BackupRecovery? {
+        try recoveryBackup(from: BackupCodecTests.uncheckedData(repeatingRecoverySource))
+    }
+
+    static func recoveryBackup(from bytes: Data) throws -> BackupRecovery? {
+        guard case .recovery(let backup) = try BackupCodec.contents(bytes) else { return nil }
+        return backup
+    }
 
     /// The library each kind's sample edit is made in: `library`, except
     /// for deleting a category, which needs `libraryOfFour`.
