@@ -55,7 +55,20 @@ the same words counted as one, so a sealed folder's trial that was refused
 five steps was said to have been refused three. Every refused step counts
 now, a helper's too, as they already did for Codex.
 
+Two points of #177's review are mended here too, both in how the bridge
+finds the settings files that git reads, and both a job refused or kept
+waiting, never a wall with a hole: a Codex job was refused where
+`GIT_CONFIG_GLOBAL` or `GIT_CONFIG_SYSTEM` names an empty file, and the
+bridge waited without end for a named pipe that git itself passes by.
+
 ## Commits
+
+- `e0ff033` Read the git settings file a variable names, and wait for no
+  pipe
+- `71c1078` Count every step an Antigravity job was refused
+- `d9c4ab8` agy's write jobs again, with its hook where no job can write
+- `2e238e5` agy's final message is its last one, not all it said along the
+  way
 
 ## Verified
 
