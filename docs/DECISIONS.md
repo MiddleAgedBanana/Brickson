@@ -10928,7 +10928,9 @@ it.
   adapter installed, and a change to both copies together is not
   caught. Codex's copy is outside every job's folder, and in a real agy
   write job agy's sandbox refused a terminal command that wrote there
-  (2026-12-08); whether agy's own file tools can has not been shown.
+  (2026-12-08). What agy's own file tools could do there had not been
+  tried; since #178 a job's settings refuse them (the next section, *A
+  job's own settings deny writes there*).
 
 ## The guard from a clean copy
 
@@ -11066,8 +11068,8 @@ can still propose such a change in words, for a thread to make.
 - **The guard always runs isolated** (`python3 -I`), Codex's and agy's
   alike, so a module left beside it never loads in the standard
   library's place.
-- **The adapter never imports from its own folder.** agy's copy sits in
-  agy's folder, which an agy job can write, and Python looks in a
+- **The adapter never imports from its own folder.** agy's copy sat in
+  agy's folder until 2026-12-30, which an agy job can write, and Python looks in a
   script's own folder before the standard library, so the adapter takes
   that folder off its search path before it imports anything, however
   its hook line runs it (Codex's third review). This pull request first
@@ -11182,27 +11184,105 @@ can still propose such a change in words, for a thread to make.
   Covering every Codex session in a Brickson folder is a pull request of
   its own after #143 and #145 merge, because a copy of the guard taken
   from `main` could wrongly refuse those agents' branches while they are
-  being fixed (docs/HANDOFF.md, *Next steps, in order*). agy's hook,
-  which runs the guard code of agy's folder, moves to a clean copy in
-  that pull request too (the owner's choice of 2026-12-08 named Codex's
-  hook, and this one keeps to it); until then the bridge puts that code
-  back after every agy job, as before. The adapter's changes that apply
+  being fixed (docs/HANDOFF.md, *Next steps, in order*). agy's hook
+  runs from the clean copy since 2026-12-30 (below). The adapter's changes that apply
   to every session ship now: the started-in folder chooses, a call
   whose folder, as Codex gives it, is a checkout, from a session started
   outside one, runs
   the bridge's copy of `main`'s guard, and the guard runs isolated.
-- **agy write jobs are paused until agy's hook moves** (2026-12-11),
+- **agy write jobs were paused until agy's hook moved** (2026-12-11 to
+  2026-12-30, when the next bullet replaced it),
   over leaving them on with the hook put back after each job: agy runs
   a command when its hook is missing or fails (measured on agy 1.5.29;
-  docs/AGENT-BRIDGE.md, "agy write jobs are paused"), and a write job
+  docs/AGENT-BRIDGE.md, "agy's guard hook"), and a write job
   may write agy's hook folder, so a job that broke the adapter would
   run its later commands unguarded, and the put-back after the job
   comes too late for them. The pause is one constant in the bridge,
   checked before anything is made, with no flag to lift it, so lifting
   it is a reviewed change; the tests run every agy write case through a
   copy of the bridge with only that line changed. Read jobs, whose
-  sandbox cannot change the adapter, run as before. The pull request
-  that moves agy's hook where no job can write it removes the pause.
+  sandbox cannot change the adapter, run as before.
+- **agy's guard hook runs from the guard store, and every call agy made
+  must be one it allowed** (2026-12-30), which lifts the pause above. agy
+  still runs a command when its hook fails, so two things together replace
+  the pause: a job cannot reach what the hook runs, and the bridge reads
+  afterwards whether each command was judged. The choices in it:
+  - *The bridge writes the hook itself*, before each job and in `status`,
+    over an installed one it only compares. The one file agy reads names
+    the program, the guard and its adapter in the bridge's own store, all
+    from `origin/main`'s clean copy, so the owner installs and copies
+    nothing, and an adapter fixed on `main` is agy's at the next job, which
+    fetches `main` in the owner's clone first, as `status` does. This
+    reverses the rule of 2026-12-08 that agy's adapter must be the same
+    file as the one installed for Codex.
+  - *A job's own settings deny writes there and to the whole folders that
+    hold hooks and settings*, over denying the one file: a denied file
+    can be moved aside with the folder it is in. agy applies its
+    `write_file` rules to its terminal's sandbox as well as to its file
+    tools. They deny the folders where the owner's agents keep their own
+    hooks, settings, skills and servers too (`~/.agents`, `~/.claude`,
+    `~/.codex`, `~/.gemini/config`), over trusting agy to ask about a
+    place outside its folder: its documentation says it does not where the
+    owner lets it work outside its folders, which a job now has off
+    (Greptile, on #178). Not all of `~/.gemini`, since agy's tools keep
+    what they write for a conversation in there.
+  - *A small program between agy and the adapter*, over giving agy the
+    adapter: it turns a crash, a slow adapter or an answer agy cannot read
+    into a refusal, and notes each call before it asks and its answer
+    after. The shell line that starts it refuses when it cannot run at
+    all. It allows itself 25 seconds of the 60 agy gives the hook, so agy
+    never gives up first and runs the command.
+  - *The job's record is held against that log*, over trusting that the
+    hook ran: a call in agy's own transcript, a helper agent's too, that
+    ran with no answer allowing it ends the job `guard-changed`, and
+    nothing is committed. A hook that fails in a way nobody foresaw is
+    then found, not assumed away.
+  - *Each call is matched by its conversation and its number there*
+    (2026-12-31), over its words: one allowed and then cancelled would
+    have covered the same words run again without a hook (Codex, before
+    the pull request). agy asks its hook under the number of the step that
+    holds the call's result (583 of 583 calls in its records on the
+    owner's Mac), so its words are only compared as well, and a command
+    that agy's short record cuts still has its number.
+  - *Every tool, over a list of those that run commands*: the guard is
+    asked about each call whatever its tool, and agy has at least three
+    that reach a shell (`run_command`, `send_command_input` and
+    `manage_task`, which types into a running one). In the last two the
+    adapter hands the guard every argument, since no record of agy's shows
+    which one holds the text, over leaving out those seen to hold a name
+    (Copilot, on #178): the guard lets a name through. A list of words
+    there is refused, and so is a command, or the name of a file or folder,
+    that is no text, or a command that is not where agy puts it, over asking
+    the guard about nothing, or about another place, and taking that for a
+    yes (cubic, on #178). Nor does a call say in which folder the running
+    command is, so the guard is asked from the top folder of the Mac as
+    well: it refuses to publish a file it cannot find, over reading another
+    of the same name (Codex, before the pull request).
+  - *A call agy cancelled needs the guard's word too* in a job that did
+    all it was asked, over leaving it out: nothing shows that it never ran
+    (Copilot and cubic, on #178). Where the run ended over another call,
+    agy cancels the rest of that step, and whether it asked its hook about
+    them is not known. Counting those would make every such ending look
+    like a broken hook, and nothing of such a job is committed anyway.
+  - *A record with a step missing counts as not judged*, over reading what
+    is there: agy numbers its steps from 0 without a gap (115 of 115
+    conversations), so the numbers of its other record, its stream and the
+    guard's log show what one that ends early leaves out, and so does a
+    call without its result, unless the job ended in the middle of it.
+    One that did all it was asked did not (none of 119 conversations on
+    the owner's Mac had such a call, 2026-12-31), so there it always
+    counts, a helper's too, even where the guard was asked: whether the
+    call ran is not known. A record that is not there at all counts the
+    same (2026-12-31), over only leaving the model unconfirmed, which would
+    have let work agy committed itself be integrated. In a job that was
+    stopped only what ran unasked counts, since its record can end before
+    its log does.
+  - *A hook whose program or guard changed is replaced by one that refuses
+    every call* until the next job, or `status`, makes both again, over
+    putting back one that names what the job changed.
+  - *No switch to pause it again*: a job whose hook does not refuse `git
+    add -A`, let `git status` through and note both is refused before agy
+    starts.
 - **Declined in #146's first review round**, after checking it: letting
   through a command that hands `ls` the home folder beside a lone `.*`
   (cubic). `main` refuses it too, and the owner's call of 2026-12-11

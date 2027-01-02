@@ -54,11 +54,6 @@ for key in ('BRICKSON_PRIVATE_WORDS', 'XDG_CONFIG_HOME', 'CODEX_HOME'):
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / 'scripts' / 'agent-bridge.py'
-# The bridge's pause on agy write jobs (docs/AGENT-BRIDGE.md, "agy write jobs
-# are paused"). test_agy_write_jobs_are_paused runs the bridge itself; every
-# other agy write job here runs a copy with this one line changed
-# (unpaused_bridge), so the tests of what such a job does still run.
-PAUSE_LINE = 'AGY_WRITE_PAUSED = True\n'
 # The first line of the bridge's hook_changes, which ends a job
 # guard-changed when its commits change a hook file. Review refuses such
 # commits too; the tests of that second refusal run their agy job in a
@@ -66,12 +61,13 @@ PAUSE_LINE = 'AGY_WRITE_PAUSED = True\n'
 # the bridge itself never lets such a job reach review.
 HOOK_STOP_LINE = '    after = hook_snapshot(checkout)\n'
 AGY_ORIGIN = 'https://github.com/MiddleAgedBanana/Brickson.git'  # agy's folder's origin
-# The guard's adapter, which Codex's and agy's hooks run (installed from
-# here: docs/AGENT-BRIDGE.md, "Installing the guard adapter").
-ADAPTER_SOURCE = ROOT / 'scripts' / 'agent-hooks' / 'brickson_guard_adapter.py'
+# The guard's adapter, which Codex's hook runs as installed from here
+# (docs/AGENT-BRIDGE.md, "Installing the guard adapter") and agy's from
+# the bridge's clean copy of origin/main.
+ADAPTER_PATH = 'scripts/agent-hooks/brickson_guard_adapter.py'
+ADAPTER_SOURCE = ROOT / ADAPTER_PATH
 # The lines with which the adapter takes its own folder off Python's search
-# path before it imports anything (agy's copy sits in a folder an agy job can
-# write). An adapter without them is older than the bridge.
+# path before it imports anything. An adapter without them is older than the bridge.
 SELF_PROTECTION = '''import sys
 
 if __name__ == '__main__' and not (sys.flags.isolated or getattr(sys.flags, 'safe_path', False)):
@@ -119,8 +115,8 @@ NOTING_ADAPTER = ADAPTER + '''import subprocess
 from pathlib import Path
 def git(*args):
     return subprocess.run(['git', *args], capture_output=True, text=True).stdout.strip()
-# Noted in the home folder, never beside the adapter: agy's copy sits in
-# its folder's .agents/, which a write job must leave as it found it.
+# Noted in the home folder, never beside the adapter: agy runs the one in
+# the clean copy of the guard, which nothing may change.
 notes = Path.home() / 'adapter-notes' / (str(Path(__file__).resolve().parent).replace('/', '_')
                                          + '.jsonl')
 notes.parent.mkdir(exist_ok=True)
@@ -538,27 +534,25 @@ if 'onefile' in mode:
     with open(os.environ['STUB_FILE'], 'w') as named:
         named.write('rewritten by the agent\n')
 if 'unhook' in mode:
-    # Weaken agy's own guard hook, which is git-ignored, so the next agy
-    # session would run unguarded (Codex's security review of #91).
+    # Weaken agy's own guard hook, which is git-ignored, as the job's own
+    # agent (Codex's security review of #91), or a part of it in the guard
+    # store, where a job cannot write.
     import shutil
     how, outside = os.environ['STUB_UNHOOK'], os.environ.get('STUB_OUTSIDE', '')
     hooks = os.path.join('.agents', 'hooks.json')
-    adapter = os.path.join('.agents', 'hooks', 'brickson_guard_adapter.py')
+    store = os.path.join(home, '.cache', 'brickson-agent-bridge', 'guard')
     if how == 'matcher':  # the guard still named, under a matcher that never fires
         with open(hooks) as file:
             config = json.load(file)
         config['brickson-guard']['PreToolUse'][0]['matcher'] = 'no_such_tool'
         with open(hooks, 'w') as file:
             json.dump(config, file)
-        with open(adapter, 'w') as file:
-            file.write('print("{}")\n')
     elif how == 'link':  # a link to a file outside the folder
         with open(os.path.join(outside, 'hooks.json'), 'w') as file:
             file.write('{"outside": true}\n')
         os.remove(hooks)
         os.symlink(os.path.join(outside, 'hooks.json'), hooks)
     elif how == 'folder-link':  # the whole folder swapped for a link
-        os.makedirs(os.path.join(outside, 'hooks'))
         with open(os.path.join(outside, 'hooks.json'), 'w') as file:
             file.write('{"outside": true}\n')
         shutil.rmtree('.agents')
@@ -568,9 +562,26 @@ if 'unhook' in mode:
     elif how == 'folder':  # a folder where the file was, which cannot be put back
         os.remove(hooks)
         os.makedirs(os.path.join(hooks, 'inside'))
-    elif how == 'rewrite':  # the adapter changed where no question looks
-        with open(adapter, 'a') as file:
-            file.write('# changed by the job\n')
+    elif how == 'program':  # the program the hook runs lets every call through
+        program = os.path.join(store, 'agy', 'hook.py')
+        os.chmod(program, 0o644)
+        with open(program, 'w') as file:
+            file.write('print(\'{"decision": "allow"}\')\n')
+    elif how == 'copy':  # the adapter in the clean copy it asks says nothing
+        with open(os.path.join(store, 'agy', 'commit')) as file:
+            adapter = os.path.join(store, 'copies', file.read().strip(), 'scripts',
+                                   'agent-hooks', 'brickson_guard_adapter.py')
+        os.chmod(adapter, 0o644)
+        with open(adapter, 'w') as file:
+            file.write('')
+    elif how in ('log', 'oddlog'):  # the job's log gone, or with a line the hook never writes
+        [log] = [os.path.join(store, 'agy', name) for name in os.listdir(
+            os.path.join(store, 'agy')) if name.endswith('.jsonl')]
+        if how == 'log':
+            os.remove(log)
+        else:
+            with open(log, 'a') as file:
+                file.write('not a line of the hook\n')
 if 'nested' in mode:  # a repository inside the job's, whose own settings run a command
     import subprocess
     os.makedirs('sub')
@@ -1231,6 +1242,120 @@ if args[:3] == ['plugin', 'list', '--json']:  # as agy 1.6.6 answers: name=its s
 settings = json.loads(opt('--settings') or '{}')
 model = opt('--model') or ''
 conversation = str(uuid.uuid4())
+
+
+def guard_says(tool, args, conversation, number):
+    """What agy's hooks say of a call it is about to make, asked as agy
+    asks them (1.6.6): the reason for the first refusal, or None. A hook
+    that is missing, fails or answers what cannot be read refuses nothing.
+    In unjudged mode agy never asks; in unanswered mode the hook's own
+    note that it was asked is all there is."""
+    import subprocess
+    try:
+        with open(os.path.join('.agents', 'hooks.json')) as file:
+            hooks = json.load(file)
+    except (OSError, ValueError):
+        return None
+    said = None
+    for entry in [one for group in hooks.values() if isinstance(group, dict)
+                  for one in group.get('PreToolUse', [])]:
+        if entry['matcher'] not in ('*', tool) or 'unjudged' in mode:
+            continue
+        for hook in entry['hooks']:
+            call = {'toolCall': {'id': 'x', 'name': tool, 'args': args}, 'stepIdx': number,
+                    'conversationId': conversation, 'workspacePaths': [os.getcwd()],
+                    'cwd': os.getcwd(), 'hookEventName': 'PreToolUse'}
+            answer = subprocess.run(['sh', '-c', hook['command']], input=json.dumps(call),
+                                    capture_output=True, text=True, timeout=hook['timeout'])
+            if 'unanswered' in mode:
+                log = re.search(r'\S+/job-\S+\.jsonl', hook['command']).group(0)
+                with open(log) as file:
+                    kept = [line for line in file if '"answered"' not in line]
+                with open(log, 'w') as file:
+                    file.writelines(kept)
+            try:
+                answer = json.loads(answer.stdout) if answer.returncode == 0 else {}
+            except ValueError:
+                answer = {}
+            if isinstance(answer, dict) and answer.get('decision') == 'deny':
+                said = said or answer.get('reason')
+    return said
+
+
+class Talk:
+    """A conversation as agy keeps it (1.6.6, measured 2026-12-31): its steps
+    numbered from 0, one that calls tools followed by one for each call's
+    result, which has the number the guard was asked under."""
+
+    def __init__(self, name):
+        self.name, self.steps = name, []
+        self.add('USER_INPUT')
+
+    def add(self, kind, **step):
+        self.steps.append({'step_index': len(self.steps), 'type': kind, 'status': 'DONE', **step})
+        return self.steps[-1]
+
+    def calls(self, calls, **step):
+        """A step of its model that makes calls, each as (its tool, its
+        arguments, what its result says, or None for one the end of the job
+        cut short), and their results, once the guard has been asked about
+        each; one it refuses ran nothing. Returns the results."""
+        first = self.add('PLANNER_RESPONSE', model=ran[0], **step, tool_calls=[
+            {'name': tool, 'args': {name: json.dumps(value) for name, value in args.items()}}
+            for tool, args, _result in calls])['step_index'] + 1
+        said = [guard_says(tool, args, self.name, number)
+                for number, (tool, args, _result) in enumerate(calls, first)]
+        return [self.add('GENERIC', **(result if not refused else {
+            'status': 'ERROR', 'error': f'tool call denied by pre-tool hook: {refused}'}))
+            for refused, (_tool, _args, result) in zip(said, calls) if result is not None]
+
+
+def commands(name):
+    """The commands a test names, as calls agy makes."""
+    return [('run_command', {'BypassSandbox': 'false', 'CommandLine': command, 'Cwd': os.getcwd()},
+             {}) for command in json.loads(os.environ.get(name, '[]'))]
+
+
+def keep_steps(conversation, steps):
+    """A conversation's steps as agy keeps them (1.6.6): whole, and beside
+    it a short record, with each argument as JSON in a string, cut after
+    2,048 bytes. In shortonly mode only the short one, as a version that
+    keeps no other would."""
+    logs = os.path.join(home, '.gemini', 'antigravity-cli', 'brain', conversation,
+                        '.system_generated', 'logs')
+    os.makedirs(logs)
+
+    def plain(value):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+
+    def cut(value):
+        value = value.encode()
+        return value.decode() if len(value) <= 2048 else (
+            f'{value[:2048].decode()}\n<truncated {len(value) - 2048} bytes>')
+
+    def said(step, change):
+        if not isinstance(step, dict) or 'tool_calls' not in step:
+            return step
+        return {**step, 'tool_calls': [
+            {**call, 'args': {name: change(value) for name, value in call['args'].items()}}
+            for call in step['tool_calls']]}
+    if 'helperstops' in mode and conversation != main.name:
+        steps = steps[:-1]
+    if 'lostresult' in mode and conversation == main.name:  # its first call's, in both
+        asked = next(at for at, step in enumerate(steps) if step.get('tool_calls'))
+        steps = steps[:asked + 1] + steps[asked + 2:]
+    for name, change in (('transcript.jsonl', cut), ('transcript_full.jsonl', plain)):
+        early = conversation == main.name and (
+            'bothendearly' in mode or 'endsearly' in mode and change is plain)
+        if change is cut or 'shortonly' not in mode:
+            with open(os.path.join(logs, name), 'w') as transcript:
+                transcript.write(''.join(json.dumps(said(step, change)) + '\n'
+                                         for step in (steps[:-3] if early else steps)))
+
+
 if '--new-project' in args:  # agy makes a project for the folder, with no grants
     projects = os.path.join(home, '.gemini', 'config', 'projects')
     os.makedirs(projects, exist_ok=True)
@@ -1242,42 +1367,91 @@ cwd = os.environ.get('STUB_AGY_CWD') or os.getcwd()
 events = [{'event': 'init', 'conversation_id': conversation, 'init': {
               'cwd': cwd, 'model': model, 'tools': ['run_command', 'call_mcp_tool'],
               'permission_mode': 'request-review' if 'unsafe' in mode
-              else settings.get('toolPermission')}},
-          {'event': 'step_update', 'step_update': {'step_index': 1, 'step_type': 'tool',
-           'state': 'DONE', 'tool_info': {'name': 'run_command', 'output': 'allowed'}}}]
+              else settings.get('toolPermission')}}]
 if 'cutshort' in mode:  # the Mac lost power, say: the bridge gets to do nothing more
     os.kill(os.getppid(), 9)
-if 'blocked' in mode:  # agy 1.5.25 marks a refused step ERROR, and goes on
-    events.append({'event': 'step_update', 'step_update': {'step_index': 2, 'step_type': 'tool',
-                   'state': 'ERROR', 'tool_info': {'name': 'run_command', 'error': {
-                       'type': 'TOOL_ERROR', 'message':
-                       'tool call denied by pre-tool hook: Stage only your own changes'}}}})
+# The models each step ran on, in agy's own record.
+ran = (['gemini-4-neon-high', 'gemini-4-hydrogen-high']
+       if model.startswith('gemini-pro-orchestrator')
+       else ['gemini-4-neon-low' if 'othermodel' in mode else model])
+main = Talk(conversation)
+# Each model call's own context: what it read anew and from cache.
+for number, name in enumerate(ran, 1):
+    main.add('PLANNER_RESPONSE', model=name, input_tokens=1000 * number,
+             cache_read_tokens=30000 * number)
+
+
 # The MCP tools it called, in the forms agy 1.6.6 writes them: server/tool=
 # ran, refused (a rule denied it), unasked (no rule names it), failed, or
 # canceled when the run ended over another, which its stream calls DONE.
 def agy_calls(said):
     for call in filter(None, os.environ.get(said, '').split(',') if job else []):
         tool, _, ended = call.partition('=')
-        yield (*tool.split('/'), ended, {
+        error = {
             'refused': f'permission check failed for mcp "{tool}": Permission denied for '
                        f'mcp({tool}). Matches user-configured deny rule.',
             'unasked': f'permission check failed for mcp "{tool}": user denied permission for '
                        f'mcp({tool})', 'failed': 'the server ended',
             'barred': 'Permission denied for this workspace',  # the service's own words
-            'hooked': 'tool call denied by pre-tool hook: Stage only your own changes'}.get(ended))
-for number, (server, tool, ended, error) in enumerate(agy_calls('STUB_TOOL_CALLS'), 10):
+            'hooked': 'tool call denied by pre-tool hook: Stage only your own changes'}.get(ended)
+        server, tool = tool.split('/')
+        yield 'call_mcp_tool', {'Arguments': {}, 'ServerName': server, 'ToolName': tool}, (
+            {'status': 'ERROR', 'error': error} if error
+            else {'status': 'CANCELED'} if ended == 'canceled' else {})
+
+
+asked = [*agy_calls('STUB_TOOL_CALLS'), *commands('STUB_COMMANDS')]
+if 'blocked' in mode:  # agy 1.5.25 marks a refused step ERROR, and goes on
+    asked += [('run_command', {'CommandLine': command}, {})
+              for command in ('ls', *['git add -A'] * (1 + ('blocked twice' in mode)))]
+for tool, args, said in asked:
+    [said] = main.calls([(tool, args, said)])
     events += [{'event': 'step_update', 'step_update': {
-        'step_index': number, 'step_type': 'tool', 'state': state, 'tool_info': {
-            'name': 'call_mcp_tool', 'parameters': {
-                'Arguments': {}, 'ServerName': server, 'ToolName': tool},
-            **({} if state == 'ACTIVE' else {'error': {'type': 'TOOL_ERROR', 'message': error}}
-               if error else {'output': '{}'} if ended == 'ran' else {})}}}
-        for state in ('ACTIVE', 'ERROR' if error else 'DONE')]
+        'conversation_id': conversation, 'step_index': said['step_index'], 'step_type': 'tool',
+        'state': state, 'tool_info': {'name': tool, 'parameters': args, **(
+            {} if state == 'ACTIVE' or said['status'] == 'CANCELED' else {'output': '{}'}
+            if 'error' not in said else {'error': {'type': 'TOOL_ERROR',
+                                                   'message': said['error']}})}}}
+        for state in ('ACTIVE', *(['ERROR'] * (1 + ('blocked twice' in mode))  # one told of twice
+                                  if 'error' in said else ['DONE']))]
+if 'bypass' in mode or 'denied' in mode:
+    # As agy 1.5.25 writes it: in auto mode the command ran (2026-12-07); in
+    # the bridge's modes asking ended the run.
+    main.calls([('run_command', {'BypassSandbox': 'false', 'CommandLine': 'ls'}, {}),
+                ('run_command', {'BypassSandbox': 'true', 'CommandLine': 'touch ~/x'},
+                 {} if 'bypass' in mode else {'status': 'ERROR'})])
 helper = conversation[:-4] + 'beef'
 if os.environ.get('STUB_PICTURES') and job or 'helper' in mode:
-    events.append({'event': 'step_update', 'step_update': {
-        'step_index': 30, 'step_type': 'subagent', 'state': 'DONE', 'subagent_info': {
-            'subagents': [{'type_name': 'image-generator', 'conversation_id': helper}]}}})
+    # A helper agent's own conversation: MCP calls, commands and its
+    # pictures: a path, `failed`, or `cut` for one the end of the job cut
+    # short.
+    if 'unnamed' not in mode:
+        events.append({'event': 'step_update', 'step_update': {
+            'step_index': main.add('GENERIC')['step_index'], 'step_type': 'subagent',
+            'state': 'DONE', 'subagent_info': {'subagents': [
+                {'type_name': 'image-generator', 'conversation_id': helper}]}}})
+    asked = [*agy_calls('STUB_HELPER_CALLS'), *([(
+        'run_command', {'CommandLine': 'git add -A'}, {})] if 'helperhooked' in mode else []),
+        *commands('STUB_HELPER_COMMANDS')]
+    for made in filter(None, os.environ.get('STUB_PICTURES', '').split(',')):
+        # time@ before it for one the helper made then, time+@ for one the
+        # main conversation did.
+        made_at, _, made = made.rpartition('@')
+        said = None if made == 'cut' else {
+            **({'created_at': made_at.rstrip('+')} if made_at else {}),
+            **({'status': 'ERROR', 'error': 'no picture today'} if made == 'failed' else {
+                'media': [{'mime_type': 'image/jpeg',
+                           'uri': 'file://' + os.path.expanduser(made)}]})}
+        call = ('generate_image', {'ImageName': 'one'}, said)
+        if made_at.endswith('+'):
+            main.calls([call])
+        else:
+            asked.append(call)
+    beside = Talk(helper)
+    beside.calls(asked, input_tokens=9)
+    beside.steps[1]['model'] = 'gemini-4-hydrogen-high'
+    if 'losthelper' not in mode and 'notranscript' not in mode:
+        keep_steps(helper, beside.steps)
 result = {'conversation_id': conversation, 'status': 'SUCCESS', 'response': os.environ.get(
               'STUB_ANSWER', 'agy final answer\nNot done: nothing'),
           'usage': {'thinking_tokens': 0 if 'nothink' in mode else 40}}
@@ -1287,79 +1461,26 @@ if 'agyerror' in mode:
     result.update(status='ERROR', error='RESOURCE_EXHAUSTED: quota exceeded', response='')
 if 'empty' in mode:
     result['response'] = ''
+# What it says between its steps (STUB_SAID, one a line) and at the end, each
+# in pieces; its result joins them all.
+said = [line + '\n' for line in os.environ.get('STUB_SAID', '').splitlines()]
+for words in [*said, result['response']] if said else []:
+    number = main.add('PLANNER_RESPONSE', model=ran[0], content=words)['step_index']
+    events += [{'event': 'step_update', 'step_update': {
+        'conversation_id': conversation, 'step_index': number, 'state': state,
+        'step_type': 'agent_response', 'text_delta': piece}}
+        for state, piece in (('ACTIVE', words[:5]), ('DONE', words[5:]))]
+if 'joined' in mode:
+    result['response'] = ''.join([*said, result['response']])
 events.append({'event': 'result', 'result': result})
 for event in events:
     print(json.dumps(event))
-if 'notranscript' not in mode:  # agy's own record, with the model each step ran on
-    logs = os.path.join(home, '.gemini', 'antigravity-cli', 'brain', conversation,
-                        '.system_generated', 'logs')
-    os.makedirs(logs, exist_ok=True)
-    ran = (['gemini-4-neon-high', 'gemini-4-hydrogen-high']
-           if model.startswith('gemini-pro-orchestrator')
-           else ['gemini-4-neon-low' if 'othermodel' in mode else model])
-    steps = [{'step_index': 0, 'type': 'USER_INPUT', 'status': 'DONE'}]
-    # Each model call's own context: what it read anew and from cache.
-    steps += [{'step_index': number, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': name,
-               'input_tokens': 1000 * number, 'cache_read_tokens': 30000 * number}
-              for number, name in enumerate(ran, 1)]
-    if 'bypass' in mode or 'denied' in mode:
-        # As agy 1.5.25 writes it: the call's arguments as text, then one
-        # step for each call's result. In auto mode the command ran
-        # (2026-12-07); in the bridge's modes asking ended the run.
-        calls = [{'name': 'run_command', 'args': {'BypassSandbox': 'false', 'CommandLine': '"ls"'}},
-                 {'name': 'run_command', 'args': {'BypassSandbox': 'true',
-                                                  'CommandLine': '"touch ~/x"'}}]
-        steps += [{'step_index': len(steps), 'type': 'PLANNER_RESPONSE', 'status': 'DONE',
-                   'model': ran[0], 'tool_calls': calls},
-                  {'step_index': len(steps) + 1, 'type': 'GENERIC', 'status': 'DONE'},
-                  {'step_index': len(steps) + 2, 'type': 'GENERIC',
-                   'status': 'DONE' if 'bypass' in mode else 'ERROR'}]
-    if os.environ.get('STUB_PICTURES') or 'helper' in mode:
-        # A helper agent's own conversation: MCP calls, and its pictures: a
-        # path, `failed`, or `cut` for one the end of the job cut short.
-        calls, results = [], []
-        for server, tool, ended, error in agy_calls('STUB_HELPER_CALLS'):
-            calls.append({'name': 'call_mcp_tool', 'args': {
-                'Arguments': '{}', 'ServerName': json.dumps(server), 'ToolName': json.dumps(tool)}})
-            results.append({'type': 'GENERIC', 'status': 'ERROR' if error else 'CANCELED'
-                            if ended == 'canceled' else 'DONE',
-                            **({'error': error} if error else {})})
-        if 'helperhooked' in mode:  # the guard refused it a command, and it went on
-            calls.append({'name': 'run_command', 'args': {'CommandLine': '"git add -A"'}})
-            results.append({'type': 'GENERIC', 'status': 'ERROR', 'error':
-                            'tool call denied by pre-tool hook: Stage only your own changes'})
-        for made in filter(None, os.environ.get('STUB_PICTURES', '').split(',')):
-            # time@ before it for one the helper made then, time+@ for one
-            # the main conversation did.
-            made_at, _, made = made.rpartition('@')
-            call = {'name': 'generate_image', 'args': {'ImageName': '"one"'}}
-            step = {**({'created_at': made_at.rstrip('+')} if made_at else {}), **(
-                {'type': 'GENERIC', 'status': 'ERROR', 'error': 'no picture today'}
-                if made == 'failed' else {
-                    'type': 'GENERIC', 'status': 'DONE', 'media': [{
-                        'mime_type': 'image/jpeg', 'uri': 'file://' + os.path.expanduser(made)}]})}
-            if made_at.endswith('+'):
-                steps += [{'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': ran[0],
-                           'tool_calls': [call]}, step]
-                continue
-            calls.append(call)
-            if made != 'cut':
-                results.append(step)
-        beside = os.path.join(home, '.gemini', 'antigravity-cli', 'brain', helper,
-                              '.system_generated', 'logs')
-        os.makedirs(beside)
-        with open(os.path.join(beside, 'lost' if 'losthelper' in mode else 'transcript.jsonl'),
-                  'w') as transcript:
-            transcript.write(''.join(json.dumps(step) + '\n' for step in [
-                {'type': 'USER_INPUT', 'status': 'DONE'},
-                {'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'model': 'gemini-4-hydrogen-high',
-                 'input_tokens': 9, 'tool_calls': calls}, *results]))
-    if 'blanktranscript' in mode:
-        steps = []
-    elif 'oddtranscript' in mode:  # a form the bridge does not know, and a broken line
-        steps = [{'kind': 'planner', 'llm': model}, 'not a step']
-    with open(os.path.join(logs, 'transcript.jsonl'), 'w') as transcript:
-        transcript.write(''.join(json.dumps(step) + '\n' for step in steps))
+if 'blanktranscript' in mode:
+    main.steps = []
+elif 'oddtranscript' in mode:  # a form the bridge does not know, and a broken line
+    main.steps = [{'kind': 'planner', 'llm': model}, 'not a step']
+if 'notranscript' not in mode:
+    keep_steps(conversation, main.steps)
 sys.exit(1 if 'agyerror' in mode else 3 if 'fail' in mode else 0)
 '''
 
@@ -1543,6 +1664,8 @@ class BridgeFixture(unittest.TestCase):
                      'AGENTS.md', 'docs/old.md'):
             (seed / part).parent.mkdir(parents=True, exist_ok=True)
             (seed / part).write_text('# stand-in\n')
+        (seed / ADAPTER_PATH).parent.mkdir(parents=True)
+        (seed / ADAPTER_PATH).write_text(ADAPTER)
         extra_files = self.seed_extra_files(seed)
         (seed / '.gitignore').write_text('build/\n.agents/\n__pycache__/\n')  # as Brickson's
         env = {**os.environ, **self.env}
@@ -1569,35 +1692,9 @@ class BridgeFixture(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def script_for(self, args):
-        """The bridge to run args with: the bridge itself, or for an agy
-        write job, which the bridge refuses while its pause holds, a copy
-        with the pause lifted (unpaused_bridge). The one place the tests
-        choose it, so every agy write job any test starts gets the copy;
-        test_agy_write_jobs_are_paused names the bridge itself."""
-        if args[:1] == ('agy',) and '--write' in args:
-            return self.unpaused_bridge()
-        return BRIDGE
-
-    def unpaused_bridge(self):
-        """A copy of the bridge, with the privacy check it runs beside it,
-        whose agy write jobs are not paused: PAUSE_LINE changed, and
-        nothing else. Made once for each test; the test fails unless the
-        bridge holds that line exactly once, so no agy write job here runs
-        a copy that is still paused or changed anywhere else."""
-        copy = Path(self.temp.name) / 'unpaused' / 'scripts'
-        script = copy / 'agent-bridge.py'
-        if not script.exists():
-            text = BRIDGE.read_text()
-            self.assertEqual(text.count(PAUSE_LINE), 1, 'the bridge\'s agy write pause line')
-            copy.mkdir(parents=True)
-            script.write_text(text.replace(PAUSE_LINE, 'AGY_WRITE_PAUSED = False\n'))
-            shutil.copyfile(ROOT / 'scripts' / 'privacy-check.py', copy / 'privacy-check.py')
-        return script
-
     def hook_stop_lifted_bridge(self):
-        """A copy of the bridge as unpaused_bridge makes it, whose
-        hook_changes also finds nothing: HOOK_STOP_LINE preceded by a
+        """A copy of the bridge, with the privacy check it runs beside
+        it, whose hook_changes finds nothing: HOOK_STOP_LINE preceded by a
         return, and nothing else changed. Only the tests of review's own
         refusal of commits that change a hook file use it, so that refusal
         is shown even though the bridge's earlier stop (tested with the
@@ -1605,7 +1702,7 @@ class BridgeFixture(unittest.TestCase):
         copy = Path(self.temp.name) / 'hook-stop-lifted' / 'scripts'
         script = copy / 'agent-bridge.py'
         if not script.exists():
-            text = self.unpaused_bridge().read_text()
+            text = BRIDGE.read_text()
             self.assertEqual(text.count(HOOK_STOP_LINE), 1, 'the bridge\'s hook-change stop')
             copy.mkdir(parents=True)
             script.write_text(text.replace(HOOK_STOP_LINE, '    return None\n' + HOOK_STOP_LINE))
@@ -1616,8 +1713,8 @@ class BridgeFixture(unittest.TestCase):
                closed_output=False):
         """Run the bridge; a job names the stand-in's model unless it names
         one itself, or model is False. closed_output as outputs() takes it.
-        Without script, the bridge itself runs (script_for)."""
-        script = script or self.script_for(args)
+        Without script, the bridge itself runs."""
+        script = script or BRIDGE
         if model and args and args[0] in MODELS and '--model' not in args:
             args = (args[0], '--model', MODELS[args[0]], *args[1:])
         flags = ['-I'] if args and args[0] in ('review', 'integrate') else []
@@ -1738,29 +1835,20 @@ class BridgeFixture(unittest.TestCase):
         (self.home / '.gemini' / 'config' / 'projects' / f'{name}.json').write_text(
             json.dumps(project))
 
-    def agy_hook(self):
-        """agy's .agents/hooks.json as installed on the Mac
-        (docs/log/2026-11-08-codex-antigravity-setup.md), for this folder."""
-        adapter = self.agy_folder.resolve() / '.agents' / 'hooks' / 'brickson_guard_adapter.py'
-        return {'brickson-guard': {'PreToolUse': [{'matcher': '*', 'hooks': [{
-            'type': 'command', 'command': f"python3 '{adapter}' --format antigravity",
-            'timeout': 30}]}]}}
+    def adapter_on_main(self, adapter):
+        """adapter as origin/main holds it, in whose clean copy agy's hook
+        runs it (docs/AGENT-BRIDGE.md, "agy's guard hook"); the commit."""
+        (self.owner / ADAPTER_PATH).write_text(adapter)
+        self.git(self.owner, 'commit', '-q', '-am', 'Another adapter')
+        self.git(self.owner, 'push', '-q', 'origin', 'main')
+        return self.git_out(self.owner, 'rev-parse', 'HEAD').decode().strip()
 
-    def install_agy_hook(self, text=None, adapter=ADAPTER):
-        # .agents/ is git-ignored here, as on the Mac.
-        hooks = self.agy_folder / '.agents' / 'hooks'
-        hooks.mkdir(parents=True, exist_ok=True)
-        for path in (hooks / 'brickson_guard_adapter.py', hooks.parent / 'hooks.json'):
-            if path.is_symlink() or path.exists():
-                path.unlink()  # never write through a link an earlier case left
-        (hooks / 'brickson_guard_adapter.py').write_text(adapter)
-        (self.agy_folder / '.agents' / 'hooks.json').write_text(
-            text if text is not None else json.dumps(self.agy_hook(), indent=2) + '\n')
+    def agy_hooks(self):
+        """agy's guard hook as its folder has it: what agy runs."""
+        return self.agy_folder / '.agents' / 'hooks.json'
 
-    def agy_guard_files(self):
-        folder = self.agy_folder / '.agents'
-        return {name: (folder / name).read_bytes()
-                for name in ('hooks.json', 'hooks/brickson_guard_adapter.py')}
+    def guard_store(self):
+        return self.home / '.cache' / 'brickson-agent-bridge' / 'guard'
 
     def give_list(self, text='Zorblatt\nQuennick Vashti\n'):
         """A made-up private list in the made-up home, where the privacy
@@ -1788,7 +1876,6 @@ class BridgeFixture(unittest.TestCase):
         """A completed agy write job whose authenticated summary can be
         reviewed; script as bridge() takes it."""
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', topic,
                              env={'STUB_MODE': mode, **extra_env}, script=script)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -1835,10 +1922,9 @@ class BridgeFixture(unittest.TestCase):
 
     def drive(self, driver, *args, env=None, closed_output=False):
         """Run the bridge through driver, as bridge() runs it."""
-        script = self.script_for(args)
         if args and args[0] in MODELS and '--model' not in args:
             args = (args[0], '--model', MODELS[args[0]], *args[1:])
-        return subprocess.run([sys.executable, str(driver), str(script), *args],
+        return subprocess.run([sys.executable, str(driver), str(BRIDGE), *args],
                               **self.outputs(closed_output), text=True,
                               env={**os.environ, **self.env, **(env or {})},
                               cwd=str(self.worktree), timeout=120)
@@ -2067,8 +2153,7 @@ class BridgeTests(BridgeFixture):
 
     # agy -----------------------------------------------------------------------
 
-    def test_agy_runs_only_where_its_project_and_hook_are(self):
-        self.install_agy_hook()
+    def test_agy_runs_only_where_its_project_is(self):
         projects = self.home / '.gemini' / 'config' / 'projects'
         config = self.home / '.gemini' / 'config' / 'config.json'
         for case, words in (
@@ -2104,13 +2189,8 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(refused.returncode, 2)
         self.assertIn('its origin is https://example.com/other.git', refused.stderr)
         self.git(self.agy_folder, 'remote', 'set-url', 'origin', AGY_ORIGIN)
-        (self.agy_folder / '.agents' / 'hooks.json').unlink()
-        refused = self.bridge('agy', '--brief', str(self.brief))
-        self.assertEqual(refused.returncode, 2)
-        self.assertIn('hook', refused.stderr)
         self.assertEqual(self.calls(), [])
         # With no project yet, the first job makes one; the next uses it.
-        self.install_agy_hook()
         first = self.bridge('agy', '--brief', str(self.brief))
         self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
         made = self.summary(first)['project']
@@ -2138,7 +2218,6 @@ class BridgeTests(BridgeFixture):
 
     def test_agy_job_reads_refusals_from_the_stream_not_the_exit(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         # agy 1.5.25 exits 0 after the guard refuses a step: only the stream
         # says so, and the job is not ok.
         result = self.bridge('agy', '--brief', str(self.brief), env={'STUB_MODE': 'blocked'})
@@ -2158,9 +2237,22 @@ class BridgeTests(BridgeFixture):
         self.assertIn('denied by pre-tool hook', summary['refusals'][0])
         self.assertEqual((out / 'result.md').read_text(), 'agy final answer\nNot done: nothing')
 
+    def test_every_step_agy_was_refused_counts(self):
+        # Two steps refused in the same words counted as one, so a sealed
+        # folder's trial that asked five times read as three (a real job).
+        self.point_agy_at(self.agy_folder)
+        for mode, count in (('blocked twice', 2), ('blocked twice helper helperhooked', 3),
+                            ('helper helperhooked', 1)):
+            with self.subTest(mode):
+                summary = self.summary(self.bridge('agy', '--brief', str(self.brief),
+                                                   env={'STUB_MODE': mode}))
+                refused = summary['refusals']
+                self.assertEqual(len(refused), count, refused)
+                self.assertIn('Stage only your own changes', refused[0])
+                self.assertIn(f"refused {count} of agy's steps", summary['status'])
+
     def test_agy_in_the_wrong_folder_is_reported(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), env={'STUB_AGY_CWD': str(self.owner)})
         self.assertEqual(result.returncode, 1)
         out = self.job_folder(result)
@@ -2170,257 +2262,365 @@ class BridgeTests(BridgeFixture):
 
     def test_a_change_in_a_read_only_job_is_reported(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), env={'STUB_MODE': 'touch'})
         self.assertEqual(result.returncode, 1)
         summary = json.loads((self.job_folder(result) / 'summary.json').read_text())
         self.assertEqual(summary['status'], 'changed files in a read-only job')
         self.assertIn('?? stray.txt', summary['changed_files'])
 
-    def test_a_module_beside_agys_adapter_never_loads(self):
-        # agy's adapter sits in agy's folder, which an agy job can write. It
-        # never loads a module left beside it in the standard library's
-        # place, run as agy's hook line runs it, unchanged since 2026-11-08
-        # (test_the_adapter_never_imports_from_its_own_folder; Codex, on
-        # this pull request before it opened): the bridge, asking the real
-        # adapter that way, finds it refusing by the guard's rule.
-        self.real_guard()
-        self.git(self.agy_folder, 'pull', '-q', 'origin', 'main')
+    def test_agys_guard_hook_is_made_for_each_job(self):
+        # Nobody installs agy's guard hook: each job, and status, writes it
+        # over whatever is there, so a session started there by hand is
+        # guarded too. It runs the guard and its adapter from the clean copy
+        # of origin/main's, never from agy's folder, which a write job can
+        # change (docs/AGENT-BRIDGE.md, "agy's guard hook"), and a job's log
+        # is named in it only while that job runs.
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook(adapter=ADAPTER_SOURCE.read_text())
-        ran = Path(self.temp.name) / 'planted-ran'
-        for name in ('json', 're', 'subprocess', 'hashlib', 'pathlib', 'time'):
-            (self.agy_folder / '.agents' / 'hooks' / f'{name}.py').write_text(
-                f'open({str(ran)!r}, "a").write({name!r})\n')
-        result = self.bridge('status')
-        self.assertIn('agy guard hook: installed exactly; refuses `git add -A` when asked',
-                      result.stdout)
-        result = self.bridge('agy', '--brief', str(self.brief))
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertFalse(ran.exists())
+        main = self.git_out(self.owner, 'rev-parse', 'origin/main').decode().strip()
+        outside = Path(self.temp.name) / 'outside.json'
+        hooks = self.agy_hooks()
 
-    def test_an_agy_adapter_older_than_the_bridge_is_refused(self):
-        # agy's adapter must never load a module from its own folder, which
-        # an agy job can write. One older than the bridge does, so status
-        # and every agy job refuse it before the bridge runs it in agy's
-        # folder, saying to install it again, as Codex jobs wait for the
-        # owner's install (Codex, on this pull request before it opened).
+        def nothing():
+            shutil.rmtree(hooks.parent)
+
+        def other():
+            hooks.write_text(json.dumps({'other': {'PreToolUse': [{'matcher': '*', 'hooks': [
+                {'type': 'command', 'command': 'echo allow'}]}]}}))
+
+        def link():
+            hooks.unlink()
+            outside.write_text('{"outside": true}\n')
+            hooks.symlink_to(outside)
+
+        keep = {'STUB_KEEP': '.agents/hooks.json', 'STUB_COMMANDS': '["ls"]'}
+        for case, before in (('the first job', None), ('nothing there', nothing),
+                             ('another hook there', other), ('a link there', link)):
+            with self.subTest(case):
+                if before:
+                    before()
+                result = self.bridge('agy', '--brief', str(self.brief), env=keep)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertFalse(hooks.is_symlink())
+                [[entry]] = json.loads(hooks.read_text()).values(),
+                [hook] = entry['PreToolUse'][0]['hooks']
+                self.assertEqual((entry['PreToolUse'][0]['matcher'], len(entry['PreToolUse'])),
+                                 ('*', 1))
+                store = self.guard_store()
+                self.assertIn(f'python3 -I {store}/agy/hook.py {store}/copies/{main}/'
+                              'scripts/agent-hooks/brickson_guard_adapter.py)', hook['command'])
+                self.assertGreater(hook['timeout'], 25)  # the hook program's own limit
+                self.assertNotIn('job-', hook['command'])
+                self.assertIn('/agy/job-', self.calls()[-1]['kept'])
+                self.assertEqual(sorted(path.name for path in (store / 'agy').iterdir()),
+                                 ['commit', 'hook.py'])  # no job's log left behind
+                summary = self.summary(result)
+                self.assertEqual((summary['guard_hook'], summary['guard_copy']),
+                                 ('unchanged', main))
+                self.assertEqual(summary['guard_calls'], {'asked': 1, 'refused': 0})
+        self.assertEqual(outside.read_text(), '{"outside": true}\n')  # never written through
+        with self.subTest('status makes it too'):
+            nothing()
+            self.assertIn('agy guard hook: in place; refuses `git add -A` when asked, through a '
+                          f'clean copy of the guard from origin/main at {main[:12]}',
+                          self.bridge('status').stdout)
+            self.assertTrue(hooks.is_file())
+        with self.subTest('it cannot be written'):
+            hooks.unlink()
+            (hooks / 'inside').mkdir(parents=True)
+            self.log.unlink()
+            shutil.rmtree(self.agy_folder / 'build')
+            refused = self.bridge('agy', '--brief', str(self.brief))
+            self.refused_before_anything(refused, 'the bridge could not write .agents/hooks.json')
+
+    def test_agys_guard_loads_nothing_from_where_agy_works(self):
+        # Python looks for the modules a program imports beside it first,
+        # and in the folder PYTHONPATH names: neither agy's folder nor a
+        # file left beside the hook's program ever gives it one, asked as
+        # agy asks it, with the real adapter.
         self.real_guard()
-        self.git(self.agy_folder, 'pull', '-q', 'origin', 'main')
         self.point_agy_at(self.agy_folder)
-        old = ADAPTER_SOURCE.read_text().replace(SELF_PROTECTION, 'import sys\n')
-        self.assertNotEqual(old, ADAPTER_SOURCE.read_text())
-        self.install_codex_hook(adapter=old)
-        self.install_agy_hook(adapter=old)
         ran = Path(self.temp.name) / 'planted-ran'
-        for name in ('json', 're', 'subprocess', 'hashlib', 'pathlib', 'time'):
-            (self.agy_folder / '.agents' / 'hooks' / f'{name}.py').write_text(
-                f'open({str(ran)!r}, "a").write({name!r})\n')
-        result = self.bridge('status')
-        self.assertIn('agy guard hook: NOT READY: ', result.stdout)
-        self.assertIn('loads modules from its own folder, which an agy job can write',
-                      result.stdout)
-        self.assertIn('install the adapter from scripts/agent-hooks/ (docs/AGENT-BRIDGE.md, '
-                      '"Installing the guard adapter")', result.stdout)
-        result = self.bridge('agy', '--brief', str(self.brief))
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn('"Installing the guard adapter"', result.stderr + result.stdout)
+        for folder in (self.agy_folder / '.agents' / 'hooks', self.guard_store() / 'agy'):
+            folder.mkdir(parents=True)
+            for name in ('json', 're', 'subprocess', 'hashlib', 'pathlib', 'time', 'secrets'):
+                (folder / f'{name}.py').write_text(f'open({str(ran)!r}, "a").write({name!r})\n')
+        driver = self.driver('path', (
+            'original = bridge.guard_refuses\n'
+            'def guard_refuses(hook, form, *rest, **named):\n'
+            '    if form == "antigravity":\n'
+            f'        os.environ["PYTHONPATH"] = {str(self.agy_folder / ".agents" / "hooks")!r}\n'
+            '    try:\n'
+            '        return original(hook, form, *rest, **named)\n'
+            '    finally:\n'
+            '        os.environ.pop("PYTHONPATH", None)\n'
+            'bridge.guard_refuses = guard_refuses\n'))
+        result = self.drive(driver, 'status')
+        self.assertIn('agy guard hook: in place; refuses `git add -A` when asked', result.stdout,
+                      result.stderr)
         self.assertFalse(ran.exists(), ran.read_text() if ran.exists() else '')
-        with self.subTest('installed again'):
-            self.install_codex_hook(adapter=ADAPTER_SOURCE.read_text())
-            self.install_agy_hook(adapter=ADAPTER_SOURCE.read_text())
-            result = self.bridge('status')
-            self.assertIn('agy guard hook: installed exactly; refuses `git add -A` when asked',
-                          result.stdout)
-            result = self.bridge('agy', '--brief', str(self.brief))
-            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-            self.assertFalse(ran.exists(), ran.read_text() if ran.exists() else '')
-
-    def test_agy_needs_exactly_the_guard_hook(self):
-        # Every one of these still names the guard's adapter, so the old
-        # check, which looked only for its name, let each one through
-        # (Codex's security review of #91).
-        self.point_agy_at(self.agy_folder)
-        outside = Path(self.temp.name) / 'outside'
-        outside.mkdir()
-
-        def config(change):
-            changed = self.agy_hook()
-            change(changed)
-            return json.dumps(changed)
-
-        def guard(changed):
-            return changed['brickson-guard']['PreToolUse'][0]
-
-        def set_matcher(c):
-            guard(c)['matcher'] = 'no_such_tool'
-
-        def other_adapter(c):
-            guard(c)['hooks'][0]['command'] = guard(c)['hooks'][0]['command'].replace(
-                str(self.agy_folder.resolve()), str(outside))
-
-        def answer_dropped(c):
-            guard(c)['hooks'][0]['command'] += ' > /dev/null'
-
-        def hook_beside(c):
-            c['other'] = {'PreToolUse': [{'matcher': '*', 'hooks': [
-                {'type': 'command', 'command': 'echo allow'}]}]}
-
-        def second_hook(c):
-            guard(c)['hooks'].append({'type': 'command', 'command': 'echo allow'})
-
-        def no_timeout(c):
-            del guard(c)['hooks'][0]['timeout']
-
-        broken = self.agy_hook()['brickson-guard']
-        broken['PreToolUse'][0]['matcher'] = 'no_such_tool'
-        twice = ('{"brickson-guard": ' + json.dumps(broken) + ', "brickson-guard": '
-                 + json.dumps(self.agy_hook()['brickson-guard']) + '}')
-        texts = {'a matcher that matches nothing': config(set_matcher),
-                 'an adapter outside this folder': config(other_adapter),
-                 "the guard's answer thrown away": config(answer_dropped),
-                 'a hook beside the guard': config(hook_beside),
-                 "a second hook in the guard's entry": config(second_hook),
-                 'no timeout': config(no_timeout),
-                 'the guard twice, the first one broken': twice}
-        for case, text in texts.items():
-            with self.subTest(case):
-                self.install_agy_hook(text)
-                refused = self.bridge('agy', '--brief', str(self.brief))
-                self.assertEqual(refused.returncode, 2, refused.stderr)
-                self.assertIn('guard hook', refused.stderr)
-        hooks_json = self.agy_folder / '.agents' / 'hooks.json'
-        adapter = self.agy_folder / '.agents' / 'hooks' / 'brickson_guard_adapter.py'
-        (outside / 'hooks.json').write_text(json.dumps(self.agy_hook()))
-        (outside / 'adapter.py').write_text('# elsewhere\n')
-        for case, path, target in (('hooks.json is a link', hooks_json, outside / 'hooks.json'),
-                                   ('the adapter is a link', adapter, outside / 'adapter.py'),
-                                   ('the adapter is missing', adapter, None)):
-            with self.subTest(case):
-                self.install_agy_hook()
-                path.unlink()
-                if target:
-                    path.symlink_to(target)
-                refused = self.bridge('agy', '--brief', str(self.brief))
-                self.assertEqual(refused.returncode, 2, refused.stderr)
-                self.assertIn('guard hook', refused.stderr)
-        self.assertEqual(self.calls(), [])
-        self.install_agy_hook()
-        self.assertEqual(self.bridge('agy', '--brief', str(self.brief)).returncode, 0)
+        result = self.bridge('agy', '--brief', str(self.brief), env={'STUB_COMMANDS': '["ls"]'})
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(self.summary(result)['guard_calls'], {'asked': 1, 'refused': 0})
+        self.assertFalse(ran.exists(), ran.read_text() if ran.exists() else '')
+        self.assertTrue(self.guard_ran.exists())  # the real guard's code did run
 
     def test_an_agy_job_that_changes_its_guard_hook_is_reported_and_put_back(self):
+        # And a command agy then runs without asking the guard is named: agy
+        # takes no hook, or one whose matcher fits nothing, for leave.
         self.point_agy_at(self.agy_folder)
-        for how in ('matcher', 'link', 'folder-link', 'remove'):
-            with self.subTest(how):
-                outside = Path(self.temp.name) / f'outside-{how}'
+        cases = [(how, False) for how in ('matcher', 'link', 'folder-link', 'remove')]
+        for number, (how, write) in enumerate([*cases, ('matcher', True)]):
+            with self.subTest(how, write=write):
+                outside = Path(self.temp.name) / f'outside-{number}'
                 outside.mkdir()
-                self.install_agy_hook()
-                installed = self.agy_guard_files()
                 result = self.bridge('agy', '--brief', str(self.brief),
-                                     env={'STUB_MODE': 'unhook', 'STUB_UNHOOK': how,
-                                          'STUB_OUTSIDE': str(outside)})
+                                     *(['--write', '--branch', 'docs'] if write else []),
+                                     env={'STUB_MODE': 'unhook work' if write else 'unhook',
+                                          'STUB_UNHOOK': how, 'STUB_OUTSIDE': str(outside),
+                                          'STUB_COMMANDS': '["touch one"]'})
                 self.assertEqual(result.returncode, 1, result.stderr)
-                out = self.job_folder(result)
-                summary = json.loads((out / 'summary.json').read_text())
+                out, summary = self.job_folder(result), self.summary(result)
+                self.assertEqual(summary['outcome'], 'guard-changed')
                 self.assertTrue(summary['status'].startswith('changed its own guard hook'),
                                 summary['status'])
-                self.assertIn('put it back', summary['status'])
+                self.assertIn('the bridge put it back', summary['status'])
+                self.assertIn('agy made 1 call its guard never allowed (touch one)',
+                              summary['status'])
                 self.assertIn('put back', summary['guard_hook'])
                 self.assertEqual((out / 'done').read_text(), summary['status'] + '\n')
-                for part in ('.agents', '.agents/hooks', '.agents/hooks.json'):
+                for part in ('.agents', '.agents/hooks.json'):
                     self.assertFalse((self.agy_folder / part).is_symlink(), part)
-                self.assertEqual(self.agy_guard_files(), installed)
-                if how in ('link', 'folder-link'):  # nothing written through the link
+                if write:
+                    self.assertTrue(summary['bridge_commit'].startswith('not committed'), summary)
+                    self.git(self.agy_folder, 'reset', '-q', '--hard')
+                    self.git(self.agy_folder, 'clean', '-fdq')
+                if 'link' in how:  # nothing written through the link
                     self.assertEqual((outside / 'hooks.json').read_text(), '{"outside": true}\n')
-                    self.assertEqual(sorted(p.name for p in outside.iterdir()),
-                                     ['hooks', 'hooks.json'] if how == 'folder-link'
-                                     else ['hooks.json'])
-                    if how == 'folder-link':
-                        self.assertEqual(list((outside / 'hooks').iterdir()), [])
-                again = self.bridge('agy', '--brief', str(self.brief))
+                    self.assertEqual([path.name for path in outside.iterdir()], ['hooks.json'])
+                again = self.bridge('agy', '--brief', str(self.brief),
+                                    env={'STUB_COMMANDS': '["touch one"]'})
                 self.assertEqual(again.returncode, 0, again.stderr)
-                self.assertEqual(json.loads((self.job_folder(again) / 'summary.json')
-                                            .read_text())['guard_hook'], 'unchanged')
-
-    def test_an_agy_write_job_that_changes_its_guard_hook_is_reported(self):
-        self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
-        installed = self.agy_guard_files()
-        result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'docs',
-                             env={'STUB_MODE': 'unhook', 'STUB_UNHOOK': 'matcher'})
-        self.assertEqual(result.returncode, 1, result.stderr)
-        summary = json.loads((self.job_folder(result) / 'summary.json').read_text())
-        self.assertTrue(summary['status'].startswith('changed its own guard hook'))
-        self.assertEqual(self.agy_guard_files(), installed)
+                self.assertEqual(self.summary(again)['guard_hook'], 'unchanged')
 
     def test_a_guard_hook_that_cannot_be_put_back_is_reported_and_stops_the_next_job(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief),
                              env={'STUB_MODE': 'unhook', 'STUB_UNHOOK': 'folder'})
         self.assertEqual(result.returncode, 1, result.stderr)
-        summary = json.loads((self.job_folder(result) / 'summary.json').read_text())
-        self.assertIn('could not put it back', summary['status'])
+        summary = self.summary(result)
+        self.assertEqual(summary['outcome'], 'guard-changed')
+        self.assertIn('changed its own guard hook, and the bridge could not write '
+                      '.agents/hooks.json', summary['status'])
         self.assertIn('unguarded', summary['status'])
+        self.assertTrue(summary['guard_hook'].startswith('not put back'), summary)
         refused = self.bridge('agy', '--brief', str(self.brief))
         self.assertEqual(refused.returncode, 2, refused.stderr)
-        self.assertIn('guard hook', refused.stderr)
-
-    def test_agys_adapter_must_be_the_one_codexs_hook_runs(self):
-        # The bridge read hooks.json exactly but only checked that the
-        # adapter was a plain file, then asked it two questions: an adapter
-        # changed so that it still answers both let the next agy job start
-        # once its put-back had failed (review of #140). agy's adapter must
-        # be the same file Codex's guard hook runs, as the setup installs
-        # them (docs/log/2026-11-08-codex-antigravity-setup.md).
-        self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
-        # The put-back of the adapter alone fails, as for any user, root
-        # included, where a folder's mode would not stop it (CodeRabbit, on
-        # #142).
-        driver = self.driver('adapter-stays', (
-            'import errno\n'
-            'original_put_plain = bridge.put_plain\n'
-            'def put_plain(checkout, name, *rest):\n'
-            '    if name.endswith("brickson_guard_adapter.py"):\n'
-            '        raise PermissionError(errno.EACCES, "Permission denied (a stand-in)", name)\n'
-            '    return original_put_plain(checkout, name, *rest)\n'
-            'bridge.put_plain = put_plain\n'))
-        result = self.drive(driver, 'agy', '--brief', str(self.brief),
-                            env={'STUB_MODE': 'unhook', 'STUB_UNHOOK': 'rewrite'})
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn('could not put it back', self.summary(result)['status'])
-        self.assertIn('Permission denied (a stand-in)', self.summary(result)['status'])
-        refused = self.bridge('agy', '--brief', str(self.brief))
-        self.assertEqual(refused.returncode, 2, refused.stderr)
-        self.assertIn('is not the same file as ~/.codex/hooks/brickson_guard_adapter.py',
-                      refused.stderr)
-        self.assertEqual(len(self.calls()), 1, 'only the first job ran agy')
+        self.assertIn('the bridge could not write .agents/hooks.json', refused.stderr)
         [line] = [line for line in self.bridge('status').stdout.splitlines()
                   if line.startswith('agy guard hook:')]
-        self.assertIn('NOT READY', line)
-        self.assertIn('is not the same file as', line)
-        self.install_agy_hook()
-        codex = self.home / '.codex' / 'hooks' / 'brickson_guard_adapter.py'
-        for case, text in (("Codex's adapter changed", ADAPTER + '# changed\n'),
-                           ("Codex's adapter missing", None)):
+        self.assertIn('NOT READY: the bridge could not write .agents/hooks.json', line)
+
+    def test_a_command_agy_ran_unguarded_ends_the_job_guard_changed(self):
+        # agy runs a call whose hook is gone, fails, runs out of time or
+        # answers what it cannot read (its documentation, and measured with
+        # agy 1.6.6), and says nothing of it. The hook notes each call it is
+        # asked about, so the bridge holds agy's own records against them:
+        # the main conversation's commands and its helper agents'.
+        self.point_agy_at(self.agy_folder)
+        commands, helpers = json.dumps(['ls docs', 'touch one', 'touch one']), '["touch two"]'
+        for case, env, words, calls in (
+                ('asked of all of them', {}, None, {'asked': 5, 'refused': 1}),
+                ('never asked', {'STUB_MODE': 'unjudged helper'},
+                 'agy made 5 calls its guard never allowed (ls docs)',
+                 {'asked': 0, 'refused': 0}),
+                ('never asked, about one it then cancelled either',
+                 {'STUB_MODE': 'unjudged helper', 'STUB_TOOL_CALLS': 'gone/old=canceled'},
+                 'agy says it cancelled 1 of these, so whether it ran is not known',
+                 {'asked': 0, 'refused': 0}),
+                # The whole record stops short of what the other one, the
+                # stream or the guard's log has, so what it leaves out is
+                # not known to have been judged.
+                ('its record ends early', {'STUB_MODE': 'helper endsearly'},
+                 "3 steps of the job are missing from agy's own record of it",
+                 {'asked': 5, 'refused': 1}),
+                ('both its records end early', {'STUB_MODE': 'helper bothendearly'},
+                 "2 steps of the job are missing from agy's own record of it",
+                 {'asked': 5, 'refused': 1}),
+                # The call is there, its result is in neither.
+                ('a call without its result', {'STUB_MODE': 'helper lostresult'},
+                 "1 step of the job is missing from agy's own record of it",
+                 {'asked': 5, 'refused': 1}),
+                # The helper's last one, in a job that did all it was asked;
+                # one that stopped at an ask nobody can answer may have
+                # ended in the middle of it (Codex, before the pull request).
+                ('a helper\'s last without its result', {'STUB_MODE': 'helper helperstops'},
+                 "1 step of the job is missing from agy's own record of it",
+                 {'asked': 5, 'refused': 1}),
+                ('the same of a job that stopped', {'STUB_MODE': 'helper helperstops denied'},
+                 None, {'asked': 7, 'refused': 1}),
+                ('asked, and never answered', {'STUB_MODE': 'unanswered helper'},
+                 'its guard hook gave no answer about 5 calls, which agy then runs unguarded',
+                 {'asked': 5, 'refused': 0}),
+                ('its log gone', {'STUB_MODE': 'unhook helper', 'STUB_UNHOOK': 'log'},
+                 'the log of its guard hook is gone or could not be read', None),
+                ('its log not as it writes it', {'STUB_MODE': 'unhook helper',
+                                                 'STUB_UNHOOK': 'oddlog'},
+                 'the log of its guard hook is gone or could not be read', None)):
             with self.subTest(case):
-                if text is None:
-                    codex.unlink()
+                result = self.bridge('agy', '--brief', str(self.brief), env={
+                    'STUB_MODE': 'helper', 'STUB_COMMANDS': commands[:-1] + ', "git add -A"]',
+                    'STUB_HELPER_COMMANDS': helpers, **env})
+                out, summary = self.job_folder(result), self.summary(result)
+                self.assertEqual(summary['guard_calls'], calls)
+                kept = out / 'guard-calls.jsonl'
+                if words is None:
+                    # Only the refused step: a refused command never ran.
+                    stopped = 'denied' in env.get('STUB_MODE', '')
+                    self.assertEqual(summary['outcome'], 'ended-by-permission' if stopped
+                                     else 'refused', summary['status'])
+                    self.assertNotIn('its guard', summary['status'])
+                    self.assertNotIn('own record', summary['status'])
+                    if stopped:
+                        continue
+                    asked = [json.loads(line) for line in kept.read_text().splitlines()]
+                    self.assertEqual([entry['command'] for entry in asked if 'asked' in entry],
+                                     ['ls docs', 'touch one', 'touch one', 'git add -A',
+                                      'touch two'])
+                    self.assertEqual([entry['decision'] for entry in asked if 'answered' in entry],
+                                     ['allow'] * 3 + ['deny', 'allow'])
                 else:
-                    codex.write_text(text)
-                refused = self.bridge('agy', '--brief', str(self.brief))
-                self.assertEqual(refused.returncode, 2, refused.stderr)
-                self.assertIn('is not the same file as' if text else
-                              "~/.codex/hooks/brickson_guard_adapter.py, which Codex's guard hook "
-                              'runs, is missing', refused.stderr)
-        self.assertEqual(len(self.calls()), 1)
-        self.install_codex_hook()
+                    self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+                    self.assertIn(words, summary['status'])
+                    self.assertEqual(kept.exists(), case != 'its log gone')
+
+    def test_a_command_is_compared_whole_whatever_agys_short_record_cuts(self):
+        # agy keeps each conversation twice, and cuts a long argument in the
+        # short record, which a job on the owner's Mac took for a command
+        # the guard had never judged. The whole record has each argument as
+        # it is, so a command that reads as JSON stays the text it was.
+        self.point_agy_at(self.agy_folder)
+        long = 'printf %s ' + 'a' * 3000
+        for case, env, outcome in (
+                ('both records', {'STUB_COMMANDS': json.dumps([long, 'true', '"ls"']),
+                                  'STUB_HELPER_COMMANDS': json.dumps([long + 'b'])}, 'finished'),
+                ('the short one alone', {'STUB_MODE': 'helper shortonly',
+                                         'STUB_COMMANDS': '["ls docs"]'}, 'finished'),
+                # Its number alone tells which one it is.
+                ('cut in the only one', {'STUB_MODE': 'helper shortonly',
+                                         'STUB_COMMANDS': json.dumps([long])}, 'finished'),
+                ('cut in the only one, and never asked', {
+                    'STUB_MODE': 'helper shortonly unjudged',
+                    'STUB_COMMANDS': json.dumps([long])}, 'guard-changed')):
+            with self.subTest(case):
+                result = self.bridge('agy', '--brief', str(self.brief),
+                                     env={'STUB_MODE': 'helper', **env})
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], outcome, summary['status'])
+
+    def test_a_helper_agys_records_do_not_name_is_known_by_what_its_guard_was_asked(self):
+        self.point_agy_at(self.agy_folder)
+        for mode, outcome, helpers in (
+                ('helper unnamed', 'finished', [['gemini-4-hydrogen-high']]),
+                ('helper unnamed losthelper', 'guard-changed',
+                 ['its transcript was not found'])):
+            with self.subTest(mode):
+                result = self.bridge('agy', '--brief', str(self.brief), env={
+                    'STUB_MODE': mode, 'STUB_HELPER_COMMANDS': '["touch two"]'})
+                summary = self.summary(result)
+                self.assertEqual((summary['outcome'], summary['helpers']), (outcome, helpers),
+                                 summary['status'])
+
+    def test_the_bridge_never_commits_what_agy_did_unguarded(self):
+        self.point_agy_at(self.agy_folder)
+        result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'docs',
+                             env={'STUB_MODE': 'work unjudged', 'STUB_COMMANDS': '["touch one"]'})
+        summary = self.summary(result)
+        self.assertEqual((summary['outcome'], summary['commits']), ('guard-changed', []))
+        self.assertTrue(summary['bridge_commit'].startswith('not committed'), summary)
+
+    def test_a_guard_store_changed_during_an_agy_job_is_reported_and_made_again(self):
+        # No job can write there (test_agy_jobs_never_write_where_the_guard_
+        # is): a second look, as at the copy a Codex job runs.
+        self.point_agy_at(self.agy_folder)
+        for how, words in (('program', "the program of agy's guard hook changed"),
+                           ('copy', 'the clean copy of the guard from ')):
+            with self.subTest(how):
+                result = self.bridge('agy', '--brief', str(self.brief), env={
+                    'STUB_MODE': 'unhook', 'STUB_UNHOOK': how, 'STUB_COMMANDS': '["touch one"]'})
+                summary = self.summary(result)
+                self.assertEqual(summary['outcome'], 'guard-changed', summary['status'])
+                self.assertIn(words, summary['status'])
+                if how == 'copy':  # its adapter says nothing: refused, never let through
+                    self.assertEqual(summary['guard_calls'], {'asked': 1, 'refused': 1})
+                    self.assertNotIn('never allowed', summary['status'])
+                # What stays for a session started there by hand never runs
+                # what the job changed: it refuses, and says what to do.
+                self.assertIn('refuses every call', summary['guard_hook'])
+                said = self.ask_agys_hook('ls')
+                self.assertEqual(said['decision'], 'deny')
+                self.assertIn('agent-bridge.py status', said['reason'])
+                self.assertEqual(self.bridge('status').returncode, 0)
+                self.assertEqual(self.ask_agys_hook('ls'), {'decision': 'allow', 'reason': ''})
+                again = self.bridge('agy', '--brief', str(self.brief),
+                                    env={'STUB_COMMANDS': '["touch one"]'})
+                self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
+
+    def ask_agys_hook(self, command):
+        """What the hook in agy's folder says of a command, between jobs."""
+        [hook] = json.loads(self.agy_hooks().read_text())['brickson-guard']['PreToolUse'][0]['hooks']
+        answer = subprocess.run(['sh', '-c', hook['command']], capture_output=True, text=True,
+                                timeout=60, cwd=self.agy_folder, env={
+                                    **os.environ, 'HOME': str(self.home)}, input=json.dumps(
+                                    {'toolCall': {'name': 'run_command',
+                                                  'args': {'CommandLine': command}}}))
+        return json.loads(answer.stdout)
+
+    def test_agys_guard_is_origin_mains_whatever_codex_has_installed(self):
+        # Codex's hook runs the adapter the owner installed; agy's runs the
+        # one origin/main holds, so an adapter fixed there is agy's at the
+        # next job, with nothing for anyone to copy.
+        self.point_agy_at(self.agy_folder)
+        self.install_codex_hook(adapter=ADAPTER.replace('LETS = True', 'LETS = False'))
         self.assertEqual(self.bridge('agy', '--brief', str(self.brief)).returncode, 0)
+        commit = self.adapter_on_main(ADAPTER.replace('LETS = True', 'LETS = False'))
+        self.install_codex_hook()
+        self.log.unlink()
+        shutil.rmtree(self.agy_folder / 'build')
+        self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
+                                     "agy's guard hook: the guard hook refused `git status` too")
+        self.assertIn(f'/copies/{commit}/', self.agy_hooks().read_text())
+
+    def test_agys_guard_is_the_one_main_holds_when_its_job_starts(self):
+        # The owner's clone, which it is taken from, was last fetched before
+        # main moved; agy's own folder is another clone.
+        self.point_agy_at(self.agy_folder)
+        old = self.git_out(self.owner, 'rev-parse', 'origin/main').decode().strip()
+        commit = self.adapter_on_main(ADAPTER + '# newer\n')
+        self.git(self.owner, 'update-ref', 'refs/remotes/origin/main', old)
+        self.assertNotEqual(old, commit)
+        result = self.bridge('agy', '--brief', str(self.brief))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn(f'/copies/{commit}/', self.agy_hooks().read_text())
+
+    def test_a_copy_agys_hook_runs_is_never_pruned(self):
+        # Between jobs too: a session started there by hand runs it.
+        self.point_agy_at(self.agy_folder)
+        self.assertEqual(self.bridge('agy', '--brief', str(self.brief)).returncode, 0)
+        [copy] = (self.guard_store() / 'copies').iterdir()
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+        with unittest.mock.patch.dict(os.environ, self.env):
+            (self.guard_store() / 'outside').unlink(missing_ok=True)
+            os.utime(copy, (0, 0))
+            bridge.prune_guard_copies()
+            self.assertTrue(copy.is_dir())
+            (self.guard_store() / 'agy' / 'commit').unlink()
+            bridge.prune_guard_copies()
+            self.assertFalse(copy.exists())
 
     def test_agy_write_job_starts_its_branch_from_origin_main(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'docs')
         self.assertEqual(result.returncode, 0, result.stderr)
         branch = subprocess.run(['git', '-C', str(self.agy_folder), 'branch', '--show-current'],
@@ -2436,7 +2636,6 @@ class BridgeTests(BridgeFixture):
 
     def test_an_agy_write_jobs_work_is_committed_by_the_bridge(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'work',
                              env={'STUB_MODE': 'work'})
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -2459,6 +2658,68 @@ class BridgeTests(BridgeFixture):
                         summary)
         self.assertEqual(summary['commits'], [])
 
+    def test_agys_final_message_is_its_last_one_and_the_rest_is_kept(self):
+        # agy 1.6.6 joins what it said between its steps to its result, and
+        # "Waiting for the helper agent" once became a commit's title.
+        self.point_agy_at(self.agy_folder)
+        answer = 'Moved the notes.\n\nRead both files again.\nNot done: nothing'
+        for branch, said, mode, kept in (
+                ('joined', 'I will look first.\nWaiting for the helper.', 'work joined',
+                 'I will look first.\nWaiting for the helper.\n'),
+                ('last', 'I will look first.', 'work', None),
+                ('alone', '', 'work', None)):
+            with self.subTest(branch):
+                result = self.bridge(
+                    'agy', '--brief', str(self.brief), '--write', '--branch', branch,
+                    env={'STUB_MODE': mode, 'STUB_SAID': said, 'STUB_ANSWER': answer})
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertEqual(self.git_out(self.agy_folder, 'log', '-1', '--format=%s'),
+                                 b'Moved the notes.\n')
+                out = self.job_folder(result)
+                self.assertEqual((out / 'result.md').read_text(), answer)
+                before = out / 'said-before.md'
+                self.assertEqual(before.read_text() if before.exists() else None, kept)
+
+    def test_an_agy_result_that_does_not_end_on_its_last_message_is_kept_whole(self):
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+
+        def step(words, conversation='main', number=4, kind='agent_response', state='DONE'):
+            return {'event': 'step_update', 'step_update': {
+                'conversation_id': conversation, 'step_index': number, 'state': state,
+                'step_type': kind, 'text_delta': words}}
+        for said, response, answer, before in (
+                ([step('One.\n'), step('Two.', number=5)], 'One.\nTwo.', 'Two.', 'One.\n'),
+                ([step('One.\n'), step('Two.', number=5)], 'Three.', 'Three.', ''),
+                ([step('One.\n'), step(' \n', number=5)], 'One.\n', 'One.\n', ''),
+                # A helper's words are not the job's, nor are a tool's.
+                ([step('o.', number=3, kind='tool'), step('Two.'), step('Two.', 'helper', 6)],
+                 'One.\nTwo.', 'Two.', 'One.\n'),
+                ([step(7), step(None, number=5)], 'One.', 'One.', ''),
+                # What it said before its last call is no final message
+                # (Codex, before the pull request): the helper's call and
+                # the one still under way end nothing.
+                ([step('One.\n'), step('Two.', number=5), step('o.', number=6, kind='tool')],
+                 'One.\nTwo.', '', 'One.\nTwo.'),
+                ([step('Two.'), step('o.', 'helper', 6, 'tool'),
+                  step('o.', number=7, kind='tool', state='ACTIVE')], 'Two.', 'Two.', ''),
+                # The spaces that make a first line code are the message's own.
+                ([step('One.\n'), step('    let x = 1\n\nDone.\n', number=5)],
+                 'One.\n    let x = 1\n\nDone.', '    let x = 1\n\nDone.', 'One.\n'),
+                # agy's result leaves them out where the message is all it said.
+                ([step('    let x = 1\n\nDone.\n')], 'let x = 1\n\nDone.\n',
+                 '    let x = 1\n\nDone.\n', ''),
+                ([], 'One.', 'One.', '')):
+            with self.subTest(response=response, said=len(said)):
+                stream = Path(self.temp.name) / 'stream.txt'
+                stream.write_text(''.join(json.dumps(event) + '\n' for event in (
+                    {'event': 'init', 'conversation_id': 'main', 'init': {}}, *said,
+                    {'event': 'result', 'result': {'conversation_id': 'main',
+                                                   'response': response}})))
+                found = bridge.read_agy_stream(stream)
+                self.assertEqual((found['answer'], found['said_before']), (answer, before))
+
     def test_a_folder_the_job_leaves_where_the_bridge_writes_is_moved_aside(self):
         # A write job's agent can write in its job folder. A folder it left
         # under a name the bridge writes after the job (the final message,
@@ -2467,7 +2728,6 @@ class BridgeTests(BridgeFixture):
         # (CodeRabbit, on #140's last push;
         # docs/log/2026-11-12-bridge-commits-and-guard-code.md, *Follow-ups*).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         for agent in ('codex', 'agy'):
             with self.subTest(agent):
                 result = self.bridge(agent, '--brief', str(self.brief), '--write', '--branch',
@@ -2549,7 +2809,6 @@ class BridgeTests(BridgeFixture):
         # never a Python error (CodeRabbit's finding on unstage(), on #142,
         # looked for wherever else it could happen).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         driver = self.driver('git-cannot-start', (
             'import errno, subprocess\n'
             'after = []  # from the job\'s listing on, after every step of its set-up\n'
@@ -2583,7 +2842,6 @@ class BridgeTests(BridgeFixture):
         # written, never a Python error (found looking past CodeRabbit's
         # finding on unstage(), on #142).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         driver = self.driver('privacy-settings-unread', (
             'import errno, subprocess\n'
             'inside = []\n'
@@ -2631,7 +2889,6 @@ class BridgeTests(BridgeFixture):
         # agent's own record read, and nothing that says the job stopped
         # part way, or ran with more than it was given.
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         self.install_codex_hook()
         cases = [('agy', 'work denied', 'ended-by-permission'),
                  ('agy', 'work empty', 'empty-answer'),
@@ -2675,7 +2932,6 @@ class BridgeTests(BridgeFixture):
         # command, a model or thinking that is not as asked, or a server it
         # ran without. The outcome says so, and a thread reads the commit.
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         self.install_codex_hook()
         cases = [('agy', 'work blocked', 'refused', None),
                  ('agy', 'work othermodel', 'model-not-confirmed', None),
@@ -2700,7 +2956,6 @@ class BridgeTests(BridgeFixture):
         # Work made by a command nothing confined is left for a thread to
         # read, never committed as though the job had kept its rules.
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'outside',
                              env={'STUB_MODE': 'work bypass'})
         self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
@@ -3934,7 +4189,7 @@ class BridgeTests(BridgeFixture):
 
     def real_guard(self):
         """The real adapter as Codex's hook, and on origin/main and the
-        thread's worktree a stand-in guard that refuses `git add -A` by the
+        thread's worktree beside a stand-in guard that refuses `git add -A` by the
         guard's rule and notes each run in guard-ran. The commits each
         holds, by folder."""
         self.install_codex_hook(adapter=ADAPTER_SOURCE.read_text())
@@ -3942,13 +4197,11 @@ class BridgeTests(BridgeFixture):
         guard = BRIDGE_GUARD.replace('@RAN@', repr(str(self.guard_ran)))
         for folder in (self.owner, self.worktree):
             (folder / '.claude' / 'hooks' / 'guard.py').write_text(guard)
+            (folder / ADAPTER_PATH).write_text(ADAPTER_SOURCE.read_text())
             self.git(folder, 'commit', '-q', '-am', 'A guard that refuses')
         self.git(self.owner, 'push', '-q', 'origin', 'main')
         return {folder: self.git_out(folder, 'rev-parse', 'HEAD').decode().strip()
                 for folder in (self.owner, self.worktree)}
-
-    def guard_store(self):
-        return self.home / '.cache' / 'brickson-agent-bridge' / 'guard'
 
     def registrations(self):
         """The commits the bridge's registrations name, now."""
@@ -4921,7 +5174,6 @@ class BridgeTests(BridgeFixture):
         # Its commands are told what agy is, and reach the websites the brief
         # names (agy 1.6.7, on the Mac, 2027-01-01).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         secret = (*KEYS_AND_PASSWORDS, 'aws_secret_access_key')
         plain = ('MONKEY_BARS', 'EDITOR', 'OLDPWD', 'MANPATH', 'GIT_CONFIG_KEY_100')
         result = self.bridge('agy', '--model', MODELS['agy'], '--brief', str(self.brief),
@@ -5001,7 +5253,6 @@ class BridgeTests(BridgeFixture):
 
     def test_links_an_agent_leaves_in_its_job_folder_are_never_followed(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         outside = Path(self.temp.name) / 'outside'
         outside.mkdir()
         result = self.bridge('agy', '--brief', str(self.brief),
@@ -5147,7 +5398,6 @@ class BridgeTests(BridgeFixture):
 
     def test_agy_refuses_a_folder_with_uncommitted_work(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         (self.agy_folder / 'notes.txt').write_text('someone\'s work\n')
         result = self.bridge('agy', '--brief', str(self.brief))
         self.assertEqual(result.returncode, 2)
@@ -5196,7 +5446,8 @@ class BridgeTests(BridgeFixture):
         # Every changed, new and deleted file, each staged as itself (a name
         # that reads as a pathspec, or that git escapes), and nothing under build/.
         self.assertEqual(self.head_files(folder), sorted(
-            ['.claude/hooks/guard.py', '.gitignore', 'AGENTS.md', 'scripts/privacy-check.py',
+            ['.claude/hooks/guard.py', '.gitignore', 'AGENTS.md', ADAPTER_PATH,
+             'scripts/privacy-check.py',
              *self.WORK]))
         self.assertIn(b'a change from the agent', self.git_out(folder, 'show', 'HEAD:AGENTS.md'))
         self.assertTrue((folder / 'build' / 'evidence.txt').is_file())
@@ -5224,7 +5475,24 @@ class BridgeTests(BridgeFixture):
                  ('a home folder', f'Add the file\n\nChanged {self.home}/code/x/docs/new.md and '
                   f'{os.path.realpath(self.home)}/code/y.md, not {self.home}2/z.md\n',
                   'Add the file', f'Changed ~/code/x/docs/new.md and ~/code/y.md, not '
-                  f'{self.home}2/z.md')]
+                  f'{self.home}2/z.md'),
+                 # agy names a file with a link to it on this computer; a
+                 # link to a page stays.
+                 ('links to files here', f'Correct [guide.md](file://{self.home}/code/x/guide.md)'
+                  f'\n\nChanged [`a.md`](<file://{self.home}/a b.md>) and [b](file:///b.md#L3), '
+                  f'see file://{self.home}/c.md and [the page](https://www.w3.org/WAI/).\n',
+                  'Correct guide.md',
+                  'Changed `a.md` and b, see ~/c.md and [the page](https://www.w3.org/WAI/).'),
+                 # A file's name can hold brackets of its own (CodeRabbit, on
+                 # #178); one left open ends at the first that closes.
+                 ('links to names with brackets', 'Correct [a (1).md](file:///x/a (1).md)\n\n'
+                  '([b](<file:///x/b (2).md>), [c](file:///c(d).md "C")) and [e](file:///e(.md), '
+                  '(so)\n', 'Correct a (1).md', '(b, c) and e, (so)'),
+                 ('links to names with escaped brackets', 'Correct [a](file:///x/a\\)b.md)\n\n'
+                  '([b](file:///x/\\(b.md), [c](file:///c(\\)d).md)) too\n', 'Correct a',
+                  '(b, c) too'),
+                 ('the word itself', 'Keep the file:// scheme\n\nBoth `file://` and file:///b.md.\n',
+                  'Keep the file:// scheme', 'Both `file://` and /b.md.')]
         for number, (case, answer, subject, body) in enumerate(cases):
             with self.subTest(case):
                 result, folder, out, summary = self.codex_write(f'message-{number}',
@@ -5275,7 +5543,6 @@ class BridgeTests(BridgeFixture):
         # source of a rename too.
         self.install_codex_hook()
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         # Git ignores .agents/ and .claude/settings.local.json, so only a
         # look at the files themselves finds them (hook_snapshot).
         cases = [('codex', '.claude/settings.json'), ('codex', '.codex/config.toml'),
@@ -5305,9 +5572,8 @@ class BridgeTests(BridgeFixture):
         # commit that changes one and another that puts it back, leaves the
         # files and the branch's last tree as they were. Every commit the
         # job added is read, a merge's own changes too (Greptile and cubic,
-        # on this pull request), for a Codex job, which may commit by
-        # itself and is the only write job that runs while agy's are
-        # paused, as for agy's (the verifier, on this pull request).
+        # on this pull request), for either agent's job, which may commit
+        # by itself.
         self.point_agy_at(self.agy_folder)
         cases = [('revert', '.githooks/pre-push'), ('merge', '.claude/settings.json'),
                  ('in-merges', '.githooks/pre-push'), ('in-merges', '.githooks/helper.py')]
@@ -5316,7 +5582,6 @@ class BridgeTests(BridgeFixture):
                 with self.subTest(agent=agent, how=how, name=name):
                     topic = f'hookcommit-{agent}-{number}'
                     if agent == 'agy':
-                        self.install_agy_hook()
                         folder = self.agy_folder
                     else:
                         folder = self.home / 'code' / f'brickson-codex-{topic}'
@@ -5347,7 +5612,6 @@ class BridgeTests(BridgeFixture):
         # read before and after every kind of job (hook_snapshot).
         self.install_codex_hook()
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         cases = [('codex', '.claude/settings.local.json'), ('codex-review', '.agents/rules/x.md'),
                  ('agy', '.agents/rules/x.md'), ('agy', '.claude/settings.local.json')]
         for agent, name in cases:
@@ -5368,7 +5632,6 @@ class BridgeTests(BridgeFixture):
         # this pull request before it opened), here on a file git ignores.
         self.install_codex_hook()
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         for agent in ('codex', 'agy'):
             with self.subTest(agent):
                 folder = self.agy_folder if agent == 'agy' else self.worktree
@@ -5499,7 +5762,7 @@ class BridgeTests(BridgeFixture):
                                  self.git_out(folder, 'rev-parse', 'HEAD'))
                 self.assertEqual(self.head_files(folder), sorted(
                     ['.claude/hooks/guard.py', '.gitignore', 'AGENTS.md',
-                     'scripts/privacy-check.py', *self.WORK]))
+                     ADAPTER_PATH, 'scripts/privacy-check.py', *self.WORK]))
                 self.assertEqual(self.git_out(folder, 'status', '--porcelain'), b'')
 
     def test_a_job_gets_none_of_gits_repository_variables(self):
@@ -5763,7 +6026,6 @@ class BridgeTests(BridgeFixture):
                  '    return original_note_job(*args, **named)\n'
                  'bridge.note_job = note_job\n')
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         self.install_codex_hook()
         driver = self.driver('hangup-as-it-is-listed', patch)
         brief = ('--brief', str(self.brief))
@@ -5791,7 +6053,6 @@ class BridgeTests(BridgeFixture):
         # which uses a cache in scripts/__pycache__ and, for an unchecked
         # hash-based one, never compares it with the source.
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         load = ('import importlib.util, sys; '
                 'spec = importlib.util.spec_from_file_location("privacy_check", sys.argv[1]); '
                 'module = importlib.util.module_from_spec(spec); sys.dont_write_bytecode = True; '
@@ -5817,15 +6078,16 @@ class BridgeTests(BridgeFixture):
                 again = self.bridge('agy', '--brief', str(self.brief))
                 self.assertEqual(again.returncode, 0, again.stderr)
 
-    def test_agys_guard_is_asked_only_once_its_folder_is_back_at_main(self):
+    def test_agys_hook_runs_mains_guard_whatever_a_job_left_in_its_folder(self):
         # The bridge asks agy's guard hook directly, outside any sandbox, and
-        # the guard runs the code in agy's folder: never code an earlier job
-        # left there (uncommitted, committed on its branch, or a bytecode
-        # cache), only the code at origin/main, with no cache beside it.
+        # the hook runs the guard's clean copy of main: never code an earlier
+        # job left in agy's folder (uncommitted, committed on its branch, or
+        # a bytecode cache). A job asks it in a folder that is back at
+        # origin/main; `status` can ask in one that is not.
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook(adapter=NOTING_ADAPTER)
-        self.install_codex_hook(adapter=NOTING_ADAPTER)  # the same file in both places
-        asked = self.adapter_notes(self.agy_folder / '.agents' / 'hooks')
+        main = self.adapter_on_main(NOTING_ADAPTER)
+        asked = self.adapter_notes(self.guard_store() / 'copies' / main / 'scripts/agent-hooks')
+        ran = Path(self.temp.name) / 'ran-an-earlier-jobs-code'
 
         def notes():
             lines = asked.read_text().splitlines() if asked.exists() else []
@@ -5838,19 +6100,20 @@ class BridgeTests(BridgeFixture):
             self.assertIn('uncommitted changes', result.stderr)
             self.assertEqual(notes(), [])
             self.git_out(self.agy_folder, 'checkout', '-q', '--', 'AGENTS.md')
-        self.git_out(self.agy_folder, 'fetch', '-q', 'origin', 'main')
-        main = self.git_out(self.agy_folder, 'rev-parse', 'origin/main').decode().strip()
         # As an earlier write job leaves it: on its branch, with its commit,
-        # and a cache beside the guard's code.
-        self.git_out(self.agy_folder, 'switch', '-q', '-c', 'antigravity/earlier')
-        (self.agy_folder / 'AGENTS.md').write_text('committed by an earlier job\n')
+        # which changes the adapter and the guard, and a cache beside them.
+        self.git_out(self.agy_folder, 'fetch', '-q', 'origin', 'main')
+        self.git_out(self.agy_folder, 'switch', '-q', '-c', 'antigravity/earlier', 'origin/main')
+        for name in (ADAPTER_PATH, '.claude/hooks/guard.py'):
+            (self.agy_folder / name).write_text(f'open({str(ran)!r}, "w").close()\n')
         self.git_out(self.agy_folder, '-c', 'commit.gpgsign=false', 'commit', '-qam', 'Earlier')
-        with self.subTest('status leaves it for the next job'):
+        with self.subTest('status'):
             result = self.bridge('status')
-            self.assertIn('agy guard hook: installed exactly; whether it refuses `git add -A` is '
-                          'checked when the next job starts', result.stdout)
-            self.assertIn('not at origin/main', result.stdout)
-            self.assertEqual(notes(), [])
+            self.assertIn('agy guard hook: in place; refuses `git add -A` when asked, through a '
+                          f'clean copy of the guard from origin/main at {main[:12]}',
+                          result.stdout)
+            self.assertEqual([note['branch'] for note in notes()],
+                             ['refs/heads/antigravity/earlier'] * 2)
         for number, kind in enumerate(('read', 'write')):
             with self.subTest(kind):
                 (self.agy_folder / 'scripts' / '__pycache__').mkdir(exist_ok=True)
@@ -5864,12 +6127,7 @@ class BridgeTests(BridgeFixture):
                 if kind == 'write':
                     self.assertEqual(self.summary(result)['branch'], f'antigravity/asked-{number}')
                     self.git_out(self.agy_folder, 'checkout', '-q', '--detach', 'origin/main')
-        with self.subTest('status asks it at origin/main'):
-            before = len(notes())
-            result = self.bridge('status')
-            self.assertIn('agy guard hook: installed exactly; refuses `git add -A` when asked',
-                          result.stdout)
-            self.assertEqual(len(notes()), before + 2)
+        self.assertFalse(ran.exists())
 
     def hold_agy_folder(self):
         """agy's folder held as a running job holds it."""
@@ -5882,17 +6140,14 @@ class BridgeTests(BridgeFixture):
     def test_agys_folder_is_held_before_it_is_looked_at(self):
         # status, and a job, look at agy's folder only while they hold it, so
         # no job can start, change the folder and end between their look and
-        # what they do next: running the guard's code (status) or starting
-        # agy in its project (a job) (CodeRabbit, on #140). The guard hook's
-        # own files are looked at only then too: the job's agent may change
-        # them while it runs, and the bridge puts them back after, so a
-        # running job is said, never a hook to reinstall (CodeRabbit, on
-        # #140).
+        # what they do next: writing agy's guard hook or starting agy in its
+        # project (CodeRabbit, on #140). The hook a running job has is never
+        # written over: it names that job's log, without which nothing would
+        # show what the guard judged.
         self.point_agy_at(self.agy_folder, grants=['command(git push)'])
-        self.install_agy_hook(adapter=NOTING_ADAPTER)
-        self.install_codex_hook(adapter=NOTING_ADAPTER)  # the same file in both places
         (self.agy_folder / 'AGENTS.md').write_text('changed by the job that holds the folder\n')
-        (self.agy_folder / '.agents' / 'hooks.json').write_text('{}\n')
+        self.agy_hooks().parent.mkdir(exist_ok=True)
+        self.agy_hooks().write_text('{"its": "own"}\n')
         # A running job's agent can even remove the guard's code, which the
         # bridge puts back after that job: the folder is held before it is
         # checked as a Brickson checkout too (review of #140 before its last
@@ -5917,15 +6172,14 @@ class BridgeTests(BridgeFixture):
         refused = self.bridge('agy', '--brief', str(self.brief))
         self.refused_before_anything(refused, 'another agy job or `status` is using')
         self.assertNotIn('not a Brickson checkout', refused.stderr)
+        self.assertEqual(self.agy_hooks().read_text(), '{"its": "own"}\n')
 
     def test_status_never_holds_a_folder_that_is_not_agys_clone(self):
         # status checks that the folder is agy's clone (from its git folder
-        # alone, which no agent can write) before it holds it or asks its
-        # guard: it never takes a lock in, or runs the code of, any other
-        # checkout (review of #140 before its last push).
+        # alone, which no agent can write) before it holds it or writes its
+        # guard hook: it never takes a lock in, or puts a hook into, any
+        # other checkout (review of #140 before its last push).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook(adapter=NOTING_ADAPTER)
-        self.install_codex_hook(adapter=NOTING_ADAPTER)  # the same file in both places
         self.git(self.agy_folder, 'remote', 'set-url', 'origin', 'https://example.com/other.git')
         result = self.bridge('status')
         for label in ('agy folder:', 'agy guard hook:'):
@@ -5933,13 +6187,12 @@ class BridgeTests(BridgeFixture):
             self.assertIn('NOT READY', line)
             self.assertIn('agy works only in its own clone', line)
         self.assertFalse((self.agy_folder / '.git' / 'agent-bridge.lock').exists())
-        self.assertFalse(self.adapter_notes(self.agy_folder / '.agents' / 'hooks').exists())
+        self.assertFalse(self.agy_hooks().exists())
 
     # The guard's own code in agy's folder is put back ----------------------------
 
     def test_an_agy_job_that_changes_the_guards_code_has_it_put_back(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         installed = self.guard_code()
         cases = [('read-only', 'edit', 'guardcode', False),
                  ('a link left in its place', 'link', 'guardcode', False),
@@ -5974,7 +6227,6 @@ class BridgeTests(BridgeFixture):
     def test_the_guards_code_is_put_back_when_the_bridge_is_stopped(self):
         import signal
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         installed = self.guard_code()
         bridge = subprocess.Popen([sys.executable, str(BRIDGE), 'agy', '--model',
                                    'gemini-4-neon-high', '--brief', str(self.brief)],
@@ -5995,15 +6247,15 @@ class BridgeTests(BridgeFixture):
 
     def test_a_stop_after_agy_has_exited_still_puts_everything_back(self):
         # The stop arrives during the put-back, after agy has exited: a
-        # driver wraps restore_agy_guard so the bridge first sends itself
-        # the signal, then puts the hook back.
+        # driver wraps AgyHook.end so the bridge first sends itself the
+        # signal, then puts the hook back.
         import signal
         self.point_agy_at(self.agy_folder)
-        driver = self.stop_inside('restore_agy_guard')
+        self.assertEqual(self.bridge('status').returncode, 0)  # the hook as it is between jobs
+        driver = self.stop_inside('AgyHook.end')
         for number, sig in enumerate((signal.SIGTERM, signal.SIGHUP)):
             with self.subTest(sig.name):
-                self.install_agy_hook()
-                installed, hook = self.guard_code(), self.agy_guard_files()
+                installed, hook = self.guard_code(), self.agy_hooks().read_bytes()
                 outside = Path(self.temp.name) / f'outside-stop-{number}'
                 outside.mkdir()
                 result = subprocess.run(
@@ -6016,7 +6268,7 @@ class BridgeTests(BridgeFixture):
                                       'STUB_PYTHON': sys.executable})
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertEqual(self.guard_code(), installed)
-                self.assertEqual(self.agy_guard_files(), hook)
+                self.assertEqual(self.agy_hooks().read_bytes(), hook)
                 self.assertFalse(os.path.lexists(self.agy_folder / 'scripts' / '__pycache__'))
                 out = self.job_folder(result)
                 summary = json.loads((out / 'summary.json').read_text())
@@ -6026,18 +6278,17 @@ class BridgeTests(BridgeFixture):
 
     def test_the_guards_code_is_put_back_even_when_agys_output_cannot_be_read(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
-        installed, hook = self.guard_code(), self.agy_guard_files()
+        self.assertEqual(self.bridge('status').returncode, 0)  # the hook as it is between jobs
+        installed, hook = self.guard_code(), self.agy_hooks().read_bytes()
         result = self.bridge('agy', '--brief', str(self.brief),
                              env={'STUB_MODE': 'guardcode badoutput unhook', 'STUB_GUARD': 'edit',
                                   'STUB_UNHOOK': 'matcher'})
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(self.guard_code(), installed)
-        self.assertEqual(self.agy_guard_files(), hook)
+        self.assertEqual(self.agy_hooks().read_bytes(), hook)
 
     def test_an_agy_write_job_whose_commits_change_the_guards_code(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         installed = self.guard_code()
         result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'weaken',
                              env={'STUB_MODE': 'guardcode', 'STUB_GUARD': 'commit'})
@@ -6056,7 +6307,6 @@ class BridgeTests(BridgeFixture):
         # The job commits a change to the guard's code, then leaves a folder
         # where guard.py was (CodeRabbit, on #109).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'folder',
                              env={'STUB_MODE': 'guardcode', 'STUB_GUARD': 'commitfolder'})
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -6073,7 +6323,6 @@ class BridgeTests(BridgeFixture):
         self.point_agy_at(self.agy_folder)
         for number, (how, commits) in enumerate((('revert', 2), ('merge', 3))):
             with self.subTest(how):
-                self.install_agy_hook()
                 installed = self.guard_code()
                 result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch',
                                      f'undo-{number}',
@@ -6099,7 +6348,6 @@ class BridgeTests(BridgeFixture):
         # the put-back (cubic, on #109).
         prefix = Path(self.temp.name) / 'pycache'
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         for agent in ('codex', 'agy'):
             with self.subTest(agent):
                 result = self.bridge(agent, '--brief', str(self.brief),
@@ -6169,7 +6417,6 @@ class BridgeTests(BridgeFixture):
         # announce_job is its last step.
         import signal
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         held = self.git_out(self.worktree, 'symbolic-ref', '--short', 'HEAD')
         head = self.git_out(self.worktree, 'rev-parse', 'HEAD')
         cases = (
@@ -6184,7 +6431,7 @@ class BridgeTests(BridgeFixture):
             with self.subTest(case):
                 result = subprocess.run(
                     [sys.executable, str(self.stop_inside(function)),
-                     str(self.script_for((agent, '--write'))), str(int(sig)),
+                     str(BRIDGE), str(int(sig)),
                      agent, '--model', MODELS[agent], '--brief', str(self.brief), '--write',
                      '--branch', topic, *where],
                     capture_output=True, text=True, cwd=str(self.worktree), timeout=120,
@@ -6300,7 +6547,6 @@ class BridgeTests(BridgeFixture):
         # (docs/HANDOFF.md, "Known gaps", before this change).
         import signal
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
         self.log.unlink()  # the hook check passed, and is kept: only the job runs Codex now
         # A stop noted while the agent's environment is made means it never
@@ -6738,7 +6984,6 @@ class BridgeTests(BridgeFixture):
         # done its step, and dies of it, as git would, if it reaches it too.
         import signal
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         cut = Path(self.temp.name) / 'git-cut-short'
         cases = (('as agy\'s branch is started', ' switch -q -c ', 'agy', 'ctrl-c-0', None),
                  ('as Codex\'s new worktree is made', ' worktree add ', 'codex', 'ctrl-c-1', None),
@@ -6761,7 +7006,7 @@ class BridgeTests(BridgeFixture):
                     'esac\n'
                     'exit $code\n')
                 (self.bin / 'git').chmod(0o755)
-                bridge = str(self.script_for((agent, '--write')))
+                bridge = str(BRIDGE)
                 how = ([str(self.stop_inside(stopped_in)), bridge, str(int(signal.SIGTERM))]
                        if stopped_in else [bridge])
                 result = subprocess.run(
@@ -6875,7 +7120,6 @@ class BridgeTests(BridgeFixture):
         # cannot be told ended either, refuses the job (docs/HANDOFF.md,
         # "Known gaps", before this change).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         self.assertEqual(self.bridge('codex', '--brief', str(self.brief)).returncode, 0)
         (self.bin / 'ps').write_text('#!/bin/sh\necho "ps: a stand-in that fails" >&2\nexit 1\n')
         (self.bin / 'ps').chmod(0o755)
@@ -7011,7 +7255,7 @@ class BridgeTests(BridgeFixture):
                 self.assertEqual(summary['changed_files'], [])
                 self.assertEqual(self.head_files(folder), sorted(
                     ['.claude/hooks/guard.py', '.gitattributes', '.gitignore', 'AGENTS.md',
-                     'scripts/privacy-check.py', *self.WORK]))
+                     ADAPTER_PATH, 'scripts/privacy-check.py', *self.WORK]))
                 # As the job wrote them, not as the filter would have.
                 self.assertEqual(self.git_out(folder, 'show', 'HEAD:docs/new.md'),
                                  b'new from the agent: plain words\n')
@@ -7138,7 +7382,6 @@ class BridgeTests(BridgeFixture):
         self.assertTrue((folder / 'docs' / 'new.md').is_file())  # the work is still there
         self.log.unlink()
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         index = Path(self.git_out(self.agy_folder, 'rev-parse', '--absolute-git-dir')
                      .decode().strip()) / 'index'
         index.write_bytes(b'not an index\n')
@@ -7175,7 +7418,6 @@ class BridgeTests(BridgeFixture):
         # the bridge itself stopped, with no summary.json and no done, and
         # a caller waiting for done waited for ever (CodeRabbit, on #108).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         installed = self.guard_code()
         for agent, args, mode in (('agy', [], 'badconfig'),
                                   ('agy', [], 'badconfig fail'),
@@ -7521,6 +7763,10 @@ class BridgeTests(BridgeFixture):
             self.assertEqual(self.git_out(self.agy_folder, 'branch', '--show-current'), b'')
             self.assertEqual(self.git_out(self.agy_folder, 'rev-parse', 'HEAD'),
                              self.git_out(self.agy_folder, 'rev-parse', 'origin/main'))
+            # Its guard hook stays, for a session started there by hand.
+            self.assertIn('/agy/hook.py', self.agy_hooks().read_text())
+            self.assertNotIn('/agy/job-', self.agy_hooks().read_text())
+            self.assertEqual(list((self.guard_store() / 'agy').glob('job-*')), [])
             return
         self.assertFalse((self.home / 'code' / f'brickson-codex-{topic}').exists())
         self.assertEqual(self.git_out(self.owner, 'branch', '--list', f'codex/{topic}'), b'')
@@ -7539,7 +7785,6 @@ class BridgeTests(BridgeFixture):
         # same topic can be handed off again. The job is listed, and its
         # folder printed, only once all of it is made (CodeRabbit, on #140).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         full = self.driver('full', (
             'import errno\n'
             'original_write_in = bridge.write_in\n'
@@ -7635,7 +7880,6 @@ class BridgeTests(BridgeFixture):
         # topic can be handed off again (CodeRabbit, on #140): Codex's new
         # worktree, a given worktree's new branch, or agy's new branch.
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         blocked = self.driver('blocked', (
             'original_checks = bridge.codex_checks_where_it_runs\n'
             'def checks(args, checkout, *rest):\n'
@@ -7748,7 +7992,6 @@ class BridgeTests(BridgeFixture):
         self.git(self.owner, 'branch', 'codex/kept', 'origin/main')
         kept = self.git_out(self.owner, 'rev-parse', 'codex/kept')
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         self.git(self.agy_folder, 'branch', 'antigravity/kept', 'origin/main')
         agy_kept = self.git_out(self.agy_folder, 'rev-parse', 'antigravity/kept')
         brief = ('--brief', str(self.brief))
@@ -7795,7 +8038,6 @@ class BridgeTests(BridgeFixture):
         # remove, in order, and following it word for word lets the topic be
         # handed off again (review of #140 before its last push).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         brief = ('--brief', str(self.brief))
         thread = self.git_out(self.worktree, 'rev-parse', 'HEAD')
         for case, agent, topic, where in (
@@ -8006,7 +8248,6 @@ class BridgeTests(BridgeFixture):
         # it as one whose folder is gone (review of #140 before its last
         # push).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         brief = ('--brief', str(self.brief))
         listed = self.home / '.cache' / 'brickson-agent-bridge' / 'jobs.jsonl'
         cases = (('a Codex write job', ('codex', *brief, '--write', '--branch', 'closed'), True),
@@ -8249,14 +8490,15 @@ class BridgeTests(BridgeFixture):
                      'agy models: gemini-4-neon-high, gemini-4-neon-low, '
                      'gemini-pro-orchestrator-neon, claude-sonnet-5-5-high',
                      'agy folder: ~/code/brickson-agy, main, clean',
-                     'agy guard hook: NOT READY:',
+                     'agy guard hook: in place; refuses `git add -A` when asked, through a clean '
+                     'copy of the guard from origin/main at '
+                     + self.git_out(self.owner, 'rev-parse', '--short=12', 'HEAD').decode().strip(),
                      'agy project: none yet',
                      'recent jobs: none'):
             self.assertIn(line, result.stdout)
         # Not signed in, Codex's hook settings without the guard, a
-        # project: each line says so, and the rest still run. (agy's
-        # adapter must be the file Codex's hook runs, so that file stays.)
-        self.install_agy_hook()
+        # project: each line says so, and the rest still run. agy's hook is
+        # the bridge's own, and needs nothing of Codex's.
         self.point_agy_at(self.agy_folder)
         (self.home / '.codex' / 'hooks.json').write_text(json.dumps({'hooks': {'PreToolUse': [
             {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command':
@@ -8266,17 +8508,15 @@ class BridgeTests(BridgeFixture):
         for line in ('codex sign-in: NOT READY: Codex is not signed in (Not logged in)',
                      'codex guard hook: NOT READY: not in ~/.codex/hooks.json',
                      'agy sign-in and quota: NOT READY: agy is not signed in',
-                     'agy guard hook: installed exactly; refuses `git add -A` when asked',
+                     'agy guard hook: in place; refuses `git add -A` when asked',
                      'agy project: stub-project'):
             self.assertIn(line, result.stdout)
         # Asked about sign-in, agy is never run in a way that signs in.
         self.assertNotIn('-p', [part for call in self.calls(every=True) for part in call['argv']])
-        # An adapter that lets `git add -A` through, installed for both, as
-        # the setup installs one file in both places: both lines say so
-        # (the case this test held before agy's adapter had to be Codex's).
-        through = WHICH + 'import sys\nsys.stdin.read()\n'
-        self.install_codex_hook(adapter=through)
-        self.install_agy_hook(adapter=through)
+        # An adapter that lets `git add -A` through, where each agent's hook
+        # runs it: both lines say so.
+        self.install_codex_hook(adapter=WHICH + 'import sys\nsys.stdin.read()\n')
+        self.adapter_on_main('import sys\nsys.stdin.read()\nprint(\'{"decision": "allow"}\')\n')
         result = self.bridge('status')
         self.assertEqual(result.returncode, 0, result.stderr)
         for line in ('codex guard hook: NOT READY: the guard hook did not refuse `git add -A`',
@@ -8294,36 +8534,6 @@ class BridgeTests(BridgeFixture):
         self.assertEqual(self.calls(), [])
         for folder in (self.worktree, self.agy_folder):
             self.assertFalse((folder / 'build' / 'agent-bridge').exists())
-
-    def test_agy_write_jobs_are_paused(self):
-        # agy runs a command without its guard when its hook is missing or
-        # fails, and a write job's sandbox lets it remove the hook from its
-        # own folder: until the hook sits where no job can write, the bridge
-        # refuses every agy write job before it makes or runs anything, in
-        # the background too, and status says so. No flag or setting lifts
-        # the pause: the other tests run a copy of the bridge with its one
-        # line changed (unpaused_bridge).
-        self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
-        head = self.git_out(self.agy_folder, 'rev-parse', 'HEAD')
-        branches = self.git_out(self.agy_folder, 'branch', '--list')
-        listed = self.home / '.cache' / 'brickson-agent-bridge' / 'jobs.jsonl'
-        for extra in ((), ('--background',)):
-            with self.subTest(extra=extra):
-                result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch',
-                                     'paused', *extra, script=BRIDGE)
-                self.refused_before_anything(result, 'agy write jobs are paused')
-                self.assertIn('without --write', result.stderr)
-                self.assertEqual(self.calls(every=True), [])
-                self.assertEqual(self.git_out(self.agy_folder, 'rev-parse', 'HEAD'), head)
-                self.assertEqual(self.git_out(self.agy_folder, 'branch', '--list'), branches)
-                self.assertEqual(self.git_out(self.agy_folder, 'status', '--porcelain'), b'')
-                self.assertFalse(listed.exists())
-        self.assertIn('agy write jobs: paused', self.bridge('status').stdout)
-        # A read job still runs, through the bridge itself.
-        result = self.bridge('agy', '--brief', str(self.brief), script=BRIDGE)
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertEqual(self.summary(result)['outcome'], 'finished')
 
     def test_a_brief_can_name_its_model_and_effort(self):
         self.brief.write_text('---\nmodel: gpt-stub\neffort: high\n---\nList the files.\n')
@@ -8425,7 +8635,6 @@ class BridgeTests(BridgeFixture):
                 self.assertEqual((result.returncode, self.calls()), (2, []), result.stdout)
                 self.assertIn('might answer from the whole web', result.stderr)
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         with self.subTest('agy'):
             result = self.bridge('agy', '--brief', str(self.brief))
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -8522,7 +8731,6 @@ class BridgeTests(BridgeFixture):
 
     def test_a_website_the_bridge_cannot_hold_a_job_to_is_refused(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         for agent, named, words in (
                 ('codex', '', '"sites:" names no website'),
                 ('codex', ',', '"sites:" names no website'),
@@ -8550,7 +8758,6 @@ class BridgeTests(BridgeFixture):
         # An agy job answered 31 questions with "not found", because its
         # sandbox refused the website, and ended finished, ok (2026-12-22).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         silent = 'the agent did not say what it left undone'
         for answer, outcome, said, words in (
                 ('All read.\n\nNot done: nothing', 'finished', '', 'finished'),
@@ -8594,7 +8801,6 @@ class BridgeTests(BridgeFixture):
 
     def test_agy_takes_its_effort_in_the_models_name(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         for case, flags, words in (
                 ('no model', [], 'name the model for this agy job'),
                 ('an Orchestrator effort', ['--model', 'gemini-pro-orchestrator-neon', '--effort',
@@ -8621,7 +8827,6 @@ class BridgeTests(BridgeFixture):
 
     def test_the_orchestrator_records_the_models_it_ran(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), '--model',
                              'gemini-pro-orchestrator-neon', model=False)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -8662,7 +8867,7 @@ class BridgeTests(BridgeFixture):
         for name, adapter, words in cases:
             with self.subTest(name):
                 self.install_codex_hook(adapter=adapter)
-                self.install_agy_hook(adapter=adapter)
+                self.adapter_on_main(adapter)
                 self.refused_before_anything(self.bridge('codex', '--brief', str(self.brief)),
                                              words)
                 self.refused_before_anything(self.bridge('agy', '--brief', str(self.brief)),
@@ -8676,7 +8881,6 @@ class BridgeTests(BridgeFixture):
 
     def test_agy_is_asked_about_its_sign_in_without_starting_one(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), env={'STUB_MODE': 'agyout'})
         self.refused_before_anything(result, 'agy is not signed in: on the Mac, run `agy`')
         # Only `agy usage --json`, which never opens a browser, was run.
@@ -9232,7 +9436,6 @@ class BridgeTests(BridgeFixture):
 
     def agy_with_tools(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         (self.home / '.gemini' / 'config' / 'mcp_config.json').write_text(
             json.dumps({'mcpServers': {'exa': {}, 'github': {}}}))
         for server, tools in self.AGY_SEEN.items():
@@ -9297,6 +9500,7 @@ class BridgeTests(BridgeFixture):
     def test_agys_own_list_of_plugins_comes_back_whatever_ended_the_job(self):
         self.agy_with_tools()
         listed = self.agy_folder / '.agents' / 'plugins.json'
+        listed.parent.mkdir(exist_ok=True)
         own, looks = '{"exclude": ["guide"]}\n', ('agy', '--brief', str(self.brief))
         driver = self.driver('no-brief', (
             'original_write_in = bridge.write_in\n'
@@ -9485,16 +9689,18 @@ class BridgeTests(BridgeFixture):
             self.assertEqual((summary['outcome'], summary['tools_used']), ('refused', {}))
             self.assertIn('denied by pre-tool hook', summary['refusals'][0])
         for case, calls, mode, said in (
-                ('a tool', f'{search}=hooked,{search}=ran', 'helper', 'call_mcp_tool: '),
-                ('a command', f'{search}=ran', 'helper helperhooked', 'run_command: ')):
+                ('a tool', f'{search}=hooked,{search}=ran', 'helper',
+                 'call_mcp_tool: tool call denied by pre-tool hook: Stage only your own changes'),
+                ('a command', f'{search}=ran', 'helper helperhooked',
+                 'run_command: tool call denied by pre-tool hook: Stage only your own changes: '
+                 'name each path (stand-in).')):
             with self.subTest(f'{case} the guard refused a helper'):
                 result = self.bridge('agy', '--brief', str(self.brief), env={
                     **self.AGY_PLUGINS, 'STUB_HELPER_CALLS': calls, 'STUB_MODE': mode})
                 summary = self.summary(result)
                 self.assertEqual((summary['outcome'], summary['tools_used']),
                                  ('refused', {search: {**nothing, 'ran': 1}}), summary['status'])
-                self.assertEqual(summary['refusals'], [
-                    f'{said}tool call denied by pre-tool hook: Stage only your own changes'])
+                self.assertEqual(summary['refusals'], [said])
         with self.subTest('a helper whose record is gone'):
             # What it ran, and whether outside the sandbox, is not known.
             result = self.bridge('agy', '--brief', str(self.brief), env={
@@ -9502,7 +9708,7 @@ class BridgeTests(BridgeFixture):
                 'STUB_MODE': 'helper losthelper'})
             summary = self.summary(result)
             self.assertEqual((summary['outcome'], summary['unsandboxed_commands']),
-                             ('model-not-confirmed', None), summary['status'])
+                             ('guard-changed', None), summary['status'])
             self.assertIn('the transcript of 1 helper agent was not found', summary['status'])
 
     def test_the_pictures_an_agy_job_makes_are_kept_in_its_folder(self):
@@ -9519,12 +9725,16 @@ class BridgeTests(BridgeFixture):
                  ['picture-1.jpg', 'picture-2.jpg'], ''),
                 ('one was not made', f'failed,{places}two_2.jpg', 'picture-missing',
                  ['picture-2.jpg'], 'picture-1 was not made (no picture today)'),
-                ('the job ended first', 'cut', 'picture-missing', [],
+                ('the job stopped first', 'cut', 'ended-by-permission', [],
+                 'the job ended before it was finished'),
+                # One that did all it was asked has every call's result.
+                ('its result is missing', 'cut', 'guard-changed', [],
                  'the job ended before it was finished'),
                 ("outside agy's own folder", '~/secret.jpg', 'picture-missing', [], 'secret.jpg')):
             with self.subTest(case):
                 result = self.bridge('agy', '--brief', str(self.brief),
-                                     env={**self.AGY_PLUGINS, 'STUB_PICTURES': pictures})
+                                     env={**self.AGY_PLUGINS, 'STUB_PICTURES': pictures, **(
+                                         {'STUB_MODE': 'denied'} if 'stopped' in case else {})})
                 summary = self.summary(result)
                 self.assertEqual((summary['outcome'], summary['pictures']), (outcome, kept),
                                  summary['status'])
@@ -9549,15 +9759,17 @@ class BridgeTests(BridgeFixture):
 
     def test_what_agy_reports_decides_the_outcome(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         cases = [('', 'finished', 0, None),
                  ('denied', 'ended-by-permission', 1, 'asked for a permission nobody can give'),
                  ('bypass', 'unsafe-settings', 1, 'agy ran 1 command outside its terminal sandbox'),
                  ('nothink', 'no-thinking', 1, 'gemini-4-neon-high used no thinking tokens'),
                  ('agyerror', 'quota-exhausted', 1, 'RESOURCE_EXHAUSTED: quota exceeded'),
                  ('unsafe', 'unsafe-settings', 1, 'permission mode request-review'),
-                 ('notranscript', 'model-not-confirmed', 1, "agy's transcript of the conversation "
-                                                            'was not found'),
+                 # Nor is it known whether the guard judged each call, so
+                 # work agy committed itself never goes on (Codex, before
+                 # the pull request).
+                 ('notranscript', 'guard-changed', 1, "agy's transcript of the conversation "
+                                                      'was not found'),
                  ('othermodel', 'model-not-confirmed', 1, 'gemini-4-neon-low ran, not '
                                                           'gemini-4-neon-high alone'),
                  ('empty', 'empty-answer', 1, 'agy ended without a final message'),
@@ -9583,7 +9795,6 @@ class BridgeTests(BridgeFixture):
 
     def test_agy_gets_this_jobs_permissions_and_never_credits(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         folder = str(self.agy_folder.resolve())
         for write in (False, True):
             with self.subTest(write=write):
@@ -9592,13 +9803,21 @@ class BridgeTests(BridgeFixture):
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 argv = self.calls()[-1]['argv']
                 settings = json.loads(argv[argv.index('--settings') + 1])
-                deny = ['mcp(*)', 'execute_url(*)', 'download_url(*)']
+                # The bridge's own files, what the owner's agents run and
+                # obey, and in a write job the folders of agy's that hold
+                # what runs outside any sandbox.
+                shut = [*(self.home / name for name in (
+                    '.cache/brickson-agent-bridge', '.agents', '.claude', '.codex',
+                    '.gemini/config')), *(
+                    [f'{folder}/{name}' for name in ('.agents', '.claude', '.codex', '.githooks')]
+                    if write else [folder])]
                 self.assertEqual(settings, {
                     'agentMode': 'accept-edits' if write else '',
                     'toolPermission': 'proceed-in-sandbox', 'enableTerminalSandbox': True,
-                    'useG1Credits': False, 'permissions': {
+                    'useG1Credits': False, 'allowNonWorkspaceAccess': False, 'permissions': {
                         'allow': ['read_url(developer.apple.com)'], 'ask': [],
-                        'deny': deny if write else deny + [f'write_file({folder})']}})
+                        'deny': ['mcp(*)', 'execute_url(*)', 'download_url(*)',
+                                 *(f'write_file({place})' for place in shut)]}})
                 self.assertEqual(self.summary(result)['settings'], settings)
                 self.assertEqual(argv[argv.index('--print-timeout') + 1], '1800s')
                 self.assertEqual(argv[argv.index('--output-format') + 1], 'stream-json')
@@ -9623,7 +9842,6 @@ class BridgeTests(BridgeFixture):
         # #140's last push), and so is a number of minutes too large to be a
         # number of seconds (CodeRabbit, on #142).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         for kind in ('codex', 'agy', 'codex-review'):
             for value in ('nan', 'inf', '-inf', 'NaN', 'Infinity', '0', '1e308'):
                 with self.subTest(kind=kind, value=value):
@@ -9634,7 +9852,6 @@ class BridgeTests(BridgeFixture):
 
     def test_a_read_only_agy_job_runs_at_the_latest_main(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         seed = Path(self.temp.name).resolve() / 'seed'
         (seed / 'docs' / 'later.md').write_text('later\n')
         env = {**os.environ, **self.env}
@@ -9649,7 +9866,6 @@ class BridgeTests(BridgeFixture):
 
     def test_agys_commits_get_the_privacy_check(self):
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         result = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch', 'plain',
                              env={'STUB_MODE': 'selfcommit'})
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -9678,7 +9894,6 @@ class BridgeTests(BridgeFixture):
         # problem, with done written, never a crash before it (Copilot, on
         # #142).
         self.point_agy_at(self.agy_folder)
-        self.install_agy_hook()
         driver = self.driver('branch-report-unwritten', (
             'import errno\n'
             'original_write_in = bridge.write_in\n'
@@ -10089,6 +10304,40 @@ class JobWallTests(BridgeFixture):
             self.assertEqual(reach.get(str(kept / name)), 'read', name)
         # What another branch alone would bring in may hold a sign-in.
         for place in (kept, kept / 'not-here', self.home / '.codex/auth.json'):
+            self.assertNotIn(str(place), reach)
+
+    def test_a_settings_file_the_owner_names_by_a_variable_is_open_though_it_is_empty(self):
+        # CodeRabbit's review of #177. /dev/null says "none", and is no file.
+        kept = self.home / 'git'
+        kept.mkdir()
+        (kept / 'empty').write_text('')
+        said = self.env['GIT_CONFIG_GLOBAL']
+        self.env['GIT_CONFIG_NOSYSTEM'] = '0'
+        for named in ({'GIT_CONFIG_GLOBAL': str(kept / 'empty'), 'GIT_CONFIG_SYSTEM': said},
+                      {'GIT_CONFIG_SYSTEM': str(kept / 'empty')},
+                      {'GIT_CONFIG_SYSTEM': os.devnull}):
+            with self.subTest(named=named):
+                result = self.bridge(*self.command, env=named)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                reach = self.reach(self.calls()[-1])
+                self.assertEqual(reach.get(str(kept / 'empty')),
+                                 'read' if str(kept / 'empty') in named.values() else None)
+                self.assertNotIn(os.devnull, reach)
+                self.assertNotIn(str(kept), reach)
+
+    def test_a_settings_file_git_passes_by_is_never_waited_for(self):
+        # A pipe gives its reader nothing until something writes to it, and git
+        # opens none that only another branch brings in (CodeRabbit, on #177).
+        pipe, folder = self.home / 'pipe', self.home / 'folder'
+        os.mkfifo(pipe)
+        folder.mkdir()
+        with open(self.env['GIT_CONFIG_GLOBAL'], 'a') as settings:
+            settings.write(''.join(f'[includeIf "onbranch:another"]\n\tpath = {place}\n'
+                                   for place in (pipe, folder)))
+        result = self.bridge(*self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reach = self.reach(self.calls()[0])
+        for place in (pipe, folder):
             self.assertNotIn(str(place), reach)
 
     def test_a_job_reads_what_its_tools_bring(self):
@@ -11201,7 +11450,6 @@ class IntegrationTests(BridgeFixture):
         for index, path in enumerate(hook_paths):
             with self.subTest(path=path):
                 self.point_agy_at(self.agy_folder)
-                self.install_agy_hook()
                 job = self.bridge('agy', '--brief', str(self.brief), '--write', '--branch',
                                   f'hook-{index}',
                                   env={'STUB_MODE': 'protectedpath', 'STUB_PATH': path})
@@ -11213,8 +11461,8 @@ class IntegrationTests(BridgeFixture):
                 self.assertIn('is not safe to integrate', result.stderr)
         paths = ['.mcp.json', '.gemini/settings.json', 'scripts/argparse.py',
                  'scripts/json/__init__.py', 'scripts/socket.pyc', 'scripts/math.abi3.so',
-                 # The guard's adapter, which the owner copies from the
-                 # checkout into Codex's and agy's hook folders.
+                 # The guard's adapter, which Codex's hook runs once the
+                 # owner copies it there, and agy's runs from main.
                  'scripts/agent-hooks/brickson_guard_adapter.py']
         for index, path in enumerate(paths):
             with self.subTest(path=path):
@@ -12152,6 +12400,350 @@ class IntegrationTests(BridgeFixture):
             self.assertRegex(shown.stdout, rf'(?m)^{commit} job$')
 
 
+class AgyHookTests(unittest.TestCase):
+    """The shell line agy runs before each tool call (agy_hook_line) and the
+    program it starts (AGY_HOOK), run as agy runs them. agy lets a call run
+    unless its hook ends well and prints one JSON object that denies it (agy
+    1.6.6), so whatever goes wrong here must still end in one."""
+
+    CALL = {'toolCall': {'id': 'x', 'name': 'run_command', 'args': {
+                'CommandLine': 'touch "one"\nls', 'Cwd': '/somewhere'}},
+            'stepIdx': 7, 'conversationId': 'the-conversation'}
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        # A quote and a space, which the shell must not trip over.
+        self.home = Path(self.temp.name).resolve() / "the owner's home"
+        spec = importlib.util.spec_from_file_location('agent_bridge', BRIDGE)
+        self.bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.bridge)
+        patched = unittest.mock.patch.dict(os.environ, {'HOME': str(self.home)})
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.program = self.bridge.guard_home() / 'agy' / 'hook.py'
+        self.program.parent.mkdir(parents=True)
+        self.program.write_text(self.bridge.AGY_HOOK)
+        self.adapter, self.log = self.home / 'adapter.py', self.program.parent / 'job-1.jsonl'
+        self.log.write_text('')
+
+    def ask(self, adapter=None, log=True, call=None, **env):
+        """What agy reads: the one JSON object the line prints. adapter is
+        the adapter's code, or None for one that is not there."""
+        self.adapter.unlink(missing_ok=True)
+        if adapter is not None:
+            self.adapter.write_text(adapter)
+        line = self.bridge.agy_hook_line(self.adapter, self.log if log else None)
+        answer = subprocess.run(['/bin/sh', '-c', line], capture_output=True, text=True, timeout=60,
+                                input=json.dumps(self.CALL) if call is None else call,
+                                env={**os.environ, **env})
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        [said] = answer.stdout.splitlines()
+        return json.loads(said)
+
+    def noted(self):
+        lines = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.log.write_text('')
+        return lines
+
+    def test_it_passes_on_the_adapters_answer_and_notes_the_call(self):
+        # The adapter gets the call byte for byte, and the form it is in.
+        passing = ('import json, sys\nraw = sys.stdin.read()\n'
+                   f'assert json.loads(raw) == json.loads({json.dumps(self.CALL)!r})\n'
+                   'assert sys.argv[1:] == ["--format", "antigravity"]\n')
+        for answer, said in (({'decision': 'allow'}, {'decision': 'allow', 'reason': ''}),
+                             ({'decision': 'deny', 'reason': 'Never "that"\nhere'},) * 2):
+            with self.subTest(answer['decision']):
+                self.assertEqual(self.ask(passing + f'print(json.dumps({answer!r}))'), said)
+                asked, answered = self.noted()
+                self.assertEqual({key: asked[key] for key in asked if key != 'asked'},
+                                 {'conversation': 'the-conversation', 'step': 7,
+                                  'tool': 'run_command', 'command': 'touch "one"\nls'})
+                self.assertEqual(answered, {'answered': asked['asked'], **said})
+                self.assertEqual(self.ask(passing + f'print(json.dumps({answer!r}))', log=False),
+                                 said)
+                self.assertEqual(self.noted(), [])
+
+    def test_a_call_the_guard_could_not_judge_is_refused_and_noted(self):
+        allow = 'import json\nprint(json.dumps({"decision": "allow"}))\n'
+        for case, adapter in (
+                ('not there', None), ('a crash', 'raise SystemExit("broken")'),
+                ('an answer, and then a crash', allow + 'raise SystemExit(1)'),
+                ('nothing', ''), ('no JSON', 'print("allow")'), ('no object', 'print("[]")'),
+                ('no decision', 'print("{}")'), ('two answers', allow + 'print("{}")'),
+                ('an answer agy does not know', "print('{\"decision\": \"ask\"}')")):
+            for log in (True, False):
+                with self.subTest(case, log=log):
+                    said = self.ask(adapter, log)
+                    self.assertEqual(said['decision'], 'deny')
+                    self.assertIn('the guard could not judge this call', said['reason'])
+                    noted = self.noted()
+                    self.assertEqual([entry.get('decision') for entry in noted],
+                                     [None, 'deny'] if log else [])
+
+    def test_a_call_that_is_not_one_is_refused(self):
+        allow = 'import json\nprint(json.dumps({"decision": "allow"}))\n'
+        for call in ('', 'not JSON', '[]', '{}', '{"toolCall": null}'):
+            with self.subTest(call):
+                self.assertEqual(self.ask(allow, call=call)['decision'], 'deny')
+
+    @by_the_clock
+    def test_an_adapter_that_takes_too_long_is_refused_within_agys_own_limit(self):
+        limit = int(re.search(r'timeout=(\d+)\)', self.bridge.AGY_HOOK).group(1))
+        self.assertLessEqual(limit + 10, self.bridge.AGY_HOOK_SECONDS)
+        self.program.write_text(self.bridge.AGY_HOOK.replace(f'timeout={limit})', 'timeout=1)'))
+        started = time.monotonic()
+        said = self.ask('import time\ntime.sleep(30)\nprint(\'{"decision": "allow"}\')')
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual(said['decision'], 'deny')
+        self.assertIn('TimeoutExpired', said['reason'])
+
+    def test_a_call_it_cannot_note_is_refused(self):
+        # A job's log is how the bridge knows what the guard was asked.
+        allow = 'import json\nprint(json.dumps({"decision": "allow"}))\n'
+        elsewhere = self.home / 'elsewhere'
+        elsewhere.write_text('')
+
+        def gone():
+            self.log.unlink()
+
+        def link():
+            self.log.symlink_to(elsewhere)
+
+        def folder():
+            self.log.unlink()
+            self.log.mkdir()
+
+        for case in (gone, link, folder):
+            with self.subTest(case.__name__):
+                case()
+                said = self.ask(allow)
+                self.assertEqual(said['decision'], 'deny')
+                self.assertIn('the guard could not judge this call', said['reason'])
+                self.assertEqual(elsewhere.read_text(), '')
+        with self.subTest('gone while the guard was asked'):
+            self.log.rmdir()
+            self.log.write_text('')
+            said = self.ask(f'import os\nos.unlink({str(self.log)!r})\n' + allow)
+            self.assertEqual(said['decision'], 'deny')
+        with self.subTest('room for only part of a line'):
+            self.log.write_text('')
+            self.program.write_text('import os\nfits = os.write\nos.write = lambda handle, line: '
+                                    'fits(handle, line[:9])\n' + self.bridge.AGY_HOOK)
+            said = self.ask(allow)
+            self.assertEqual(said['decision'], 'deny')
+            self.assertIn('only part of a line fitted', said['reason'])
+
+    def hook(self):
+        """The hook of a job in agy's folder, its guard the adapter in
+        adapter.py, with the log of the job that has started."""
+        hook = self.bridge.AgyHook.__new__(self.bridge.AgyHook)
+        hook.checkout, hook.commit, hook.log = self.home / 'agy', 'a commit', self.log
+        hook.copy, hook.blobs = self.home, {}
+        hook.checkout.mkdir(exist_ok=True)
+        self.program.unlink()
+        self.program.write_text(self.bridge.AGY_HOOK)
+        self.program.chmod(0o444)
+        for name, value in (('GUARD_COPY', ('adapter.py',)), ('copy_changed', lambda *_: None)):
+            patched = unittest.mock.patch.object(self.bridge, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        return hook
+
+    def test_a_job_starts_only_with_a_hook_that_notes_its_calls(self):
+        hook = self.hook()
+        self.adapter.write_text('import json, sys\nsays = "deny" if "git add -A" in '
+                                'sys.stdin.read() else "allow"\n'
+                                f'print(json.dumps(dict(decision=says, '
+                                f'reason={self.bridge.CANARY_RULE!r})))\n')
+        left = self.program.parent / 'job-of-a-bridge-that-was-killed.jsonl'
+        left.write_text('{"asked": "x"}\n')
+        hook.start()
+        self.assertFalse(left.exists())
+        self.assertEqual([path.name for path in self.program.parent.glob('job-*')],
+                         [hook.log.name])
+        self.assertEqual(hook.log.read_text(), '')  # nothing of the trial
+        # One that answers as it should and notes nothing.
+        self.program.unlink()
+        self.program.write_text(self.bridge.AGY_HOOK.replace('os.write(handle, line)', 'len(line)'))
+        with self.assertRaisesRegex(self.bridge.Stop, 'did not note in its log the two calls'):
+            hook.start()
+
+    def audited(self):
+        """hook() and its job folder, to hold agy's records against its log."""
+        out, hook = self.home / 'out', self.hook()
+        out.mkdir()
+        self.bridge.FOLDERS[out] = os.open(out, os.O_RDONLY)
+        self.addCleanup(os.close, self.bridge.FOLDERS[out])
+        return out, hook
+
+    @staticmethod
+    def noted_call(said, step=2, command='touch one', tool='run_command', talk='main'):
+        """The lines the hook notes of a call, by its conversation and step."""
+        asked = {'asked': f'{talk} {step} {said}', 'conversation': talk, 'step': step,
+                 'tool': tool, 'command': command}
+        return [asked] + ([{'answered': asked['asked'], 'decision': said}] if said else [])
+
+    @staticmethod
+    def record(*calls, expected=0, talk='main'):
+        """agy's record of a conversation up to its last call, its calls each
+        as (how it ended, its step, command, tool), and how many steps it
+        should have. A call left unfinished has no step for its result."""
+        calls = [dict(zip(('ended', 'step', 'command', 'tool'), (*call, *('ran', 2, 'touch one',
+                 'run_command')[len(call):]))) for call in calls]
+        return {'conversation': talk, 'calls': calls, 'expected': set(range(expected)),
+                'steps': set(range(calls[-1]['step'] + 1)) - {
+                    call['step'] for call in calls if call['ended'] == 'unfinished'}}
+
+    def test_each_call_agy_made_needs_a_leave_of_its_own(self):
+        # What agy's records say it did, against what the hook noted: each
+        # by its conversation and its number there, never by its words.
+        out, hook = self.audited()
+        noted, record = self.noted_call, self.record
+        never, silent = 'agy made 1 call its guard never allowed', 'gave no answer about 1'
+        DONE = 'and it says it did all it was asked'
+        for case, lines, records, ended, words in (
+                ('allowed', noted('allow'), [record(())], True, None),
+                ('refused, and it ran', noted('deny'), [record(())], True, f'{never} (touch one)'),
+                ('refused', noted('deny'), [record(('refused',))], True, None),
+                # Those words can be a command's own.
+                ('refused, by its own words alone', [], [record(('refused',))], True, never),
+                ('another tool allowed', noted('allow', tool='other'), [record(())], True, never),
+                ('another command allowed', noted('allow', command='touch two'), [record(())],
+                 True, never),
+                # One allowed and then cancelled, and the same words again
+                # once the hook was gone (Codex, before the pull request).
+                ('its twin allowed', noted('allow', 2),
+                 [record(('ran', 4))], True, never),
+                # One agy cancelled is never known to have stayed unrun, so
+                # a job that did all it was asked needs the guard's word on
+                # it too; one that ended over something else commits nothing
+                # (Copilot and cubic, on #178).
+                ('cancelled, and asked', noted('deny'), [record(('canceled',))], DONE, None),
+                ('cancelled, and never asked', [], [record(('canceled',))], DONE,
+                 f'{never} (touch one), as it does when its hook fails; agy says it cancelled 1 of '
+                 'these, so whether it ran is not known'),
+                ('the same of a job that ended over something else', [], [record(('canceled',))],
+                 True, None),
+                ('cancelled, and another command asked', noted('allow', command='touch two'),
+                 [record(('canceled',))], True, never),
+                ('a helper\'s twin allowed', noted('allow', talk='helper'), [record(())], True, never),
+                ('a helper\'s own', noted('allow') + noted('allow', talk='helper'),
+                 [record(()), record((), talk='helper')], True, None),
+                ('text sent to a command that runs', noted('allow'), [record(
+                    (), ('ran', 3, None, 'send_command_input'))], True,
+                 f'{never} (send_command_input)'),
+                ('cut short, and asked', noted('allow'), [record(('unfinished',))], True, None),
+                ('cut short, and never asked', [], [record(('unfinished',))], True, never),
+                ('the same of a job that was stopped', [], [record(('unfinished',))], False, None),
+                # Its result is only missing from the record (Codex, before
+                # the pull request).
+                ('without its result, and others after it', noted('deny') + noted('allow', 3),
+                 [record(('unfinished',), ('ran', 3), expected=4)], True,
+                 '1 step of the job is missing'),
+                ('without its result, and the stream says it ended', noted('deny', talk='seen'),
+                 [record(('unfinished',), talk='seen')], True, '2 steps of the job are missing'),
+                ('without its result, in a job that did all it was asked', noted('allow'),
+                 [record(('unfinished',))], DONE, '1 step of the job is missing'),
+                ('a helper\'s, and it was refused', noted('allow') + noted('deny', talk='helper'),
+                 [record(()), record(('unfinished',), talk='helper')], DONE,
+                 '1 step of the job is missing'),
+                ('all of them whole, in such a job', noted('allow') + noted('deny', talk='helper'),
+                 [record(()), record(('refused',), talk='helper')], DONE, None),
+                ('no answer', noted(None), [record(('unfinished',))], True, silent),
+                ('no answer, and the job was stopped', noted(None), [record(('unfinished',))],
+                 False, None),
+                ('never asked, and the job was stopped', [], [record(())], False, never),
+                ('a step the log alone has', noted('allow') + noted('allow', 4), [record(())], True,
+                 '1 step of the job is missing'),
+                ('a step left out', noted('allow'), [record((), expected=6)], True,
+                 '3 steps of the job are missing'),
+                ('a step left out, and the job was stopped', noted('allow'),
+                 [record((), expected=6)], False, None),
+                ('a step the stream alone has', noted('allow', talk='seen'),
+                 [record((), talk='seen')], True, '1 step of the job is missing')):
+            with self.subTest(case):
+                self.log.write_text(''.join(json.dumps(entry) + '\n' for entry in lines))
+                fields, problems = hook.judged(out, records, {'seen': {2: True, 7: False}},
+                                               ended=bool(ended), done=ended is DONE)
+                self.assertEqual(len(problems), 1 if words else 0, problems)
+                self.assertIn(words or '', ' '.join(text for _kind, text in problems))
+                self.assertLessEqual({kind for kind, _text in problems}, {'guard-changed'})
+                self.assertEqual(fields['guard_calls']['asked'],
+                                 sum('asked' in entry for entry in lines))
+                self.assertFalse(self.log.exists())
+
+    def test_a_guard_log_that_cannot_be_copied_never_stops_the_job_from_ending(self):
+        # A full disk: the log stays where it is, and the job says so, over
+        # an error that leaves it without its end (Codex, before the pull
+        # request).
+        out, hook = self.audited()
+        self.log.write_text(''.join(json.dumps(entry) + '\n' for entry in self.noted_call('allow')))
+        with unittest.mock.patch.object(self.bridge, 'write_in', side_effect=OSError(28, 'full')):
+            fields, problems = hook.judged(out, [self.record(())], {}, ended=True, done=True)
+            self.assertEqual(self.bridge.keep_agy_words(out, {'answer': 'x', 'said_before': ''})[0],
+                             'unreadable')
+        # Its end is found all the same, without words of agy's: only an
+        # answer nobody can vouch for hides it (Greptile, on #178).
+        self.bridge.write_in(out, 'summary.json', '{}')
+        self.bridge.note_end(out, '{}')
+        self.assertEqual(self.bridge.ended_files(out), (b'{}', None))
+        (out / 'result.md').write_text('not the bridge\'s')
+        self.assertIsNone(self.bridge.ended_files(out))
+        self.assertEqual(fields, {'guard_calls': {'asked': 1, 'refused': 0}})
+        [(kind, words)] = problems
+        self.assertEqual(kind, 'unreadable')
+        self.assertIn(self.log.name, words)
+        self.assertTrue(self.log.exists())
+        self.assertNotIn('unreadable', self.bridge.COMMIT_DESPITE)
+
+    def test_the_line_itself_refuses_when_the_program_cannot_run(self):
+        allow = 'import json\nprint(json.dumps({"decision": "allow"}))\n'
+        empty = self.home / 'empty'
+        empty.mkdir()
+        with self.subTest('no python3'):
+            self.assertIn('it could not run', self.ask(allow, PATH=str(empty))['reason'])
+        with self.subTest('it ends with an error once it has answered'):
+            self.program.write_text(self.bridge.AGY_HOOK + 'sys.exit(1)\n')
+            self.assertIn('it could not run', self.ask(allow)['reason'])
+        with self.subTest('no program'):
+            self.program.unlink()
+            said = self.ask(allow)
+            self.assertEqual(said['decision'], 'deny')
+            self.assertIn('it could not run', said['reason'])
+
+    def test_agy_jobs_never_write_where_the_guard_is(self):
+        # agy's settings for a job keep its commands and its file tools out
+        # of the guard store, and of every folder of its own that holds what
+        # runs outside a sandbox, whole: a file denied alone could still be
+        # moved aside with the folder it is in. So are the places where the
+        # owner's agents keep what they run: a job that changed Codex's copy
+        # of the adapter and its own would make the two agree (Greptile, on
+        # #178). agy's record of a conversation stays open to its own tools.
+        checkout = self.home / 'code' / 'brickson-agy'
+        for write in (False, True):
+            with self.subTest(write=write):
+                rules = self.bridge.agy_settings(checkout, write, self.bridge.AgyTools(), [])[
+                    'permissions']
+                shut = [Path(rule[len('write_file('):-1]) for rule in rules['deny']
+                        if rule.startswith('write_file(')]
+                self.assertFalse([rule for rule in rules['allow'] if 'write_file' in rule])
+                for place in (self.program, self.log, self.bridge.guard_home() / 'copies' / 'x',
+                              *(checkout / name / 'x' for name in self.bridge.HOOK_FILES
+                                if name.endswith('/')),
+                              *(checkout / name for name in self.bridge.HOOK_FILES
+                                if not name.endswith('/')),
+                              *(Path(os.path.expanduser(name)) for name in (
+                                  self.bridge.CODEX_ADAPTER, self.bridge.CODEX_HOOKS,
+                                  '~/.claude/settings.json', '~/.agents/skills/x/SKILL.md',
+                                  self.bridge.AGY_SERVERS, '~/.gemini/config/hooks.json'))):
+                    self.assertTrue(any(folder in place.parents for folder in shut), place)
+                self.assertEqual(any(folder in (checkout / 'docs' / 'x').parents
+                                     for folder in shut), not write)
+                self.assertFalse(any(folder in Path(os.path.expanduser(
+                    self.bridge.AGY_BRAIN), 'x').parents for folder in shut))
+
+
 class GuardAdapterTests(unittest.TestCase):
     """The guard's adapter, scripts/agent-hooks/brickson_guard_adapter.py,
     run as Codex's hook runs it: in the folder Codex was started in, given
@@ -12194,6 +12786,8 @@ class GuardAdapterTests(unittest.TestCase):
         (folder / 'scripts').mkdir()
         (folder / '.claude' / 'hooks' / 'guard.py').write_text(guard)
         (folder / 'scripts' / 'privacy-check.py').write_text('# stand-in\n')
+        (folder / ADAPTER_PATH).parent.mkdir()
+        (folder / ADAPTER_PATH).write_text(ADAPTER_SOURCE.read_text())
         for args in (['add', '.claude', 'scripts'], ['commit', '-q', '-m', 'start']):
             subprocess.run(['git', '-C', str(folder), *args], check=True, env=self.env,
                            capture_output=True)
@@ -12358,6 +12952,83 @@ class GuardAdapterTests(unittest.TestCase):
         self.assertEqual(said['decision'], 'deny', said)
         self.assertIn('Stage only your own changes', said['reason'])
         self.assertEqual(self.ran(self.planted_ran), [])
+
+    def ask_agy(self, args, tool='run_command', adapter=ADAPTER_SOURCE, **parts):
+        """The adapter's answer to a call of agy's, whose hook runs in the
+        checkout; parts are what else agy tells it."""
+        answer = subprocess.run(
+            [sys.executable, str(adapter), '--format', 'antigravity'],
+            input=json.dumps({'toolCall': {'name': tool, 'args': args}, **parts}),
+            cwd=str(self.checkout), env=self.env, capture_output=True, text=True, timeout=60)
+        return json.loads(answer.stdout)
+
+    def test_what_agy_sends_a_running_command_is_judged(self):
+        # agy's manage_task can send words to a command that is running, a
+        # shell among them. Nothing of agy's says which argument holds them,
+        # so each is read as a command, a name too, which the guard lets
+        # through (Copilot, on #178), and a call with one that is no plain
+        # text is refused (the check before its last push).
+        spaces = [str(self.checkout)]
+        for args, refused in (
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': 'git add -A\n'}, True),
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Words': 'git add -A'}, True),
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': 'git status\n'}, False),
+                ({'Action': 'kill', 'TaskId': 'task-1'}, False), ({'Action': 'list'}, False),
+                ({'Action': 'status', 'TaskId': '0d1e4f56-8a9b/task-12', 'WaitMs': 500,
+                  'Quiet': True, 'Note': None}, False),
+                ({'Action': 'send_input', 'TaskId': 'git add -A'}, True),
+                ({'Action': 'git add -A', 'TaskId': 'task-1'}, True),
+                ({'Action': 'send_input', 'TaskId': 'printenv'}, True),
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': ['git', 'add', '-A']}, True),
+                ({'Action': 'send_input', 'TaskId': 'task-1', 'Input': {'Text': 'ls'}}, True)):
+            with self.subTest(args=args):
+                said = self.ask_agy(args, 'manage_task', workspacePaths=spaces)
+                self.assertEqual(said['decision'], 'deny' if refused else 'allow', said)
+        for tool, args in (('send_command_input', {'Input': 'git add -A', 'TaskId': 'x'}),
+                           ('send_command_input', {'Input': ['git add -A'], 'TaskId': 'x'}),
+                           ('run_command', {'CommandLine': ['git', 'add', '-A']}),
+                           ('run_command', {'CommandLine': {'Text': 'git status'}}),
+                           # Nothing there the guard can read (cubic, on #178).
+                           ('run_command', {'CommandLine': 42}),
+                           ('run_command', {'CommandLine': None}),
+                           ('run_command', {'Command': 'git status'}),
+                           ('run_command', {'CommandLine': 'git status', 'Cwd': ['x']}),
+                           ('view_file', {'AbsolutePath': ['notes.md']}),
+                           ('write_to_file', {'TargetFile': {'Path': 'notes.md'}}),
+                           ('new_tool', {'Path': 42})):
+            with self.subTest(tool, args=args):
+                said = self.ask_agy(args, tool, workspacePaths=spaces)
+                self.assertEqual(said['decision'], 'deny', said)
+
+    def test_an_agy_call_that_names_no_folder_is_judged_where_agy_runs(self):
+        # The guard is run in the folder the call is in: agy's own when the
+        # call and agy name none, never the clean copy's, which is no
+        # checkout, so what the guard asks git there would be about nothing.
+        where = self.base / 'where'
+        noting = STAND_IN_GUARD + (f'with open({str(where)!r}, "a") as noted:\n'
+                                   '    noted.write(os.getcwd() + " " + call["cwd"] + "\\n")\n')
+        copy = self.brickson(self.base / 'noting', guard=noting)
+        adapter, here = copy / ADAPTER_PATH, str(self.checkout)
+        adapter.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ADAPTER_SOURCE, adapter)
+        for case, parts in (('none', {}), ('none that is there', {'workspacePaths': ['/not/here']}),
+                            ('an empty list', {'workspacePaths': []})):
+            with self.subTest(case):
+                said = self.ask_agy({'CommandLine': 'git status'}, adapter=adapter, **parts)
+                self.assertEqual(said['decision'], 'allow', said)
+        self.assertEqual(where.read_text().splitlines(), [f'{here} {here}'] * 3)
+        # What is sent to a running command runs where that one is, which no
+        # call says, whatever folder this one names: it is asked from the top
+        # folder too, where no file is found by its name alone.
+        for tool, args in (('manage_task', {'Action': 'send_input', 'TaskId': 'task-1'}),
+                           ('send_command_input', {})):
+            with self.subTest(tool):
+                where.unlink()
+                said = self.ask_agy({**args, 'Input': 'git commit -F words.txt'}, tool,
+                                    adapter=adapter, workspacePaths=[here])
+                self.assertEqual(said['decision'], 'allow', said)
+                self.assertEqual(where.read_text().splitlines(),
+                                 [f'{here} {here}', '/ /'] * (len(args) + 1))  # each argument
 
     def test_a_call_never_chooses_the_guard(self):
         # Codex tells the hook the folder a command runs in, which the agent

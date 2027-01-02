@@ -328,8 +328,8 @@ once.
   a session that removed agy's hook folder then ran a command the guard
   refuses, while with read-job settings the sandbox stopped the removal
   and the next command was refused. The bridge now refuses every agy
-  write job before it makes anything (docs/AGENT-BRIDGE.md, "agy write
-  jobs are paused"); the tests run every agy write case through a copy
+  write job before it makes anything (docs/AGENT-BRIDGE.md, "agy's guard
+  hook"); the tests run every agy write case through a copy
   of the bridge with only that switch changed.
 - **Every commit a write job makes is read** (Greptile and cubic). A
   write job could commit a change to a file that runs outside the
